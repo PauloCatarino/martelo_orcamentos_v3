@@ -4316,3 +4316,22 @@ plano F0–F8 em `docs/39_lista_material_integrada_estudo.md`; obra de teste `18
 Nada mudou no código nem nas bases. **À espera das respostas do Paulo à 1.ª ronda de perguntas** (secção 11
 do doc 39) antes da Fase 0 (protótipo). Não há guião de teste nesta etapa: não há nada para testar.
 
+### Lista de Material Integrada: protótipo F0 e respostas do Paulo (2026-11-28)
+
+Respostas às duas rondas de perguntas e 4 decisões escritas no `LE_CLAUDE_MARTELO _CONTEXTO\DECISOES.md`
+(doc 39, secção 11). Ensaio da base iMos corrido na obra de teste 1885_02 (referência: 270 linhas / 475 peças).
+Protótipo: `docs/mockups/mockup_lista_material_integrada.html`. Guião de teste do protótipo (abrir no Edge/Chrome):
+
+1. Abrir o ficheiro. Esperado: cabeçalho da 1885_02 (Ref. 2511034, Enc PHC 1885, entrega 10-12-2026), linha do tempo
+   com «Importar» e «Verificar» feitas e «Preparar peças» em curso, separador Peças com 270 linhas.
+2. Na linha do tempo clicar em «Lacagens» › «Saltar» › motivo «Obra sem lacagem». Esperado: a fase fica tracejada
+   com «saltada: Obra sem lacagem»; em Histórico aparece a linha.
+3. Peças: duplo clique na Comp da 1.ª linha, escrever `(400-20)/3`, Enter. Esperado: 126,67 com «ƒ» e fundo azul.
+4. Arrastar a seleção por Comp e Larg de 5 linhas. Esperado: na barra de baixo Soma, Média e Contagem.
+5. ▾ na coluna Descricao › deixar só «Costa» › Aplicar. Esperado: 17 linhas visíveis; «limpar filtros» repõe.
+6. Botão direito numa linha › «Inserir linha copiada (duplicar)». Esperado: linha verde nova por baixo.
+7. Ferragens › «Ver por: Artigo»; depois «+ Acrescentar do catálogo» › procurar «transformador» › Acrescentar.
+   Esperado: grupo «Extra» com a linha verde e o preço das Matérias-Primas.
+8. Por artigo › clicar entre dois artigos. Esperado: «✂ página nova» e o número de páginas sobe.
+9. «Ver como o Pedro». Esperado: faixa vermelha «Em edição pelo Paulo… só para ler»; editar uma célula é recusado.
+

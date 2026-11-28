@@ -292,7 +292,7 @@ O menu «Ferragens extra» seria uma **vista das Matérias-Primas** filtrada às
 | Coluna pedida | Já existe? | Nota |
 |---|---|---|
 | Ref PHC, Descrição, Cor, Comp, Larg, Esp, Un, Notas, Imagem, Preço tabela, Preço líquido, Desconto, Margem, Endereço web | **sim** | |
-| Material | parcial (`tipo`/`familia`) | perguntar o que quer dizer «material» numa ferragem (aço, alumínio, plástico?) |
+| Material | **não** | categoria de material (lista fechada): madeira, ferro, alumínio, inox, plástico (Paulo, 28-11) |
 | Qt | **não** | «quantidade sugerida por inserção» (ex.: 1 transformador por calha) |
 
 **Sugestões de colunas novas:** Categoria (Iluminação, Eletricidade, Puxadores, Cozinha, Roupeiro…);
@@ -337,7 +337,7 @@ Cada opção diz de que macro do Excel vem.
 | `ImportarListasFerragensIMOS_14`, `Import_List_Ferr_Etiq_11` | ferragens lidas da base, sem listas Excel intermédias | automático |
 | `Copia_Listagem_Software_Cut_Rite` | «Enviar CUT-RITE» a partir da base (23/24 colunas) | função |
 | `RELATORIO`, `Horas_Producao_Relatorio` (transporte, suplementos, horas), `Import_Precos_SQL_IMOS`, `Import_Resumo_Global_Precos` | separador Custo (fase futura), reaproveitando a Análise de hoje | fase 7 |
-| `NOVA_PASTA_BIESSE_IMPORT_TXT`, `Import_File_TXT_Program_Biesse` | **perguntar se ainda se usa** | ? |
+| `NOVA_PASTA_BIESSE_IMPORT_TXT`, `Import_File_TXT_Program_Biesse` | **não passa** (o Paulo, 28-11: já não faz sentido) | fora |
 
 Outras opções por utilizador: colunas visíveis e ordem, larguras, filtros guardados como «vistas»,
 separador que abre primeiro.
@@ -389,6 +389,16 @@ tabelas novas precisam da conta root (Paulo) por causa dos grants. iMos e PHC: s
 
 ## 10. Plano por fases
 
+**F0, 1.ª parte FEITA (28-11-2026):** protótipo em `docs/mockups/mockup_lista_material_integrada.html` (abrir no
+browser; não grava nada). Dados reais da 1885_02: as 270 linhas da LISTAGEM_CUT_RITE do Excel de ensaio, as
+ferragens da `imos_LE` (61 linhas, com imagens e artigos onde entram) e 20 ferragens reais das Matérias-Primas
+para o catálogo extra. Mostra: cabeçalho da obra, aviso de edição («Ver como o Pedro»), linha do tempo das 12
+fases (marcar, saltar com motivo, repor), grelha tipo Excel (seleção, soma/média, fórmulas, botão direito com
+copiar/inserir/eliminar/preencher/cor, filtros por coluna, pesquisar e substituir, Ctrl+Z), Orlas e Placas
+calculadas, Lacagens, Por artigo com quebras manuais ou automáticas, Ferragens por tipo/artigo/fornecedor/jogo
+com painel de detalhe, catálogo extra, Avisos, Opções (gaveteiros por utilizador), Exportar e Histórico.
+Validar com o Paulo antes da 2.ª parte (janela de ensaio no Martelo).
+
 Cada fase fecha com **teste na obra 1885_02_26_JF_VIVA**, guião passo a passo no doc 17 e **validação
 do Paulo** antes da seguinte. O Excel atual continua a ser o caminho oficial até à Fase 6 estar validada.
 
@@ -426,11 +436,19 @@ todos, e passam a pessoais se alguém pedir).
 **Pergunta nova (28-11, depois de ele fixar a referência):**
 6. ~~Correr o ensaio na 1885_02~~ — **respondida (28-11): sim, feito**; o Excel de ensaio da 1885_02 é a referência.
 
-**2.ª ronda (depois das respostas):**
-7. As macros Biesse (`Gera Pasta BIESSE IMPORT TXT`) e o separador `RELATORIO` ainda se usam?
-8. Na Lacagem, que campos do cabeçalho são mesmo usados (fornecedor, datas, enc. fornecedor)?
-9. Duas pessoas podem abrir a mesma lista ao mesmo tempo? (proposta: a segunda abre só para ler)
-10. «Material» no catálogo de ferragens quer dizer o quê (aço, alumínio, plástico, cor do acabamento)?
-11. Baixa de stock no PHC: como entra hoje um consumo no PHC (documento interno, importação de ficheiro)?
-    Lembrete: o Martelo só lê o PHC.
-12. Receb/Envia das ferragens: quem marca (armazém, montagem) e precisa de ficar com data e nome?
+**2.ª ronda — respostas do Paulo a 28-11-2026:**
+
+| # | Pergunta | Resposta | No plano |
+|---|---|---|---|
+| 7 | Macros Biesse e RELATORIO | **As macros BIESSE já não fazem sentido.** Há outras macros do Excel que já não são válidas, mas não se sabe quais | Biesse fica fora. Cada macro do mapa (secção 7) é confirmada com o Paulo na fase em que entra; o que ninguém usar não passa para o Martelo |
+| 8 | Campos da Lacagem | (fica para a F3) | — |
+| 9 | Duas pessoas na mesma lista | **Podem ser 2 ou mais a usar a mesma lista**, mas o utilizador tem de ser **avisado** para não estarem dois a editar ao mesmo tempo nem haver problemas de registo na base | Bloqueio de edição: o 1.º a editar fica com a lista; os outros abrem para **ler**, veem «Em edição por Pedro desde 10:42» e podem pedir para editar. Ao gravar, o Martelo confirma que ninguém gravou entretanto (versão da linha). O bloqueio cai sozinho se a pessoa fechar o Martelo ou ficar parada muito tempo. Entra na F2 |
+| 10 | «Material» de uma ferragem | Alguns tipos de ferragem têm uma **categoria de material**: madeira, ferro, alumínio, inox, plástico | Coluna «Material» (lista fechada, opcional) no catálogo |
+| 11 | Consumo no PHC | **Ainda não entra.** Está pensado um **separador com os dados preparados** para depois integrar no PHC (a estudar) | F8: separador «Para o PHC» com os consumos por Ref PHC; o método de integração estuda-se à parte. O Martelo continua só a ler o PHC |
+| 12 | Receb/Envia | Não percebeu a pergunta | Explicação abaixo |
+
+**Receb / Envia:** são as duas últimas colunas do separador `1_FERRAGENS` de hoje. Vêm vazias da lista do
+iMos e continuavam vazias nas obras 1610 e 1885_02. Parecem servir para alguém marcar à mão, no papel
+impresso, a ferragem **recebida** no armazém e a **enviada** para a obra ou montagem. Proposta: o PDF do
+armazém continua a ter as duas colunas em branco para marcar à caneta, e no Martelo não se faz nada por
+agora (pode vir a ser um visto com nome e data, se o armazém pedir).
