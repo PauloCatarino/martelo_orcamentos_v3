@@ -162,6 +162,45 @@ durante a transição). Abre uma janela grande, uma por obra/versão:
 - Cores: as mesmas da grelha de hoje (azul = editado à mão, verde = linha nova, cinzento riscado =
   a remover, amarelo = proposta do Martelo, vermelho = confirmar).
 
+### 4.0 Linha do tempo das fases (ideia do Paulo, 28-11-2026)
+
+As listagens fazem-se **por fases**. Por cima dos separadores fica uma **linha do tempo** que mostra o
+percurso da lista: o que já foi feito, o que está a ser feito e o que falta. Pode-se **saltar fases**
+quando for preciso.
+
+```
+ ✔ Importar ─ ✔ Verificar ─ ● Preparar peças ─ ○ Colagens ─ ⤼ Lacagens ─ ○ Orlas ─ ○ Ferragens ─ ○ Por artigo ─ ○ Cut-Rite ─ ○ Exportar ─ ○ Fechar
+   27-11 Paulo   3 avisos     em curso          por fazer    saltada:      ...
+                                                             «sem lacagem»
+```
+
+| Fase | O que se faz | Vem da macro / do botão |
+|---|---|---|
+| 1 Importar do iMos | ler peças, orlas, ferragens e artigos da base | `Import_Base_Imos_1`, passo 1 |
+| 2 Verificar | avisos: rasgos nas notas, Qt 0, formas sem CAM, materiais fora do Woodstore | `frmCorrigirRasgo`, `Tratar_Linhas_Qt_Zero`, aviso ISPEC |
+| 3 Preparar peças | ordenar, agrupar gaveteiros, #MONTAR# | AUTOMATION, `frmAgruparGaveteiro`, passo 2 |
+| 4 Colagens | coluna Colar | `frmColar` |
+| 5 Lacagens | Tipo_Lacagem e cabeçalho do fornecedor | separador Lacagem |
+| 6 Orlas | resumo de ml de orla | «Cálculo Orlas» |
+| 7 Ferragens | gerar e importar do iMos + extras do catálogo | «Gerar listas iMOS», passo 3 |
+| 8 Por artigo | listagem e quebras de página | `GERAR_Listagem_por_Artigo_V2`, quebras |
+| 9 Enviar Cut-Rite | verificação + envio | CUT-RITE › Enviar |
+| 10 Exportar | PDFs e Excel | Exportar PDF |
+| 11 Custo (futuro) | placas, orlas, ferragens, tempos | passo 4 / Análise |
+| 12 Fechar a lista | a lista fica só para ler | — |
+
+- **Estado de cada fase:** ✔ feita (quem e quando) · ● em curso · ○ por fazer · ⤼ saltada (com o motivo,
+  ex.: «obra sem lacagem») · ⚠ **desatualizada** (o desenho foi gravado no iMos depois, ou uma fase
+  anterior foi refeita).
+- **Saltar:** qualquer fase se pode saltar. Quando uma fase precisa de outra (o Cut-Rite precisa das peças
+  preparadas), o Martelo avisa mas deixa seguir.
+- **Clicar numa fase** abre o separador ou o assistente dessa fase; a fase «em curso» fica em destaque.
+- **Por utilizador / por tipo de obra:** cada utilizador pode esconder fases que nunca usa, e uma obra
+  lowcost pode ter um percurso mais curto (opção).
+- **Na base:** tabela `lm_fase` (lista, fase, estado, por, em, nota), que serve também de histórico.
+- Exemplo real (28-11, ensaio da 1885_02): a macro parou no «Corretor de Rasgos Gavetas» à espera de uma
+  decisão; no Martelo isto passa a ser a fase **2 Verificar**, com os casos à vista e a decisão guardada.
+
 ### 4.1 A grelha tipo Excel (um componente só, usado em todos os separadores)
 
 | Pedido do Paulo | Como se faz |
@@ -298,6 +337,7 @@ separador que abre primeiro.
 | `lm_lacagem` | cabeçalho da lacagem da obra | tipo, acabamento, cor/RAL, fornecedor, datas, enc. fornecedor |
 | `lm_artigo` | artigo da obra | nome, descrição, cor, **quebra de página antes**, ordem, escondido |
 | `lm_ferragem` | linha do separador Ferragens | origem, CONID, jogo, Ref PHC, Ref Fornecedor, descrição, qt, un, ml, cortes, artigos, receb, envia, materia_prima_id, preço (cópia congelada), incluir no custo |
+| `lm_fase` | fase da linha do tempo de cada lista | fase, estado (feita/em curso/por fazer/saltada/desatualizada), por, em, nota |
 | `lm_alteracao` | cada alteração | quem, quando, separador, linha, coluna, antes, depois (substitui o separador LOG) |
 | preferências | por utilizador | o mecanismo de preferências por utilizador que já existe no V3 |
 
