@@ -4318,7 +4318,7 @@ do doc 39) antes da Fase 0 (protótipo). Não há guião de teste nesta etapa: n
 
 ### Lista de Material Integrada: protótipo F0 e respostas do Paulo (2026-11-28)
 
-Respostas às duas rondas de perguntas e 4 decisões escritas no `LE_CLAUDE_MARTELO _CONTEXTO\DECISOES.md`
+Respostas às duas rondas de perguntas e 4 decisões escritas no `LE_CLAUDE\01_MARTELO\00_CONTEXTO\DECISOES.md`
 (doc 39, secção 11). Ensaio da base iMos corrido na obra de teste 1885_02 (referência: 270 linhas / 475 peças).
 Protótipo: `docs/mockups/mockup_lista_material_integrada.html`. Guião de teste do protótipo (abrir no Edge/Chrome):
 
