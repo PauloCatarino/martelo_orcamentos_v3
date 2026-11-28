@@ -180,6 +180,9 @@ class FormaPeca:
     """O contorno de uma peça lido do XML do iMos."""
 
     arestas: tuple[ArestaContorno, ...]
+    # O percurso do contorno, para o desenhar: (x, y, bulge, cid) de cada ponto; o 1.º
+    # ponto é o início (bulge 0, cid 0). Lista Material Integrada, 28-11-2026.
+    percurso: tuple[tuple[float, float, float, int], ...] = ()
 
 
 @dataclass
@@ -194,6 +197,11 @@ class LinhaCorte:
     falhas_forma: list[str] = field(default_factory=list)
     # Tem programa CAM, mas só nas máquinas Dummy* (não vai a nenhuma CNC).
     so_dummy: bool = False
+    # Nº da peça no iMos (IDBGPL.NCNO, o do código de barras) e ID desta gravação de
+    # cada peça juntada na linha. O NCNO mantém-se quando a obra volta a ser gravada:
+    # é a chave para reimportar sem perder o trabalho (Lista Material Integrada).
+    ncnos: list[str] = field(default_factory=list)
+    ids_peca: list[int] = field(default_factory=list)
 
     def valor(self, coluna: str) -> str:
         if coluna == "Qt.":
@@ -264,7 +272,7 @@ def ler_obra(
     pecas = executar(
         cfg,
         "SELECT ID, CNT, NAME1, MATID, MATNAME, MATGRID, CLENG, CWIDTH, CTHK, INFO1, "
-        f"PARTPOSSTR, ISPEC, MPE_TYPE, PARENT_ID FROM IDBGPL WHERE ORDERID = {obra} "
+        f"PARTPOSSTR, ISPEC, MPE_TYPE, PARENT_ID, NCNO FROM IDBGPL WHERE ORDERID = {obra} "
         f"AND (CUT_FLAG <> 0 OR CUT_FLAG IS NULL) AND TYP NOT IN ({fora}) ORDER BY ID",
     )
     grupos = executar(
@@ -354,6 +362,7 @@ def forma_do_xml(parte: ET.Element) -> FormaPeca | None:
     }
     ponto = (_numero(contorno.get("x")), _numero(contorno.get("y")))
     pontos = [ponto]
+    percurso = [(ponto[0], ponto[1], 0.0, 0)]
     troços: list[tuple[int, tuple[float, float], tuple[float, float], bool, float]] = []
     for segmento in contorno:
         if segmento.tag == "attributes":
@@ -365,6 +374,7 @@ def forma_do_xml(parte: ET.Element) -> FormaPeca | None:
                 (cid, ponto, fim, _segmento_a_direito(segmento), _numero(segmento.get("bulge")))
             )
         pontos.append(fim)
+        percurso.append((fim[0], fim[1], _numero(segmento.get("bulge")), cid))
         ponto = fim
     if not troços:
         return None
@@ -386,7 +396,7 @@ def forma_do_xml(parte: ET.Element) -> FormaPeca | None:
             perfil=_texto(aresta.get("name")) if aresta is not None else "",
             sequencia=_texto(aresta.get("do")).lower() if aresta is not None else "",
         ))
-    return FormaPeca(arestas=tuple(arestas))
+    return FormaPeca(arestas=tuple(arestas), percurso=tuple(percurso))
 
 
 def ler_formas_pxm(xml: Path, ids: set[int]) -> dict[int, FormaPeca]:
@@ -750,6 +760,10 @@ def montar_lista(dados: DadosObraImos) -> list[LinhaCorte]:
                 colunas=colunas, mae=mae, so_dummy=id_peca in so_dummy and not ncs
             )
         linhas[chave].qt += quantidade
+        ncno = _texto(peca.get("NCNO"))
+        if ncno and ncno not in linhas[chave].ncnos:
+            linhas[chave].ncnos.append(ncno)
+        linhas[chave].ids_peca.append(id_peca)
         for falha in falhas:
             if falha not in linhas[chave].falhas_forma:
                 linhas[chave].falhas_forma.append(falha)

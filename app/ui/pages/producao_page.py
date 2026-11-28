@@ -490,6 +490,17 @@ class ProducaoPage(QWidget):
         )
         self.lista_base_imos_action.triggered.connect(self._lista_material_base_imos)
 
+        # ENSAIO (28-11-2026): a Lista Material Integrada, sem Excel (doc 39).
+        self.lista_integrada_action = QAction("Lista Material Integrada (ensaio)…", self)
+        self.lista_integrada_action.setIcon(icone_ficheiro("icon_excel.ico"))
+        self.lista_integrada_action.setToolTip(
+            "ENSAIO: a lista de peças da obra lida do iMos e trabalhada no Martelo, sem "
+            "Excel. Atualizar do iMos sem perder o que já foi editado, avisos de CAM e de "
+            "orlas, colagens com desenho à escala e PDF para a fábrica. Grava na subpasta "
+            "«Lista_Material_Integrada» da obra; a Lista Material Excel não é tocada."
+        )
+        self.lista_integrada_action.triggered.connect(self._lista_material_integrada)
+
         self.enviar_cutrite_action = QAction(
             icone_ficheiro("icon_cut_rite.ico"), "Enviar CUT-RITE", self
         )
@@ -605,6 +616,7 @@ class ProducaoPage(QWidget):
         self.funcoes_menu.addAction(self.gerar_listas_imos_action)
         self.funcoes_menu.addAction(self.analisar_lista_material_action)
         self.funcoes_menu.addAction(self.lista_base_imos_action)
+        self.funcoes_menu.addAction(self.lista_integrada_action)
         self.funcoes_menu.addSeparator()
         self.funcoes_menu.addAction(self.preparacao_action)
         self.funcoes_menu.addAction(self.imprimir_action)
@@ -2732,6 +2744,46 @@ class ProducaoPage(QWidget):
             "DATA_INICIO": self._texto_data(self.data_inicio_input) or "",
             "ENC_PHC": self.num_enc_phc_input.text().strip(),
         }
+
+    # ---- Lista Material Integrada (ENSAIO, 28-11-2026) -----------------------
+
+    def _lista_material_integrada(self) -> None:
+        """Funções > Lista Material Integrada (ensaio): a lista sem Excel (doc 39)."""
+        from app.ui.dialogs.lista_material_integrada_dialog import (  # noqa: PLC0415
+            ListaMaterialIntegradaDialog,
+        )
+
+        titulo = "Lista Material Integrada (ensaio)"
+        processo = self._processo_selecionado()
+        if processo is None:
+            self.status_label.setText("Selecione uma obra para a Lista Material Integrada.")
+            return
+        nome_enc = self.nome_enc_imos_ix_input.text().strip()
+        if not nome_enc:
+            QMessageBox.warning(self, titulo, "Nome Enc IMOS IX em falta.")
+            return
+        pasta_obra = self._pasta_servidor_da_obra(processo)
+        if not pasta_obra:
+            QMessageBox.warning(self, titulo, AVISO_PASTA_OBRA_EM_FALTA)
+            return
+        try:
+            with SessionLocal() as session:
+                cfg = load_imos_config(session)
+                pasta_imorder = SystemSettingService(session).obter_valor(
+                    KEY_PASTA_BASE_IMORDER, ""
+                )
+        except Exception as error:  # base do Martelo
+            QMessageBox.critical(self, titulo, f"Não foi possível ler a configuração.\n\n{error}")
+            return
+        janela = ListaMaterialIntegradaDialog(
+            obra=nome_enc, pasta_obra=Path(pasta_obra), cfg_imos=cfg,
+            pasta_imorder=pasta_imorder or "", parent=self,
+        )
+        if not janela.iniciar():
+            self.status_label.setText("Lista Material Integrada: não foi aberta.")
+            return
+        self.status_label.setText(f"Lista Material Integrada aberta: {nome_enc}.")
+        janela.exec()
 
     # ---- Lista Material da base do iMos (ENSAIO) ---------------------------
 

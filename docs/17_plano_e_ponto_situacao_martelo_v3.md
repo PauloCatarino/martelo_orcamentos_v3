@@ -4354,3 +4354,30 @@ com desenho à escala e PDF; (3) orlas com as referências do Streamlit. Tudo no
 5. «PDF das colagens». Esperado: pré-visualização de impressão com uma folha A4 por conjunto.
 6. Separador Orlas. Esperado: 17 pares material + orla, 7 com Ref PHC do Streamlit (ex.: AGL Linho 19 + PVC_1.0_LINHO =
    FO00037), 10 «sem Ref PHC no Streamlit» (Nogueira H1714…), e o B3002 + PVC_1.0_BRANCO com uma lista para escolher.
+
+### Lista de Material Integrada: janela de ensaio no Martelo (F0, 2.ª parte, 2026-11-28 noite)
+
+Produção › Funções › «Lista Material Integrada (ensaio)…». Grava em `<pasta da obra>\Lista_Material_Integrada\
+LMI_<obra>.json`; a Lista Material Excel não é tocada. Doc 39, secção 10. Guião (numa obra real, ex.: a 1885_02):
+
+1. Produção › escolher a obra (com Nome Enc IMOS IX) › Funções › «Lista Material Integrada (ensaio)…».
+   Esperado: lê o iMos, abre com as peças (~274 linhas na 1885_02) e a coluna NCNO preenchida; o ficheiro
+   `LMI_<obra>.json` aparece na subpasta.
+2. Peças: escrever `(1000-20)/2` numa Larg. Esperado: fica 490, a amarelo (passe o rato: mostra o valor do iMos).
+   Mudar uma Notas. Selecionar várias medidas: a linha de estado mostra soma e média. Gravar.
+3. No iMos, mudar uma medida de uma peça que NÃO editou e a nota da peça que editou; gravar no iMos. No Martelo:
+   «Atualizar do iMos». Esperado: janela com 1 célula atualizada, as edições mantidas e 1 conflito (a nota) com
+   «o meu / o do iMos»; Aplicar: a medida vem a verde-água, a sua Larg. 490 fica, a versão anterior vai para
+   `_ARQUIVO`. (Uma peça nova no iMos entra a verde; uma apagada no iMos fica riscada.)
+4. Colagens: na coluna Colar de duas linhas iguais escrever o mesmo código (ex.: `3+4_O4L`). Separador Colagens:
+   «peças iguais», coladas por cima. Depois, numa peça grande e numa estreita (ex.: `CNC_49+13_OC2_CNC`):
+   a estreita aparece encostada ao comprimento C1; mudar «Encosta» para C2, L1, L2; mudar o desvio ou arrastar
+   a peça no desenho; «Rodar 90°». Esperado: o desenho e a frase por baixo acompanham.
+5. «PDF das colagens». Esperado: PDF A4 ao alto com vários conjuntos por folha, cada um com a tabela das peças
+   (B = base), a frase para o operador, o desenho à escala e a vista de lado.
+6. Avisos › Orlas. Esperado na 1885_02: 7 combinações material + orla que não parecem da mesma cor (ex.: Nogueira
+   H1714 com PVC branco). «Ir à linha» abre a peça; «Esta combinação está certa» deixa de avisar.
+7. Avisos › CAM (numa obra com peças de forma, ex.: 1424_01_26_ROQUE_FILHOS). Esperado: lista das peças com o que
+   corrigir no iMos; ao clicar, a imagem da peça do iMos (se tiver CAM) e o contorno com as arestas a vermelho.
+8. Abrir a mesma lista noutro PC (ou com outro utilizador) com a 1.ª ainda aberta. Esperado: aviso «Lista em uso»
+   e abre só para ver.

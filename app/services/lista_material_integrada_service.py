@@ -1,0 +1,806 @@
+"""Lista de Material Integrada — ENSAIO dentro do Martelo (F0, 2.ª parte, 28-11-2026).
+
+Estudo e decisões: ``docs/39_lista_material_integrada_estudo.md``. Este módulo não tem
+Qt: lê as linhas que :mod:`lista_corte_imos_base_service` monta da base do iMos e guarda
+a lista de trabalho num ficheiro JSON na pasta da obra (subpasta ``PASTA_LISTA``). Nesta
+fase de ensaio NÃO há tabelas novas na base de dados do Martelo: o Paulo testa numa obra
+real e, depois de validado, a lista passa para tabelas ``lm_*`` (F1).
+
+O que faz:
+
+- **reimportar sem perder o trabalho** (pedido do Paulo, 28-11): cada linha tem uma chave
+  feita com os Nº das peças no iMos (``IDBGPL.NCNO``, o do código de barras), que não
+  mudam quando a obra volta a ser gravada (confirmado em 16 obras, 3 129 peças). A fusão
+  é a 3 (o que veio do iMos da última vez / o que está na lista / o que vem agora):
+  só o iMos mudou → atualiza; só o utilizador mudou → fica; os dois mudaram para valores
+  diferentes → conflito, escolhido à mão;
+- **avisos de CAM**: peças com forma (ISPEC 1 a 3) sem programa ou com o contorno sem
+  perfil de recorte — as mesmas regras da lista da base (nota «CAM NAO ATRIBUIDO…»);
+- **avisos de orla**: a cor da orla não tem nada a ver com a do material (ex.: AGL branco
+  B3768 com PVC carvalho). Em ~90 % dos casos a orla é da cor do material; os casos
+  particulares aceitam-se uma vez e ficam guardados na lista;
+- **colagens**: as linhas com o mesmo código na coluna Colar formam um conjunto; a peça
+  base é a maior e as outras encostam a um comprimento (C1/C2) ou a uma largura (L1/L2)
+  da base, ou ao centro, com um desvio em mm que o utilizador acerta.
+"""
+
+from __future__ import annotations
+
+import ast
+import getpass
+import json
+import operator
+import os
+import re
+import socket
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from app.domain import codigo_colar
+
+PASTA_LISTA = "Lista_Material_Integrada"
+VERSAO_FICHEIRO = 1
+
+# Colunas da lista, pela ordem da grelha. «ID» é o número da linha (fixo depois de
+# criado: o código Colar aponta para ele); «NCNO» são os Nº das peças no iMos.
+COLUNAS: tuple[str, ...] = (
+    "ID", "Descricao", "Material", "Comp.", "Larg.", "Esp", "Qt.", "Veio",
+    "Orla ESQ", "Orla DIR", "Orla CIMA", "Orla BAIXO", "CNC_1", "CNC_2", "Colar",
+    "Artigo", "Notas", "RP", "ISPEC", "NCNO",
+)
+# As que vêm do iMos (entram na fusão). Colar é só do utilizador.
+COLUNAS_IMOS: tuple[str, ...] = (
+    "Descricao", "Material", "Comp.", "Larg.", "Esp", "Qt.", "Veio",
+    "Orla ESQ", "Orla DIR", "Orla CIMA", "Orla BAIXO", "CNC_1", "CNC_2",
+    "Artigo", "Notas", "RP", "ISPEC", "NCNO",
+)
+SO_LEITURA: tuple[str, ...] = ("ID", "ISPEC", "NCNO")
+COLUNAS_NUMERO: tuple[str, ...] = ("Comp.", "Larg.", "Esp", "Qt.")
+COLUNAS_ORLA: tuple[str, ...] = ("Orla ESQ", "Orla DIR", "Orla CIMA", "Orla BAIXO")
+
+ESTADO_NOVA = "nova"     # entrou na última importação
+ESTADO_SAIU = "saiu"     # já não está no iMos: fica riscada até alguém a apagar
+ESTADO_MANUAL = "manual"  # acrescentada à mão na lista
+
+# Se o «trinco» de edição tiver mais do que isto, considera-se esquecido.
+TRINCO_VALIDADE = timedelta(hours=12)
+
+
+# ---------------------------------------------------------------------------
+# Linhas a partir do iMos
+# ---------------------------------------------------------------------------
+
+def _num(texto: str) -> str:
+    """Números como texto curto: «600.0» → «600», «18.5» fica."""
+    try:
+        valor = float(str(texto).replace(",", "."))
+    except (TypeError, ValueError):
+        return str(texto or "")
+    return f"{valor:.0f}" if valor == int(valor) else f"{valor:g}"
+
+
+def assinatura(v: dict) -> str:
+    """2.ª chave de uma linha, quando não há NCNO (ex.: linhas agrupadas)."""
+    partes = [v.get(c, "") for c in ("Artigo", "Descricao", "Material", "Comp.", "Larg.", "Esp")]
+    return "ass:" + "|".join(_num(p) if i >= 3 else p for i, p in enumerate(partes))
+
+
+def chave_da_linha(ncnos: list[str], v: dict) -> str:
+    if ncnos:
+        return "ncno:" + ",".join(sorted(ncnos, key=lambda n: (len(n), n)))
+    return assinatura(v)
+
+
+def linhas_do_imos(linhas_corte) -> list[dict]:
+    """As linhas da lista da base do iMos (``LinhaCorte``) no formato da lista integrada."""
+    resultado = []
+    for linha in linhas_corte:
+        v = {c: "" for c in COLUNAS}
+        for coluna in COLUNAS_IMOS:
+            if coluna == "NCNO":
+                continue
+            v[coluna] = linha.valor(coluna)
+        for coluna in COLUNAS_NUMERO:
+            v[coluna] = _num(v[coluna])
+        ncnos = list(getattr(linha, "ncnos", []) or [])
+        v["NCNO"] = ", ".join(ncnos)
+        resultado.append({"chave": chave_da_linha(ncnos, v), "v": v})
+    return resultado
+
+
+def nova_lista(obra: str, linhas_imos: list[dict], gravacao_imos: str = "") -> dict:
+    """A lista de trabalho na 1.ª importação: IDs 1, 2, 3… pela ordem do iMos."""
+    linhas = []
+    for numero, linha in enumerate(linhas_imos, start=1):
+        v = dict(linha["v"])
+        v["ID"] = str(numero)
+        linhas.append({
+            "id": numero, "chave": linha["chave"], "v": v,
+            "base": {c: v.get(c, "") for c in COLUNAS_IMOS},
+            "estado": "", "apagada": False, "do_imos": [],
+        })
+    return {
+        "versao": VERSAO_FICHEIRO, "obra": obra, "gravacao_imos": gravacao_imos,
+        "importada_em": _agora(), "linhas": linhas, "orlas_aceites": [],
+        "colagens": {}, "avisos_cam": [], "historico": [
+            {"quando": _agora(), "quem": utilizador_atual(),
+             "o_que": f"1.ª importação do iMos: {len(linhas)} linhas"}
+        ],
+    }
+
+
+def _agora() -> str:
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def utilizador_atual() -> str:
+    try:
+        from app.core.session import app_session  # noqa: PLC0415 (sem Qt nos testes)
+
+        user = app_session.current_user
+        nome = getattr(user, "nome", None) or getattr(user, "username", None)
+        if nome:
+            return str(nome)
+    except Exception:  # pragma: no cover - fora da app
+        pass
+    try:
+        return getpass.getuser()
+    except Exception:  # pragma: no cover
+        return "?"
+
+
+def linhas_editadas(linha: dict) -> list[str]:
+    """As colunas do iMos que o utilizador mudou nesta linha."""
+    base = linha.get("base", {})
+    return [c for c in COLUNAS_IMOS if c in base and linha["v"].get(c, "") != base.get(c, "")]
+
+
+# ---------------------------------------------------------------------------
+# Fusão a 3 (reimportar sem perder o trabalho)
+# ---------------------------------------------------------------------------
+
+@dataclass
+class Conflito:
+    id_linha: int
+    coluna: str          # "" = a linha saiu do iMos mas tinha edições
+    meu: str
+    imos: str
+    descricao: str = ""
+
+
+@dataclass
+class ResultadoFusao:
+    lista: dict
+    atualizadas: list[tuple[int, str, str, str]] = field(default_factory=list)  # id, col, antes, novo
+    mantidas: int = 0          # células editadas que ficaram (o iMos não mexeu nelas)
+    novas: list[int] = field(default_factory=list)
+    saidas: list[int] = field(default_factory=list)
+    conflitos: list[Conflito] = field(default_factory=list)
+
+    @property
+    def sem_mudancas(self) -> bool:
+        return not (self.atualizadas or self.novas or self.saidas or self.conflitos)
+
+
+def _ncnos(chave: str) -> set[str]:
+    return set(chave[5:].split(",")) if chave.startswith("ncno:") else set()
+
+
+def fundir(lista: dict, linhas_imos: list[dict], gravacao_imos: str = "") -> ResultadoFusao:
+    """Junta a lista de trabalho com uma leitura nova do iMos (a lista não é alterada).
+
+    Ligação de cada linha nova a uma da lista: 1) a mesma chave; 2) algum NCNO em comum
+    (o iMos juntou ou separou peças); 3) a mesma assinatura. Os conflitos ficam com o
+    valor do utilizador até serem escolhidos (:func:`aplicar_escolhas`).
+    """
+    nova = json.loads(json.dumps(lista))
+    resultado = ResultadoFusao(lista=nova)
+    existentes = [l for l in nova["linhas"] if l.get("estado") != ESTADO_MANUAL]
+    por_chave = {l["chave"]: l for l in existentes}
+    por_ass = {}
+    for l in existentes:
+        por_ass.setdefault(assinatura(l["base"]), l)
+    ligadas: set[int] = set()
+    for l in nova["linhas"]:
+        if l.get("estado") == ESTADO_NOVA:
+            l["estado"] = ""
+        l["do_imos"] = []
+
+    def procurar(linha_imos: dict) -> dict | None:
+        alvo = por_chave.get(linha_imos["chave"])
+        if alvo is not None and alvo["id"] not in ligadas:
+            return alvo
+        meus = _ncnos(linha_imos["chave"])
+        if meus:
+            for l in existentes:
+                if l["id"] not in ligadas and meus & _ncnos(l["chave"]):
+                    return l
+        alvo = por_ass.get(assinatura(linha_imos["v"]))
+        if alvo is not None and alvo["id"] not in ligadas:
+            return alvo
+        return None
+
+    proximo = max((l["id"] for l in nova["linhas"]), default=0) + 1
+    for linha_imos in linhas_imos:
+        alvo = procurar(linha_imos)
+        novo_v = linha_imos["v"]
+        if alvo is None:
+            v = dict(novo_v)
+            v["ID"] = str(proximo)
+            nova["linhas"].append({
+                "id": proximo, "chave": linha_imos["chave"], "v": v,
+                "base": {c: v.get(c, "") for c in COLUNAS_IMOS},
+                "estado": ESTADO_NOVA, "apagada": False, "do_imos": [],
+            })
+            resultado.novas.append(proximo)
+            proximo += 1
+            continue
+        ligadas.add(alvo["id"])
+        if alvo.get("estado") == ESTADO_SAIU:
+            alvo["estado"] = ""  # voltou ao iMos
+        for coluna in COLUNAS_IMOS:
+            antes = alvo["base"].get(coluna, "")
+            meu = alvo["v"].get(coluna, "")
+            novo = novo_v.get(coluna, "")
+            if novo == antes:
+                if meu != antes:
+                    resultado.mantidas += 1
+                continue
+            if meu == antes:
+                alvo["v"][coluna] = novo
+                alvo["do_imos"].append(coluna)
+                resultado.atualizadas.append((alvo["id"], coluna, antes, novo))
+            elif meu != novo:
+                resultado.conflitos.append(Conflito(
+                    alvo["id"], coluna, meu, novo, alvo["v"].get("Descricao", "")
+                ))
+            alvo["base"][coluna] = novo
+        alvo["chave"] = linha_imos["chave"]
+    for linha in existentes:
+        if linha["id"] in ligadas or linha.get("apagada") or linha.get("estado") == ESTADO_SAIU:
+            continue
+        linha["estado"] = ESTADO_SAIU
+        resultado.saidas.append(linha["id"])
+        if linhas_editadas(linha):
+            resultado.conflitos.append(Conflito(
+                linha["id"], "", "manter (tinha edições)", "saiu do iMos",
+                linha["v"].get("Descricao", ""),
+            ))
+    if gravacao_imos:
+        nova["gravacao_imos"] = gravacao_imos
+    nova["importada_em"] = _agora()
+    return resultado
+
+
+def aplicar_escolhas(resultado: ResultadoFusao, escolhas: dict[tuple[int, str], str]) -> dict:
+    """Aplica a escolha de cada conflito: ``"meu"`` (defeito) ou ``"imos"``.
+
+    Uma linha que saiu do iMos e tinha edições: «imos» marca-a como apagada.
+    """
+    lista = resultado.lista
+    por_id = {l["id"]: l for l in lista["linhas"]}
+    for conflito in resultado.conflitos:
+        escolha = escolhas.get((conflito.id_linha, conflito.coluna), "meu")
+        linha = por_id.get(conflito.id_linha)
+        if linha is None or escolha != "imos":
+            continue
+        if conflito.coluna:
+            linha["v"][conflito.coluna] = conflito.imos
+            linha["do_imos"].append(conflito.coluna)
+        else:
+            linha["apagada"] = True
+    partes = [
+        f"{len(resultado.atualizadas)} célula(s) atualizada(s) do iMos",
+        f"{len(resultado.novas)} linha(s) nova(s)",
+        f"{len(resultado.saidas)} saída(s)",
+        f"{len(resultado.conflitos)} conflito(s)",
+    ]
+    lista.setdefault("historico", []).append(
+        {"quando": _agora(), "quem": utilizador_atual(),
+         "o_que": "Atualizada do iMos: " + ", ".join(partes)}
+    )
+    return lista
+
+
+# ---------------------------------------------------------------------------
+# Fórmulas simples nas células de números (20+20, (400-20)/3)
+# ---------------------------------------------------------------------------
+
+_OPERADORES = {
+    ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
+    ast.Div: operator.truediv, ast.USub: operator.neg, ast.UAdd: operator.pos,
+}
+
+
+def avaliar(texto: str) -> str:
+    """Resolve uma conta simples; o que não for conta fica como foi escrito."""
+    bruto = str(texto or "").strip().lstrip("=").replace(",", ".")
+    if not bruto or not re.fullmatch(r"[\d\s.+\-*/()]+", bruto):
+        return str(texto or "").strip()
+
+    def calc(no):
+        if isinstance(no, ast.Expression):
+            return calc(no.body)
+        if isinstance(no, ast.Constant) and isinstance(no.value, (int, float)):
+            return float(no.value)
+        if isinstance(no, ast.BinOp) and type(no.op) in _OPERADORES:
+            return _OPERADORES[type(no.op)](calc(no.left), calc(no.right))
+        if isinstance(no, ast.UnaryOp) and type(no.op) in _OPERADORES:
+            return _OPERADORES[type(no.op)](calc(no.operand))
+        raise ValueError(texto)
+
+    try:
+        valor = calc(ast.parse(bruto, mode="eval"))
+    except (SyntaxError, ValueError, ZeroDivisionError):
+        return str(texto or "").strip()
+    valor = round(valor, 1)
+    return f"{valor:.0f}" if valor == int(valor) else f"{valor:g}"
+
+
+# ---------------------------------------------------------------------------
+# Avisos de CAM (peças com forma)
+# ---------------------------------------------------------------------------
+
+def avisos_cam(linhas_corte, formas: dict | None = None) -> list[dict]:
+    """As linhas com forma (ISPEC ≠ 0) que a CNC não vai recortar, com o que falta.
+
+    Mesmas regras de :func:`lista_corte_imos_base_service.pecas_forma_sem_cam`; aqui
+    guarda-se também os NCNO (para a imagem do iMos) e o contorno (para o desenhar).
+    """
+    from app.services.lista_corte_imos_base_service import FORMAS_ISPEC  # noqa: PLC0415
+
+    formas = formas or {}
+    avisos = []
+    for linha in linhas_corte:
+        try:
+            ispec = int(float(linha.valor("ISPEC") or 0))
+        except ValueError:
+            ispec = 0
+        if linha.mae or ispec == 0:
+            continue
+        if linha.valor("CNC_1"):
+            falhas = []
+        elif linha.so_dummy:
+            falhas = ["sem programa CAM numa CNC (só na máquina Dummy)"]
+        else:
+            falhas = ["sem programa CAM"]
+        falhas += list(linha.falhas_forma)
+        if not falhas:
+            continue
+        percurso = []
+        arestas_mal = set()
+        for id_peca in getattr(linha, "ids_peca", []):
+            forma = formas.get(id_peca)
+            if forma is not None and forma.percurso:
+                percurso = [list(p) for p in forma.percurso]
+                from app.services.lista_corte_imos_base_service import PERFIS_RECORTE  # noqa
+                arestas_mal = {
+                    a.numero for a in forma.arestas
+                    if (not a.reta_na_serra and a.perfil not in PERFIS_RECORTE)
+                    or (a.perfil in PERFIS_RECORTE and a.sequencia != "after cnc")
+                }
+                break
+        avisos.append({
+            "chave": chave_da_linha(list(getattr(linha, "ncnos", [])), {
+                c: _num(linha.valor(c)) if c in COLUNAS_NUMERO else linha.valor(c)
+                for c in COLUNAS_IMOS
+            }),
+            "descricao": linha.valor("Descricao"),
+            "medidas": f"{_num(linha.valor('Comp.'))} x {_num(linha.valor('Larg.'))} x "
+                       f"{_num(linha.valor('Esp'))}",
+            "material": linha.valor("Material"),
+            "artigo": linha.valor("Artigo"),
+            "forma": FORMAS_ISPEC.get(ispec, f"forma especial, ISPEC {ispec}"),
+            "falhas": falhas,
+            "ncnos": list(getattr(linha, "ncnos", [])),
+            "percurso": percurso,
+            "arestas_mal": sorted(arestas_mal),
+        })
+    return avisos
+
+
+def indice_imagens_pecas(pasta_imorder: Path | None, obra: str) -> dict[str, list[Path]]:
+    """As imagens que o iMos grava por peça (PxmReport), pelo NCNO.
+
+    O iMos escreve ``<Imorder>\\<obra>\\PXM\\<máquina>\\PxmReport\\<...>\\<NCNO>_01_<prog>.png``
+    para cada programa CAM: as peças sem CAM não têm imagem (desenha-se o contorno).
+    """
+    pasta = Path(pasta_imorder or r"I:\Factory\Imorder") / obra / "PXM"
+    indice: dict[str, list[Path]] = {}
+    try:
+        for png in pasta.glob("*/PxmReport/*/*.png"):
+            ncno = png.stem.split("_")[0]
+            indice.setdefault(ncno, []).append(png)
+    except OSError:
+        return {}
+    for imagens in indice.values():
+        imagens.sort(key=lambda p: ("dummy" in str(p).casefold(), str(p)))
+    return indice
+
+
+def contornos_por_ncno(pasta_imorder: Path | None, obra: str, ncnos: set[str]) -> dict:
+    """O contorno das peças pelo NCNO (``<part barcode>``) no XML do iMos, mesmo que o XML
+    seja de uma gravação anterior (o ID muda a cada gravação; o NCNO não). Só para desenhar.
+
+    Devolve NCNO -> (percurso, arestas a corrigir).
+    """
+    from app.services.lista_corte_imos_base_service import (  # noqa: PLC0415
+        PERFIS_RECORTE, forma_do_xml, procurar_xml_pxm,
+    )
+    import xml.etree.ElementTree as ET  # noqa: PLC0415
+
+    xml = procurar_xml_pxm(Path(pasta_imorder or r"I:\Factory\Imorder"), obra)
+    if xml is None:
+        return {}
+    resultado = {}
+    try:
+        for parte in ET.parse(xml).getroot().iter("part"):
+            ncno = str(parte.get("barcode") or "").strip()
+            if ncno not in ncnos:
+                continue
+            forma = forma_do_xml(parte)
+            if forma is None or not forma.percurso:
+                continue
+            mal = sorted(
+                a.numero for a in forma.arestas
+                if (not a.reta_na_serra and a.perfil not in PERFIS_RECORTE)
+                or (a.perfil in PERFIS_RECORTE and a.sequencia != "after cnc")
+            )
+            resultado[ncno] = ([list(p) for p in forma.percurso], mal)
+    except (OSError, ET.ParseError):
+        return {}
+    return resultado
+
+
+# ---------------------------------------------------------------------------
+# Avisos de orla (cor da orla vs cor do material)
+# ---------------------------------------------------------------------------
+
+# Palavras que não dizem a cor (tipo de placa, acabamento, espessuras...).
+_GENERICOS = {
+    "AGL", "MLM", "MDF", "MR", "HPL", "CTP", "PVC", "ABS", "PP", "ACR", "MM", "ST", "MA",
+    "SC", "SM", "PE", "HG", "TAMPO", "POSTFORMING", "PF", "ORLA", "FOLHA", "CLARO",
+    "ESCURO", "HIDRO", "IGNIFUGO", "FR", "MAT", "BRILHO", "SUPERMATE", "TEXTURADO",
+    "LACAR", "LACADO", "LACAGEM", "CRU", "PINTAR", "CONTRAPLACADO", "OSB", "VIDRO",
+}
+_SEM_COR = {"LACAR", "LACADO", "LACAGEM", "CRU", "PINTAR", "CNC", "FRESAR", "SEM"}
+# Códigos de cor que são da família do branco (Egger W..., e os brancos usados na LE).
+_BRANCOS = {"BRANCO", "W980", "W1000", "W1100", "W908", "B3002", "B3768", "B3822", "B3000"}
+
+
+def _fichas(nome: str) -> set[str]:
+    partes = re.split(r"[_/\s\-.]+", str(nome or "").upper())
+    fichas = set()
+    for parte in partes:
+        if not parte or parte in _GENERICOS:
+            continue
+        if re.fullmatch(r"\d+(MM)?", parte) or re.fullmatch(r"ST\d+", parte):
+            continue  # espessuras e estruturas (ST19)
+        if len(parte) < 3 and not re.search(r"\d", parte):
+            continue
+        fichas.add(parte)
+    if fichas & _BRANCOS:
+        fichas.add("BRANCO")
+    return fichas
+
+
+def sinonimos_de_codigos(nomes) -> dict[str, set[str]]:
+    """Aprende, pelos nomes dos materiais, que código de cor é que cor.
+
+    Ex.: «AGL_MR_MLM_CINZA_CLARO_L166/SC_16MM» ensina que L166 = CINZA; depois o
+    «AGL_HPL_L166_MA_19MM» (sem a palavra) já combina com a orla PVC_0.4_CINZA.
+    """
+    mapa: dict[str, set[str]] = {}
+    for nome in nomes:
+        fichas = _fichas(nome)
+        codigos = {f for f in fichas if re.search(r"\d", f)}
+        palavras = fichas - codigos
+        for codigo in codigos:
+            mapa.setdefault(codigo, set()).update(palavras)
+    return mapa
+
+
+def orla_combina(
+    material: str, orla: str, sinonimos: dict[str, set[str]] | None = None
+) -> bool | None:
+    """A orla parece da cor do material? None = não se consegue dizer (sem cor no nome).
+
+    Ex.: AGL_MLM_LINHO_CANCUN_19MM + PVC_1.0_LINHO → True; MDF_MR_MLM_BRANCO_B3002 +
+    PVC_0.4_LINHO → False; orla para lacar ou perfil de CNC → None.
+    """
+    if not material or not orla:
+        return None
+    if set(re.split(r"[_/\s\-.]+", orla.upper())) & _SEM_COR:
+        return None
+    da_orla = _fichas(orla)
+    do_material = _fichas(material)
+    for fichas in (da_orla, do_material):
+        for codigo in list(fichas):
+            fichas.update((sinonimos or {}).get(codigo, ()))
+    if not da_orla or not do_material:
+        return None
+    return bool(da_orla & do_material)
+
+
+def avisos_orlas(lista: dict, aprovados: set[tuple[str, str]] | None = None) -> list[dict]:
+    """Orlas que não parecem da cor do material, linha a linha.
+
+    ``aprovados`` = pares (material, orla) que o Streamlit liga a uma Ref PHC: contam
+    como certos. Os pares aceites à mão ficam em ``lista["orlas_aceites"]``.
+    """
+    aprovados = aprovados or set()
+    aceites = {tuple(p) for p in lista.get("orlas_aceites", [])}
+    nomes = {l["v"].get("Material", "") for l in lista.get("linhas", [])}
+    nomes |= {m for m, _ in aprovados}
+    sinonimos = sinonimos_de_codigos(nomes)
+    avisos = []
+    for linha in lista.get("linhas", []):
+        if linha.get("apagada") or linha.get("estado") == ESTADO_SAIU:
+            continue
+        v = linha["v"]
+        material = v.get("Material", "")
+        for coluna in COLUNAS_ORLA:
+            orla = v.get(coluna, "")
+            par = (material, orla)
+            if not orla or par in aprovados or par in aceites:
+                continue
+            if orla_combina(material, orla, sinonimos) is False:
+                avisos.append({
+                    "id": linha["id"], "coluna": coluna, "material": material,
+                    "orla": orla, "descricao": v.get("Descricao", ""),
+                    "editada": orla != linha.get("base", {}).get(coluna, orla),
+                })
+    return avisos
+
+
+# ---------------------------------------------------------------------------
+# Colagens
+# ---------------------------------------------------------------------------
+
+ENCOSTOS = ("C1", "C2", "L1", "L2", "CENTRO")
+ENCOSTO_TEXTO = {
+    "C1": "encostada ao comprimento C1 (em baixo)",
+    "C2": "encostada ao comprimento C2 (em cima)",
+    "L1": "encostada à largura L1 (à esquerda)",
+    "L2": "encostada à largura L2 (à direita)",
+    "CENTRO": "ao centro",
+}
+
+
+@dataclass
+class PecaColagem:
+    id_linha: int
+    descricao: str
+    comp: float
+    larg: float
+    esp: float
+    qt_no_conjunto: int
+    linha: dict
+    base: bool = False
+    encosto: str = "C1"
+    desvio: float = 0.0
+    rodar: bool = False
+    # Onde fica no desenho (mm, origem no canto de baixo à esquerda da base).
+    x: float = 0.0
+    y: float = 0.0
+    w: float = 0.0
+    h: float = 0.0
+
+
+@dataclass
+class Conjunto:
+    codigo: str
+    pecas: list[PecaColagem]
+    n_conjuntos: float
+    avisos: list[str] = field(default_factory=list)
+
+    @property
+    def base(self) -> PecaColagem:
+        return next(p for p in self.pecas if p.base)
+
+    @property
+    def iguais(self) -> bool:
+        b = self.base
+        return all(abs(p.comp - b.comp) < 0.5 and abs(p.larg - b.larg) < 0.5 for p in self.pecas)
+
+
+def _f(texto) -> float:
+    try:
+        return float(str(texto).replace(",", "."))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def encosto_sugerido(base: PecaColagem, peca: PecaColagem) -> tuple[str, bool]:
+    """Onde encostar uma peça mais pequena: ao lado da base com a mesma medida."""
+    if abs(peca.comp - base.comp) < 0.5:
+        return "C1", False
+    if abs(peca.larg - base.larg) < 0.5:
+        return "L1", False
+    if abs(peca.comp - base.larg) < 0.5:
+        return "L1", True
+    if abs(peca.larg - base.comp) < 0.5:
+        return "C1", True
+    return "C1", False
+
+
+def posicionar(base: PecaColagem, peca: PecaColagem) -> None:
+    w, h = (peca.larg, peca.comp) if peca.rodar else (peca.comp, peca.larg)
+    peca.w, peca.h = w, h
+    bc, bl, d = base.comp, base.larg, peca.desvio
+    if peca.encosto == "C1":
+        peca.x, peca.y = d, 0.0
+    elif peca.encosto == "C2":
+        peca.x, peca.y = d, bl - h
+    elif peca.encosto == "L1":
+        peca.x, peca.y = 0.0, d
+    elif peca.encosto == "L2":
+        peca.x, peca.y = bc - w, d
+    else:
+        peca.x, peca.y = (bc - w) / 2 + d, (bl - h) / 2
+
+
+def conjuntos_colagem(lista: dict) -> list[Conjunto]:
+    """Os conjuntos da coluna Colar, com a posição de cada peça (guardada ou sugerida)."""
+    linhas = [
+        l for l in lista.get("linhas", [])
+        if not l.get("apagada") and l.get("estado") != ESTADO_SAIU
+    ]
+    por_id = {l["id"]: l for l in linhas}
+    codigos: dict[str, list[dict]] = {}
+    for linha in linhas:
+        texto = str(linha["v"].get("Colar", "") or "").strip()
+        if texto:
+            codigos.setdefault(texto, []).append(linha)
+    guardadas = lista.get("colagens", {})
+    conjuntos = []
+    for texto, membros in codigos.items():
+        avisos = []
+        try:
+            codigo = codigo_colar.ler(texto)
+            ids = list(codigo.pecas)
+        except ValueError as erro:
+            avisos.append(f"Código «{texto}» {erro}.")
+            ids = [(l["id"], 1) for l in membros]
+        pecas = []
+        for ident, quantidade in ids:
+            linha = por_id.get(ident)
+            if linha is None:
+                avisos.append(f"O ID {ident} do código não existe na lista.")
+                continue
+            v = linha["v"]
+            pecas.append(PecaColagem(
+                id_linha=ident, descricao=v.get("Descricao", ""), comp=_f(v.get("Comp.")),
+                larg=_f(v.get("Larg.")), esp=_f(v.get("Esp")), qt_no_conjunto=quantidade,
+                linha=linha,
+            ))
+        if not pecas:
+            continue
+        guardado = guardadas.get(texto, {})
+        base_id = guardado.get("base")
+        base = next((p for p in pecas if p.id_linha == base_id), None)
+        if base is None:
+            base = max(pecas, key=lambda p: (p.comp * p.larg, -p.id_linha))
+        base.base = True
+        base.w, base.h = base.comp, base.larg
+        for peca in pecas:
+            if peca.base:
+                continue
+            pos = guardado.get("pos", {}).get(str(peca.id_linha))
+            if pos:
+                peca.encosto = pos.get("encosto", "C1")
+                peca.desvio = float(pos.get("desvio", 0) or 0)
+                peca.rodar = bool(pos.get("rodar", False))
+            else:
+                peca.encosto, peca.rodar = encosto_sugerido(base, peca)
+            posicionar(base, peca)
+            if peca.x < -0.5 or peca.y < -0.5 or peca.x + peca.w > base.comp + 0.5 \
+                    or peca.y + peca.h > base.larg + 0.5:
+                avisos.append(
+                    f"A peça ID {peca.id_linha} sai fora da peça base ID {base.id_linha}."
+                )
+        qts = [
+            _f(p.linha["v"].get("Qt.")) / p.qt_no_conjunto for p in pecas if p.qt_no_conjunto
+        ]
+        n = min(qts) if qts else 0
+        if qts and max(qts) - min(qts) > 0.01:
+            avisos.append(
+                "As quantidades das linhas não dão conjuntos inteiros iguais: "
+                + ", ".join(f"ID {p.id_linha} = {p.linha['v'].get('Qt.')}" for p in pecas)
+            )
+        for problema in codigo_colar.problemas_na_listagem(
+            [(l["id"], l["v"].get("Colar", "")) for l in linhas]
+        ):
+            if texto in problema and problema not in avisos:
+                avisos.append(problema)
+        conjuntos.append(Conjunto(codigo=texto, pecas=pecas, n_conjuntos=n, avisos=avisos))
+    return conjuntos
+
+
+def guardar_posicao(lista: dict, conjunto: Conjunto) -> None:
+    lista.setdefault("colagens", {})[conjunto.codigo] = {
+        "base": conjunto.base.id_linha,
+        "pos": {
+            str(p.id_linha): {"encosto": p.encosto, "desvio": p.desvio, "rodar": p.rodar}
+            for p in conjunto.pecas if not p.base
+        },
+    }
+
+
+# ---------------------------------------------------------------------------
+# Ficheiro da lista e trinco de edição
+# ---------------------------------------------------------------------------
+
+def pasta_da_lista(pasta_obra: Path) -> Path:
+    return Path(pasta_obra) / PASTA_LISTA
+
+
+def ficheiro_da_lista(pasta_obra: Path, obra: str) -> Path:
+    return pasta_da_lista(pasta_obra) / f"LMI_{obra}.json"
+
+
+def ler_lista(caminho: Path) -> dict | None:
+    caminho = Path(caminho)
+    if not caminho.is_file():
+        return None
+    return json.loads(caminho.read_text(encoding="utf-8"))
+
+
+def gravar_lista(caminho: Path, lista: dict, *, copia_anterior: bool = False) -> Path:
+    """Grava a lista (num temporário e depois troca, para não ficar meio escrita).
+
+    ``copia_anterior``: antes de gravar, guarda a versão que estava em ``_ARQUIVO``
+    (usa-se antes de cada atualização do iMos). Nada é apagado.
+    """
+    caminho = Path(caminho)
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    if copia_anterior and caminho.is_file():
+        arquivo = caminho.parent / "_ARQUIVO"
+        arquivo.mkdir(exist_ok=True)
+        marca = datetime.now().strftime("%Y%m%d_%H%M%S")
+        (arquivo / f"{caminho.stem}_{marca}.json").write_bytes(caminho.read_bytes())
+    lista["gravada_em"] = _agora()
+    lista["gravada_por"] = utilizador_atual()
+    temporario = caminho.with_suffix(".json.tmp")
+    temporario.write_text(json.dumps(lista, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(temporario, caminho)
+    return caminho
+
+
+def _trinco(caminho: Path) -> Path:
+    return Path(caminho).with_suffix(".trinco")
+
+
+def quem_esta_a_editar(caminho: Path, agora: datetime | None = None) -> dict | None:
+    """Quem tem a lista aberta para editar (outro utilizador ou outro PC), ou None."""
+    try:
+        dados = json.loads(_trinco(caminho).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if dados.get("livre"):
+        return None
+    try:
+        desde = datetime.strptime(dados.get("desde", ""), "%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return None
+    if (agora or datetime.now()) - desde > TRINCO_VALIDADE:
+        return None
+    if dados.get("quem") == utilizador_atual() and dados.get("pc") == socket.gethostname():
+        return None
+    return dados
+
+
+def trancar(caminho: Path) -> None:
+    """Abre o trinco para outros. Não apaga o ficheiro: marca-o como livre."""
+    trinco = _trinco(caminho)
+    trinco.parent.mkdir(parents=True, exist_ok=True)
+    trinco.write_text(json.dumps({
+        "quem": utilizador_atual(), "pc": socket.gethostname(), "desde": _agora(),
+    }), encoding="utf-8")
+
+
+def destrancar(caminho: Path) -> None:
+    trinco = _trinco(caminho)
+    if trinco.exists():
+        trinco.write_text(json.dumps({"livre": True, "quando": _agora()}), encoding="utf-8")

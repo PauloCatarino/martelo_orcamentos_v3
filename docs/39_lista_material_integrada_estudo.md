@@ -495,6 +495,44 @@ Validar com o Paulo antes da 2.ª parte (janela de ensaio no Martelo).
 reimportação sem perder o trabalho (§8.1), separador **Colagens** novo com desenho à escala e PDF (§9.1) e
 separador **Orlas** com a Ref PHC e o stock do Streamlit (§9.2).
 
+**F0, 2.ª parte FEITA (28-11-2026, à noite) — janela de ensaio DENTRO do Martelo**, com as correções do Paulo
+depois de ver a 2.ª ronda. Produção › Funções › **«Lista Material Integrada (ensaio)…»**. Nesta fase grava num
+ficheiro `LMI_<obra>.json` na subpasta **`Lista_Material_Integrada`** da obra (sem tabelas novas na base do
+Martelo, sem mexer na Lista Material Excel). Código: `app/services/lista_material_integrada_service.py`,
+`app/ui/dialogs/lista_material_integrada_dialog.py`, `app/ui/widgets/colagem_desenho.py`; testes em
+`tests/test_lista_material_integrada_service.py`.
+
+- **Reimportar sem perder o trabalho:** cada linha guarda os NCNO das peças (coluna nova **NCNO**; a leitura da
+  base passou a ler `IDBGPL.NCNO`). Ao abrir, e no botão «Atualizar do iMos», faz a fusão a 3 do §8.1: o que só o
+  iMos mudou entra sozinho (verde-água), o que só a lista mudou fica (amarelo), conflitos numa janela com «o meu /
+  o do iMos», linhas novas a verde, linhas que saíram ficam riscadas. Antes de cada atualização a versão anterior
+  vai para `_ARQUIVO`. Linhas apagadas ficam riscadas (nada se perde; «Mostrar apagadas»).
+- **Só um a editar de cada vez:** trinco `LMI_<obra>.trinco`; quem abre a seguir vê o aviso e abre só para ver.
+- **Colagens (correções do Paulo):** peças iguais colam por cima, alinhadas. Com medidas diferentes há uma **peça
+  base** (a maior; pode mudar-se) e as outras **encostam a um comprimento (C1/C2) ou a uma largura (L1/L2)** da
+  base, ou ao centro, com um **desvio** em mm; a posição sugerida é o lado com a mesma medida. O utilizador muda
+  o encosto, o desvio (ou arrasta a peça no desenho) e pode rodar 90°; a posição fica gravada na lista.
+  **PDF A4 ao alto com VÁRIOS conjuntos por folha** (3 em média): para cada conjunto, a tabela das peças como na
+  lista (ID, descrição, material, medidas, Qt., CNC_1, CNC_2, artigo, notas; B = base), a frase para o operador
+  («ID 13 (1570 x 73) encostada ao comprimento C1 da base ID 49, a 300 mm do topo L1»), o desenho à escala de cima
+  e a vista de lado com as espessuras. Avisos: peça que sai fora da base, quantidades que não dão conjuntos
+  inteiros, código Colar desencontrado.
+- **Orlas — aviso de cor:** em ~90 % dos casos a orla é da cor do material; muitas vezes vem do iMos errada e
+  ninguém a muda. O aviso compara as palavras e códigos de cor dos nomes (LINHO, CINZA, H1714, B3002…; os brancos
+  B3002/B3768/B3822/W980… contam como BRANCO) e **aprende os códigos pela própria lista** (o
+  `..._CINZA_CLARO_L166` ensina que L166 = CINZA). Não avisa: orlas para lacar, perfis de CNC, pares aprovados no
+  Streamlit (`Orlas_CompatibilidadesPlacaOrla`), nem os que o utilizador marcar como «Esta combinação está
+  certa». Na 1885_02 deu **7 combinações, 54 lados de peça** (Nogueira H1714 com PVC branco e linho; MDF branco B3002 e B3822 com PVC linho).
+- **CAM (nota «CAM NAO ATRIBUIDO OU NAO CORRETO» do Excel, agora com desenho):** as peças com forma (coluna
+  ISPEC 1–3) sem programa numa CNC, só na máquina Dummy, ou com arestas sem perfil de recorte / sem «Orla depois
+  de CNC» aparecem nos **Avisos** e com as Notas a vermelho. Ao clicar numa, mostra a **imagem que o iMos grava
+  da peça** (`<Imorder>\<obra>\PXM\<máquina>\PxmReport\...\<NCNO>_*.png`, só existe para peças com CAM) e o
+  **contorno** lido do XML do iMos com as arestas a corrigir a vermelho (pelo NCNO, mesmo que o XML seja de uma
+  gravação anterior). Testado na 1424_01_26_ROQUE_FILHOS (5 peças; a 1885_02 não tem peças com forma).
+
+Ficou para as fases seguintes: Excel/Cut-Rite a partir desta lista (F6), separadores Orlas/Placas/Lacagens/Por
+artigo/Ferragens (F3/F4), linha do tempo das fases, filtros por coluna e Ctrl+Z (F2), tabelas `lm_*` (F1).
+
 Cada fase fecha com **teste na obra 1885_02_26_JF_VIVA**, guião passo a passo no doc 17 e **validação
 do Paulo** antes da seguinte. O Excel atual continua a ser o caminho oficial até à Fase 6 estar validada.
 
