@@ -101,8 +101,27 @@ fora da pasta da obra (nada foi escrito no servidor): **274 linhas, 475 peças**
 descrições, 16 artigos principais (ex.: `RP_K_39_T3_DUPLEX` 35 linhas); 0 frentes em U; 0 peças com forma
 sem CAM; 6 notas diferentes. As 531 linhas da `IDBGPL` passam a 274 porque saem as peças sem material
 e se juntam as linhas iguais, como no ensaio. **É este o número que a Fase 1 tem de reproduzir.**
-A 1885_02 ainda não tem Excel de ensaio: para a comparação lado a lado é preciso correr a função
-«Lista Material da base iMos (ensaio)» nesta obra (pergunta 6).
+**Ensaio corrido na 1885_02 a 28-11-2026** (com autorização do Paulo; obra de teste). Usei as mesmas
+funções do botão, por passos, e o Paulo respondeu às janelas das macros. Ficaram na pasta da obra:
+`2_List_Ferragens.xlsx` (208 linhas), `4_Etiqueta_Palete.xlsx` e `5_Custo_Obra_Ferragens.xlsx` (61 linhas).
+Na subpasta `Ensaio_Lista_Base_iMos` ficaram o CSV, o relatório e o **`Lista_Material_1885_02_26_JF_VIVA_BASE.xlsm`**.
+É esta a referência das próximas fases:
+
+| No Excel de ensaio | 1885_02 |
+|---|---|
+| Importação (`1885_02_26_JF_VIVA`) | 274 linhas |
+| LISTAGEM_CUT_RITE (depois do AUTOMATION) | **270 linhas, 475 peças** (4 linhas juntas em «Agrupar Duplicados (Gaveteiro)») |
+| Notas | 37 com `#MONTAR#`, 7 «Rasgo 11mm…», 3 «Rasgo 'Tupia'…»; CNC_1, Colar e Tipo_Lacagem vazios (ainda sem CAM nem escolhas) |
+| 1_FERRAGENS | 41 linhas, com imagens |
+| 2_PURCH | 3 (porta aro alumínio + vidro, «Objeto Comprado PURCH» 600×612×872, tanque Sanidusa 400) |
+| 3_SPP | 26 linhas (calha LED por comprimento…) |
+| 5_ETIQUETA_PALETE, 5_Custo_Obra_Ferragens | preenchidos |
+| ResumoOrlas, LISTAGEM_por_Artigo, Lacagem | vazios (dependem de botões) |
+
+As janelas que pararam o ensaio, e que no Martelo passam a ser fases (secção 4.0), foram: «Corretor de
+Rasgos Gavetas» (Verificar), «Agrupar Duplicados (Gaveteiro)» (Preparar peças) e «Importar listas IMOS»
+(Ferragens). Aviso visto ao gerar a lista de ferragens: um objeto sem imagem (`BITMAPS\.png`), que deve
+ser o «Objeto Comprado PURCH» sem nome.
 
 **Conclusão:** a base do iMos dá tudo o que hoje entra no Excel (peças, orlas, ferragens, SPP, comprados,
 artigos, etiqueta). O que **não** dá, e é trabalho da empresa: Tipo_Lacagem, Colar, correções manuais,
@@ -376,7 +395,7 @@ do Paulo** antes da seguinte. O Excel atual continua a ser o caminho oficial at�
 | Fase | O quê | Como se testa |
 |---|---|---|
 | **F0 — Protótipo** | Janela de ensaio com os dados reais da 1885_02 **só em memória** (sem tabelas novas): cabeçalho, separadores, grelha, ferragens agrupadas. Antes disso, um desenho em HTML para escolher o aspeto. | O Paulo mexe e diz o que muda |
-| **F1 — Dados na base + importação** | Tabelas `lm_*`, «Importar do iMos» (peças, orlas, ferragens, SPP, comprados, artigos), ecrã **só de leitura** | Comparar linha a linha com o **Excel do ensaio da base iMos** da mesma obra (`Lista_Material_<obra>_BASE.xlsm`): 274 linhas / 475 peças na 1885_02 (teste automático) |
+| **F1 — Dados na base + importação** | Tabelas `lm_*`, «Importar do iMos» (peças, orlas, ferragens, SPP, comprados, artigos), ecrã **só de leitura** | Comparar linha a linha com o **Excel do ensaio da base iMos** da mesma obra (`Lista_Material_<obra>_BASE.xlsm`): 270 linhas / 475 peças na LISTAGEM_CUT_RITE da 1885_02 (teste automático) |
 | **F2 — Grelha tipo Excel** | Edição, botão direito, filtros, pesquisar/substituir, cores, preencher, soma, fórmulas, colar, desfazer, histórico; reimportar sem perder o trabalho | Guião com as operações do dia a dia |
 | **F3 — Separadores calculados** | Orlas, Placas, Lacagens, Por artigo com quebras + PDFs | Comparar com ResumoOrlas/Lacagem/Listagem do Excel |
 | **F4 — Ferragens** | Separador novo, catálogo de ferragens extra (vista das Matérias-Primas + regras), PDF do armazém | Juntar 2 extras à 1885_02 (ex.: transformador LED) |
@@ -402,8 +421,7 @@ do Paulo** antes da seguinte. O Excel atual continua a ser o caminho oficial at�
    enviar ao Cut-Rite a partir da base e exportar Excel simples?
 
 **Pergunta nova (28-11, depois de ele fixar a referência):**
-6. Posso correr eu a função **«Lista Material da base iMos (ensaio)»** na 1885_02? Escreve só na subpasta
-   `Ensaio_Lista_Base_iMos` da obra (a Lista Material normal não é tocada). Ou prefere corrê-la o Paulo?
+6. ~~Correr o ensaio na 1885_02~~ — **respondida (28-11): sim, feito**; o Excel de ensaio da 1885_02 é a referência.
 
 **2.ª ronda (depois das respostas):**
 7. As macros Biesse (`Gera Pasta BIESSE IMPORT TXT`) e o separador `RELATORIO` ainda se usam?
