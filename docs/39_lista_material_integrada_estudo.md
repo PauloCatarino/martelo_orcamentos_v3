@@ -1,0 +1,339 @@
+# 39 — Lista de Material Integrada (estudo e plano por fases)
+
+> Estudo de 28-11-2026. Ainda **não há código nem tabelas novas**: este documento é para o Paulo ler,
+> responder às perguntas da secção 11 e validar antes da Fase 0.
+> Pedido completo, palavra a palavra: `LE_CLAUDE\01_MARTELO\TEMAS\03_Lista_Material_Relatorios_PDF\01_Lista_Material_Integrada\PEDIDO_LISTA_MATERIAL_INTEGRADA_20261128.md`.
+> Obra de teste: **1885_02_26_JF_VIVA** (só leitura, na `imos_LE`).
+
+---
+
+## 1. A ideia numa frase
+
+Hoje cada obra tem um **livro de Excel** (feito a partir do modelo `Lista_Material_IMOS_MARTELO_COLAR.xltm`,
+com ~30 módulos de macros) onde se juntam peças, orlas, lacagens, listagem por artigo e ferragens.
+A proposta é passar esse trabalho para uma **área nova da Produção do Martelo**, com os dados
+**guardados na base do Martelo**, lidos **diretamente da base do iMos** (sem CSV nem Excel pelo meio),
+em tabelas que se trabalham como no Excel, e com exportação para **Excel, PDF e Cut-Rite**.
+O Excel atual continua em uso até esta área estar testada e validada.
+
+---
+
+## 2. O que existe hoje (levantamento)
+
+### 2.1 O livro de Excel da obra (modelo COLAR, o de todos desde 16-11-2026)
+
+| Separador | O que faz hoje | Quem o enche |
+|---|---|---|
+| `LISTAGEM_CUT_RITE` (tabela `Tabela_Cut_Rite`, 27 colunas) | Lista de peças que vai ao Cut-Rite: Descrição, Material, Comp, Larg, Qt, Veio, Orla (código `111:111:000:000`), Cliente, Ref_Cliente, Processo, Artigo, Notas, Esp, Gráfico Orlas, Orla ESQ/DIR/CIMA/BAIXO, ID, CNC_1, CNC_2, **Colar**, +comp, +Larg, Esp.Mat, Esp.Final, Tipo_Lacagem (+ SourceID, Estado_Assistente) | macro AUTOMATION a partir da LISTA_ORDENADA + trabalho à mão |
+| `<nome da obra>` e `LISTA_ORDENADA` | CSV do iMos tal e qual, depois ordenado | `Import_CSV_Imos_1` / `Import_Base_Imos_1` |
+| `ResumoOrlas` | ML de orla por material/orla, largura × espessura da fita, stock/enc, avisos (com colagens) | botão «Cálculo Orlas» (`modResumoOrlas`, 1 569 linhas) |
+| `LISTAGEM_por_Artigo` | Peças por artigo, cores por artigo, esconder peças de gaveteiro, **quebras de página** (modo Inteligente ou Principais), PDF A3 | `modListagemPorArtigo` (1 453 linhas) |
+| `Lacagem` | Folha para o fornecedor de lacagem/verniz: cabeçalho (tipo, acabamento, cor/RAL, datas, enc. fornecedor) + peças com Tipo_Lacagem | fórmulas + escolha à mão |
+| `1_FERRAGENS` | Imagem, Ref PHC, Ref Fornecedor, Descrição, Qt, UN, Artigos, ENC., Obs., **Receb**, **Envia** | lista `.rdl` do iMos (`2_List_Ferragens`) |
+| `2_PURCH` | Objetos comprados (eletrodomésticos, portas de alumínio, lava-louças) | lista `.rdl`; muitas vezes apagado à mão |
+| `3_SPP` | Ferragens de comprimento variável (varão, calhas LED, perfis): Ref PHC, Descrição, Qt, **Comp.**, Artigos | lista `.rdl` |
+| `5_ETIQUETA_PALETE` | Etiqueta da palete | lista `.rdl` |
+| `5_Custo_Obra_Ferragens` | Custo das ferragens com preço iMos | lista `.rdl` (V1, feita por nós) |
+| `DEFENICOES` | Dados da obra (Responsável, Ref Cliente, Obra, Nome Enc IMOS IX, Nº cliente PHC, Cliente, Simplex, Localização, Descrição, Materiais, Qtd, Plano de corte, Datas, Enc PHC) | Martelo ao criar o livro |
+| `MP`, `MP_Placas`, `RELATORIO` | Preços antigos das placas, m², relatório de custos e horas com caixas (transporte, suplementos, horas por máquina) | macros antigas (parte já substituída pela Análise do V3) |
+| `ASSISTENTE`, `RAW_IMOS`, `SUGESTOES`, `VALIDACAO`, `LOG`, `Custo_V3_*` | Apoio do Martelo (assistente antigo, log, custo parcial) | Martelo |
+
+### 2.2 O que a Produção do V3 já faz (e que se aproveita)
+
+| Peça | Onde | Serve para |
+|---|---|---|
+| Lista de peças lida da **base do iMos** (ensaio, lista única) | `app/services/lista_corte_imos_base_service.py` | **É o coração da importação.** Já reproduz o `.cfg` (quantidades × BOMFACTOR, orlas 1-4, CNC_1/2, Veio, Notas), frente em U, Artigo composto, aviso de forma sem CAM, contorno do XML PXM, #MONTAR# |
+| Listas de ferragens geradas no Martelo | `app/services/imos_listas_service.py` | Corre os `.rdl` do iMos; mostra que a informação vem da `IDBPURCH`/`IDBSPP` |
+| Grelha tipo Excel da LISTAGEM_CUT_RITE | `app/ui/dialogs/grelha_listagem_dialog.py`, `lista_material_grelha_service.py` | Filtros por coluna, copiar/colar antes/depois, Ctrl+Z/Y, cores de estado. **Base da grelha nova.** |
+| Tabelas copiáveis | `app/ui/helpers/tabela_copiavel.py` | Ctrl+C por célula, visor tipo «barra de fórmulas» |
+| Análise da Lista Material (Funções › «Analisar/Completar…») | `analise_lista_material_dialog.py` + serviços | Materiais Woodstore, Procedimentos da listagem, Custo parcial, Tempos por setor (Streamlit) |
+| Custo das ferragens V3 → PHC → iMos | `custo_ferragens_service.py` | Ordem de preço e armadilhas das unidades do PHC (%, PAR, KG) |
+| Coluna Colar | `app/domain/codigo_colar.py` | Regras das colagens já em Python |
+| Lacagem / PDFs | `lista_material_acabamentos_service.py`, `lista_material_pdf_service.py` | Listagem de acabamentos, inventário de PDFs |
+| Envio Cut-Rite | `cutrite_service.py` (`build_cutrite_import_workbook`) | Já monta o ficheiro de importação a partir de **valores**: pode ser alimentado pela base |
+| Matérias-Primas | `def_materias_primas` (+ histórico, fornecedores, imagem, link, ref PHC, preço em parcelas) | **Já tem quase todas as colunas pedidas para o catálogo de ferragens extra** |
+| Tempos Streamlit | `tempos_lista_material_service.py`, `streamlit_sql_service.py` | Só SELECT |
+
+### 2.3 O que o iMos dá para a obra 1885_02_26_JF_VIVA (lido a 28-11, só SELECT na `imos_LE`)
+
+Gravada no iMos a 27-11-2026 17:14 (`PROADMIN.ID 7903`, Enc. 2511034, cliente JF_VIVA, COMM 1885).
+
+| Tema | Tabela iMos | Na 1885_02 |
+|---|---|---|
+| Peças | `IDBGPL` | **531 peças**, 11 materiais (276 em `AGL_MLM_LINHO_CANCUN_19MM`, 132 m²); 55 sem material (mães de multipeça); 1 vidro; 1 `Tampo PostForming_30mm` (cortado à parte) |
+| Medidas | `IDBGPL` | `CLENG/CWIDTH/CTHK` (corte), `FLENG…` (acabada), `RLENG…` (bruta), `AREA`, `PRICE`, `MATCPU` (€/m² do iMos) |
+| Orlas | `IDBPRF` | 8 orlas: PVC_0.4_LINHO 374 ml, PVC_1.0_LINHO 339 ml, **PVC_1.0_LACAR 199 ml**, PVC_0.4_BRANCO 53 ml, PVC_1.0_H1714 36 ml… |
+| Lacagens | — | **Não há superfícies no iMos** (todas `No_Surface`). A lacagem vê-se pela orla `PVC_1.0_LACAR` e pelas Notas; o `Tipo_Lacagem` continua a ser escolha à mão |
+| Notas | `IDBGPL.INFO1` | 55 peças com nota (Rasgo 11 mm…, CNC-Rasgar corrediça invisível, CASAR VEIO) |
+| Artigos | `IDBINFO` / `IDBGRPS` | 1 104 artigos e grupos (nome, Descrição `CPID`, medidas, peso, BOMFACTOR) |
+| Ferragens | `IDBPURCH` (CONTYPE 15) | **3 751 linhas, 49 uniões, 30 jogos**; 3 723 com Ref PHC; **888 fora da lista** (`BOM_FLAG=0`, cavilhas: custam mas não se listam); algumas refs sujas (`PHC ?`) |
+| Objetos comprados | `IDBPURCH` (CONTYPE 11) | 3 (porta de alumínio com vidro, «Objeto Comprado PURCH»…) com medidas |
+| Ferragens de comprimento (SPP) | `IDBSPP` | 84 cortes, 12 referências: calha LED 45 ml (28 cortes, 495 a 2 366 mm), grelha acrílica 12 ml, varões, guias Flow… (algumas sem Ref PHC ou com `phc`) |
+| CAM | `IDBCAMPROGRAM` | **0 programas** ainda (obra não finalizada para produção) → CNC_1/CNC_2 vazios por agora |
+| Preço iMos | `COST_1`, `COST_2` (€/m nos SPP) | provisório, como já decidido (1.º V3, 2.º PHC, 3.º iMos) |
+
+**Conclusão:** a base do iMos dá tudo o que hoje entra no Excel (peças, orlas, ferragens, SPP, comprados,
+artigos, etiqueta). O que **não** dá, e é trabalho da empresa: Tipo_Lacagem, Colar, correções manuais,
+ferragens que não estão desenhadas (transformadores, sensores, cabos…), quebras de página, Receb/Envia.
+
+---
+
+## 3. O que aprendi lá fora (pesquisa web)
+
+- **Programas de marcenaria** (Mozaik, Cabinet Vision, Thermwood, GKWare): o padrão é sempre o mesmo —
+  lista de corte com **colunas escolhidas pelo utilizador, ordenação e filtros**, lista de ferragens
+  **ligada ao armário/artigo** («buy list» com o nome do armário), relatório próprio das orlas, e
+  exportação para Excel. A lista por armário com **linha em branco entre armários** e peças somadas só
+  dentro de cada armário é a mesma ideia da nossa Listagem por Artigo. Nenhum deles faz bem a baixa de
+  stock: isso fica sempre no ERP (no nosso caso, o PHC).
+- **Grelhas tipo Excel em PySide6/Qt**: o caminho certo é `QTableView` + modelo próprio
+  (`QAbstractTableModel`) + `QSortFilterProxyModel`; o filtro «à Excel» faz-se com um botão no
+  cabeçalho que abre uma lista dos valores únicos da coluna com caixas a marcar. Existe uma biblioteca
+  pronta (**QExtraWidgets**, filtro tipo Excel no cabeçalho), mas não faz fórmulas nem «preencher para
+  baixo». Recomendo **fazer o nosso componente** (já temos meio caminho na grelha da LISTAGEM_CUT_RITE)
+  e olhar para o QExtraWidgets só como ideia.
+- **Fórmulas nas células** (`20+20`, `(400-20)/3`, `6*3`): avaliar com uma calculadora **segura**
+  (árvore de operações do Python só com números, `+ - * / ( )`), nunca com `eval`. Já temos o
+  princípio em `app/domain/numeros.py` (preço em parcelas «0,25 + 0,15»). A célula guarda a fórmula
+  **e** o resultado; mostra o resultado e, ao editar, a fórmula (como o Excel).
+
+Fontes: QExtraWidgets (pypi.org/project/qextrawidgets), PrettyQt FilterHeader, exemplo Qt
+«Custom Sort/Filter Model», fórum Qt «custom QHeaderView Excel AutoFilter-like», simpleeval/asteval
+(pypi), Mozaik Manufacturing (mozaiksoftware.com), fórum Thermwood «BOM for hardware», GKWare Cabinet Maker.
+
+---
+
+## 4. Como fica no ecrã (proposta)
+
+**Produção › botão novo «Lista Material (Martelo)»** (ao lado do «Lista Material_IMOS», que fica igual
+durante a transição). Abre uma janela grande, uma por obra/versão:
+
+```
+┌──────────────────────────────────────────────────────────────────────────────────────────┐
+│ 1885_02_26_JF_VIVA · MÓVEIS J.F. VIVA · Ref. 2511034 · Enc PHC 1885 · ROUPEIROS PORTAS ABRIR│
+│ Resp. Paulo · Plano 1885_02_01 · Entrega 10-12 · iMos gravado 27-11 17:14 ✔ atualizada      │
+│ 531 peças · 11 materiais · 1 012 ml orla · 49 ferragens · 12 SPP · 3 comprados  [▼ mais]    │
+├──────────────────────────────────────────────────────────────────────────────────────────┤
+│ [Importar do iMos] [Enviar CUT-RITE] [Exportar ▾] [Opções] [Histórico]    🔎 pesquisar…      │
+├─ Peças ─┬─ Orlas ─┬─ Placas ─┬─ Lacagens ─┬─ Por artigo ─┬─ Ferragens ─┬─ Avisos (3) ─┤
+│  grelha tipo Excel …                                                                        │
+├──────────────────────────────────────────────────────────────────────────────────────────┤
+│ Supervisor: 3 peças com forma sem CAM · seleção: 12 células · Soma 4 812 · Média 401      │
+└──────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+- **Cabeçalho da obra** (igual em todos os separadores e nos PDFs/Excel): os campos do `DEFENICOES`
+  e mais — estado da obra, versão/modelo, **data da última gravação no iMos com aviso «lista
+  desatualizada»** quando o desenho foi gravado depois da importação, quem importou e quando, totais
+  (peças, m², ml de orla, ferragens) e estado do envio para o Cut-Rite. Uma linha compacta + «mais».
+- **Barra de estado (supervisor)** com a **soma/contagem/média da seleção**, como no Excel.
+- Cores: as mesmas da grelha de hoje (azul = editado à mão, verde = linha nova, cinzento riscado =
+  a remover, amarelo = proposta do Martelo, vermelho = confirmar).
+
+### 4.1 A grelha tipo Excel (um componente só, usado em todos os separadores)
+
+| Pedido do Paulo | Como se faz |
+|---|---|
+| Botão direito: copiar linha, inserir linha, inserir vazia, inserir copiada, eliminar | menu de contexto + atalhos (Ctrl+C/V, Ctrl++, Ctrl+−) |
+| Filtros por coluna | botão ▾ no cabeçalho com valores únicos a marcar + «contém…»; ícone de funil nas colunas filtradas; «Limpar filtros» |
+| Pesquisar e substituir | Ctrl+F / Ctrl+H, numa coluna ou em todas, só nas linhas filtradas; mostra quantas vai mudar antes de aplicar |
+| Cor de preenchimento (e de texto) | paleta no botão direito; fica guardada na base |
+| Preencher cima/baixo/esquerda/direita | Ctrl+D / Ctrl+R e menu «Preencher ▸» |
+| Soma da seleção | barra de estado: Soma, Contagem, Média |
+| Fórmulas `20+20`, `(400-20)/3`, `6*3` | calculadora segura; guarda a fórmula e o valor |
+| Editar texto, copiar, colar | colar blocos vindos do Excel (tabulações); colar linhas inteiras |
+| (extra) Desfazer/Refazer | Ctrl+Z / Ctrl+Y (já existe na grelha atual) |
+| (extra) Congelar 1.ª coluna e cabeçalho, ordenar, esconder/mostrar colunas, larguras | guardado por utilizador |
+| (extra) Colunas calculadas bloqueadas | sombreado + porquê (regra da UI), ex.: Orla `111:…`, Esp.Mat |
+
+---
+
+## 5. Separadores
+
+| Separador | Conteúdo | Origem | Saídas |
+|---|---|---|---|
+| **Peças** (= LISTAGEM_CUT_RITE) | As 27 colunas de hoje, mesma ordem | importação da base do iMos (serviço da lista única) + edição | Cut-Rite, Excel |
+| **Orlas** (= ResumoOrlas) | ML por material/orla, largura × espessura da fita, stock/enc, Marca/Ref, Obs., avisos de colagem | **calculado sozinho** das Peças; linhas manuais permitidas | PDF A4, Excel |
+| **Placas** (= MP_Placas) | m² por material e espessura, % desperdício, ml de corte | calculado | Excel; mais tarde custo |
+| **Lacagens** (= Lacagem) | cabeçalho (tipo, acabamento, cor/RAL, fornecedor, datas, enc. fornecedor) + peças com Tipo_Lacagem; aviso de «LACAR» nas Notas ou orla LACAR sem tipo | Peças + escolha à mão | PDF para o fornecedor (cópia cliente/fornecedor) |
+| **Por artigo** (= LISTAGEM_por_Artigo) | peças agrupadas por artigo, cor por artigo, esconder peças de gaveteiro; **quebras de página**: automáticas (Inteligente / Só principais) **e** manuais — o utilizador marca «começa página nova aqui» ou junta artigos na mesma página arrastando; pré-visualização das páginas | Peças | PDF A3 |
+| **Ferragens** (substitui 1_FERRAGENS + 2_PURCH + 3_SPP) | ver secção 6 | iMos + catálogo extra + à mão | PDF armazém, Excel, custo |
+| **Avisos** | tudo o que hoje aparece em MsgBox/notas: forma sem CAM, material fora do Woodstore, Ref PHC suspeita, peças Qt 0, lacagem sem tipo, colagens | calculado | — |
+
+---
+
+## 6. Ferragens: uma forma nova de mostrar
+
+Hoje são três separadores com quase as mesmas colunas e o utilizador anda de um para o outro.
+Proposta: **um separador só, uma tabela só, com grupos que se abrem e fecham**:
+
+```
+ Ver por: (•) Tipo  ( ) Artigo  ( ) Fornecedor  ( ) Jogo de uniões     ☐ mostrar «fora da lista» (cavilhas)
+ ▼ Ferragens (40)                                    Qt    Un   Artigos   Receb  Envia   €
+   [img] FF00060  BLUM Dobradiça reta 75B1550       116   UN   22        ☐      ☐
+   ...
+ ▼ Perfis e calhas — corte à medida (12)            ml   cortes
+   [img] —        Calha LED embutir VERSALINE      45,09  28 (495…2 366)   ⚠ sem Ref PHC
+ ▼ Objetos comprados (3)
+   [img] —        Porta aro alumínio Plus4 + vidro  1   2 426×672×21
+ ▼ Extra (não desenhado no iMos) (2)                ← vindas do catálogo, linha verde
+   [img] FF0xxxx  Transformador LED 60 W             2   UN   [+ Acrescentar do catálogo]
+```
+
+- **Painel à direita** com a linha escolhida: imagem grande, o **jogo de uniões** (o que vem dentro:
+  dobradiça + calço + batente + parafusos), em que **artigos** entra e quantas por artigo, preço e origem.
+- Cada linha sabe a **origem** (iMos ferragem / iMos SPP / iMos comprado / catálogo / à mão) e o **estado**
+  (sem Ref PHC, Ref suspeita como `PHC ?`, preço provisório iMos). Retirar uma linha do iMos não a apaga:
+  fica riscada e volta com «Repor» (como no custo de hoje).
+- Nos SPP a quantidade principal é **ml**, com a lista dos cortes (comprimentos) ao lado.
+- **Saídas:** PDF do armazém com as três listas como hoje (para não mudar o hábito na fábrica), PDF
+  numa lista só, ou por artigo; Excel; etiqueta da palete.
+- **Sugestões automáticas (ideia):** regras do tipo «calha LED → lembrar transformador, sensor, cabo»;
+  aparecem como sugestão nos Avisos, nunca entram sozinhas.
+
+### 6.1 Catálogo de ferragens extra («o equivalente às Matérias-Primas»)
+
+**Recomendação: usar a tabela das Matérias-Primas que já existe** (`def_materias_primas`), e não criar
+outra. Ela já tem Ref PHC, Ref Fornecedor, Descrição, Cor, Comp/Larg/Esp, Unidade, Imagem, Preço tabela,
+Desconto, Margem, Preço líquido, Link (endereço web), Observações, Fornecedor, Fabricante, histórico de
+preços e preço em parcelas. Duas tabelas com as mesmas ferragens iam divergir nos preços.
+O menu «Ferragens extra» seria uma **vista das Matérias-Primas** filtrada às ferragens/acessórios.
+
+| Coluna pedida | Já existe? | Nota |
+|---|---|---|
+| Ref PHC, Descrição, Cor, Comp, Larg, Esp, Un, Notas, Imagem, Preço tabela, Preço líquido, Desconto, Margem, Endereço web | **sim** | |
+| Material | parcial (`tipo`/`familia`) | perguntar o que quer dizer «material» numa ferragem (aço, alumínio, plástico?) |
+| Qt | **não** | «quantidade sugerida por inserção» (ex.: 1 transformador por calha) |
+
+**Sugestões de colunas novas:** Categoria (Iluminação, Eletricidade, Puxadores, Cozinha, Roupeiro…);
+**Unidade de compra e quantidade por embalagem** (o PHC vende à centena, ao par, ao kit — é a armadilha
+que já apanhámos); «Vai com» (acessórios que costumam acompanhar); Prazo de entrega; Em stock (sim/não,
+já existe); Usada em N obras / última obra (calculado); Ativo.
+
+**Regras de criação (propostas):**
+1. Ref PHC obrigatória, **confirmada no PHC por SELECT** (mostra a descrição do PHC ao lado); quem não
+   tem Ref PHC tem de escolher explicitamente «Sem Ref PHC (temporária)» e a linha fica marcada.
+2. Não deixar duplicar: a mesma Ref PHC, ou a mesma Ref Fornecedor + Fornecedor, já existentes → abre a
+   existente.
+3. Descrição, Unidade e Categoria obrigatórias; unidade escolhida de uma lista (UN, PAR, ML, M2, KIT, CX).
+4. Preço com data e origem nas Observações (como na skill das Matérias-Primas).
+5. Imagem recomendada (aviso, não bloqueia).
+6. Ninguém apaga: desativa. Quem criou e quando fica registado (já existe).
+
+---
+
+## 7. Opções por utilizador e mapa das macros
+
+As opções ficam numa janela **«Opções»** com duas colunas: **«Só para mim»** e **«Para todos (admin)»**.
+Cada opção diz de que macro do Excel vem.
+
+| Macro do Excel (hoje) | Passa a ser | Tipo |
+|---|---|---|
+| `Import_CSV_Imos_1` / `Import_Base_Imos_1` | botão «Importar do iMos» (lê a base, sem CSV) | automático |
+| `Tratar_Linhas_Qt_Zero` | Linhas com Qt 0: perguntar / importar / ignorar | opção |
+| `CorrigirColunaRP`, `VerificarECorrigir_Rasgo_Em_Notas`, `frmCorrigirRasgo` | assistente «Rasgos nas notas» nos Avisos | opção (ligado/desligado) |
+| `Converter_Veio_ListaOrdenada`, `Incrementa/Limpa_Valores_ID`, `CUTRITE_Eliminar_Linhas_Vazias`, `Atualizar_Colunas_Cliente_EncPHC_RefCliente` | feitos sozinhos, sempre | automático |
+| `Marcar_Montar_Subartigos` (#MONTAR#) | Marcar #MONTAR# nos subartigos | opção (todos) |
+| `OrdenarPorDescricao_DimMaiorDecrescente` | Ordem das peças: descrição + maior medida / artigo / material | opção (só para mim) |
+| `ResumirDuplicados_GaveteiroLateral`, `frmAgruparGaveteiro` | Agrupar peças iguais: perguntar / sempre / nunca + lista de descrições | opção (só para mim) |
+| `EnsureCF_Espessuras`, `ReaplicarVisual_CutRite` (zebra) | Aspeto: zebra, realçar espessuras, tamanho de letra | opção (só para mim) |
+| `AbrirMenuColar`, `frmColar`, `frmColarOrlas` | coluna Colar com o mesmo assistente (regras já em `codigo_colar.py`) | função |
+| `GERAR_ResumoOrlas` | separador Orlas recalcula sozinho; opções: fita por espessura, margem/desperdício por orla | opção (todos) |
+| `Resumo_Materias_Primas_Placas` | separador Placas; % desperdício | opção (todos) |
+| `GERAR_Listagem_por_Artigo_V2`, `PaintArtigoColors` | separador Por artigo (cores por artigo) | automático |
+| `OcultaLinhasPecas_Gaveteiro_V2`, `frmOcultarGaveteiro` | Esconder peças de gaveteiro na listagem por artigo (lista de descrições) | opção (só para mim) |
+| `Inserir_Quebra_Pagina`, `frmQuebraPagina` (Inteligente / Principais) | quebras automáticas + manuais | opção + função |
+| `Exportar_PDF_Relatorios_IMOS`, `frmExportarPDF_IMOS`, `Exportar_PDF_Listagem_Artigo` | «Exportar ▾»: caixas a marcar (Ferragens, Purch, SPP, Etiqueta, Orlas, Por artigo, Lacagem) **memorizadas por utilizador** | opção (só para mim) |
+| `ImportarListasFerragensIMOS_14`, `Import_List_Ferr_Etiq_11` | ferragens lidas da base, sem listas Excel intermédias | automático |
+| `Copia_Listagem_Software_Cut_Rite` | «Enviar CUT-RITE» a partir da base (23/24 colunas) | função |
+| `RELATORIO`, `Horas_Producao_Relatorio` (transporte, suplementos, horas), `Import_Precos_SQL_IMOS`, `Import_Resumo_Global_Precos` | separador Custo (fase futura), reaproveitando a Análise de hoje | fase 7 |
+| `NOVA_PASTA_BIESSE_IMPORT_TXT`, `Import_File_TXT_Program_Biesse` | **perguntar se ainda se usa** | ? |
+
+Outras opções por utilizador: colunas visíveis e ordem, larguras, filtros guardados como «vistas»,
+separador que abre primeiro.
+
+---
+
+## 8. Modelo de dados proposto (base do Martelo, tabelas novas `lm_*`)
+
+| Tabela | Uma linha por… | Campos principais |
+|---|---|---|
+| `lm_lista` | lista de material de uma obra/versão | producao_id, nome_enc_imos, estado (rascunho/enviada/fechada), **gravação iMos lida**, importada_em/por, bloqueio «em edição por» |
+| `lm_importacao` | cada leitura do iMos | lista_id, data, utilizador, gravação iMos, contagens, diferenças encontradas |
+| `lm_peca` | linha do separador Peças | lista_id, **id da peça no iMos** (chave para reimportar), as 27 colunas, ordem, origem (iMos/à mão/copiada), apagada (sem apagar de vez) |
+| `lm_celula` | só as células com algo especial | linha, coluna, fórmula, cor de fundo, cor do texto, «editado à mão» (valor iMos guardado ao lado) |
+| `lm_orla_manual` | correção ou linha à mão no separador Orlas | material, orla, ml, obs. |
+| `lm_lacagem` | cabeçalho da lacagem da obra | tipo, acabamento, cor/RAL, fornecedor, datas, enc. fornecedor |
+| `lm_artigo` | artigo da obra | nome, descrição, cor, **quebra de página antes**, ordem, escondido |
+| `lm_ferragem` | linha do separador Ferragens | origem, CONID, jogo, Ref PHC, Ref Fornecedor, descrição, qt, un, ml, cortes, artigos, receb, envia, materia_prima_id, preço (cópia congelada), incluir no custo |
+| `lm_alteracao` | cada alteração | quem, quando, separador, linha, coluna, antes, depois (substitui o separador LOG) |
+| preferências | por utilizador | o mecanismo de preferências por utilizador que já existe no V3 |
+
+**Reimportar depois de mexer:** quando o desenho muda no iMos, o Martelo lê outra vez e **compara pela
+chave da peça** (id iMos): o que o utilizador mudou à mão fica, o que o iMos mudou e ninguém tocou
+atualiza, e os conflitos (iMos e utilizador mexeram no mesmo) aparecem numa lista para decidir.
+É a decisão mais importante do desenho — ver pergunta 2.
+
+Regras de sempre: migração Alembic para cada tabela, primeiro na `martelo_v3_dev`; na base real as
+tabelas novas precisam da conta root (Paulo) por causa dos grants. iMos e PHC: só SELECT.
+
+---
+
+## 9. Exportações e ligações
+
+- **Cut-Rite:** a partir da base, com o `cutrite_service` atual (já monta o ficheiro a partir de valores).
+  Verificação antes do envio igual à de hoje (material fora do Woodstore, Colar).
+- **Excel:** cada separador ou o livro inteiro; durante a transição, opção **«Gerar o Excel no formato
+  atual»** para quem ainda trabalha no Excel e para comparar lado a lado.
+- **PDF:** Por artigo (A3, com as quebras definidas), Ferragens (armazém), Orlas, Lacagem (fornecedor),
+  Etiqueta da palete; cabeçalho da obra e rodapé com data/página em todos.
+- **Custos (fase 7):** placas (m² × preço V3; consumo real do plano Cut-Rite), orlas (ml × preço), ferragens
+  com Ref PHC (V3 → PHC → iMos). Reaproveita a Análise da Lista Material e o custo de ferragens.
+- **Tempos Streamlit (fase 7):** os «Tempos por setor» que já existem passam a ser um separador.
+- **Baixa de stock no PHC (futuro):** a lista fica preparada com uma tabela de **consumos por Ref PHC**
+  (placas, orlas, ferragens) e estado «enviado ao PHC». O Martelo **não escreve no PHC**: a forma de lá
+  chegar (ficheiro que o PHC importa, ou alguém lança) fica por decidir — pergunta 10.
+
+---
+
+## 10. Plano por fases
+
+Cada fase fecha com **teste na obra 1885_02_26_JF_VIVA**, guião passo a passo no doc 17 e **validação
+do Paulo** antes da seguinte. O Excel atual continua a ser o caminho oficial até à Fase 6 estar validada.
+
+| Fase | O quê | Como se testa |
+|---|---|---|
+| **F0 — Protótipo** | Janela de ensaio com os dados reais da 1885_02 **só em memória** (sem tabelas novas): cabeçalho, separadores, grelha, ferragens agrupadas. Antes disso, um desenho em HTML para escolher o aspeto. | O Paulo mexe e diz o que muda |
+| **F1 — Dados na base + importação** | Tabelas `lm_*`, «Importar do iMos» (peças, orlas, ferragens, SPP, comprados, artigos), ecrã **só de leitura** | Comparar linha a linha com a Lista Material Excel da mesma obra (teste automático, como as rondas da lista única) |
+| **F2 — Grelha tipo Excel** | Edição, botão direito, filtros, pesquisar/substituir, cores, preencher, soma, fórmulas, colar, desfazer, histórico; reimportar sem perder o trabalho | Guião com as operações do dia a dia |
+| **F3 — Separadores calculados** | Orlas, Placas, Lacagens, Por artigo com quebras + PDFs | Comparar com ResumoOrlas/Lacagem/Listagem do Excel |
+| **F4 — Ferragens** | Separador novo, catálogo de ferragens extra (vista das Matérias-Primas + regras), PDF do armazém | Juntar 2 extras à 1885_02 (ex.: transformador LED) |
+| **F5 — Opções por utilizador** | Janela Opções com o mapa das macros (secção 7) | Dois utilizadores com opções diferentes |
+| **F6 — Exportações e transição** | Cut-Rite a partir da base, Excel, PDFs; 2–3 obras em paralelo (Excel e Martelo lado a lado) | Plano Cut-Rite igual nas duas vias |
+| **F7 — Custos e tempos** | Custo de placas/orlas/ferragens com Ref PHC; tempos Streamlit | Contra o orçamento da obra |
+| **F8 — Stock PHC (futuro)** | Consumos por Ref PHC prontos a lançar | Depois de decidir o método com o PHC |
+
+---
+
+## 11. Perguntas ao Paulo
+
+**1.ª ronda (as que mudam o desenho):**
+1. **Catálogo de ferragens extra:** usar as Matérias-Primas que já existem (vista filtrada às
+   ferragens), ou quer uma tabela separada só para a Produção?
+2. **Reimportar do iMos depois de editar:** manter as edições à mão e mostrar só os conflitos (proposta),
+   ou reimportar apaga e recomeça (como hoje no Excel)?
+3. **Ferragens num separador só** com grupos (Ferragens / Perfis e calhas / Comprados / Extra) e «ver
+   por artigo»: avança assim? O PDF do armazém continua em três listas como hoje?
+4. **Opções por utilizador:** quem trabalha nas listas (só o Paulo e o Pedro, ou mais?) e que opções
+   costumam ser diferentes de pessoa para pessoa?
+5. **Transição:** na fase paralela, o Martelo deve **gerar também o Excel no formato atual**, ou basta
+   enviar ao Cut-Rite a partir da base e exportar Excel simples?
+
+**2.ª ronda (depois das respostas):**
+6. As macros Biesse (`Gera Pasta BIESSE IMPORT TXT`) e o separador `RELATORIO` ainda se usam?
+7. Na Lacagem, que campos do cabeçalho são mesmo usados (fornecedor, datas, enc. fornecedor)?
+8. Duas pessoas podem abrir a mesma lista ao mesmo tempo? (proposta: a segunda abre só para ler)
+9. «Material» no catálogo de ferragens quer dizer o quê (aço, alumínio, plástico, cor do acabamento)?
+10. Baixa de stock no PHC: como entra hoje um consumo no PHC (documento interno, importação de ficheiro)?
+    Lembrete: o Martelo só lê o PHC.
+11. Receb/Envia das ferragens: quem marca (armazém, montagem) e precisa de ficar com data e nome?

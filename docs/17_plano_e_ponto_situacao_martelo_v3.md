@@ -4307,3 +4307,12 @@ Guião de teste (fechar e voltar a abrir o Martelo):
 5. Num item novo de teste, definir no ValueSet as prateleiras amovíveis em 30 mm e fazer **Importar Módulo**
    de um módulo com prateleiras (ex.: «MOD 1PORTA+5PRT»). Esperado: a `PRAT_AMOV[...]` entra logo com
    **Esp 30**; peças cuja Esp no módulo é fórmula (ex.: divisão com `P`) continuam com a fórmula.
+
+## Lista de Material Integrada: estudo e plano por fases (2026-11-28, ESTUDO, sem código)
+
+Projeto novo do Paulo: a lista de material sai do Excel e passa a viver na base do Martelo (área nova da
+Produção, dados lidos da base do iMos, tabelas tipo Excel, exportação Excel/PDF/Cut-Rite). Estudo completo e
+plano F0–F8 em `docs/39_lista_material_integrada_estudo.md`; obra de teste `1885_02_26_JF_VIVA` (só leitura).
+Nada mudou no código nem nas bases. **À espera das respostas do Paulo à 1.ª ronda de perguntas** (secção 11
+do doc 39) antes da Fase 0 (protótipo). Não há guião de teste nesta etapa: não há nada para testar.
+
