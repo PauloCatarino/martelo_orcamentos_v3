@@ -360,10 +360,50 @@ separador que abre primeiro.
 | `lm_alteracao` | cada alteração | quem, quando, separador, linha, coluna, antes, depois (substitui o separador LOG) |
 | preferências | por utilizador | o mecanismo de preferências por utilizador que já existe no V3 |
 
-**Reimportar depois de mexer:** quando o desenho muda no iMos, o Martelo lê outra vez e **compara pela
-chave da peça** (id iMos): o que o utilizador mudou à mão fica, o que o iMos mudou e ninguém tocou
-atualiza, e os conflitos (iMos e utilizador mexeram no mesmo) aparecem numa lista para decidir.
-É a decisão mais importante do desenho — ver pergunta 2.
+### 8.1 Reimportar do iMos sem perder o trabalho (prioridade do Paulo, 28-11-2026)
+
+**O problema de hoje:** o utilizador já mexeu muito na lista (notas, colagens, lacagens, correções, linhas
+copiadas), descobre um erro no desenho, corrige no iMos e, ao importar outra vez, **a lista recomeça do zero**.
+Acontece muitas vezes.
+
+**A chave estável: o Nº da peça do iMos (`IDBGPL.NCNO`, o mesmo número do `barcode` das etiquetas).**
+Testado a 28-11 só com SELECT:
+
+| Teste | Resultado |
+|---|---|
+| `INFO5` | **não serve**: é igual em peças iguais (343 valores diferentes para 531 peças na 1885_02) |
+| `NCNO` entre a 1885_01 e a 1885_02 | contador **de cada obra** (começa em 10001); não liga obras diferentes, como se espera |
+| `NCNO` e `ID` entre duas gravações da **mesma** obra: 16 obras com um XML do CAM (`PXM_*_CADOUTPUT.xml`, que guarda `id` e `barcode` de cada peça) mais antigo do que a última gravação, até 5 meses depois | **3 129 peças: as 3 129 mantiveram o mesmo NCNO e o mesmo ID**; 47 mudaram de medida (ex.: Travessa 1 339 → 1 399 mm na 0046) e **mantiveram o número**; na 0059 entraram 46 peças novas e as 94 antigas ficaram com os seus números |
+
+Conclusão: o NCNO identifica a peça ao longo das gravações, mesmo quando a medida muda. Uma peça apagada e
+desenhada de novo (ou um artigo substituído) ganha um número novo: aparece como «saiu uma, entrou outra».
+(Nota: a ideia antiga de que «os IDs mudam sempre que se grava» não se confirmou nestas 16 obras.)
+
+**Como funciona a fusão (proposta):**
+1. Cada linha da lista guarda os **NCNO das peças que a compõem** (uma linha junta várias peças iguais:
+   Qt 4 = 4 números) e o **valor que o iMos deu** em cada coluna na última importação.
+   Na 1885_02: 266 das 270 linhas ligadas a 457 peças; as 4 linhas juntas pelo «Agrupar Duplicados
+   (Gaveteiro)» ligam-se pela **assinatura** (artigo + descrição + material + medidas), a 2.ª chave.
+2. Ao reimportar, para cada coluna de cada linha compara três valores: **antes** (iMos da última vez),
+   **meu** (o que está na lista) e **novo** (iMos agora):
+   - eu não mexi e o iMos mudou → **atualiza sozinho** (azul claro «veio do iMos»);
+   - eu mexi e o iMos não mudou → **fica o meu**;
+   - os dois mexeram e ficou diferente → **conflito**: aparece no quadro para escolher «o meu» ou «o do iMos».
+3. Linhas: **peça nova no iMos** → linha nova (verde); **peça que saiu do iMos** → se ninguém lhe mexeu sai
+   (fica riscada, recuperável); se foi editada → conflito; **linhas acrescentadas à mão** ficam sempre; linhas
+   que eu apaguei e o iMos não mudou continuam apagadas.
+4. Quando o iMos junta ou separa peças de forma diferente (ex.: a Qt passa de 4 para 2+2 porque duas
+   mudaram de medida), as edições da linha antiga passam para as linhas novas que tenham os mesmos NCNO,
+   com aviso.
+5. No fim, um **quadro de diferenças** com contagens (atualizadas, mantidas, novas, saídas, conflitos);
+   nada se grava sem carregar em «Aplicar». As fases a seguir à importação ficam «desatualizadas» na linha
+   do tempo.
+
+**O que é preciso no código (F1/F2):** acrescentar o `NCNO` à leitura (`ler_obra`) e à `LinhaCorte` (lista
+dos números de cada linha), guardar o valor do iMos de cada célula em `lm_peca`/`lm_celula`, e o motor de
+fusão como função pura em `app/domain` com testes (cenários: só iMos, só eu, os dois, peça nova, peça
+saída, linha juntada/separada). Demonstração no protótipo: botão «⟳ Importar do iMos» › «Simular uma
+alteração no iMos».
 
 Regras de sempre: migração Alembic para cada tabela, primeiro na `martelo_v3_dev`; na base real as
 tabelas novas precisam da conta root (Paulo) por causa dos grants. iMos e PHC: só SELECT.
@@ -385,6 +425,58 @@ tabelas novas precisam da conta root (Paulo) por causa dos grants. iMos e PHC: s
   (placas, orlas, ferragens) e estado «enviado ao PHC». O Martelo **não escreve no PHC**: a forma de lá
   chegar (ficheiro que o PHC importa, ou alguém lança) fica por decidir — pergunta 10.
 
+### 9.1 Colagens: menu novo (pedido do Paulo, 28-11-2026)
+
+Hoje há o `frmColar` no Excel (lista de peças e um desenho só para escolher as arestas). O menu novo é um
+separador **Colagens** com três colunas (no protótipo):
+
+- **Conjuntos a colar:** cada um com nome, o código da coluna Colar calculado na hora (ex.: `131+131_O4L_CNC`),
+  nº de peças, espessura final e nº de conjuntos iguais; as peças do conjunto de baixo para cima,
+  acrescentadas pelo **ID** da lista (o mesmo ID duas vezes = duas peças iguais).
+- **Desenho interativo à escala:** **vista de cima** com cada peça numa cor e transparente (vê-se o que fica
+  por cima de quê quando as medidas são diferentes), o **corte com +comp/+Larg** a tracejado, as **orlas que
+  já vêm do iMos** (antes de colar, a tracejado colorido) e as **orlas depois de colar** (laranja, no contorno
+  final, com C1/C2/L1/L2); **vista de lado** com as espessuras empilhadas (ampliadas) e a espessura total.
+  Clicar numa peça no desenho escolhe-a.
+- **Propriedades:** Comp, Larg, Esp e **desvio X/Y** da peça (aceitam fórmulas, botão «Centrar»); +comp e +Larg
+  do conjunto (20 por defeito), nº de conjuntos, CNC antes/depois, orlas depois de colar (C1, C2, L1, L2, raio).
+  Mostra o **material colado** com o alerta de propósito (`AGL_MLM_LINHO_CANCUN_38.MM`) e os avisos (famílias
+  diferentes, O4L com medidas diferentes, peça que já traz orla e leva orla depois → manter ou só depois).
+- **«⇩ PDF das colagens»:** uma **folha A4 por conjunto** para a fábrica: cabeçalho da obra, código grande,
+  os dois desenhos, tabela das peças (medidas, corte com excedente, orlas antes de colar) e a **sequência**
+  (CNC antes → colar → esquadrejar → orlar → CNC depois). «Gravar na coluna Colar» escreve o código nas peças.
+
+Regras: as mesmas de `app/domain/codigo_colar.py` (`[CNC_]conjunto[_orlas][_CNC]`, `14+14`, `21x2`, `O4L`
+quando são 2 comprimentos + 2 larguras, `OR`) e do guia PROCESSO_ESPECIAL. **Nota:** o Streamlit já tem uma
+tabela `ColagensPlacas` (275 linhas: placas base MDF + HPL frente/trás, medidas, desperdício) para os planos
+de colagem de HPL; a ver com o colega do Streamlit se o menu novo deve escrever/ler algo em comum (o Martelo
+só lê o Streamlit).
+
+### 9.2 Orlas: as referências PHC já existem no Streamlit (lido a 28-11-2026, só SELECT)
+
+A base do Streamlit (`Lanca_Encanto2026`) tem um **módulo de Stock de Orlas** completo:
+
+| Tabela | O que tem | Linhas |
+|---|---|---|
+| `Orlas_CompatibilidadesPlacaOrla` | **placa (família CTT) + código da orla → Ref PHC da orla**, aprovado pelo operador (ativo, quem, quando, motivo) | 927 (857 ativas, 367 placas) |
+| `Orlas_MapeamentosCTT` | material + código da orla → Ref PHC por sugestão automática ou sem mapeamento | — |
+| `Orlas_EscolhaReferenciaObra` | a **escolha feita numa obra** (bd_key) para material + orla → Ref PHC | 286 |
+| `Orlas_Rolos` | cada rolo: Ref PHC, designação, metros iniciais/atuais, largura × espessura, estado, máquina | 2 390 |
+| `Orlas_AssociacoesUso`, `Orlas_ConsumoPendente`, `Orlas_Movimentos`, `Orlas_Reservas`… | rolo em uso por obra e máquina, consumos e reservas | — |
+
+A chave é **exatamente** o que a lista de peças tem: **Material + código da orla** (ex.:
+`AGL_MLM_LINHO_CANCUN_19MM` + `PVC_1.0_LINHO` → **FO00037**). Na 1885_02: **17 pares material + orla, 7 com
+Ref PHC** (Linho 16/19, Cinza L166, B3002 com Branco/Lacar), **10 sem ligação** (todos os de **Nogueira H1714**,
+B3002 com Linho, B3822, Tampo PostForming) e **1 com duas referências** (B3002 + PVC_1.0_BRANCO → FO00014 ou
+FO01126) que alguém tem de escolher. O separador Orlas do protótipo já mostra Ref PHC, designação do rolo,
+origem da ligação, ML e stock em metros.
+
+Proposta: ordem de procura da Ref PHC da orla = **escolha da obra** (Streamlit) → **compatibilidade aprovada**
+→ **mapeamento CTT (sugestão)** → sem ligação (aviso). Isto dá o custo das orlas (Ref PHC → preço) e prepara o
+consumo para o PHC. O Martelo **só lê**; criar/aprovar ligações continua no Streamlit (Stock de Orlas ›
+Compatibilidade). A confirmar com o colega do Streamlit: se os metros atuais são fiáveis e se a escolha por obra
+usa o mesmo `bd_key` (`2026_1885_02_01`).
+
 ---
 
 ## 10. Plano por fases
@@ -398,6 +490,10 @@ copiar/inserir/eliminar/preencher/cor, filtros por coluna, pesquisar e substitui
 calculadas, Lacagens, Por artigo com quebras manuais ou automáticas, Ferragens por tipo/artigo/fornecedor/jogo
 com painel de detalhe, catálogo extra, Avisos, Opções (gaveteiros por utilizador), Exportar e Histórico.
 Validar com o Paulo antes da 2.ª parte (janela de ensaio no Martelo).
+
+**F0, 2.ª ronda do protótipo (28-11 tarde), depois de o Paulo o ver («está espetacular»):** demonstração da
+reimportação sem perder o trabalho (§8.1), separador **Colagens** novo com desenho à escala e PDF (§9.1) e
+separador **Orlas** com a Ref PHC e o stock do Streamlit (§9.2).
 
 Cada fase fecha com **teste na obra 1885_02_26_JF_VIVA**, guião passo a passo no doc 17 e **validação
 do Paulo** antes da seguinte. O Excel atual continua a ser o caminho oficial até à Fase 6 estar validada.

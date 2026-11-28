@@ -4335,3 +4335,22 @@ Protótipo: `docs/mockups/mockup_lista_material_integrada.html`. Guião de teste
 8. Por artigo › clicar entre dois artigos. Esperado: «✂ página nova» e o número de páginas sobe.
 9. «Ver como o Pedro». Esperado: faixa vermelha «Em edição pelo Paulo… só para ler»; editar uma célula é recusado.
 
+### Lista de Material Integrada: protótipo F0, 2.ª ronda — reimportar, colagens, orlas (2026-11-28 tarde)
+
+Pedidos do Paulo depois de ver o protótipo: (1) reimportar do iMos sem perder o trabalho; (2) menu novo de colagens
+com desenho à escala e PDF; (3) orlas com as referências do Streamlit. Tudo no protótipo e no doc 39 (secções 8.1,
+9.1 e 9.2); nada no código da app nem nas bases. Chave estável da peça = Nº da peça do iMos (NCNO), confirmada em
+16 obras / 3 129 peças. Guião (abrir `docs/mockups/mockup_lista_material_integrada.html`):
+
+1. Peças: editar a Notas de uma linha (ex.: «NAO ESQUECER») e a Larg de outra com `(1000-20)/2`.
+2. «Importar do iMos» › «Simular uma alteração no iMos». Esperado: quadro com 1 célula atualizada sozinha, as linhas
+   editadas mantidas, 1 peça nova, 1 que saiu e 1 conflito (a Notas que editou e que o iMos também mudou), com
+   «o meu / o do iMos». Escolher «o meu» › Aplicar: a nota fica, a Larg fica 490, a linha nova aparece a verde e a
+   célula que veio do iMos tem uma barra verde-água.
+3. Separador Colagens: conjunto «Prateleira reforçada 38 mm». Esperado: código `131+131_O4L_CNC`, material colado
+   `AGL_MLM_LINHO_CANCUN_38.MM`, planta e corte à escala, avisos de orla do iMos + orla depois de colar.
+4. Conjunto «Teto com reforço»: clicar na peça 2 na planta, mudar o «Desvio no Comp (X)», ver a peça mexer no
+   desenho; desligar/ligar C1, C2, L1, L2 e ver o código mudar (2 comprimentos + 2 larguras = O4L).
+5. «PDF das colagens». Esperado: pré-visualização de impressão com uma folha A4 por conjunto.
+6. Separador Orlas. Esperado: 17 pares material + orla, 7 com Ref PHC do Streamlit (ex.: AGL Linho 19 + PVC_1.0_LINHO =
+   FO00037), 10 «sem Ref PHC no Streamlit» (Nogueira H1714…), e o B3002 + PVC_1.0_BRANCO com uma lista para escolher.
