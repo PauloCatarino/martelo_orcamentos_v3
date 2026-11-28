@@ -408,17 +408,20 @@ do Paulo** antes da seguinte. O Excel atual continua a ser o caminho oficial at�
 
 ## 11. Perguntas ao Paulo
 
-**1.ª ronda (as que mudam o desenho):**
-1. **Catálogo de ferragens extra:** usar as Matérias-Primas que já existem (vista filtrada às
-   ferragens), ou quer uma tabela separada só para a Produção?
-2. **Reimportar do iMos depois de editar:** manter as edições à mão e mostrar só os conflitos (proposta),
-   ou reimportar apaga e recomeça (como hoje no Excel)?
-3. **Ferragens num separador só** com grupos (Ferragens / Perfis e calhas / Comprados / Extra) e «ver
-   por artigo»: avança assim? O PDF do armazém continua em três listas como hoje?
-4. **Opções por utilizador:** quem trabalha nas listas (só o Paulo e o Pedro, ou mais?) e que opções
-   costumam ser diferentes de pessoa para pessoa?
-5. **Transição:** na fase paralela, o Martelo deve **gerar também o Excel no formato atual**, ou basta
-   enviar ao Cut-Rite a partir da base e exportar Excel simples?
+**1.ª ronda — RESPONDIDA pelo Paulo a 28-11-2026:**
+
+| # | Pergunta | Resposta |
+|---|---|---|
+| 1 | Catálogo de ferragens extra | **Nas Matérias-Primas que já existem** (a Produção mostra só as ferragens/acessórios); um preço só para orçamentos e produção |
+| 2 | Reimportar do iMos depois de editar | **Manter as edições à mão e mostrar os conflitos** para decidir |
+| 3 | Ferragens | **Um só separador com grupos**; o **PDF do armazém continua em 3 listas** como hoje |
+| 4 | Quem faz as listas / opções que variam | **Paulo, Pedro e outros colegas do desenho**; a opção que muda de pessoa para pessoa é **agrupar gaveteiros** (as outras ficam iguais para todos, por defeito) |
+| 5 | Transição | **Sim: o Martelo gera também o Excel no formato atual** enquanto se testa em paralelo |
+
+Consequências no plano: o catálogo extra é uma vista das `def_materias_primas` (colunas novas por migração,
+não tabela nova); a reimportação com fusão entra na **F2**; a F6 inclui «Gerar o Excel no formato atual»;
+na F5 a única opção por utilizador obrigatória é o agrupamento dos gaveteiros (as outras podem ficar para
+todos, e passam a pessoais se alguém pedir).
 
 **Pergunta nova (28-11, depois de ele fixar a referência):**
 6. ~~Correr o ensaio na 1885_02~~ — **respondida (28-11): sim, feito**; o Excel de ensaio da 1885_02 é a referência.
