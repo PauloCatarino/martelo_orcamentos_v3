@@ -20,12 +20,33 @@ O Excel atual continua em uso até esta área estar testada e validada.
 
 ## 2. O que existe hoje (levantamento)
 
-### 2.1 O livro de Excel da obra (modelo COLAR, o de todos desde 16-11-2026)
+### 2.1 O Excel de referência: «Lista Material da base iMos (ensaio)»
+
+**Decisão do Paulo (28-11-2026): a referência do Excel é o que sai de Produção › Funções ›
+«Lista Material da base iMos (ensaio)…»**, e não o CSV do `.cfg` nem o modelo de sempre. Essa função
+(`_lista_material_base_imos` em `producao_page.py` + `lista_corte_imos_base_service.py`):
+
+1. lê a obra na base do iMos (só SELECT) e escreve `<obra>_Lista_Corte_Base.csv` e o relatório
+   `<obra>_Comparacao_com_CSV_iMos.txt` na subpasta **`Ensaio_Lista_Base_iMos`** da obra;
+2. cria `Lista_Material_<obra>_BASE.xlsm` a partir do **modelo COLAR**, importa com a macro
+   **`Import_Base_Imos_1`** (cópia pelo NOME das colunas) e faz os passos 1 a 4 (AUTOMATION, listas de
+   ferragens copiadas da pasta da obra para a subpasta, 5_Custo; a Análise nunca abre no ensaio);
+3. a Lista Material normal da obra não é tocada.
+
+O que esta lista já tem a mais do que a do CSV (rondas 1–5 de 19-11 e #MONTAR# de 21-11): linha da
+**frente em U** sem material, coluna **Artigo composta** (`ArtigoNome[_SubArtigo]_Descricao`), alerta
+`CAM NAO ATRIBUIDO OU NAO CORRETO` nas Notas para formas sem CAM (com o contorno do XML PXM), nota
+`#MONTAR#` nos subartigos, e as colunas Notas_1/Cliente_Final/CNC/ABD/BHT fora.
+**A lista integrada parte exatamente daqui: as mesmas regras, já em Python.**
+
+Exemplo real: `1885_01_01_JF_VIVA\Ensaio_Lista_Base_iMos\Lista_Material_1885_01_26_JF_VIVA_BASE.xlsm`
+(25-11-2026). Separadores, por esta ordem:
 
 | Separador | O que faz hoje | Quem o enche |
 |---|---|---|
-| `LISTAGEM_CUT_RITE` (tabela `Tabela_Cut_Rite`, 27 colunas) | Lista de peças que vai ao Cut-Rite: Descrição, Material, Comp, Larg, Qt, Veio, Orla (código `111:111:000:000`), Cliente, Ref_Cliente, Processo, Artigo, Notas, Esp, Gráfico Orlas, Orla ESQ/DIR/CIMA/BAIXO, ID, CNC_1, CNC_2, **Colar**, +comp, +Larg, Esp.Mat, Esp.Final, Tipo_Lacagem (+ SourceID, Estado_Assistente) | macro AUTOMATION a partir da LISTA_ORDENADA + trabalho à mão |
-| `<nome da obra>` e `LISTA_ORDENADA` | CSV do iMos tal e qual, depois ordenado | `Import_CSV_Imos_1` / `Import_Base_Imos_1` |
+| `LISTAGEM_CUT_RITE` (tabela `Tabela_Cut_Rite`; 885 linhas na 1885_01) | Lista de peças que vai ao Cut-Rite: Descrição, Material, Comp, Larg, Qt, Veio, Orla (código `111:111:000:000`), Cliente, Ref_Cliente, Processo, Artigo, Notas, Esp, Gráfico Orlas, Orla ESQ/DIR/CIMA/BAIXO, ID, CNC_1, CNC_2, **Colar**, +comp, +Larg, Esp.Mat, Esp.Final, Tipo_Lacagem, SourceID, Estado_Assistente | AUTOMATION a partir da LISTA_ORDENADA + trabalho à mão |
+| `<nome da obra>` (separador da importação, 23 colunas) | O CSV da base tal e qual: as 17 do `.cfg` (Descricao … Notas, com RP) + Artigo, Artigo/SubArtigo, Descricao (do artigo), ArtigoNome, ISPEC, Posicao | `Import_Base_Imos_1` |
+| `LISTA_ORDENADA` | A importação ordenada, colunas copiadas pelo nome | `Import_Base_Imos_1` |
 | `ResumoOrlas` | ML de orla por material/orla, largura × espessura da fita, stock/enc, avisos (com colagens) | botão «Cálculo Orlas» (`modResumoOrlas`, 1 569 linhas) |
 | `LISTAGEM_por_Artigo` | Peças por artigo, cores por artigo, esconder peças de gaveteiro, **quebras de página** (modo Inteligente ou Principais), PDF A3 | `modListagemPorArtigo` (1 453 linhas) |
 | `Lacagem` | Folha para o fornecedor de lacagem/verniz: cabeçalho (tipo, acabamento, cor/RAL, datas, enc. fornecedor) + peças com Tipo_Lacagem | fórmulas + escolha à mão |
@@ -37,6 +58,9 @@ O Excel atual continua em uso até esta área estar testada e validada.
 | `DEFENICOES` | Dados da obra (Responsável, Ref Cliente, Obra, Nome Enc IMOS IX, Nº cliente PHC, Cliente, Simplex, Localização, Descrição, Materiais, Qtd, Plano de corte, Datas, Enc PHC) | Martelo ao criar o livro |
 | `MP`, `MP_Placas`, `RELATORIO` | Preços antigos das placas, m², relatório de custos e horas com caixas (transporte, suplementos, horas por máquina) | macros antigas (parte já substituída pela Análise do V3) |
 | `ASSISTENTE`, `RAW_IMOS`, `SUGESTOES`, `VALIDACAO`, `LOG`, `Custo_V3_*` | Apoio do Martelo (assistente antigo, log, custo parcial) | Martelo |
+
+Na 1885_01 de ensaio não há `2_PURCH` (a obra não teve objetos comprados na lista), e o `ResumoOrlas` e a
+`LISTAGEM_por_Artigo` estão vazios porque os botões ainda não tinham sido carregados.
 
 ### 2.2 O que a Produção do V3 já faz (e que se aproveita)
 
@@ -71,6 +95,14 @@ Gravada no iMos a 27-11-2026 17:14 (`PROADMIN.ID 7903`, Enc. 2511034, cliente JF
 | Ferragens de comprimento (SPP) | `IDBSPP` | 84 cortes, 12 referências: calha LED 45 ml (28 cortes, 495 a 2 366 mm), grelha acrílica 12 ml, varões, guias Flow… (algumas sem Ref PHC ou com `phc`) |
 | CAM | `IDBCAMPROGRAM` | **0 programas** ainda (obra não finalizada para produção) → CNC_1/CNC_2 vazios por agora |
 | Preço iMos | `COST_1`, `COST_2` (€/m nos SPP) | provisório, como já decidido (1.º V3, 2.º PHC, 3.º iMos) |
+
+**A lista da base (o mesmo código do ensaio) para a 1885_02**, montada a 28-11 num ficheiro de ensaio
+fora da pasta da obra (nada foi escrito no servidor): **274 linhas, 475 peças**, 9 materiais, 37
+descrições, 16 artigos principais (ex.: `RP_K_39_T3_DUPLEX` 35 linhas); 0 frentes em U; 0 peças com forma
+sem CAM; 6 notas diferentes. As 531 linhas da `IDBGPL` passam a 274 porque saem as peças sem material
+e se juntam as linhas iguais, como no ensaio. **É este o número que a Fase 1 tem de reproduzir.**
+A 1885_02 ainda não tem Excel de ensaio: para a comparação lado a lado é preciso correr a função
+«Lista Material da base iMos (ensaio)» nesta obra (pergunta 6).
 
 **Conclusão:** a base do iMos dá tudo o que hoje entra no Excel (peças, orlas, ferragens, SPP, comprados,
 artigos, etiqueta). O que **não** dá, e é trabalho da empresa: Tipo_Lacagem, Colar, correções manuais,
@@ -229,7 +261,7 @@ Cada opção diz de que macro do Excel vem.
 
 | Macro do Excel (hoje) | Passa a ser | Tipo |
 |---|---|---|
-| `Import_CSV_Imos_1` / `Import_Base_Imos_1` | botão «Importar do iMos» (lê a base, sem CSV) | automático |
+| `Import_Base_Imos_1` (a do ensaio; a `Import_CSV_Imos_1` do `.cfg` deixa de ser precisa) | botão «Importar do iMos» (lê a base, sem CSV), com as mesmas regras do `lista_corte_imos_base_service` | automático |
 | `Tratar_Linhas_Qt_Zero` | Linhas com Qt 0: perguntar / importar / ignorar | opção |
 | `CorrigirColunaRP`, `VerificarECorrigir_Rasgo_Em_Notas`, `frmCorrigirRasgo` | assistente «Rasgos nas notas» nos Avisos | opção (ligado/desligado) |
 | `Converter_Veio_ListaOrdenada`, `Incrementa/Limpa_Valores_ID`, `CUTRITE_Eliminar_Linhas_Vazias`, `Atualizar_Colunas_Cliente_EncPHC_RefCliente` | feitos sozinhos, sempre | automático |
@@ -304,7 +336,7 @@ do Paulo** antes da seguinte. O Excel atual continua a ser o caminho oficial at�
 | Fase | O quê | Como se testa |
 |---|---|---|
 | **F0 — Protótipo** | Janela de ensaio com os dados reais da 1885_02 **só em memória** (sem tabelas novas): cabeçalho, separadores, grelha, ferragens agrupadas. Antes disso, um desenho em HTML para escolher o aspeto. | O Paulo mexe e diz o que muda |
-| **F1 — Dados na base + importação** | Tabelas `lm_*`, «Importar do iMos» (peças, orlas, ferragens, SPP, comprados, artigos), ecrã **só de leitura** | Comparar linha a linha com a Lista Material Excel da mesma obra (teste automático, como as rondas da lista única) |
+| **F1 — Dados na base + importação** | Tabelas `lm_*`, «Importar do iMos» (peças, orlas, ferragens, SPP, comprados, artigos), ecrã **só de leitura** | Comparar linha a linha com o **Excel do ensaio da base iMos** da mesma obra (`Lista_Material_<obra>_BASE.xlsm`): 274 linhas / 475 peças na 1885_02 (teste automático) |
 | **F2 — Grelha tipo Excel** | Edição, botão direito, filtros, pesquisar/substituir, cores, preencher, soma, fórmulas, colar, desfazer, histórico; reimportar sem perder o trabalho | Guião com as operações do dia a dia |
 | **F3 — Separadores calculados** | Orlas, Placas, Lacagens, Por artigo com quebras + PDFs | Comparar com ResumoOrlas/Lacagem/Listagem do Excel |
 | **F4 — Ferragens** | Separador novo, catálogo de ferragens extra (vista das Matérias-Primas + regras), PDF do armazém | Juntar 2 extras à 1885_02 (ex.: transformador LED) |
@@ -329,11 +361,15 @@ do Paulo** antes da seguinte. O Excel atual continua a ser o caminho oficial at�
 5. **Transição:** na fase paralela, o Martelo deve **gerar também o Excel no formato atual**, ou basta
    enviar ao Cut-Rite a partir da base e exportar Excel simples?
 
+**Pergunta nova (28-11, depois de ele fixar a referência):**
+6. Posso correr eu a função **«Lista Material da base iMos (ensaio)»** na 1885_02? Escreve só na subpasta
+   `Ensaio_Lista_Base_iMos` da obra (a Lista Material normal não é tocada). Ou prefere corrê-la o Paulo?
+
 **2.ª ronda (depois das respostas):**
-6. As macros Biesse (`Gera Pasta BIESSE IMPORT TXT`) e o separador `RELATORIO` ainda se usam?
-7. Na Lacagem, que campos do cabeçalho são mesmo usados (fornecedor, datas, enc. fornecedor)?
-8. Duas pessoas podem abrir a mesma lista ao mesmo tempo? (proposta: a segunda abre só para ler)
-9. «Material» no catálogo de ferragens quer dizer o quê (aço, alumínio, plástico, cor do acabamento)?
-10. Baixa de stock no PHC: como entra hoje um consumo no PHC (documento interno, importação de ficheiro)?
+7. As macros Biesse (`Gera Pasta BIESSE IMPORT TXT`) e o separador `RELATORIO` ainda se usam?
+8. Na Lacagem, que campos do cabeçalho são mesmo usados (fornecedor, datas, enc. fornecedor)?
+9. Duas pessoas podem abrir a mesma lista ao mesmo tempo? (proposta: a segunda abre só para ler)
+10. «Material» no catálogo de ferragens quer dizer o quê (aço, alumínio, plástico, cor do acabamento)?
+11. Baixa de stock no PHC: como entra hoje um consumo no PHC (documento interno, importação de ficheiro)?
     Lembrete: o Martelo só lê o PHC.
-11. Receb/Envia das ferragens: quem marca (armazém, montagem) e precisa de ficar com data e nome?
+12. Receb/Envia das ferragens: quem marca (armazém, montagem) e precisa de ficar com data e nome?
