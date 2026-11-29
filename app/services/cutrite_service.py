@@ -303,7 +303,10 @@ def prepare_cutrite_import(
     pasta_servidor: str,
     nome_plano_cut_rite: str,
     nome_enc_imos: str,
+    source_workbook_path: Optional[Path] = None,
 ) -> CutRiteImportContext:
+    """``source_workbook_path``: o Excel a enviar (ex.: o da Lista Material Integrada, com a
+    LISTAGEM_CUT_RITE na mesma ordem); sem ele, procura o Lista_Material_* da pasta."""
     if not current_id:
         raise ValueError("Selecione um processo.")
 
@@ -319,7 +322,11 @@ def prepare_cutrite_import(
         )
     folder_path = Path(pasta_txt)
 
-    source_workbook_path = find_lista_material_workbook(folder_path, nome_enc_imos=nome_enc_imos)
+    if source_workbook_path is None:
+        source_workbook_path = find_lista_material_workbook(folder_path, nome_enc_imos=nome_enc_imos)
+    elif not Path(source_workbook_path).is_file():
+        raise ValueError(f"O Excel a enviar não existe:\n{source_workbook_path}")
+    source_workbook_path = Path(source_workbook_path)
 
     plan_name = sanitize_cutrite_plan_name(nome_plano_cut_rite)
     if not plan_name:

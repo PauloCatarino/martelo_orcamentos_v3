@@ -4432,3 +4432,33 @@ Produção › obra 1885_02 › Funções › «Lista Material Integrada (ensaio
 9. Clicar na fase «Colagens» › «✓ Marcar feita»; «Lacagens» › «⤼ Saltar» (motivo). Esperado: a linha das
    fases mostra ✓ e ⤼ e o Histórico regista.
 10. Botão direito numa célula: ícones em cada opção e as cores lado a lado; clicar numa cor pinta a seleção.
+
+### Lista de Material Integrada: 5.ª ronda — placas, encomenda de orlas, quebras, lacagem, ferragens, Cut-Rite, colagens (2026-11-30)
+
+Produção › obra 1885_02 › Funções › «Lista Material Integrada (ensaio)…». Doc 39, secção 10 (5.ª ronda).
+Os PDFs e o Excel de ensaio já estão na pasta Lista_Material_Integrada da obra (exportados de noite).
+
+1. Placas. Esperado: sem Tracejado; Material, Código Woodstore, Validação (✔ em 8 materiais, ✖ no Tampo
+   PostForming), Comprimento, Largura, Esp (2850 x 2100 no Linho Cancun), Nº placas, Disponível (-138 a
+   vermelho no MDF B3002). Rato em cima da imagem: aparece em grande. Botão direito › Ver no site do fabricante
+   (abre a página EGGER do H1714) e › Escolher imagem….
+2. Orlas. Esperado em cima a encomenda (14 orlas, ~1 044 ML; ex.: PVC_0.4_LINHO 22 x 0.4 = 329 ML, FO00035);
+   escrever em Stock/enc. e Obs. (duplo clique); onde há duas Ref PHC, escolher na lista. Em baixo o resumo por
+   material com Larg x Esp e ML final arredondado.
+3. Por artigo: marcar «Ocultar peças do gaveteiro» (somem as Gaveteiro Lateral/Fundo/Traseira Gaveta).
+   «Pré-visualizar e quebras…» › Automáticas › Guardar quebras. Esperado: as páginas à direita mudam; na
+   tabela, a linha onde começa a página tem um traço por cima; o PDF A3 respeita as quebras.
+4. Lacagens: preencher o cabeçalho (fornecedor, cor/RAL…), escolher Tipo_Lacagem nalgumas peças › «PDF para o
+   fornecedor». Esperado: 2 páginas (cópia fornecedor e cliente) com o cabeçalho e só as peças com tipo.
+5. Ferragens. Esperado: 43 ferragens, 9 perfis/calhas (Calha LED 45,09 ml com os cortes), 3 comprados; Ref
+   suspeitas (phc, sem Ref) a vermelho; clicar mostra imagem e jogos à direita; marcar Receb/Envia; «Mostrar
+   fora da lista» mostra as cavilhas; «Acrescentar extra…» com uma Ref PHC das Matérias-Primas; «PDF do
+   armazém».
+6. Peças: escolher 2 linhas › botão direito › «Colar as linhas escolhidas…» › 2 comprimentos, 1 largura, CNC
+   depois › Escrever. Esperado: código tipo `59+269_OC2+OL1_CNC` nas duas linhas e «Orla depois de colar: …»
+   nas Notas; no separador Colagens, os passos 1-4, os lados a laranja e a vista de lado com as 2 camadas.
+7. «Enviar Cut-Rite» (com o Nome Plano CUT-RITE preenchido na Produção). Esperado: avisa dos erros do Revisor,
+   grava `Lista_Material_<obra>_INTEGRADA.xlsx` e corre o envio de sempre. **Por testar com o CUT-RITE aberto.**
+8. Exportar… › marcar tudo. Esperado: PDFs peças, por artigo, colagens, orlas, placas, lacagem, ferragens e o
+   Excel (LISTAGEM_CUT_RITE, LISTAGEM_por_Artigo, ResumoOrlas, Encomenda_Orlas, MP_Placas, Lacagem, 1_FERRAGENS,
+   2_PURCH, 3_SPP).

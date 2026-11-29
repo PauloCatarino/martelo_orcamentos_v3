@@ -14,7 +14,8 @@ from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout,
-    QLabel, QMenu, QPushButton, QTabWidget, QToolButton, QVBoxLayout, QWidget,
+    QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QPlainTextEdit, QPushButton,
+    QScrollArea, QTabWidget, QToolButton, QVBoxLayout, QWidget,
     QWidgetAction,
 )
 
@@ -244,7 +245,7 @@ class PreferenciasDialog(QDialog):
         self.margem = SpinSemScroll()
         self.margem.setRange(0, 100)
         self.margem.setSuffix(" %")
-        self.margem.setValue(int(prefs.get("margem_orlas", 10)))
+        self.margem.setValue(int(prefs.get("margem_orlas", 8)))
         self.margem.setToolTip("Margem somada aos metros lineares de orla (separador Orlas).")
         self.desperdicio = SpinSemScroll()
         self.desperdicio.setRange(0, 100)
@@ -259,6 +260,23 @@ class PreferenciasDialog(QDialog):
             ordem.clicked.connect(ao_editar_ordem)
         f.addRow("Ordem das peças:", ordem)
         separadores.addTab(geral, "Geral")
+
+        artigo = QWidget()
+        va = QVBoxLayout(artigo)
+        self.ocultar_gaveteiro = QCheckBox("Ocultar as peças do gaveteiro na listagem por artigo")
+        self.ocultar_gaveteiro.setChecked(bool(prefs.get("ocultar_gaveteiro")))
+        self.ocultar_gaveteiro.setToolTip(
+            "Como o «Ocultar gaveteiro» do Excel: as descrições abaixo não aparecem no separador "
+            "Por artigo nem no PDF/Excel por artigo."
+        )
+        va.addWidget(self.ocultar_gaveteiro)
+        va.addWidget(QLabel("Descrições do gaveteiro (uma por linha):"))
+        self.descricoes_gaveteiro = QPlainTextEdit()
+        self.descricoes_gaveteiro.setPlainText("\n".join(
+            prefs.get("descricoes_gaveteiro") or lmi.PREFERENCIAS_PADRAO["descricoes_gaveteiro"]))
+        self.descricoes_gaveteiro.setToolTip("Maiúsculas, acentos e «_» não contam.")
+        va.addWidget(self.descricoes_gaveteiro, 1)
+        separadores.addTab(artigo, "Por artigo")
 
         colunas = QWidget()
         g = QGridLayout(colunas)
@@ -304,6 +322,9 @@ class PreferenciasDialog(QDialog):
         prefs["desperdicio_placas"] = self.desperdicio.value()
         prefs["colunas_ocultas"] = [c for c, cx in self.caixas_colunas.items() if not cx.isChecked()]
         prefs["regras_desligadas"] = [c for c, cx in self.caixas_regras.items() if not cx.isChecked()]
+        prefs["ocultar_gaveteiro"] = self.ocultar_gaveteiro.isChecked()
+        prefs["descricoes_gaveteiro"] = [
+            l.strip() for l in self.descricoes_gaveteiro.toPlainText().splitlines() if l.strip()]
         return prefs
 
 
@@ -318,7 +339,10 @@ EXPORTACOES: tuple[tuple[str, str, str], ...] = (
     ("pdf_colagens", "PDF — Colagens (A4 ao alto)", "Os conjuntos a colar, com desenho."),
     ("pdf_orlas", "PDF — Resumo de orlas", "Metros lineares por material + orla."),
     ("pdf_placas", "PDF — Resumo de placas", "m² e nº de placas por material."),
-    ("pdf_lacagens", "PDF — Lacagens", "As peças para lacar, com o Tipo_Lacagem e as Notas."),
+    ("pdf_lacagens", "PDF — Lacagem para o fornecedor",
+     "Cabeçalho do fornecedor e as peças com Tipo_Lacagem (cópia fornecedor e cliente)."),
+    ("pdf_ferragens", "PDF — Ferragens para o armazém",
+     "Ferragens, perfis/SPP, comprados e extra, com Receb e Envia."),
     ("excel", "Excel — Lista Material (formato do Excel atual)",
      "LISTAGEM_CUT_RITE pela ordem das colunas do Excel, e as folhas de resumo."),
 )
@@ -359,3 +383,275 @@ class ExportarDialog(QDialog):
 
     def escolhidos(self) -> list[str]:
         return [c for c, cx in self.caixas.items() if cx.isChecked()]
+
+
+# ---------------------------------------------------------------------------
+# Imagem em grande ao passar o rato
+# ---------------------------------------------------------------------------
+
+def dica_imagem(caminho: Path | None, texto: str = "", largura: int = 420) -> str:
+    """Dica (tooltip) com a imagem em grande, para perceber bem o material/ferragem."""
+    if not caminho:
+        return texto
+    from urllib.request import pathname2url  # noqa: PLC0415
+
+    url = "file:" + pathname2url(str(caminho))
+    return (f"<div style='text-align:center'><b>{texto}</b><br>"
+            f"<img src='{url}' width='{largura}'><br><small>{caminho}</small></div>")
+
+
+# ---------------------------------------------------------------------------
+# Ferragem extra (não desenhada no iMos)
+# ---------------------------------------------------------------------------
+
+class FerragemExtraDialog(QDialog):
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Acrescentar ferragem extra")
+        layout = QVBoxLayout(self)
+        f = QFormLayout()
+        self.ref = QLineEdit()
+        self.ref.setToolTip("Ref PHC (ex.: FF01295). Se existir nas Matérias-Primas e a descrição "
+                            "ficar vazia, a descrição e a unidade vêm de lá.")
+        self.descricao = QLineEdit()
+        self.descricao.setToolTip("O que é (ex.: Transformador LED 60 W).")
+        self.qt = QLineEdit("1")
+        self.qt.setToolTip("Quantidade (pode escrever contas: 2*3).")
+        self.un = QLineEdit("UN")
+        self.un.setToolTip("Unidade: UN, ml, PAR, KG…")
+        self.obs = QLineEdit()
+        self.obs.setToolTip("Observações para o armazém.")
+        f.addRow("Ref PHC:", self.ref)
+        f.addRow("Descrição:", self.descricao)
+        f.addRow("Quantidade:", self.qt)
+        f.addRow("Unidade:", self.un)
+        f.addRow("Obs.:", self.obs)
+        layout.addLayout(f)
+        caixa = QDialogButtonBox()
+        ok = caixa.addButton("Acrescentar", QDialogButtonBox.ButtonRole.AcceptRole)
+        ok.setToolTip("Acrescentar a ferragem às Extra desta lista.")
+        cancelar = caixa.addButton("Cancelar", QDialogButtonBox.ButtonRole.RejectRole)
+        cancelar.setToolTip("Fechar sem acrescentar.")
+        caixa.accepted.connect(self.accept)
+        caixa.rejected.connect(self.reject)
+        layout.addWidget(caixa)
+        self.status_label = QLabel("Fica nas Extra (linha verde) e vai no PDF do armazém.")
+        layout.addWidget(self.status_label)
+
+    def dados(self) -> dict:
+        qt = lmi._f(lmi.avaliar(self.qt.text())) or 1
+        return {"ref_phc": self.ref.text().strip(), "descricao": self.descricao.text().strip(),
+                "qt": qt, "un": self.un.text().strip() or "UN", "obs": self.obs.text().strip()}
+
+
+# ---------------------------------------------------------------------------
+# Pré-visualização do PDF por artigo, com as quebras de página
+# ---------------------------------------------------------------------------
+
+class PreVisualizacaoArtigoDialog(QDialog):
+    """À esquerda os artigos (marcado = começa página nova); à direita as páginas do PDF A3."""
+
+    def __init__(self, lista: dict, ocultar, quebras: list[str], parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Por artigo — pré-visualizar e escolher as quebras de página")
+        self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
+        self.resize(1500, 900)
+        self.lista_obra = lista
+        self.ocultar = ocultar
+        layout = QHBoxLayout(self)
+        esquerda = QVBoxLayout()
+        esquerda.addWidget(QLabel("<b>Página nova antes de:</b>"))
+        self.artigos = QListWidget()
+        self.artigos.setToolTip("Marque um artigo para ele começar numa página nova do PDF.")
+        from app.services import lista_material_integrada_export as exportar  # noqa: PLC0415
+
+        self._exportar = exportar
+        nomes = list(dict.fromkeys(a for a, _ in exportar.linhas_por_artigo(lista, ocultar)))
+        for nome in nomes:
+            item = QListWidgetItem(nome)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Checked if nome in set(quebras)
+                               else Qt.CheckState.Unchecked)
+            self.artigos.addItem(item)
+        esquerda.addWidget(self.artigos, 1)
+        linha = QHBoxLayout()
+        auto = QPushButton("Automáticas")
+        auto.setToolTip("Página nova sempre que muda o artigo principal (ex.: RP_K_40 → RP_K_41), "
+                        "como o «Inteligente» do Excel.")
+        auto.clicked.connect(self._automaticas)
+        limpar = QPushButton("Limpar")
+        limpar.setToolTip("Tirar todas as quebras (o PDF corre seguido).")
+        limpar.clicked.connect(lambda: self._marcar(set()))
+        atualizar = QPushButton("Atualizar pré-visualização")
+        atualizar.setToolTip("Voltar a desenhar as páginas com as quebras marcadas.")
+        atualizar.clicked.connect(self._desenhar)
+        for b in (auto, limpar, atualizar):
+            linha.addWidget(b)
+        esquerda.addLayout(linha)
+        caixa = QDialogButtonBox()
+        ok = caixa.addButton("Guardar quebras", QDialogButtonBox.ButtonRole.AcceptRole)
+        ok.setToolTip("Guardar as quebras na lista (usadas no PDF e no Excel por artigo).")
+        cancelar = caixa.addButton("Cancelar", QDialogButtonBox.ButtonRole.RejectRole)
+        cancelar.setToolTip("Fechar sem mudar as quebras.")
+        caixa.accepted.connect(self.accept)
+        caixa.rejected.connect(self.reject)
+        esquerda.addWidget(caixa)
+        self.status_label = QLabel()
+        self.status_label.setWordWrap(True)
+        esquerda.addWidget(self.status_label)
+        caixa_esq = QWidget()
+        caixa_esq.setLayout(esquerda)
+        caixa_esq.setMaximumWidth(380)
+        layout.addWidget(caixa_esq)
+        self.paginas = QScrollArea()
+        self.paginas.setWidgetResizable(True)
+        self.paginas.setToolTip("As páginas do PDF A3 horizontal, como vão sair.")
+        layout.addWidget(self.paginas, 1)
+        self._desenhar()
+
+    def quebras(self) -> list[str]:
+        return [self.artigos.item(i).text() for i in range(self.artigos.count())
+                if self.artigos.item(i).checkState() == Qt.CheckState.Checked]
+
+    def _marcar(self, nomes: set[str]) -> None:
+        for i in range(self.artigos.count()):
+            item = self.artigos.item(i)
+            item.setCheckState(Qt.CheckState.Checked if item.text() in nomes
+                               else Qt.CheckState.Unchecked)
+        self._desenhar()
+
+    def _automaticas(self) -> None:
+        nomes = [self.artigos.item(i).text() for i in range(self.artigos.count())]
+        self._marcar(set(lmi.quebras_automaticas(nomes)))
+
+    def _desenhar(self) -> None:
+        import tempfile  # noqa: PLC0415
+
+        from PySide6.QtCore import QSize  # noqa: PLC0415
+        from PySide6.QtPdf import QPdfDocument  # noqa: PLC0415
+
+        pasta = Path(tempfile.gettempdir()) / "martelo_previsualizacao"
+        pasta.mkdir(exist_ok=True)
+        destino = pasta / f"previa_{abs(hash(self.lista_obra.get('obra', '')))}.pdf"
+        try:
+            self._exportar.pdf_por_artigo(destino, self.lista_obra, self.ocultar, self.quebras())
+        except OSError as erro:
+            self.status_label.setText(f"Não foi possível desenhar: {erro}")
+            return
+        documento = QPdfDocument(self)
+        documento.load(str(destino))
+        caixa = QWidget()
+        v = QVBoxLayout(caixa)
+        for n in range(documento.pageCount()):
+            tamanho = documento.pagePointSize(n)
+            escala = 1000 / max(tamanho.width(), 1)
+            imagem = documento.render(n, QSize(int(tamanho.width() * escala),
+                                               int(tamanho.height() * escala)))
+            rotulo = QLabel()
+            rotulo.setPixmap(QPixmap.fromImage(imagem))
+            rotulo.setStyleSheet("border:1px solid #AAB7B8; background:#FFFFFF;")
+            v.addWidget(QLabel(f"Página {n + 1} de {documento.pageCount()}"))
+            v.addWidget(rotulo)
+        documento.close()
+        self.paginas.setWidget(caixa)
+        self.status_label.setText(f"{len(self.quebras())} quebra(s) · as páginas à direita são o "
+                                  "PDF como vai sair (A3 horizontal).")
+
+
+# ---------------------------------------------------------------------------
+# Assistente do código Colar (como o frmColar do Excel)
+# ---------------------------------------------------------------------------
+
+class ColarDialog(QDialog):
+    def __init__(self, linhas: list[dict], parent=None) -> None:
+        super().__init__(parent)
+        from app.domain import codigo_colar  # noqa: PLC0415
+
+        self._cc = codigo_colar
+        self.linhas = linhas
+        self.setWindowTitle("Colar as linhas escolhidas")
+        layout = QVBoxLayout(self)
+        layout.addWidget(QLabel("Quantas peças de cada linha entram num conjunto colado:"))
+        grelha = QFormLayout()
+        self.quantidades: dict[int, SpinSemScroll] = {}
+        for linha in linhas:
+            spin = SpinSemScroll()
+            spin.setRange(1, 20)
+            spin.setValue(2 if len(linhas) == 1 else 1)
+            spin.setToolTip("Peças desta linha em cada conjunto (2 = duas peças iguais coladas).")
+            spin.valueChanged.connect(self._atualizar)
+            v = linha["v"]
+            grelha.addRow(f"ID {linha['id']} — {v.get('Descricao', '')} "
+                          f"({v.get('Comp.', '')} x {v.get('Larg.', '')} x {v.get('Esp', '')}):", spin)
+            self.quantidades[linha["id"]] = spin
+        layout.addLayout(grelha)
+        caixa_orla = QGroupBox("Orla DEPOIS de colar")
+        fo = QFormLayout(caixa_orla)
+        self.comprimentos = SpinSemScroll()
+        self.comprimentos.setRange(0, 2)
+        self.comprimentos.setToolTip("Quantos comprimentos levam orla depois de colar (0, 1 ou 2).")
+        self.larguras = SpinSemScroll()
+        self.larguras.setRange(0, 2)
+        self.larguras.setToolTip("Quantas larguras levam orla depois de colar (0, 1 ou 2).")
+        self.raio = QCheckBox("Raio / meia-lua")
+        self.raio.setToolTip("A orla vai também no raio (OR).")
+        self.orla = QLineEdit()
+        self.orla.setPlaceholderText("ex.: PVC_1.0_LINHO")
+        self.orla.setToolTip("A orla que se põe depois de colar (fica nas Notas como «Orla depois "
+                             "de colar: …», para o resumo de orlas).")
+        for linha in linhas:
+            for coluna in lmi.COLUNAS_ORLA:
+                if linha["v"].get(coluna) and lmi.familia_orla(linha["v"][coluna]):
+                    self.orla.setText(linha["v"][coluna])
+                    break
+            if self.orla.text():
+                break
+        fo.addRow("Comprimentos:", self.comprimentos)
+        fo.addRow("Larguras:", self.larguras)
+        fo.addRow(self.raio)
+        fo.addRow("Orla:", self.orla)
+        layout.addWidget(caixa_orla)
+        self.cnc_antes = QCheckBox("CNC antes de colar")
+        self.cnc_antes.setToolTip("As peças passam na CNC soltas, antes de colar.")
+        self.cnc_depois = QCheckBox("CNC depois de colar")
+        self.cnc_depois.setToolTip("O conjunto já colado passa na CNC.")
+        for caixa in (self.cnc_antes, self.cnc_depois):
+            layout.addWidget(caixa)
+        for w in (self.comprimentos, self.larguras):
+            w.valueChanged.connect(self._atualizar)
+        for w in (self.raio, self.cnc_antes, self.cnc_depois):
+            w.toggled.connect(self._atualizar)
+        self.previa = QLabel()
+        layout.addWidget(self.previa)
+        caixa = QDialogButtonBox()
+        ok = caixa.addButton("Escrever o código", QDialogButtonBox.ButtonRole.AcceptRole)
+        ok.setToolTip("Escrever este código na coluna Colar das linhas escolhidas.")
+        cancelar = caixa.addButton("Cancelar", QDialogButtonBox.ButtonRole.RejectRole)
+        cancelar.setToolTip("Fechar sem escrever.")
+        caixa.accepted.connect(self.accept)
+        caixa.rejected.connect(self.reject)
+        layout.addWidget(caixa)
+        self.status_label = QLabel("As linhas com o mesmo código formam um conjunto (separador Colagens).")
+        self.status_label.setWordWrap(True)
+        layout.addWidget(self.status_label)
+        self._atualizar()
+
+    def codigo(self):
+        pecas = tuple((ident, spin.value()) for ident, spin in self.quantidades.items())
+        orlas = self._cc.orlas_depois(self.comprimentos.value(), self.larguras.value(),
+                                      self.raio.isChecked())
+        return self._cc.CodigoColar(pecas, orlas, self.cnc_antes.isChecked(),
+                                    self.cnc_depois.isChecked())
+
+    def orla_depois(self) -> str:
+        if not self.codigo().orlas:
+            return ""
+        return self.orla.text().strip()
+
+    def _atualizar(self, *_x) -> None:
+        texto = self._cc.montar(self.codigo())
+        try:
+            self._cc.ler(texto)
+            self.previa.setText(f"Código: <b>{texto}</b>")
+        except ValueError as erro:
+            self.previa.setText(f"<span style='color:#C0392B'>Código «{texto}» {erro}.</span>")

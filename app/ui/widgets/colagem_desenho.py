@@ -21,8 +21,10 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QWidget
 
 from app.services.lista_material_integrada_service import (
-    ENCOSTO_TEXTO, Conjunto, PecaColagem, posicionar,
+    ENCOSTO_TEXTO, Conjunto, PecaColagem, _f, passos_colagem, posicionar,
 )
+
+COR_ORLA_DEPOIS = QColor("#D35400")
 
 CORES = ("#2E86C1", "#E67E22", "#27AE60", "#8E44AD", "#C0392B", "#16A085", "#D35400")
 COR_BASE = QColor("#D5D8DC")
@@ -93,10 +95,29 @@ def desenhar_conjunto(
 
     # Peça base
     r = retangulo(base)
+    v_base = base.linha.get("v", {}) if isinstance(base.linha, dict) else {}
+    mais_c, mais_l = _f(v_base.get("+Comp")), _f(v_base.get("+Larg"))
+    if mais_c or mais_l:  # corte com sobremedida, a tracejado
+        painter.setPen(QPen(QColor("#7F8C8D"), 1.0, Qt.PenStyle.DashLine))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRect(r.adjusted(-mais_c / 2 * esc, -mais_l / 2 * esc,
+                                    mais_c / 2 * esc, mais_l / 2 * esc))
     painter.setPen(QPen(QColor("#5D6D7E"), 1.4))
     painter.setBrush(QBrush(COR_BASE))
     painter.drawRect(r)
     zonas.append((base.id_linha, r))
+    # Orlas depois de colar: os lados a laranja grosso.
+    lados = conjunto.lados_orla
+    if lados:
+        painter.setPen(QPen(COR_ORLA_DEPOIS, 4.5))
+        if "C1" in lados:
+            painter.drawLine(r.bottomLeft(), r.bottomRight())
+        if "C2" in lados:
+            painter.drawLine(r.topLeft(), r.topRight())
+        if "L1" in lados:
+            painter.drawLine(r.topLeft(), r.bottomLeft())
+        if "L2" in lados:
+            painter.drawLine(r.topRight(), r.bottomRight())
     painter.setPen(QColor("#34495E"))
     a = alt_letra
     painter.drawText(QRectF(r.left(), r.bottom() + 1, r.width(), a * 1.2),
@@ -179,7 +200,7 @@ def desenhar_corte(painter: QPainter, area: QRectF, conjunto: Conjunto, letra: f
     painter.save()
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     base = conjunto.base
-    total = sum(p.esp for p in conjunto.pecas) or 1.0
+    total = conjunto.esp_total or 1.0
     largura = max([base.comp] + [p.x + p.w for p in conjunto.pecas]) or 1.0
     fonte = QFont("Segoe UI")
     fonte.setPointSizeF(letra)
@@ -189,7 +210,10 @@ def desenhar_corte(painter: QPainter, area: QRectF, conjunto: Conjunto, letra: f
     esc_x = (area.width() - largura_texto - 4) / largura
     esc_y = min((area.height() - 2) / total, esc_x * 4)
     x0, y = area.left() + 2, area.bottom() - 1
-    ordem = [base] + [p for p in conjunto.pecas if not p.base]
+    ordem = [base] * max(base.qt_no_conjunto, 1)
+    for p in conjunto.pecas:
+        if not p.base:
+            ordem += [p] * max(p.qt_no_conjunto, 1)
     for indice, peca in enumerate(ordem):
         cor = COR_BASE if peca.base else QColor(CORES[(indice - 1) % len(CORES)])
         altura = peca.esp * esc_y
@@ -311,6 +335,7 @@ COLUNAS_PDF = (
 
 def _altura_bloco(conjunto: Conjunto, linha_mm: float) -> float:
     linhas_texto = 2 + len([p for p in conjunto.pecas if not p.base]) + len(conjunto.avisos)
+    linhas_texto += len(passos_colagem(conjunto))
     return 8 + linha_mm * (len(conjunto.pecas) + 1) + 4.2 * linhas_texto + ALTURA_DESENHO_MM + 8
 
 
@@ -406,8 +431,10 @@ def exportar_pdf_colagens(caminho: Path, obra: str, conjuntos: list[Conjunto]) -
             y += linha_mm
         y += 1.5
         fonte(8)
-        frases = ["B = peça base (fica por baixo e recebe as outras)."]
+        frases = ["B = peça base (fica por baixo e recebe as outras). A laranja: orla depois "
+                  "de colar."]
         frases += [instrucao(conjunto, p) for p in conjunto.pecas if not p.base]
+        frases += passos_colagem(conjunto)
         frases += [f"ATENÇÃO: {a}" for a in conjunto.avisos]
         for frase in frases:
             painter.setPen(QColor("#C0392B") if frase.startswith("ATENÇÃO") else QColor("#17202A"))

@@ -54,9 +54,11 @@ def valor_celula(lista: dict, linha: dict, coluna: str) -> str:
     return lmi.valor(lista, linha, coluna)
 
 
-def linhas_por_artigo(lista: dict) -> list[tuple[str, dict]]:
-    """(artigo, linha) por artigo (ordem natural) e, dentro do artigo, pela ordem da lista."""
-    return [(artigo, linha) for artigo, linhas in lmi.por_artigo(lista) for linha in linhas]
+def linhas_por_artigo(lista: dict, ocultar: list[str] | None = None) -> list[tuple[str, dict]]:
+    """(artigo, linha) por artigo (ordem natural) e, dentro do artigo, pela ordem da lista.
+    ``ocultar``: descrições escondidas (peças do gaveteiro)."""
+    return [(artigo, linha) for artigo, linhas in lmi.por_artigo(lista, ocultar)
+            for linha in linhas]
 
 
 def cor_do_artigo(artigos: list[str], artigo: str) -> str:
@@ -85,18 +87,27 @@ def _numero(texto):
 # PDF
 # ---------------------------------------------------------------------------
 
-def _pdf_tabela(destino: Path, titulo: str, lista: dict, cabecalhos: list[str],
-                linhas: list[list[str]], *, a3: bool, fundos: list[str] | None = None,
-                larguras: list[float] | None = None, nota: str = "") -> Path:
+def _paragrafo(texto, estilo):
+    from reportlab.platypus import Paragraph  # noqa: PLC0415
+
+    return Paragraph(str(texto).replace("&", "&amp;").replace("<", "&lt;"), estilo)
+
+
+def _pdf_documento(destino: Path, titulo: str, lista: dict, secoes: list[dict], *,
+                   a3: bool, nota: str = "", retrato: bool = False) -> Path:
+    """PDF com secções; cada secção = {titulo, cabecalhos, linhas, larguras (mm), fundos,
+    quebras (índices das linhas que começam página nova), antes (flowables), nova_pagina}.
+    As células podem ser texto ou flowables (ex.: imagens)."""
     from reportlab.lib import colors  # noqa: PLC0415
     from reportlab.lib.pagesizes import A3, A4, landscape  # noqa: PLC0415
     from reportlab.lib.styles import getSampleStyleSheet  # noqa: PLC0415
     from reportlab.lib.units import mm  # noqa: PLC0415
     from reportlab.platypus import (  # noqa: PLC0415
-        LongTable, Paragraph, SimpleDocTemplate, Spacer, TableStyle,
+        Flowable, LongTable, PageBreak, Paragraph, SimpleDocTemplate, Spacer, TableStyle,
     )
 
-    tamanho = landscape(A3) if a3 else landscape(A4)
+    folha = A3 if a3 else A4
+    tamanho = folha if retrato else landscape(folha)
     destino = Path(destino)
     destino.parent.mkdir(parents=True, exist_ok=True)
     guardar_antigo(destino)
@@ -124,26 +135,60 @@ def _pdf_tabela(destino: Path, titulo: str, lista: dict, cabecalhos: list[str],
             f"{lista.get('gravacao_imos', '')}" + (f"<br/>{nota}" if nota else ""),
             pequeno,
         ),
-        Spacer(1, 4 * mm),
+        Spacer(1, 3 * mm),
     ]
-    dados = [[Paragraph(f"<b>{c}</b>", pequeno) for c in cabecalhos]]
-    dados += [[Paragraph(str(x).replace("&", "&amp;").replace("<", "&lt;"), pequeno)
-               for x in linha] for linha in linhas]
-    tabela = LongTable(dados, repeatRows=1, colWidths=larguras)
-    estilo = [
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#8C6D4F")),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#B0A89F")),
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("TOPPADDING", (0, 0), (-1, -1), 1.5), ("BOTTOMPADDING", (0, 0), (-1, -1), 1.5),
-    ]
-    for i, fundo in enumerate(fundos or [], start=1):
-        if fundo:
-            estilo.append(("BACKGROUND", (0, i), (-1, i), colors.HexColor(fundo)))
-    tabela.setStyle(TableStyle(estilo))
-    historia.append(tabela)
+    util = tamanho[0] - 20 * mm
+    for n, secao in enumerate(secoes):
+        if secao.get("nova_pagina") and n:
+            historia.append(PageBreak())
+        historia += list(secao.get("antes", []))
+        if secao.get("titulo"):
+            historia.append(Paragraph(f"<b>{secao['titulo']}</b>", estilos["Heading4"]))
+        linhas = secao.get("linhas", [])
+        if not linhas:
+            historia.append(Paragraph("(nada)", pequeno))
+            continue
+        larguras = secao.get("larguras")
+        if larguras:
+            total = sum(larguras)
+            larguras = [w * util / total for w in larguras]
+        quebras = sorted(set(secao.get("quebras", [])) - {0})
+        cortes = [0] + quebras + [len(linhas)]
+        fundos = secao.get("fundos") or []
+        for k in range(len(cortes) - 1):
+            ini, fim = cortes[k], cortes[k + 1]
+            if k:
+                historia.append(PageBreak())
+            dados = [[_paragrafo(f"{c}", pequeno) for c in secao["cabecalhos"]]]
+            for linha in linhas[ini:fim]:
+                dados.append([c if isinstance(c, Flowable) else _paragrafo(c, pequeno)
+                              for c in linha])
+            tabela = LongTable(dados, repeatRows=1, colWidths=larguras)
+            estilo = [
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#8C6D4F")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#B0A89F")),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("TOPPADDING", (0, 0), (-1, -1), 1.5), ("BOTTOMPADDING", (0, 0), (-1, -1), 1.5),
+            ]
+            for i, fundo in enumerate(fundos[ini:fim], start=1):
+                if fundo:
+                    estilo.append(("BACKGROUND", (0, i), (-1, i), colors.HexColor(fundo)))
+            tabela.setStyle(TableStyle(estilo))
+            historia.append(tabela)
+        historia.append(Spacer(1, 4 * mm))
     doc.build(historia, onFirstPage=rodape, onLaterPages=rodape)
     return destino
+
+
+def _pdf_tabela(destino: Path, titulo: str, lista: dict, cabecalhos: list[str],
+                linhas: list[list[str]], *, a3: bool, fundos: list[str] | None = None,
+                larguras: list[float] | None = None, nota: str = "",
+                quebras: list[int] | None = None) -> Path:
+    return _pdf_documento(destino, titulo, lista, [{
+        "cabecalhos": cabecalhos, "linhas": linhas, "fundos": fundos, "larguras": larguras,
+        "quebras": quebras or [],
+    }], a3=a3, nota=nota)
 
 
 def pdf_pecas(destino: Path, lista: dict, colunas_ocultas=()) -> Path:
@@ -154,30 +199,118 @@ def pdf_pecas(destino: Path, lista: dict, colunas_ocultas=()) -> Path:
                        [lmi.TITULOS.get(c, c) for c in colunas], linhas, a3=True)
 
 
-def pdf_por_artigo(destino: Path, lista: dict) -> Path:
-    pares = linhas_por_artigo(lista)
+def pdf_por_artigo(destino: Path, lista: dict, ocultar: list[str] | None = None,
+                   quebras: list[str] | None = None) -> Path:
+    """A3 horizontal, uma cor por artigo; ``quebras`` = artigos que começam página nova."""
+    pares = linhas_por_artigo(lista, ocultar)
     artigos = list(dict.fromkeys(a for a, _ in pares))
     linhas = [[valor_celula(lista, l, c) for c, _ in POR_ARTIGO] for _, l in pares]
     fundos = [cor_do_artigo(artigos, a) for a, _ in pares]
-    from reportlab.lib.units import mm  # noqa: PLC0415
-
+    quebras = set(quebras or ())
+    indices, anterior = [], None
+    for i, (artigo, _l) in enumerate(pares):
+        if artigo != anterior and artigo in quebras:
+            indices.append(i)
+        anterior = artigo
     larguras = [9, 40, 36, 62, 9, 14, 13, 16, 13, 16, 42, 25, 25, 25, 25, 15, 15]
-    total = sum(larguras)
-    disponivel = 420 - 20
-    larguras = [w * disponivel / total * mm for w in larguras]
-    return _pdf_tabela(destino, "Listagem por artigo", lista, [t for _, t in POR_ARTIGO],
-                       linhas, a3=True, fundos=fundos, larguras=larguras,
-                       nota=f"{len(artigos)} artigos; cada artigo tem a sua cor.")
+    nota = f"{len(artigos)} artigos; cada artigo tem a sua cor."
+    if ocultar:
+        nota += " Sem as peças do gaveteiro."
+    return _pdf_documento(destino, "Listagem por artigo", lista, [{
+        "cabecalhos": [t for _, t in POR_ARTIGO], "linhas": linhas, "fundos": fundos,
+        "larguras": larguras, "quebras": indices,
+    }], a3=True, nota=nota)
 
 
-def pdf_orlas(destino: Path, lista: dict, refs: dict | None = None, margem: float = 0.10) -> Path:
+def pdf_orlas(destino: Path, lista: dict, refs: dict | None = None, margem: float = 0.08) -> Path:
+    """Duas listas: o resumo por material (como o ResumoOrlas) e a encomenda por orla."""
     resumo = lmi.resumo_orlas(lista, margem)
-    linhas = [[g["material"], g["orla"], str(g["lados"]), f"{g['ml']:.1f}",
-               f"{g['ml_margem']:.1f}", ", ".join((refs or {}).get((g["material"], g["orla"]), []))]
-              for g in resumo]
-    return _pdf_tabela(destino, "Resumo de orlas", lista,
-                       ["Material", "Orla", "Lados", "ML", f"ML c/ {margem:.0%}", "Ref PHC"],
-                       linhas, a3=False)
+    encomenda = lmi.encomenda_orlas(resumo, refs, lista.get("orlas_encomenda", {}))
+    return _pdf_documento(destino, "Orlas", lista, [
+        {"titulo": "Encomenda de orlas (por orla e largura de fita)",
+         "cabecalhos": ["Orla", "Larg x Esp", "ML (c/ margem, arred.)", "Ref PHC", "Stock / enc.",
+                        "Obs.", "Materiais"],
+         "linhas": [[e["orla"], e["larg_x_esp"], str(e["ml_final"]), e["ref"] or ", ".join(e["refs"]),
+                     e["stock"], e["obs"], ", ".join(e["materiais"])] for e in encomenda],
+         "larguras": [30, 16, 18, 28, 18, 30, 80]},
+        {"titulo": f"Resumo por material (ML × Qt + {margem:.0%}, arredondado ao metro)",
+         "cabecalhos": ["Material", "Orla", "Lados", "Larg x Esp", "ML", "ML final"],
+         "linhas": [[g["material"], g["orla"], str(g["lados"]), g["larg_x_esp"],
+                     f"{g['ml']:.1f}", str(g["ml_final"])] for g in resumo],
+         "larguras": [70, 34, 12, 18, 14, 14]},
+    ], a3=False)
+
+
+def pdf_ferragens(destino: Path, ferragens: list[dict], lista: dict,
+                  imagens: dict[str, str] | None = None) -> Path:
+    """O PDF do armazém com as três listas de hoje (Ferragens, Perfis/SPP, Comprados) e as
+    extra; colunas Receb e Envia em branco para marcar no papel (X se já marcadas na lista).
+    ``imagens``: Ref PHC → caminho da imagem."""
+    from reportlab.lib.units import mm  # noqa: PLC0415
+    from reportlab.platypus import Image  # noqa: PLC0415
+
+    def imagem(g):
+        caminho = (imagens or {}).get(g.get("ref_phc", "")) or ""
+        if caminho and Path(caminho).is_file():
+            try:
+                return Image(caminho, width=12 * mm, height=12 * mm, kind="proportional")
+            except Exception:  # imagem estragada
+                return ""
+        return ""
+
+    secoes = []
+    for tipo in (lmi.TIPO_FERRAGEM, lmi.TIPO_SPP, lmi.TIPO_COMPRADO, lmi.TIPO_EXTRA):
+        grupo = [g for g in ferragens if g["tipo"] == tipo]
+        if not grupo:
+            continue
+        linhas = []
+        for g in grupo:
+            qt = f"{g['qt']:.2f}" if g["un"] == "ml" else f"{g['qt']:g}"
+            extra = (f"{len(g['cortes'])} cortes: " + ", ".join(str(c) for c in g["cortes"][:12])
+                     + ("…" if len(g["cortes"]) > 12 else "")) if g["cortes"] else g.get("medidas", "")
+            linhas.append([imagem(g), g["ref_phc"], g["ref_fornecedor"], g["descricao"], qt,
+                           g["un"], ", ".join(g["artigos"][:6]) + ("…" if len(g["artigos"]) > 6 else ""),
+                           " ".join(x for x in (extra, g.get("obs", "")) if x),
+                           "X" if g.get("receb") else "", "X" if g.get("envia") else ""])
+        secoes.append({"titulo": f"{lmi.NOMES_TIPO[tipo]} ({len(grupo)})",
+                       "cabecalhos": ["Img", "Ref PHC", "Ref Fornecedor", "Descrição", "Qt", "UN",
+                                      "Artigos", "Obs.", "Receb", "Envia"],
+                       "linhas": linhas, "larguras": [14, 18, 24, 70, 12, 9, 50, 38, 12, 12]})
+    return _pdf_documento(destino, "Ferragens (armazém)", lista, secoes, a3=False)
+
+
+def pdf_lacagem(destino: Path, lista: dict, copias=("CÓPIA p/ FORNECEDOR", "CÓPIA p/ CLIENTE")) -> Path:
+    """Como a folha Lacagem do Excel: cabeçalho para o fornecedor e as peças com
+    Tipo_Lacagem; uma página por cópia."""
+    from reportlab.lib.styles import getSampleStyleSheet  # noqa: PLC0415
+    from reportlab.platypus import Paragraph, Table, TableStyle  # noqa: PLC0415
+    from reportlab.lib import colors  # noqa: PLC0415
+
+    dados = lista.get("lacagem", {}) or {}
+    cab = lista.get("cabecalho") or {}
+    estilo = getSampleStyleSheet()["BodyText"].clone("lac", fontSize=8, leading=10)
+    pecas = lmi.pecas_para_lacar(lista)
+    linhas = [[l["v"].get("Descricao", ""), l["v"].get("Material", ""), l["v"].get("Comp.", ""),
+               l["v"].get("Larg.", ""), l["v"].get("Qt.", ""), l["v"].get("Tipo_Lacagem", ""),
+               l["v"].get("Notas", ""), l["v"].get("RP", ""), str(l["id"])] for l in pecas]
+    secoes = []
+    for n, copia in enumerate(copias):
+        campos = [("Enc. cliente LE", f"Processo {cab.get('processo', '')} · Enc PHC "
+                                      f"{cab.get('enc_phc', '')}")]
+        campos += [(nome, dados.get(chave, "")) for chave, nome in lmi.CAMPOS_LACAGEM]
+        tabela = Table([[Paragraph(f"<b>{a}</b>", estilo), Paragraph(str(b), estilo)]
+                        for a, b in campos], colWidths=[180, 500])
+        tabela.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#B0A89F")),
+                                    ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#F2EDE6"))]))
+        secoes.append({
+            "nova_pagina": n > 0,
+            "antes": [Paragraph(f"<b>{copia}</b>", estilo), tabela],
+            "titulo": f"Peças para lacar ({len(pecas)})",
+            "cabecalhos": ["Descrição", "Material", "Comp", "Larg", "Quant", "Legenda (tipo)",
+                           "Observações", "Posicao", "ID"],
+            "linhas": linhas, "larguras": [40, 60, 14, 14, 12, 28, 60, 14, 10],
+        })
+    return _pdf_documento(destino, "Lacagem", lista, secoes, a3=False)
 
 
 def pdf_placas(destino: Path, lista: dict, placas: dict | None = None,
@@ -186,13 +319,14 @@ def pdf_placas(destino: Path, lista: dict, placas: dict | None = None,
     for g in lmi.resumo_placas(lista, desperdicio):
         placa = (placas or {}).get(g["material"])
         n = lmi.placas_estimadas(g["m2_desperdicio"], placa)
-        linhas.append([g["material"], g["esp"], f"{g['pecas']:.0f}", f"{g['m2']:.2f}",
-                       f"{g['m2_desperdicio']:.2f}",
-                       f"{placa['comp']:.0f} x {placa['larg']:.0f}" if placa else "—",
-                       str(n) if n else "—"])
+        linhas.append([g["material"], placa["codigo"] if placa else "—",
+                       f"{placa['comp']:.0f}" if placa else "—",
+                       f"{placa['larg']:.0f}" if placa else "—", g["esp"], f"{g['pecas']:.0f}",
+                       f"{g['m2']:.2f}", f"{g['m2_desperdicio']:.2f}", str(n) if n else "—"])
     return _pdf_tabela(destino, "Resumo de placas", lista,
-                       ["Material", "Esp", "Peças", "m²", f"m² c/ {desperdicio:.0%}",
-                        "Placa (mm)", "Nº placas (estim.)"], linhas, a3=False)
+                       ["Material", "Código Woodstore", "Comprimento", "Largura", "Esp", "Peças",
+                        "m²", f"m² c/ {desperdicio:.0%}", "Nº placas (estim.)"], linhas, a3=False,
+                       larguras=[60, 60, 16, 14, 10, 10, 14, 16, 16])
 
 
 def pdf_lacagens(destino: Path, lista: dict) -> Path:
@@ -212,8 +346,10 @@ def pdf_lacagens(destino: Path, lista: dict) -> Path:
 # Excel
 # ---------------------------------------------------------------------------
 
-def excel(destino: Path, lista: dict, *, margem: float = 0.10, desperdicio: float = 0.20,
-          placas: dict | None = None) -> Path:
+def excel(destino: Path, lista: dict, *, margem: float = 0.08, desperdicio: float = 0.20,
+          placas: dict | None = None, ferragens: list[dict] | None = None,
+          ocultar: list[str] | None = None, quebras: list[str] | None = None,
+          refs: dict | None = None) -> Path:
     from openpyxl import Workbook  # noqa: PLC0415
     from openpyxl.styles import Font, PatternFill  # noqa: PLC0415
 
@@ -235,9 +371,15 @@ def excel(destino: Path, lista: dict, *, margem: float = 0.10, desperdicio: floa
     folha = livro.create_sheet("LISTAGEM_por_Artigo")
     for j, (_c, titulo) in enumerate(POR_ARTIGO, start=1):
         folha.cell(row=4, column=j, value=titulo).font = negrito
-    pares = linhas_por_artigo(lista)
+    from openpyxl.worksheet.pagebreak import Break  # noqa: PLC0415
+
+    pares = linhas_por_artigo(lista, ocultar)
     artigos = list(dict.fromkeys(a for a, _ in pares))
+    anterior = None
     for i, (artigo, linha) in enumerate(pares, start=5):
+        if artigo != anterior and artigo in set(quebras or ()) and i > 5:
+            folha.row_breaks.append(Break(id=i - 1))
+        anterior = artigo
         fundo = PatternFill("solid", fgColor=cor_do_artigo(artigos, artigo).lstrip("#"))
         for j, (coluna, _t) in enumerate(POR_ARTIGO, start=1):
             texto = valor_celula(lista, linha, coluna)
@@ -248,19 +390,28 @@ def excel(destino: Path, lista: dict, *, margem: float = 0.10, desperdicio: floa
     folha.page_setup.paperSize = folha.PAPERSIZE_A3
 
     folha = livro.create_sheet("ResumoOrlas")
-    folha.append(["Material", "Orla", "Lados", "ML", f"ML c/ {margem:.0%}"])
-    for g in lmi.resumo_orlas(lista, margem):
-        folha.append([g["material"], g["orla"], g["lados"], round(g["ml"], 2),
-                      round(g["ml_margem"], 2)])
+    folha.append(["Material", "Nome_Orlas", "ML_QT", "stock/enc", "Marca / Ref.", "Larg X Esp",
+                  "ML", "Obs."])
+    resumo = lmi.resumo_orlas(lista, margem)
+    for g in resumo:
+        refs_g = ", ".join((refs or {}).get((g.get("material_lista", g["material"]), g["orla"]), []))
+        folha.append([g["material"], g["orla"], round(g["ml"], 2), "", refs_g, g["larg_x_esp"],
+                      g["ml_final"], ""])
+    folha = livro.create_sheet("Encomenda_Orlas")
+    folha.append(["Orla", "Larg X Esp", "ML", "Ref PHC", "stock/enc", "Obs.", "Materiais"])
+    for e in lmi.encomenda_orlas(resumo, refs, lista.get("orlas_encomenda", {})):
+        folha.append([e["orla"], e["larg_x_esp"], e["ml_final"], e["ref"] or ", ".join(e["refs"]),
+                      e["stock"], e["obs"], ", ".join(e["materiais"])])
 
     folha = livro.create_sheet("MP_Placas")
-    folha.append(["Material", "Esp", "Peças", "M2", f"M2 c/ {desperdicio:.0%}", "Placa Comp",
-                  "Placa Larg", "Nº placas (estim.)"])
+    folha.append(["Material", "Código Woodstore", "Comprimento", "Largura", "Esp", "Peças", "M2",
+                  f"M2 c/ {desperdicio:.0%}", "Nº placas (estim.)"])
     for g in lmi.resumo_placas(lista, desperdicio):
         placa = (placas or {}).get(g["material"])
-        folha.append([g["material"], _numero(g["esp"]), g["pecas"], round(g["m2"], 3),
-                      round(g["m2_desperdicio"], 3), placa["comp"] if placa else None,
-                      placa["larg"] if placa else None,
+        folha.append([g["material"], placa["codigo"] if placa else None,
+                      placa["comp"] if placa else None, placa["larg"] if placa else None,
+                      _numero(g["esp"]), g["pecas"], round(g["m2"], 3),
+                      round(g["m2_desperdicio"], 3),
                       lmi.placas_estimadas(g["m2_desperdicio"], placa)])
 
     folha = livro.create_sheet("Lacagem")
@@ -270,6 +421,21 @@ def excel(destino: Path, lista: dict, *, margem: float = 0.10, desperdicio: floa
         folha.append([l["id"], v.get("Descricao", ""), v.get("Material", ""),
                       _numero(v.get("Comp.", "")), _numero(v.get("Larg.", "")),
                       _numero(v.get("Qt.", "")), v.get("Notas", ""), v.get("Tipo_Lacagem", "")])
+    nomes = {lmi.TIPO_FERRAGEM: "1_FERRAGENS", lmi.TIPO_COMPRADO: "2_PURCH",
+             lmi.TIPO_SPP: "3_SPP", lmi.TIPO_EXTRA: "4_EXTRA"}
+    for tipo, nome in nomes.items():
+        grupo = [g for g in ferragens or [] if g["tipo"] == tipo]
+        if not grupo:
+            continue
+        folha = livro.create_sheet(nome)
+        folha.append(["Ref PHC", "Ref Fornecedor", "Descrição", "Qt", "UN", "Artigos",
+                      "Cortes / medidas", "Obs.", "Receb", "Envia"])
+        for g in grupo:
+            folha.append([g["ref_phc"], g["ref_fornecedor"], g["descricao"], round(g["qt"], 3),
+                          g["un"], ", ".join(g["artigos"]),
+                          ", ".join(str(c) for c in g["cortes"]) or g.get("medidas", ""),
+                          g.get("obs", ""), "x" if g.get("receb") else "",
+                          "x" if g.get("envia") else ""])
     for folha in livro.worksheets:
         folha.cell(row=1, column=1).font = negrito
     livro.save(destino)

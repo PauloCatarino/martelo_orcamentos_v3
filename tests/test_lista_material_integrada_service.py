@@ -507,4 +507,88 @@ def test_preferencias_por_utilizador(monkeypatch):
     lmi.gravar_preferencias(None, prefs, user_id=7)
     de_novo = lmi.ler_preferencias(None, user_id=7)
     assert de_novo["ordem_pecas"] == ["Porta", "Teto"] and de_novo["margem_orlas"] == 15
-    assert lmi.ler_preferencias(None, user_id=8)["margem_orlas"] == 10
+    assert lmi.ler_preferencias(None, user_id=8)["margem_orlas"] == 8
+
+
+
+# ---- 5.ª ronda: orlas como o ResumoOrlas, ferragens, woodstore ---------------------------
+
+@pytest.mark.parametrize("esp, fita", [(10.4, 15), (16.2, 19), (19.2, 22), (19, 22), (25.2, 28),
+                                        (30.2, 33), (0, 0), (60, 60)])
+def test_largura_da_fita_como_o_excel(esp, fita):
+    assert lmi.largura_fita(esp) == fita
+
+
+def test_resumo_e_encomenda_de_orlas():
+    lista = lmi.nova_lista("OBRA", [
+        _linha("Lateral", comp="2000", larg="500", esp="19.2", qt="2", ncnos=("1", "2")),
+        _linha("Gaveta", comp="1000", larg="500", esp="30.2", ncnos=("3",),
+               mat="AGL_MLM_LINHO_19MM"),
+        _linha("Teto", comp="900", larg="500", esp="19.2", orla="CNC_FRESAR", ncnos=("4",)),
+        _linha("Fundo", comp="1000", larg="500", esp="19.2", mat="AGL_MLM_OUTRO_19MM",
+               ncnos=("5",)),
+    ])
+    resumo = lmi.resumo_orlas(lista, margem=0.08)
+    assert [(g["material"], g["fita"]) for g in resumo] == [
+        ("AGL_MLM_LINHO_19MM", 22), ("AGL_MLM_LINHO_30MM", 33), ("AGL_MLM_OUTRO_19MM", 22)]
+    linho = resumo[0]
+    assert linho["ml"] == pytest.approx(4.0) and linho["ml_final"] == 5   # 4.32 → 5
+    assert linho["larg_x_esp"] == "22 x 1.0"
+    encomenda = lmi.encomenda_orlas(resumo, {("AGL_MLM_LINHO_19MM", "PVC_1.0_LINHO"): ["FO00037"]},
+                                    {"PVC_1.0_LINHO|33": {"obs": "urgente"}})
+    assert [(e["orla"], e["fita"]) for e in encomenda] == [
+        ("PVC_1.0_LINHO", 22), ("PVC_1.0_LINHO", 33)]
+    e22 = next(e for e in encomenda if e["fita"] == 22)
+    assert e22["ml_final"] == 6 and e22["ref"] == "FO00037" and len(e22["materiais"]) == 2
+    assert next(e for e in encomenda if e["fita"] == 33)["obs"] == "urgente"
+
+
+def test_agrupar_ferragens_e_avisos():
+    purch = [
+        {"ARTICLE_ID": "FF00003", "TEXT_SHORT": "Calço", "CONTYPE": 15, "CNT": 1,
+         "ASSOCPART": "1", "BOM_FLAG": 1, "CONNECTORSETNAME": "Dob"},
+        {"ARTICLE_ID": "FF00003", "TEXT_SHORT": "Calço", "CONTYPE": 15, "CNT": 1,
+         "ASSOCPART": "2", "BOM_FLAG": 1},
+        {"ARTICLE_ID": "PHC ?", "TEXT_SHORT": "Coisa", "CONTYPE": 15, "CNT": 3, "BOM_FLAG": 1},
+        {"ARTICLE_ID": "", "TEXT_SHORT": "Cavilha", "CONTYPE": 15, "CNT": 1, "BOM_FLAG": 0},
+        {"TEXT_SHORT": "Tanque", "CONTYPE": 11, "CNT": 1, "BOM_FLAG": 1, "LENGTH": 538},
+    ]
+    spp = [{"TEXT_SHORT": "Varão", "ARTICLE_ID": "FF00412", "CNT": 2, "CLENG": 864, "BOM_FLAG": 1}]
+    grupos = lmi.agrupar_ferragens(purch, spp, {"1": "RP_A", "2": "RP_B"})
+    calco = next(g for g in grupos if g["ref_phc"] == "FF00003")
+    assert calco["qt"] == 2 and calco["artigos"] == ["RP_A", "RP_B"] and calco["jogos"] == ["Dob"]
+    assert lmi.avisos_ferragem(next(g for g in grupos if g["ref_phc"] == "PHC ?")) == ["Ref PHC suspeita"]
+    varao = next(g for g in grupos if g["tipo"] == lmi.TIPO_SPP)
+    assert varao["qt"] == pytest.approx(1.728) and varao["cortes"] == [864, 864]
+    assert next(g for g in grupos if g["tipo"] == lmi.TIPO_COMPRADO)["medidas"] == "538"
+    lista = {"ferragens_imos": grupos, "ferragens_marcas": {calco["chave"]: {"receb": True}}}
+    visiveis = lmi.ferragens_da_lista(lista)
+    assert all(not g["fora_da_lista"] for g in visiveis)
+    assert next(g for g in visiveis if g["ref_phc"] == "FF00003")["receb"] is True
+    assert len(lmi.ferragens_da_lista(lista, mostrar_fora=True)) == len(visiveis) + 1
+
+
+def test_pagina_do_fabricante():
+    assert lmi.pagina_fabricante("AGL_MLM_NOGUEIRA_H1714/ST19_19MM").endswith("/H1714_19")
+    assert "sonaearauco" in lmi.pagina_fabricante("MDF_MR_MLM_BRANCO_B3002/MA_19MM")
+
+
+def test_passos_da_colagem_e_orla_depois():
+    lista = lmi.nova_lista("OBRA", [
+        _linha("Tampo", comp="1200", larg="600", esp="19.2", ncnos=("1",),
+               colar="CNC_1+2_OC2+OL1_CNC"),
+        _linha("Reforço", comp="1200", larg="80", esp="19.2", ncnos=("2",),
+               colar="CNC_1+2_OC2+OL1_CNC"),
+    ])
+    lista["linhas"][0]["v"]["+Comp"] = "10"
+    [cj] = lmi.conjuntos_colagem(lista)
+    assert cj.cnc_inicio and cj.cnc_fim and cj.orlas == ("OC2", "OL1")
+    assert cj.lados_orla == {"C1", "C2", "L1"} and cj.esp_total == pytest.approx(38.4)
+    assert cj.orla_depois == "PVC_1.0_LINHO"
+    passos = lmi.passos_colagem(cj)
+    assert passos[0].startswith("1. CNC antes") and passos[-1].startswith("5. CNC depois")
+    assert any("sobremedida: +10" in p for p in passos)
+    assert any("nos 2 comprimentos" in p and "PVC_1.0_LINHO" in p for p in passos)
+    lista["linhas"][1]["v"]["Notas"] = "Orla depois de colar: PVC_2.0_CARVALHO"
+    [cj] = lmi.conjuntos_colagem(lista)
+    assert cj.orla_depois == "PVC_2.0_CARVALHO"

@@ -609,6 +609,47 @@ utilizador, tabelas `lm_*` (F1).
 Falta: Ferragens (ler do iMos, F4); Cut-Rite direto (F6); quebras de página escolhidas no PDF por artigo;
 cabeçalho do fornecedor e PDF da lacagem; fita por espessura nas orlas; tabelas `lm_*` (F1).
 
+**5.ª ronda (29/30-11-2026, de noite, sem o Paulo) — feedback da 4.ª ronda e as fases seguintes.**
+
+- **Placas:** sem a coluna Tracejado; colunas Material | Código Woodstore | **Validação** (✔ igual / ⚠
+  parecido / ✖ não existe no Woodstore) | Comprimento | Largura | Esp | … | Nº placas | Disponível (negativo a
+  vermelho). Imagem: a escolhida na lista (`_IMAGENS`), a das Matérias-Primas, ou a do iMos; **passar o rato
+  mostra-a em grande**; botão direito «Escolher imagem…» e «Ver no site do fabricante» (EGGER: página do decor
+  pelo código; Innovus/Finsa: pesquisa). Os sites não têm um endereço direto para a imagem: o Martelo não
+  descarrega nada sozinho. Regra nova do Revisor «Material fora do Woodstore». Testado com a base real: na
+  1885_02, 8 materiais iguais no Woodstore e o «Tampo PostForming_30mm» não existe (erro).
+- **Orlas** pelas regras do ResumoOrlas do Excel: ML × Qt + 8 % (preferência), arredondado ao metro, fita pela
+  espessura da peça (≤12 → 15, ≤16 → 19, ≤19 → 22, ≤22 → 25, ≤25 → 28, ≤30 → 33…), só PVC/FOL/ABS/LASER,
+  material com a espessura final quando a peça é mais grossa. **Encomenda de orlas**: uma linha por orla +
+  largura de fita (somando os materiais), Ref PHC (a escolher quando o Streamlit tem várias), Stock/enc. e Obs.
+  editáveis. PDF e Excel (folhas ResumoOrlas e Encomenda_Orlas).
+- **Por artigo:** preferência e caixa «Ocultar peças do gaveteiro» (lista de descrições editável);
+  **«Pré-visualizar e quebras…»**: as páginas do PDF A3 à direita e os artigos à esquerda (marcado = página
+  nova), «Automáticas» = muda o artigo principal. As quebras ficam na lista e vão para o PDF e para o Excel.
+- **Lacagens:** cabeçalho do fornecedor como a folha Lacagem do Excel (fornecedor, tipo, acabamento, cor/RAL,
+  enc. fornecedor, datas, observações) e **PDF para o fornecedor** (cópia fornecedor + cópia cliente; só as
+  peças com Tipo_Lacagem).
+- **Ferragens** (separador novo, lido da base do iMos, só SELECT: `IDBPURCH` e `IDBSPP`): grupos Ferragens,
+  Perfis e calhas (ml + cortes), Objetos comprados, Extra; quantidade, artigos (pelo `ASSOCPART` → peça),
+  jogos de uniões, imagem (iMos `BITMAPS` ou Matérias-Primas) com o painel à direita; Receb/Envia e Obs.
+  marcam-se na lista; «fora da lista» (cavilhas) escondidas; Ref PHC em falta ou suspeita a vermelho;
+  «Acrescentar extra…» (descrição pela Ref PHC das Matérias-Primas). PDF do armazém com as listas de hoje e
+  Excel 1_FERRAGENS / 2_PURCH / 3_SPP / 4_EXTRA. 1885_02: 43 ferragens, 9 perfis, 3 comprados.
+- **Enviar Cut-Rite** a partir da lista: grava `Lista_Material_<obra>_INTEGRADA.xlsx` (LISTAGEM_CUT_RITE na
+  ordem do Cut-Rite, com a Colar a seguir à CNC_2) e usa o envio de sempre da Produção
+  (`prepare_cutrite_import(source_workbook_path=…)`); o Revisor avisa antes se houver erros. **Não testado com
+  o CUT-RITE a correr** (só a leitura do Excel pelo envio, nos testes).
+- **Colagens:** passos para o operador (CNC antes → colar com a espessura final → sobremedida → orla depois de
+  colar → CNC depois), lados com orla depois de colar a laranja, corte com +Comp/+Larg a tracejado, vista de
+  lado com todas as camadas, aviso quando faltam peças para um conjunto inteiro; **«Colar as linhas
+  escolhidas…»** no botão direito das Peças (como o frmColar: quantidades, orlas depois, CNC antes/depois e a
+  orla, que fica nas Notas «Orla depois de colar: …»).
+- Matérias-Primas: as placas têm a orla correspondente por código de custo («ORLA PVC 0.4 BRANCO/CINZA/LINHO»),
+  não pela cor, e não têm imagem: não entram nas sugestões de cor.
+
+Falta: catálogo de ferragens extra como vista das Matérias-Primas (hoje só pela Ref PHC); orlas depois de colar
+no resumo de orlas (contar uma vez por conjunto); preços/custo (F7); tabelas `lm_*` (F1).
+
 Cada fase fecha com **teste na obra 1885_02_26_JF_VIVA**, guião passo a passo no doc 17 e **validação
 do Paulo** antes da seguinte. O Excel atual continua a ser o caminho oficial até à Fase 6 estar validada.
 

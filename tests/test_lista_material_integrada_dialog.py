@@ -24,6 +24,25 @@ def _linha(desc, comp, larg, ncno, *, qt="1", orla="PVC_1.0_LINHO",
     return {"chave": f"ncno:{ncno}", "v": v}
 
 
+FERRAGENS_PURCH = [
+    {"ID": 1, "ARTICLE_ID": "FF00003", "TEXT_SHORT": "Calço Euro", "ORDER_ID": "174H7100E",
+     "SUPPLIER": "BLUM", "CONTYPE": 15, "CNT": 1, "ASSOCPART": "10", "BOM_FLAG": 1,
+     "CONNECTORSETNAME": "Dob_Recta"},
+    {"ID": 2, "ARTICLE_ID": "FF00003", "TEXT_SHORT": "Calço Euro", "ORDER_ID": "174H7100E",
+     "SUPPLIER": "BLUM", "CONTYPE": 15, "CNT": 1, "ASSOCPART": "11", "BOM_FLAG": 1},
+    {"ID": 3, "ARTICLE_ID": "", "TEXT_SHORT": "Cavilha 8x35", "CONTYPE": 15, "CNT": 1,
+     "BOM_FLAG": 0},
+    {"ID": 4, "TEXT_SHORT": "Porta Aro Aluminio", "CONTYPE": 11, "CNT": 1, "BOM_FLAG": 1,
+     "LENGTH": 2425.9, "WIDTH": 671.5, "THK": 21},
+]
+FERRAGENS_SPP = [
+    {"ID": 5, "TEXT_SHORT": "Calha LED", "ARTICLE_ID": "phc", "CNT": 2, "CLENG": 495,
+     "BOM_FLAG": 1},
+    {"ID": 6, "TEXT_SHORT": "Calha LED", "ARTICLE_ID": "phc", "CNT": 1, "CLENG": 2245,
+     "BOM_FLAG": 1},
+]
+
+
 @pytest.fixture()
 def janela(tmp_path):
     QApplication.instance() or QApplication([])
@@ -180,13 +199,21 @@ def test_exportar_pdfs_e_excel(janela, tmp_path):
 
     d = janela
     d.caminho = tmp_path / "Lista_Material_Integrada" / "LMI_OBRA.json"
-    d._exportar(["pdf_pecas", "pdf_artigo", "pdf_orlas", "pdf_placas", "pdf_lacagens", "excel"])
+    porta = next(l for l in d.lista["linhas"] if l["v"]["Descricao"] == "Porta")
+    porta["v"]["Tipo_Lacagem"] = "LACADO"
+    d.lista["lacagem"] = {"fornecedor": "Megamóveis", "cor": "RAL 9010"}
+    d.lista["ferragens_imos"] = lmi.agrupar_ferragens(FERRAGENS_PURCH, FERRAGENS_SPP, {})
+    d.lista["quebras_artigo"] = ["RP_2"]
+    d._exportar(["pdf_pecas", "pdf_artigo", "pdf_orlas", "pdf_placas", "pdf_lacagens",
+                 "pdf_ferragens", "excel"])
     pasta = d.caminho.parent
     nomes = sorted(f.name for f in pasta.iterdir())
     assert "Lista_Material_OBRA_INTEGRADA.xlsx" in nomes
     assert {"LMI_OBRA_PECAS.pdf", "LMI_OBRA_POR_ARTIGO.pdf", "LMI_OBRA_ORLAS.pdf",
-            "LMI_OBRA_PLACAS.pdf", "LMI_OBRA_LACAGENS.pdf"} <= set(nomes)
+            "LMI_OBRA_PLACAS.pdf", "LMI_OBRA_LACAGEM.pdf", "LMI_OBRA_FERRAGENS.pdf"} <= set(nomes)
     livro = load_workbook(pasta / "Lista_Material_OBRA_INTEGRADA.xlsx")
+    assert {"1_FERRAGENS", "3_SPP", "Encomenda_Orlas", "ResumoOrlas"} <= set(livro.sheetnames)
+    assert livro["LISTAGEM_por_Artigo"].row_breaks.brk  # a quebra antes do RP_2
     folha = livro["LISTAGEM_CUT_RITE"]
     titulos = [folha.cell(row=2, column=j).value for j in range(1, 28)]
     assert titulos[:5] == ["Descricao", "Material", "Comp", "Larg", "Qt"]
@@ -196,3 +223,120 @@ def test_exportar_pdfs_e_excel(janela, tmp_path):
     # exportar outra vez: o anterior vai para _ARQUIVO (nada se apaga)
     d._exportar(["excel"])
     assert any((pasta / "_ARQUIVO").iterdir())
+
+
+def test_placas_validacao_woodstore(janela):
+    d = janela
+    d._placas = {"AGL_MLM_LINHO_CANCUN_19MM": {
+        "comp": 2850, "larg": 2100, "esp": 19, "codigo": "AGL_MLM_LINHO_CANCUN_19MM",
+        "origem": "código igual", "estado": "igual", "disponivel": 364, "referencia": "1"}}
+    d._materiais["MDF_MR_MLM_BRANCO_B3002/MA_19MM"] = {"woodstore": "nao"}
+    d._encher_placas()
+    titulos = [d.tabela_placas.horizontalHeaderItem(c).text() for c in range(14)]
+    assert "Tracejado" not in titulos and titulos[1:7] == [
+        "Material", "Código Woodstore", "Validação", "Comprimento", "Largura", "Esp"]
+    linhas = {d.tabela_placas.item(r, 1).text(): r for r in range(d.tabela_placas.rowCount())}
+    r = linhas["AGL_MLM_LINHO_CANCUN_19MM"]
+    assert d.tabela_placas.item(r, 3).text().startswith("✔")
+    assert d.tabela_placas.item(r, 4).text() == "2850"
+    d._encher_revisor()
+    assert any(a.regra == "woodstore" and a.gravidade == "erro" for a in d._revisao)
+
+
+def test_por_artigo_gaveteiro_e_quebras(janela, monkeypatch):
+    d = janela
+    gaveta = d.lista["linhas"][0]
+    gaveta["v"]["Descricao"] = "Gaveteiro Lateral Gaveta"
+    d.prefs["ocultar_gaveteiro"] = False
+    d._encher_por_artigo()
+    assert d.tabela_artigos.rowCount() == 4
+    monkeypatch.setattr(d, "_gravar_prefs", lambda: True)
+    d.ocultar_gaveteiro.setChecked(True)
+    assert d.tabela_artigos.rowCount() == 3
+    from app.ui.widgets.lista_material_extras import PreVisualizacaoArtigoDialog
+
+    previa = PreVisualizacaoArtigoDialog(d.lista, d._ocultas_artigo(), [], d)
+    previa._automaticas()
+    assert previa.quebras() == ["RP_2", "RP_10"]
+    assert previa.paginas.widget() is not None
+    assert lmi.quebras_automaticas(["RP_K_40_A", "RP_K_40_B", "RP_K_41_A"]) == ["RP_K_41_A"]
+
+
+def test_ferragens_separador_e_extra(janela, monkeypatch):
+    d = janela
+    d.lista["ferragens_imos"] = lmi.agrupar_ferragens(FERRAGENS_PURCH, FERRAGENS_SPP, {"10": "RP_01"})
+    d._encher_ferragens()
+    assert d.arvore_ferragens.topLevelItemCount() == 3          # ferragens, perfis, comprados
+    ferragem = d.arvore_ferragens.topLevelItem(0).child(0)
+    assert ferragem.text(1) == "FF00003" and ferragem.text(3) == "2"
+    from PySide6.QtCore import Qt
+
+    ferragem.setCheckState(8, Qt.CheckState.Checked)
+    assert d.lista["ferragens_marcas"][ferragem.data(0, Qt.ItemDataRole.UserRole)["chave"]]["receb"]
+    spp = d.arvore_ferragens.topLevelItem(1).child(0)
+    assert spp.text(3) == "3.24" and "3 cortes" in spp.text(6)
+    d.ver_fora.setChecked(True)
+    assert d.arvore_ferragens.topLevelItem(0).childCount() == 2   # + cavilha fora da lista
+    lmi.acrescentar_extra(d.lista, "FF09999", "Transformador LED 60 W", 2)
+    d._encher_ferragens()
+    assert d.arvore_ferragens.topLevelItemCount() == 4
+
+
+def test_encomenda_de_orlas_editavel(janela):
+    d = janela
+    assert d.tabela_encomenda.rowCount() >= 1
+    item = d.tabela_encomenda.item(0, 5)
+    item.setText("pedir 2 rolos")
+    chave = item.data(0x0100)
+    assert d.lista["orlas_encomenda"][chave]["obs"] == "pedir 2 rolos"
+    assert d.tabela_resumo_orlas.horizontalHeaderItem(3).text() == "Larg x Esp"
+
+
+def test_todos_os_botoes_tem_dica(janela):
+    from PySide6.QtWidgets import QCheckBox, QPushButton
+
+    sem = [b.text() for b in janela.findChildren(QPushButton) + janela.findChildren(QCheckBox)
+           if not b.toolTip().strip()]
+    assert sem == []
+
+
+def test_enviar_cutrite_grava_o_excel_e_chama_a_producao(janela, tmp_path):
+    from app.services import cutrite_service as cs
+
+    d = janela
+    d.caminho = tmp_path / "Lista_Material_Integrada" / "LMI_OBRA.json"
+    d._revisao = []
+    enviados = []
+    d._enviar_cutrite = enviados.append
+    d._enviar_para_cutrite()
+    [caminho] = enviados
+    assert caminho.name == "Lista_Material_OBRA_INTEGRADA.xlsx" and caminho.is_file()
+    headers, linhas, _ = cs._load_cutrite_source_table(caminho)
+    assert cs.cutrite_export_column_count(headers) == cs.CUTRITE_EXPORT_MAX_COL + 1  # com Colar
+    assert linhas[0][0] == "Lateral Direita" and linhas[0][13] == "111:111:000:000"
+    assert lmi.estado_fase(d.lista, "cutrite")["estado"] == "curso"
+
+
+def test_assistente_colar_escreve_o_codigo(janela, monkeypatch):
+    from PySide6.QtWidgets import QDialog
+
+    from app.ui.widgets import lista_material_extras as ex
+
+    d = janela
+    _selecionar(d, [1, 2], ["Descricao"])          # Teto e Fundo
+
+    class Falso(ex.ColarDialog):
+        def exec(self):
+            self.comprimentos.setValue(2)
+            self.larguras.setValue(2)
+            self.cnc_depois.setChecked(True)
+            return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(ex, "ColarDialog", Falso)
+    d._assistente_colar()
+    ids = [l["id"] for l in d.lista["linhas"] if l["v"]["Colar"]]
+    assert len(ids) == 2
+    codigo = d.lista["linhas"][1]["v"]["Colar"]
+    assert codigo.endswith("_O4L_CNC") and "Orla depois de colar" in d.lista["linhas"][1]["v"]["Notas"]
+    assert d.lista_conjuntos.count() == 1
+    assert "Orla DEPOIS de colar" in d.texto_conjunto.text()
