@@ -303,6 +303,7 @@ class ListaMaterialIntegradaDialog(QDialog):
         self.status_label = QLabel("")
         self.status_label.setWordWrap(True)
         layout.addWidget(self.status_label)
+        self._ligar_larguras()
 
         self.atualizar_btn.clicked.connect(self._atualizar_do_imos)
         self.gravar_btn.clicked.connect(self._gravar)
@@ -538,8 +539,8 @@ class ListaMaterialIntegradaDialog(QDialog):
         self.tabela_artigos.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.tabela_artigos.verticalHeader().setVisible(False)
         self.tabela_artigos.setToolTip(
-            "As peças por artigo, com as colunas da LISTAGEM_por_Artigo do Excel e uma cor por "
-            "artigo. Duplo clique abre a peça nas Peças. Ctrl+C copia."
+            "As peças por artigo, com as colunas da LISTAGEM_por_Artigo do Excel; o ID e o Artigo "
+            "têm a cor do artigo. Duplo clique abre a peça nas Peças. Ctrl+C copia."
         )
         self.tabela_artigos.addAction(self._acao_copiar(self.tabela_artigos))
         self.tabela_artigos.cellDoubleClicked.connect(self._ir_peca_do_artigo)
@@ -664,6 +665,7 @@ class ListaMaterialIntegradaDialog(QDialog):
             self.arvore_ferragens.resizeColumnToContents(col)
         self.arvore_ferragens.setColumnWidth(0, min(self.arvore_ferragens.columnWidth(0), 380))
         self.arvore_ferragens.setColumnWidth(5, min(self.arvore_ferragens.columnWidth(5), 260))
+        self._aplicar_larguras("ferragens")
         sem_ref = sum(1 for g in ferragens if g["avisos"])
         origem = "" if self.lista.get("ferragens_imos") else \
             " <i>(Ainda não lidas do iMos: carregue em «Atualizar do iMos».)</i>"
@@ -1023,6 +1025,87 @@ class ListaMaterialIntegradaDialog(QDialog):
             if not self.so_ver:
                 self.alterada = True
 
+    # ---- larguras das colunas (memorizadas por utilizador) --------------------------
+
+    def _tabelas_com_larguras(self) -> dict:
+        return {
+            "pecas": self.tabela, "revisor": self.tabela_revisor,
+            "orlas_encomenda": self.tabela_encomenda, "orlas_resumo": self.tabela_resumo_orlas,
+            "placas": self.tabela_placas, "lacagens": self.tabela_lacagens,
+            "artigos": self.tabela_artigos, "ferragens": self.arvore_ferragens,
+            "avisos_cam": self.tabela_cam, "avisos_orlas": self.tabela_orlas,
+        }
+
+    @staticmethod
+    def _cabecalho_de(widget):
+        return widget.header() if isinstance(widget, QTreeWidget) else widget.horizontalHeader()
+
+    @staticmethod
+    def _chave_coluna(widget, c: int) -> str:
+        if isinstance(widget, QTreeWidget):
+            texto = widget.headerItem().text(c)
+        else:
+            item = widget.horizontalHeaderItem(c)
+            texto = item.text() if item else str(c)
+        return texto.replace(" ▼", "").strip() or str(c)
+
+    def _ligar_larguras(self) -> None:
+        """Todas as colunas se arrastam; a largura que o utilizador der fica memorizada."""
+        from PySide6.QtCore import QTimer  # noqa: PLC0415
+
+        self._a_aplicar_larguras = False
+        self._timer_larguras = QTimer(self)
+        self._timer_larguras.setSingleShot(True)
+        self._timer_larguras.setInterval(1500)
+        self._timer_larguras.timeout.connect(self._gravar_prefs_silencioso)
+        for nome, widget in self._tabelas_com_larguras().items():
+            cabecalho = self._cabecalho_de(widget)
+            for c in range(cabecalho.count()):
+                cabecalho.setSectionResizeMode(c, QHeaderView.ResizeMode.Interactive)
+            cabecalho.setStretchLastSection(True)
+            cabecalho.setToolTip((cabecalho.toolTip() + " " if cabecalho.toolTip() else "")
+                                 + "Arraste a divisória entre títulos para mudar a largura "
+                                 "(fica memorizada para si).")
+            cabecalho.sectionResized.connect(
+                lambda c, _antes, nova, n=nome, w=widget: self._largura_mudou(n, w, c, nova))
+
+    def _largura_mudou(self, nome: str, widget, c: int, nova: int) -> None:
+        if getattr(self, "_a_aplicar_larguras", True) or self._a_encher or nova <= 0:
+            return
+        # Só conta o que o utilizador arrasta com o rato (não as larguras automáticas).
+        if not (QApplication.mouseButtons() & Qt.MouseButton.LeftButton)                 and not getattr(self, "_registar_sempre", False):
+            return
+        if c == self._cabecalho_de(widget).count() - 1:
+            return  # a última estica sozinha
+        larguras = self.prefs.setdefault("larguras", {}).setdefault(nome, {})
+        larguras[self._chave_coluna(widget, c)] = int(nova)
+        self._timer_larguras.start()
+
+    def _aplicar_larguras(self, nome: str) -> None:
+        """Põe as larguras guardadas por cima das automáticas."""
+        guardadas = (self.prefs.get("larguras") or {}).get(nome) or {}
+        widget = self._tabelas_com_larguras().get(nome)
+        if not guardadas or widget is None:
+            return
+        self._a_aplicar_larguras = True
+        try:
+            cabecalho = self._cabecalho_de(widget)
+            for c in range(cabecalho.count()):
+                largura = guardadas.get(self._chave_coluna(widget, c))
+                if largura:
+                    widget.setColumnWidth(c, int(largura))
+        finally:
+            self._a_aplicar_larguras = False
+
+    def _gravar_prefs_silencioso(self) -> None:
+        try:
+            from app.db.session import SessionLocal  # noqa: PLC0415
+
+            with SessionLocal() as session:
+                lmi.gravar_preferencias(session, self.prefs)
+        except Exception:  # sem base: ficam só nesta sessão
+            pass
+
     def _aplicar_colunas_ocultas(self) -> None:
         ocultas = set(self.prefs.get("colunas_ocultas", lmi.OCULTAS_PADRAO))
         for c, coluna in enumerate(lmi.COLUNAS):
@@ -1265,6 +1348,7 @@ class ListaMaterialIntegradaDialog(QDialog):
                     self.tabela.setColumnWidth(c, min(self.tabela.columnWidth(c), 260))
             self._larguras_feitas = True
         self._a_encher = False
+        self._aplicar_larguras("pecas")
         self._filtrar(self.pesquisa.text())
         if 0 <= posicao[0] < self.tabela.rowCount() and posicao[1] >= 0:
             self.tabela.setCurrentCell(*posicao)
@@ -1313,6 +1397,7 @@ class ListaMaterialIntegradaDialog(QDialog):
                 item.setToolTip(texto)
                 self.tabela_cam.setItem(r, c, item)
         self.tabela_cam.resizeColumnsToContents()
+        self._aplicar_larguras("avisos_cam")
         orlas = lmi.avisos_orlas(self.lista, self._aprovados)
         # Um aviso por par material + orla (com as linhas onde aparece), para não encher.
         pares: dict[tuple[str, str], dict] = {}
@@ -1368,6 +1453,7 @@ class ListaMaterialIntegradaDialog(QDialog):
                 self.tabela_orlas.setItem(r, c, item)
         self.tabela_orlas.resizeColumnsToContents()
         self.tabela_orlas.setColumnWidth(0, min(self.tabela_orlas.columnWidth(0), 220))
+        self._aplicar_larguras("avisos_orlas")
         total = len(cam) + len(pares)
         self.separadores.setTabText(self.indice_avisos, f"Avisos ({total})" if total else "Avisos")
 
@@ -2111,6 +2197,7 @@ class ListaMaterialIntegradaDialog(QDialog):
             ])
         self._encher_tabela(self.tabela_resumo_orlas, linhas, {2, 4, 5})
         self.tabela_resumo_orlas.setColumnWidth(8, 300)
+        self._aplicar_larguras("orlas_resumo")
         self.titulo_resumo_orlas.setText(
             f"<b>Resumo por material: {len(resumo)} pares material + orla.</b> ML × Qt + "
             f"{margem:.0%} (Preferências), arredondado ao metro; ESQ/DIR no Comp, CIMA/BAIXO na "
@@ -2152,6 +2239,7 @@ class ListaMaterialIntegradaDialog(QDialog):
         self._a_encher = False
         self.tabela_encomenda.resizeColumnsToContents()
         self.tabela_encomenda.setColumnWidth(3, max(self.tabela_encomenda.columnWidth(3), 150))
+        self._aplicar_larguras("orlas_encomenda")
         total = sum(e["ml_final"] for e in encomenda)
         self.titulo_encomenda.setText(
             f"<b>Encomenda de orlas: {len(encomenda)} orlas · {total} ML.</b> Por orla e largura de "
@@ -2248,6 +2336,7 @@ class ListaMaterialIntegradaDialog(QDialog):
                 self.tabela_placas.setItem(r, c, item)
         self.tabela_placas.resizeColumnsToContents()
         self.tabela_placas.setColumnWidth(0, 100)
+        self._aplicar_larguras("placas")
         self.titulo_placas.setText(
             f"<b>{len(resumo)} materiais · {total or '—'} placas estimadas</b> (m² com "
             f"{desperdicio:.0%} de desperdício ÷ área da placa do Woodstore). O consumo real "
@@ -2333,6 +2422,7 @@ class ListaMaterialIntegradaDialog(QDialog):
             self.tabela_lacagens.setCellWidget(r, 8, combo)
         self.tabela_lacagens.resizeColumnsToContents()
         self.tabela_lacagens.setColumnWidth(8, 150)
+        self._aplicar_larguras("lacagens")
         com_tipo = sum(1 for l in candidatas if l["v"].get("Tipo_Lacagem"))
         dados = self.lista.get("lacagem", {})
         for chave, campo in self.campos_lacagem.items():
@@ -2371,7 +2461,8 @@ class ListaMaterialIntegradaDialog(QDialog):
             quebra = artigo in quebras and (r == 0 or pares[r - 1][0] != artigo)
             for c, (coluna, _t) in enumerate(exportar.POR_ARTIGO):
                 item = QTableWidgetItem(exportar.valor_celula(self.lista, linha, coluna))
-                item.setBackground(fundo)
+                if c < exportar.COLUNAS_COM_COR_ARTIGO:
+                    item.setBackground(fundo)
                 item.setData(Qt.ItemDataRole.UserRole, linha["id"])
                 if quebra:
                     fonte = item.font()
@@ -2383,6 +2474,7 @@ class ListaMaterialIntegradaDialog(QDialog):
         for c, (coluna, _t) in enumerate(exportar.POR_ARTIGO):
             if coluna in ("Material", "Notas", "Artigo", "Descricao"):
                 self.tabela_artigos.setColumnWidth(c, min(self.tabela_artigos.columnWidth(c), 240))
+        self._aplicar_larguras("artigos")
         self.titulo_artigos.setText(
             f"<b>{len(artigos)} artigos · {len(pares)} linhas</b> · {len(quebras)} quebra(s) de "
             "página. Colunas da LISTAGEM_por_Artigo do Excel, uma cor por artigo; o PDF sai em A3 "
@@ -2431,6 +2523,7 @@ class ListaMaterialIntegradaDialog(QDialog):
                     item.setForeground(QBrush(QColor(CORES_GRAVIDADE[a.gravidade])))
                 self.tabela_revisor.setItem(r, c, item)
         self.tabela_revisor.resizeColumnsToContents()
+        self._aplicar_larguras("revisor")
         contagem = {g: sum(1 for a in self._revisao if a.gravidade == g)
                     for g in ("erro", "aviso", "info")}
         if contagem["erro"]:
@@ -2742,6 +2835,9 @@ class ListaMaterialIntegradaDialog(QDialog):
                 return False
             if resposta == QMessageBox.StandardButton.Yes:
                 self._gravar()
+        if getattr(self, "_timer_larguras", None) is not None and self._timer_larguras.isActive():
+            self._timer_larguras.stop()
+            self._gravar_prefs_silencioso()
         if not self.so_ver and self.lista is not None:
             lmi.destrancar(self.caminho)
         self._fechar_confirmado = True

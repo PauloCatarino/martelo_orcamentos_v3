@@ -647,6 +647,10 @@ cabeçalho do fornecedor e PDF da lacagem; fita por espessura nas orlas; tabelas
 - Matérias-Primas: as placas têm a orla correspondente por código de custo («ORLA PVC 0.4 BRANCO/CINZA/LINHO»),
   não pela cor, e não têm imagem: não entram nas sugestões de cor.
 
+- 30-11 (pedido do Paulo, de manhã): no Por artigo só o **ID e o Artigo** levam a cor do artigo (ecrã, PDF e
+  Excel); **larguras das colunas** arrastáveis em todas as tabelas e **memorizadas por utilizador** (preferência
+  `larguras`; «Repor as larguras das colunas» nas Preferências › Colunas à vista).
+
 Falta: catálogo de ferragens extra como vista das Matérias-Primas (hoje só pela Ref PHC); orlas depois de colar
 no resumo de orlas (contar uma vez por conjunto); preços/custo (F7); tabelas `lm_*` (F1).
 

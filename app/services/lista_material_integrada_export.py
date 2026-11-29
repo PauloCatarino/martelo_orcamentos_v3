@@ -44,6 +44,9 @@ CORES_ARTIGO: tuple[str, ...] = (
     "#F6DDCC", "#EBDEF0", "#D4E6F1",
 )
 NUMEROS = {"Comp.", "Larg.", "Qt.", "Esp", "+Comp", "+Larg", "ID", "Esp.Mat", "Esp.Final"}
+# Na listagem por artigo só as 2 primeiras colunas (ID e Artigo) levam a cor do artigo; as
+# outras ficam sem preenchimento (o Paulo, 30-11-2026).
+COLUNAS_COM_COR_ARTIGO = 2
 
 
 def valor_celula(lista: dict, linha: dict, coluna: str) -> str:
@@ -171,9 +174,10 @@ def _pdf_documento(destino: Path, titulo: str, lista: dict, secoes: list[dict], 
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                 ("TOPPADDING", (0, 0), (-1, -1), 1.5), ("BOTTOMPADDING", (0, 0), (-1, -1), 1.5),
             ]
+            ate = secao.get("fundo_ate_coluna", -1)  # só até esta coluna (ex.: ID e Artigo)
             for i, fundo in enumerate(fundos[ini:fim], start=1):
                 if fundo:
-                    estilo.append(("BACKGROUND", (0, i), (-1, i), colors.HexColor(fundo)))
+                    estilo.append(("BACKGROUND", (0, i), (ate, i), colors.HexColor(fundo)))
             tabela.setStyle(TableStyle(estilo))
             historia.append(tabela)
         historia.append(Spacer(1, 4 * mm))
@@ -218,7 +222,7 @@ def pdf_por_artigo(destino: Path, lista: dict, ocultar: list[str] | None = None,
         nota += " Sem as peças do gaveteiro."
     return _pdf_documento(destino, "Listagem por artigo", lista, [{
         "cabecalhos": [t for _, t in POR_ARTIGO], "linhas": linhas, "fundos": fundos,
-        "larguras": larguras, "quebras": indices,
+        "fundo_ate_coluna": COLUNAS_COM_COR_ARTIGO - 1, "larguras": larguras, "quebras": indices,
     }], a3=True, nota=nota)
 
 
@@ -385,7 +389,8 @@ def excel(destino: Path, lista: dict, *, margem: float = 0.08, desperdicio: floa
             texto = valor_celula(lista, linha, coluna)
             celula = folha.cell(row=i, column=j,
                                 value=_numero(texto) if coluna in NUMEROS else texto)
-            celula.fill = fundo
+            if j <= COLUNAS_COM_COR_ARTIGO:
+                celula.fill = fundo
     folha.page_setup.orientation = "landscape"
     folha.page_setup.paperSize = folha.PAPERSIZE_A3
 

@@ -289,6 +289,11 @@ class PreferenciasDialog(QDialog):
                              "lista e no Excel/Cut-Rite, pela mesma ordem.")
             self.caixas_colunas[coluna] = caixa
             g.addWidget(caixa, i // 3, i % 3)
+        repor = QPushButton("Repor as larguras das colunas")
+        repor.setToolTip("Esquecer as larguras que arrastou em todas as tabelas da lista (voltam "
+                         "às automáticas).")
+        repor.clicked.connect(self._repor_larguras)
+        g.addWidget(repor, (len(self.caixas_colunas) // 3) + 1, 0, 1, 3)
         separadores.addTab(colunas, "Colunas à vista")
 
         revisor = QWidget()
@@ -315,6 +320,10 @@ class PreferenciasDialog(QDialog):
         layout.addWidget(caixa)
         self.status_label = QLabel("As preferências ficam guardadas para o seu utilizador.")
         layout.addWidget(self.status_label)
+
+    def _repor_larguras(self) -> None:
+        self.prefs["larguras"] = {}
+        self.status_label.setText("As larguras das colunas voltam às automáticas depois de Gravar.")
 
     def resultado(self) -> dict:
         prefs = dict(self.prefs)

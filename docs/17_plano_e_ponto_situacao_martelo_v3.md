@@ -4462,3 +4462,6 @@ Os PDFs e o Excel de ensaio já estão na pasta Lista_Material_Integrada da obra
 8. Exportar… › marcar tudo. Esperado: PDFs peças, por artigo, colagens, orlas, placas, lacagem, ferragens e o
    Excel (LISTAGEM_CUT_RITE, LISTAGEM_por_Artigo, ResumoOrlas, Encomenda_Orlas, MP_Placas, Lacagem, 1_FERRAGENS,
    2_PURCH, 3_SPP).
+9. Por artigo: só as colunas ID e Artigo têm a cor do artigo (as outras sem preenchimento), também no PDF/Excel.
+10. Arrastar a largura de uma coluna (ex.: Material nas Peças), fechar e abrir a lista. Esperado: a largura
+    ficou (só para este utilizador); Preferências › Colunas à vista › «Repor as larguras das colunas» volta às automáticas.

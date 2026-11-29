@@ -340,3 +340,32 @@ def test_assistente_colar_escreve_o_codigo(janela, monkeypatch):
     assert codigo.endswith("_O4L_CNC") and "Orla depois de colar" in d.lista["linhas"][1]["v"]["Notas"]
     assert d.lista_conjuntos.count() == 1
     assert "Orla DEPOIS de colar" in d.texto_conjunto.text()
+
+
+def test_por_artigo_cor_so_em_id_e_artigo(janela):
+    d = janela
+    fundo_id = d.tabela_artigos.item(0, 0).background().color().name().upper()
+    fundo_artigo = d.tabela_artigos.item(0, 1).background().color().name().upper()
+    assert fundo_id == fundo_artigo != "#000000"
+    from PySide6.QtCore import Qt
+    assert d.tabela_artigos.item(0, 2).background().style() == Qt.BrushStyle.NoBrush
+
+
+def test_larguras_memorizadas(janela, monkeypatch):
+    d = janela
+    gravadas = []
+    monkeypatch.setattr(d, "_gravar_prefs_silencioso", lambda: gravadas.append(dict(d.prefs)))
+    d._registar_sempre = True
+    c = lmi.COLUNAS.index("Material")
+    d.tabela.setColumnWidth(c, 333)
+    assert d.prefs["larguras"]["pecas"]["Material"] == 333
+    d._timer_larguras.timeout.emit()
+    assert gravadas and gravadas[-1]["larguras"]["pecas"]["Material"] == 333
+    d._registar_sempre = False
+    d.tabela.setColumnWidth(c, 50)                  # automático (sem rato): não conta
+    assert d.prefs["larguras"]["pecas"]["Material"] == 333
+    d._encher_pecas()                               # ao voltar a encher, repõe a do utilizador
+    assert d.tabela.columnWidth(c) == 333
+    d.prefs["larguras"]["artigos"] = {"Notas": 401}
+    d._encher_por_artigo()
+    assert d.tabela_artigos.columnWidth(10) == 401

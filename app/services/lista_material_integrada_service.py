@@ -358,6 +358,8 @@ PREFERENCIAS_PADRAO: dict = {
     "desperdicio_placas": 20,       # % somada aos m² das placas
     "regras_desligadas": [],        # códigos de regras do revisor que não avisam
     "exportar": ["pdf_artigo", "pdf_colagens", "excel"],
+    # Larguras das colunas de cada tabela, arrastadas pelo utilizador: {tabela: {coluna: px}}.
+    "larguras": {},
     # Por artigo: esconder as peças do gaveteiro (como o OcultaLinhasPecas_Gaveteiro do Excel).
     "ocultar_gaveteiro": False,
     "descricoes_gaveteiro": [
