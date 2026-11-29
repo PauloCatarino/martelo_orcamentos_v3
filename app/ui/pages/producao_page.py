@@ -2780,6 +2780,7 @@ class ProducaoPage(QWidget):
         cabecalho = {
             "cliente": processo.nome_cliente_simplex or processo.nome_cliente or "",
             "ref_cliente": processo.ref_cliente or "",
+            "enc_phc": processo.num_enc_phc or "",
             "processo": lmi.processo_cutrite(
                 processo.num_enc_phc, processo.versao_obra, processo.versao_plano,
                 processo.ano,

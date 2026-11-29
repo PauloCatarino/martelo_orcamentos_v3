@@ -53,7 +53,13 @@ COLUNAS: tuple[str, ...] = (
     "Esp.Mat", "Esp.Final", "Tipo_Lacagem", "RP", "ISPEC", "NCNO",
 )
 # Título de cada coluna na grelha (o Excel escreve Comp, Larg e Qt sem ponto).
-TITULOS: dict[str, str] = {"Comp.": "Comp", "Larg.": "Larg", "Qt.": "Qt", "Descricao": "Descrição"}
+TITULOS: dict[str, str] = {
+    "Comp.": "Comp", "Larg.": "Larg", "Qt.": "Qt", "Descricao": "Descrição",
+    # «RP» é o campo Posição do iMos (o Paulo, 29-11): o nome muda só no título.
+    "RP": "Posicao",
+}
+# Escondidas por defeito (ficam na lista e no Excel/Cut-Rite, pela mesma ordem).
+OCULTAS_PADRAO: tuple[str, ...] = ("Orla", "Grafico Orlas")
 # As que vêm do iMos (entram na fusão). Colar, Orla, +Comp, +Larg e Tipo_Lacagem são
 # só de quem faz a lista.
 COLUNAS_IMOS: tuple[str, ...] = (
@@ -280,11 +286,14 @@ def _norma_descricao(texto: str) -> str:
 
 
 def chave_de_ordem(v: dict, posicoes: dict[str, int], maior_medida: bool = True) -> tuple:
-    posicao = posicoes.get(_norma_descricao(v.get("Descricao", "")), len(posicoes))
-    if posicao == len(posicoes) or not maior_medida:
-        return (posicao, 0.0)
-    medida = max(_f(v.get("Comp.")), _f(v.get("Larg.")))
-    return (posicao, -medida)
+    """1.º a descrição (pela ordem da lista; as que não estão na lista vão para o fim, por
+    ordem alfabética), 2.º o material, 3.º o maior Comp primeiro (o Paulo, 29-11)."""
+    descricao = _norma_descricao(v.get("Descricao", ""))
+    posicao = posicoes.get(descricao, len(posicoes))
+    fora = descricao if posicao == len(posicoes) else ""
+    material = str(v.get("Material", "") or "").casefold()
+    comp = -_f(v.get("Comp.")) if maior_medida else 0.0
+    return (posicao, fora, material, comp)
 
 
 def posicoes_da_ordem(ordem) -> dict[str, int]:
@@ -335,29 +344,89 @@ def arrumar_novas(lista: dict, ordem) -> None:
     lista["linhas"] = resto
 
 
-def ler_ordem(session) -> list[str]:
-    """A lista de descrições guardada no Martelo (para todos); sem ela, a do Excel."""
-    from app.services.system_setting_service import SystemSettingService  # noqa: PLC0415
+# ---------------------------------------------------------------------------
+# Preferências de cada utilizador (tabela user_prefs: os utilizadores normais não
+# podem escrever nas system_settings)
+# ---------------------------------------------------------------------------
 
-    texto = SystemSettingService(session).obter_valor(CHAVE_ORDEM, "") or ""
-    try:
-        ordem = json.loads(texto) if texto else None
-    except ValueError:
-        ordem = None
-    return [str(x) for x in ordem] if isinstance(ordem, list) and ordem else list(ORDEM_PADRAO)
+CHAVE_PREFERENCIAS = "lista_material_integrada"
+PREFERENCIAS_PADRAO: dict = {
+    "ordem_pecas": None,            # None = a do Martelo (system_settings) ou a do Excel
+    "colunas_ocultas": list(OCULTAS_PADRAO),
+    "margem_orlas": 10,             # % somada aos ML de orla
+    "desperdicio_placas": 20,       # % somada aos m² das placas
+    "regras_desligadas": [],        # códigos de regras do revisor que não avisam
+    "exportar": ["pdf_artigo", "pdf_colagens", "excel"],
+}
 
 
-def gravar_ordem(session, ordem: list[str]) -> None:
-    from app.services.system_setting_service import SystemSettingService  # noqa: PLC0415
-
-    limpa = []
-    for texto in ordem:
+def _limpar_ordem(ordem) -> list[str]:
+    limpa: list[str] = []
+    for texto in ordem or ():
         texto = str(texto or "").strip()
         if texto and texto not in limpa:
             limpa.append(texto)
-    SystemSettingService(session).guardar_valor(
-        CHAVE_ORDEM, json.dumps(limpa, ensure_ascii=False)
+    return limpa
+
+
+def _id_utilizador():
+    try:
+        from app.core.session import app_session  # noqa: PLC0415
+
+        return getattr(app_session.current_user, "id", None)
+    except Exception:  # pragma: no cover - fora da app
+        return None
+
+
+def ler_preferencias(session, user_id=None) -> dict:
+    """As preferências de quem está a trabalhar, por cima das de origem."""
+    from app.services.system_setting_service import SystemSettingService  # noqa: PLC0415
+    from app.services.user_pref_service import UserPrefService  # noqa: PLC0415
+
+    prefs = json.loads(json.dumps(PREFERENCIAS_PADRAO))
+    user_id = user_id if user_id is not None else _id_utilizador()
+    if user_id is not None:
+        try:
+            guardadas = json.loads(UserPrefService(session).obter_valor(
+                user_id, CHAVE_PREFERENCIAS, "") or "{}")
+        except ValueError:
+            guardadas = {}
+        if isinstance(guardadas, dict):
+            prefs.update({k: v for k, v in guardadas.items() if k in prefs})
+    if not prefs.get("ordem_pecas"):
+        texto = SystemSettingService(session).obter_valor(CHAVE_ORDEM, "") or ""
+        try:
+            comum = json.loads(texto) if texto else None
+        except ValueError:
+            comum = None
+        prefs["ordem_pecas"] = _limpar_ordem(comum) if isinstance(comum, list) and comum \
+            else list(ORDEM_PADRAO)
+    return prefs
+
+
+def gravar_preferencias(session, prefs: dict, user_id=None) -> None:
+    from app.services.user_pref_service import UserPrefService  # noqa: PLC0415
+
+    user_id = user_id if user_id is not None else _id_utilizador()
+    if user_id is None:
+        raise ValueError("Sem utilizador com sessão iniciada.")
+    limpas = {k: prefs.get(k, v) for k, v in PREFERENCIAS_PADRAO.items()}
+    limpas["ordem_pecas"] = _limpar_ordem(limpas.get("ordem_pecas")) or None
+    UserPrefService(session).guardar_valor(
+        user_id, CHAVE_PREFERENCIAS, json.dumps(limpas, ensure_ascii=False)
     )
+
+
+def ler_ordem(session) -> list[str]:
+    """A lista da ordem das peças de quem está a trabalhar."""
+    return list(ler_preferencias(session)["ordem_pecas"])
+
+
+def gravar_ordem(session, ordem: list[str]) -> None:
+    """Grava a lista da ordem das peças nas preferências de quem está a trabalhar."""
+    prefs = ler_preferencias(session)
+    prefs["ordem_pecas"] = _limpar_ordem(ordem)
+    gravar_preferencias(session, prefs)
 
 
 def _agora() -> str:
@@ -906,6 +975,285 @@ def candidatas_lacagem(lista: dict) -> list[dict]:
                 or str(v.get("Tipo_Lacagem", "")).strip():
             resultado.append(linha)
     return resultado
+
+
+# ---------------------------------------------------------------------------
+# Revisor: as regras que se verificam sempre que a lista muda
+# ---------------------------------------------------------------------------
+
+ERRO, AVISO, INFO = "erro", "aviso", "info"
+
+# Código -> (nome curto, explicação). As preferências podem desligar uma regra.
+REGRAS: dict[str, tuple[str, str]] = {
+    "medidas": ("Medidas em falta", "Comp, Larg e Qt têm de ser números maiores que zero."),
+    "material": ("Material em falta", "Todas as peças precisam de material (o Cut-Rite não corta sem ele)."),
+    "espessura": ("Espessura ≠ material",
+                  "A Esp do iMos não bate com a espessura no nome do material: pode ser uma "
+                  "colagem para chegar à espessura final, ou o material errado no iMos."),
+    "orla_cor": ("Orla de outra cor", "A cor da orla não parece a do material."),
+    "cam": ("CAM em falta", "Peça com forma que a CNC não vai recortar."),
+    "notas": ("Notas por preencher", "As Notas têm «__» por preencher (ex.: «Rasgo__mm»)."),
+    "colar": ("Colagem com problemas", "O código Colar não bate certo (IDs, quantidades)."),
+    "lacagem": ("Lacar sem tipo", "Peça com orla LACAR sem Tipo_Lacagem escolhido."),
+    "saiu": ("Saiu do iMos", "A peça já não está no iMos: apague-a ou recupere-a."),
+    "veio": ("Veio sem desenho", "Veio = S num material que no iMos não tem veio."),
+    "placa": ("Maior que a placa", "A peça não cabe na placa do material (dimensões do Woodstore)."),
+}
+
+
+@dataclass
+class Aviso:
+    regra: str
+    gravidade: str
+    texto: str
+    id_linha: int | None = None
+    coluna: str = ""
+
+    @property
+    def nome(self) -> str:
+        return REGRAS.get(self.regra, (self.regra, ""))[0]
+
+
+def aviso_espessura(v: dict) -> str:
+    """Texto do aviso quando a Esp do iMos não é a do nome do material ("" = certo)."""
+    mat, final = esp_material(v.get("Material", "")), esp_final(v.get("Esp", ""))
+    if not mat or not final or mat == final:
+        return ""
+    texto = f"Esp {v.get('Esp')} (iMos) ≠ {mat} mm do material «{v.get('Material')}»."
+    if str(v.get("Colar", "") or "").strip():
+        texto += " Tem código Colar: confirme que a colagem dá a espessura final."
+    else:
+        texto += " Pode precisar de colagem para chegar aos " + final + " mm, ou o material está errado."
+    return texto
+
+
+def rever(
+    lista: dict, *, aprovados: set | None = None, materiais: dict | None = None,
+    desligadas=(),
+) -> list[Aviso]:
+    """Verifica a lista inteira pelas REGRAS. Rápido: corre a cada alteração."""
+    desligadas = set(desligadas or ())
+    avisos: list[Aviso] = []
+
+    def juntar(regra, gravidade, texto, id_linha=None, coluna=""):
+        if regra not in desligadas:
+            avisos.append(Aviso(regra, gravidade, texto, id_linha, coluna))
+
+    materiais = materiais or {}
+    ativas = linhas_ativas(lista)
+    for linha in lista.get("linhas", []):
+        if linha.get("estado") == ESTADO_SAIU and not linha.get("apagada"):
+            juntar("saiu", AVISO, f"{linha['v'].get('Descricao', '')}: já não está no iMos.",
+                   linha["id"], "Descricao")
+    for linha in ativas:
+        v, ident = linha["v"], linha["id"]
+        desc = v.get("Descricao", "") or f"linha {ident}"
+        for coluna in ("Comp.", "Larg.", "Qt."):
+            if _f(v.get(coluna)) <= 0:
+                juntar("medidas", ERRO, f"{desc}: {TITULOS.get(coluna, coluna)} vazio ou zero.",
+                       ident, coluna)
+        if not str(v.get("Material", "")).strip():
+            juntar("material", ERRO, f"{desc}: sem material.", ident, "Material")
+        texto = aviso_espessura(v)
+        if texto:
+            juntar("espessura", INFO if str(v.get("Colar", "")).strip() else AVISO,
+                   f"{desc}: {texto}", ident, "Material")
+        if "__" in str(v.get("Notas", "")):
+            juntar("notas", AVISO, f"{desc}: Notas «{v.get('Notas')}» por preencher.", ident,
+                   "Notas")
+        orlas = " ".join(str(v.get(c, "")) for c in COLUNAS_ORLA).upper()
+        if "LACAR" in orlas and not str(v.get("Tipo_Lacagem", "")).strip():
+            juntar("lacagem", INFO, f"{desc}: orla LACAR sem Tipo_Lacagem.", ident, "Tipo_Lacagem")
+        info = materiais.get(v.get("Material", ""))
+        if info:
+            if str(v.get("Veio", "")).upper() == "S" and info.get("veio") is False:
+                juntar("veio", INFO, f"{desc}: Veio S, mas o material não tem veio no iMos.",
+                       ident, "Veio")
+            placa = info.get("placa")
+            if placa:
+                comp, larg = _f(v.get("Comp.")), _f(v.get("Larg."))
+                pc, pl = placa
+                cabe = (comp <= pc and larg <= pl) or (
+                    str(v.get("Veio", "")).upper() != "S" and comp <= pl and larg <= pc)
+                if not cabe:
+                    juntar("placa", ERRO, f"{desc}: {comp:g} x {larg:g} não cabe na placa "
+                           f"{pc:g} x {pl:g}.", ident, "Comp.")
+    for a in avisos_orlas(lista, aprovados):
+        juntar("orla_cor", AVISO, f"{a['descricao']}: orla {a['orla']} ({'/'.join(a['cor_orla'])}) "
+               f"no material {a['material']} ({'/'.join(a['cor_material'])}).", a["id"], a["coluna"])
+    cam = {a["chave"]: a for a in lista.get("avisos_cam", [])}
+    for linha in ativas:
+        a = cam.get(linha["chave"])
+        if a:
+            juntar("cam", ERRO, f"{a['descricao']} {a['medidas']}: " + "; ".join(a["falhas"]),
+                   linha["id"], "Notas")
+    for problema in codigo_colar.problemas_na_listagem(
+        [(l["id"], l["v"].get("Colar", "")) for l in ativas]
+    ):
+        juntar("colar", AVISO, problema, None, "Colar")
+    ordem = {ERRO: 0, AVISO: 1, INFO: 2}
+    return sorted(avisos, key=lambda a: (ordem[a.gravidade], a.regra, a.id_linha or 0))
+
+
+# ---------------------------------------------------------------------------
+# Materiais: imagem e tracejado (iMos) e dimensões da placa (Woodstore)
+# ---------------------------------------------------------------------------
+
+PASTA_TEXTURAS = Path(r"I:\Library\IVIS")
+PASTA_TRACEJADOS = Path(r"I:\Library\pats")
+
+
+def _texto_sql(texto: str) -> str:
+    return "'" + str(texto).replace("'", "''") + "'"
+
+
+def materiais_imos(cfg, nomes) -> dict[str, dict]:
+    """Do iMos (só SELECT): textura, tracejado, veio de cada material da lista.
+
+    O nome da lista é o ``MAT.TEXT`` (o ``MAT.NAME`` é outro: «AGL_MLM_NOGUEIR_H1714ST19…»).
+    """
+    from app.services.imos_sql import run_imos_select  # noqa: PLC0415
+
+    nomes = [n for n in dict.fromkeys(nomes) if n]
+    if not nomes:
+        return {}
+    lista_sql = ",".join(_texto_sql(n) for n in nomes)
+    sql = (
+        "SELECT m.NAME, m.TEXT, m.ORDERID, m.RENDER_PRZ, m.GRAIN, m.MATCAT, m.PRODUCER, "
+        "c.HATCH, c.HATCHBACKCOL, c.HATCHBACKCOL_ACTIVE "
+        "FROM MAT m LEFT JOIN MATCAT c ON c.NAME = m.MATCAT "
+        f"WHERE m.TEXT IN ({lista_sql}) OR m.ORDERID IN ({lista_sql})"
+    )
+    resultado: dict[str, dict] = {}
+    for linha in run_imos_select(cfg, sql):
+        for chave in (linha.get("TEXT"), str(linha.get("ORDERID") or "").strip()):
+            if chave in nomes and (chave not in resultado or linha.get("TEXT") == chave):
+                resultado[chave] = {
+                    "imos": linha.get("NAME"), "render": str(linha.get("RENDER_PRZ") or ""),
+                    "veio": bool(linha.get("GRAIN")), "categoria": linha.get("MATCAT") or "",
+                    "fabricante": linha.get("PRODUCER") or "",
+                    "tracejado": str(linha.get("HATCH") or ""),
+                    "cor_fundo": int(linha.get("HATCHBACKCOL") or 0)
+                    if linha.get("HATCHBACKCOL_ACTIVE") else None,
+                }
+    return resultado
+
+
+def indice_texturas(pasta: Path = PASTA_TEXTURAS) -> dict[str, Path]:
+    try:
+        return {f.stem.upper(): f for f in Path(pasta).iterdir()
+                if f.suffix.lower() in (".jpg", ".jpeg", ".png", ".bmp")}
+    except OSError:
+        return {}
+
+
+def textura_do_render(render: str, indice: dict[str, Path]) -> Path | None:
+    """A imagem do material na biblioteca do iMos: o nome exato, ou o mesmo decor com
+    outro acabamento (EG_F425_ST10 -> EG_F425_M.JPG)."""
+    render = str(render or "").upper()
+    if not render:
+        return None
+    if render in indice:
+        return indice[render]
+    partes = render.split("_")
+    while len(partes) > 1:
+        partes = partes[:-1]
+        prefixo = "_".join(partes) + "_"
+        achados = sorted(k for k in indice if k.startswith(prefixo))
+        if achados:
+            return indice[achados[0]]
+    return None
+
+
+def ler_tracejado(nome: str, pasta: Path = PASTA_TRACEJADOS) -> list[tuple[float, float, float, float, float]]:
+    """As famílias de linhas de um ficheiro .PAT do iMos/AutoCAD:
+    (ângulo, x0, y0, dx, dy). Os traços (dashes) ficam de fora."""
+    if not nome:
+        return []
+    try:
+        ficheiros = {f.stem.upper(): f for f in Path(pasta).iterdir() if f.suffix.lower() == ".pat"}
+        ficheiro = ficheiros.get(nome.upper())
+        if ficheiro is None:
+            return []
+        linhas = []
+        for texto in ficheiro.read_text(encoding="latin-1").splitlines():
+            texto = texto.split(";")[0].strip()
+            if not texto or texto.startswith("*"):
+                continue
+            numeros = [float(x) for x in texto.split(",")[:5]]
+            if len(numeros) == 5:
+                linhas.append(tuple(numeros))
+        return linhas
+    except (OSError, ValueError):
+        return []
+
+
+def placa_do_woodstore(material: str, catalogo: list[dict]) -> dict | None:
+    """A placa inteira do Woodstore para um material: o mesmo código, ou o candidato mais
+    parecido com a mesma espessura. Devolve comprimento, largura, código, disponível."""
+    if not catalogo:
+        return None
+    registos = [r for r in catalogo if str(r.get("Codigo") or "").strip() == material]
+    origem = "código igual"
+    if not registos:
+        from app.services.analise_lista_material_service import material_candidates  # noqa
+
+        candidatos = material_candidates(material, catalogo)
+        if not candidatos:
+            return None
+        codigo = candidatos[0]["code"]
+        registos = [r for r in catalogo if str(r.get("Codigo") or "").strip() == codigo]
+        origem = f"parecido: {codigo}"
+    melhor = max(registos, key=lambda r: _f(r.get("Comprimento")) * _f(r.get("Largura")))
+    comp, larg = _f(melhor.get("Comprimento")), _f(melhor.get("Largura"))
+    if comp <= 0 or larg <= 0:
+        return None
+    disponivel = sum(_f(r.get("Disponivel")) for r in registos)
+    return {"comp": comp, "larg": larg, "codigo": str(melhor.get("Codigo") or ""),
+            "origem": origem, "disponivel": disponivel}
+
+
+def placas_estimadas(m2: float, placa: dict | None) -> int | None:
+    if not placa or m2 <= 0:
+        return None
+    import math  # noqa: PLC0415
+
+    return math.ceil(m2 / (placa["comp"] * placa["larg"] / 1e6))
+
+
+# ---------------------------------------------------------------------------
+# Linha do tempo das fases (protótipo, doc 39 §4.0)
+# ---------------------------------------------------------------------------
+
+FASES: tuple[tuple[str, str], ...] = (
+    ("importar", "Importar do iMos"), ("verificar", "Verificar"),
+    ("preparar", "Preparar peças"), ("colagens", "Colagens"), ("lacagens", "Lacagens"),
+    ("orlas", "Orlas"), ("ferragens", "Ferragens"), ("artigo", "Por artigo"),
+    ("cutrite", "Enviar Cut-Rite"), ("exportar", "Exportar"), ("custo", "Custo (futuro)"),
+    ("fechar", "Fechar a lista"),
+)
+ESTADOS_FASE = {"por": "por fazer", "curso": "em curso", "feita": "feita",
+                "saltada": "saltada", "desat": "desatualizada"}
+
+
+def marcar_fase(lista: dict, fase: str, estado: str, motivo: str = "") -> None:
+    fases = lista.setdefault("fases", {})
+    fases[fase] = {"estado": estado, "quem": utilizador_atual(), "quando": _agora(),
+                   "motivo": motivo}
+    nome = dict(FASES).get(fase, fase)
+    lista.setdefault("historico", []).append({
+        "quando": _agora(), "quem": utilizador_atual(),
+        "o_que": f"Fase «{nome}»: {ESTADOS_FASE.get(estado, estado)}"
+                 + (f" ({motivo})" if motivo else ""),
+    })
+
+
+def estado_fase(lista: dict, fase: str) -> dict:
+    estado = dict(lista.get("fases", {}).get(fase) or {})
+    if fase == "importar" and not estado:
+        estado = {"estado": "feita", "quem": "", "quando": lista.get("importada_em", "")}
+    estado.setdefault("estado", "por")
+    return estado
 
 
 # ---------------------------------------------------------------------------

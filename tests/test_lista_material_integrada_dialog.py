@@ -133,7 +133,66 @@ def test_ordenar_e_separadores(janela, monkeypatch):
     assert d.tabela_resumo_orlas.rowCount() == 3
     assert d.tabela_placas.rowCount() == 2
     assert d.tabela_lacagens.rowCount() == 1
-    assert d.arvore_artigos.topLevelItemCount() == 3
+    assert d.tabela_artigos.rowCount() == 4
+    assert d.tabela_artigos.horizontalHeaderItem(4).text() == "QT."
     # aviso de orla: MDF branco com PVC carvalho, e a sugestão não traz o carvalho
     assert d.tabela_orlas.rowCount() == 1
     assert "CARVALHO" not in d.tabela_orlas.item(0, 6).text()
+
+
+def test_esc_nao_fecha_e_colunas_ocultas(janela):
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QKeyEvent
+
+    d = janela
+    d.show()
+    d.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Escape,
+                              Qt.KeyboardModifier.NoModifier))
+    assert d.isVisible()
+    d._aplicar_colunas_ocultas()
+    assert d.tabela.isColumnHidden(lmi.COLUNAS.index("Grafico Orlas"))
+    assert d.tabela.isColumnHidden(lmi.COLUNAS.index("Orla"))
+    assert d.tabela.horizontalHeaderItem(lmi.COLUNAS.index("RP")).text() == "Posicao"
+
+
+def test_revisor_espessura_e_fases(janela):
+    from PySide6.QtWidgets import QTableWidgetItem
+
+    d = janela
+    linha = d.lista["linhas"][0]
+    linha["v"]["Esp"] = "25.2"                           # material de 19 mm
+    linha["v"]["Notas"] = "Rasgo__mm"
+    d._depois_de_mudar()
+    regras = {a.regra for a in d._revisao}
+    assert {"espessura", "notas", "orla_cor", "lacagem"} <= regras
+    material = d.tabela.item(0, lmi.COLUNAS.index("Material"))
+    assert material.background().color().name().upper() == "#F8C471"
+    assert "Revisor" in d.revisor_btn.text()
+    d.fases.ativa = "colagens"
+    d._marcar_fase("feita")
+    assert lmi.estado_fase(d.lista, "colagens")["estado"] == "feita"
+    assert "Fase «Colagens»" in d.lista["historico"][-1]["o_que"]
+    assert isinstance(d.tabela.item(0, 0), QTableWidgetItem)
+
+
+def test_exportar_pdfs_e_excel(janela, tmp_path):
+    from openpyxl import load_workbook
+
+    d = janela
+    d.caminho = tmp_path / "Lista_Material_Integrada" / "LMI_OBRA.json"
+    d._exportar(["pdf_pecas", "pdf_artigo", "pdf_orlas", "pdf_placas", "pdf_lacagens", "excel"])
+    pasta = d.caminho.parent
+    nomes = sorted(f.name for f in pasta.iterdir())
+    assert "Lista_Material_OBRA_INTEGRADA.xlsx" in nomes
+    assert {"LMI_OBRA_PECAS.pdf", "LMI_OBRA_POR_ARTIGO.pdf", "LMI_OBRA_ORLAS.pdf",
+            "LMI_OBRA_PLACAS.pdf", "LMI_OBRA_LACAGENS.pdf"} <= set(nomes)
+    livro = load_workbook(pasta / "Lista_Material_OBRA_INTEGRADA.xlsx")
+    folha = livro["LISTAGEM_CUT_RITE"]
+    titulos = [folha.cell(row=2, column=j).value for j in range(1, 28)]
+    assert titulos[:5] == ["Descricao", "Material", "Comp", "Larg", "Qt"]
+    assert titulos[18] == "ID"                          # coluna S, como no Excel
+    assert folha.cell(row=3, column=1).value == "Lateral Direita"
+    assert folha.cell(row=3, column=3).value == 2307
+    # exportar outra vez: o anterior vai para _ARQUIVO (nada se apaga)
+    d._exportar(["excel"])
+    assert any((pasta / "_ARQUIVO").iterdir())

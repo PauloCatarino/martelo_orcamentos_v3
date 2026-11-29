@@ -11,14 +11,14 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import QSize, Qt, QUrl
 from PySide6.QtGui import QBrush, QColor, QDesktopServices, QFont, QGuiApplication, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
     QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
     QListWidget, QListWidgetItem, QMenu, QMessageBox, QPushButton, QSplitter, QTableWidget,
     QTableWidgetItem, QTabWidget, QTextEdit, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
-    QWidget,
+    QStyledItemDelegate, QWidget,
 )
 
 from app.services import lista_corte_imos_base_service as base_imos
@@ -28,6 +28,12 @@ from app.ui.widgets.colagem_desenho import (
     ColagemDesenho, ContornoPeca, exportar_pdf_colagens, instrucao,
 )
 from app.ui.widgets.combo_sem_scroll import ComboSemScroll, SpinDuploSemScroll
+from app.services import lista_material_integrada_export as exportar
+from app.ui.icones import decorar_botoes, icone
+from app.ui.widgets.lista_material_extras import (
+    ExportarDialog, LinhaFases, PreferenciasDialog, icone_simbolo, menu_de_cores,
+    pixmap_textura, pixmap_tracejado,
+)
 from app.ui.widgets.tabela_lista_material import (
     FiltroColunaDialog, OrdemPecasDialog, PesquisarSubstituirDialog, TabelaPecas,
 )
@@ -38,6 +44,8 @@ COR_NOVA = QColor("#DFF5D8")       # linha que entrou na última leitura
 COR_SAIU = QColor("#9AA0A6")       # texto das linhas que saíram ou foram apagadas
 COR_AVISO = QColor("#C0392B")
 COR_CALCULADA = QColor("#ECEFF1")  # colunas calculadas (não se escreve nelas)
+COR_ESPESSURA = QColor("#F8C471")  # material com espessura diferente da Esp do iMos
+CORES_GRAVIDADE = {"erro": "#C0392B", "aviso": "#B9770E", "info": "#2471A3"}
 # Cores de preenchimento à escolha (botão direito › Cor de preenchimento).
 CORES_PREENCHIMENTO: tuple[tuple[str, str], ...] = (
     ("Amarelo", "#FFE066"), ("Verde", "#B8E994"), ("Azul", "#A9CCE3"),
@@ -45,6 +53,23 @@ CORES_PREENCHIMENTO: tuple[tuple[str, str], ...] = (
     ("Cinzento", "#D5D8DC"),
 )
 MAX_DESFAZER = 50
+
+
+class TipoLacagemDelegate(QStyledItemDelegate):
+    """A coluna Tipo_Lacagem das Peças escolhe-se numa lista (pode escrever outro)."""
+
+    def createEditor(self, parent, _opcao, _indice):  # noqa: N802
+        combo = ComboSemScroll(parent)
+        combo.setEditable(True)
+        combo.addItems(list(lmi.TIPOS_LACAGEM))
+        combo.setToolTip("Tipo de lacagem desta peça (ou escreva outro).")
+        return combo
+
+    def setEditorData(self, editor, indice):  # noqa: N802
+        editor.setCurrentText(str(indice.data() or ""))
+
+    def setModelData(self, editor, modelo, indice):  # noqa: N802
+        modelo.setData(indice, editor.currentText().strip())
 
 
 class FusaoDialog(QDialog):
@@ -147,6 +172,11 @@ class ListaMaterialIntegradaDialog(QDialog):
         self._aprovados: set[tuple[str, str]] = set()
         self._refs_orla: dict[tuple[str, str], list[str]] = {}
         self._conjuntos: list[lmi.Conjunto] = []
+        self.prefs: dict = dict(lmi.PREFERENCIAS_PADRAO)
+        self._materiais: dict[str, dict] = {}
+        self._placas: dict[str, dict] = {}
+        self._aviso_woodstore = ""
+        self._revisao: list[lmi.Aviso] = []
         self.setWindowTitle(f"Lista Material Integrada (ensaio) — {obra}")
         self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
         self.resize(1500, 860)
@@ -159,6 +189,29 @@ class ListaMaterialIntegradaDialog(QDialog):
         self.cabecalho = QLabel()
         self.cabecalho.setWordWrap(True)
         layout.addWidget(self.cabecalho)
+        self.fases = LinhaFases()
+        self.fases.fase_escolhida.connect(self._fase_escolhida)
+        layout.addWidget(self.fases)
+        linha_fase = QHBoxLayout()
+        self.fase_texto = QLabel()
+        linha_fase.addWidget(self.fase_texto)
+        self.fase_botoes = {}
+        for estado, texto, dica in (
+            ("feita", "✓ Marcar feita", "Dar esta fase por feita."),
+            ("curso", "● Em curso", "Começar a trabalhar nesta fase."),
+            ("saltada", "⤼ Saltar", "Saltar esta fase (pede o motivo)."),
+            ("por", "↺ Repor", "Voltar a pôr esta fase por fazer."),
+        ):
+            botao = QPushButton(texto)
+            botao.setToolTip(dica)
+            botao.clicked.connect(lambda _x=False, e=estado: self._marcar_fase(e))
+            self.fase_botoes[estado] = botao
+            linha_fase.addWidget(botao)
+        dica_fases = QLabel("Pode saltar fases; quando uma fase precisa de outra, o Martelo só avisa.")
+        dica_fases.setStyleSheet("color:#7F8C8D")
+        linha_fase.addWidget(dica_fases)
+        linha_fase.addStretch(1)
+        layout.addLayout(linha_fase)
 
         barra = QHBoxLayout()
         self.atualizar_btn = QPushButton("Atualizar do iMos")
@@ -173,6 +226,21 @@ class ListaMaterialIntegradaDialog(QDialog):
         self.pdf_btn.setToolTip(
             "PDF A4 ao alto para a fábrica: os conjuntos a colar, cada um com a tabela das "
             "peças (ID, descrição, medidas, CNC…) e o desenho à escala de como se colam."
+        )
+        self.exportar_btn = QPushButton("Exportar…")
+        self.exportar_btn.setToolTip(
+            "Escolher o que exportar: PDFs (peças, por artigo em A3, colagens, orlas, placas, "
+            "lacagens) e o Excel no formato atual. A escolha fica memorizada para si."
+        )
+        self.preferencias_btn = QPushButton("Preferências…")
+        self.preferencias_btn.setToolTip(
+            "As suas preferências para as listas: colunas à vista, ordem das peças, margens, "
+            "regras do Revisor."
+        )
+        self.revisor_btn = QPushButton("● Revisor")
+        self.revisor_btn.setToolTip(
+            "O Revisor verifica a lista sempre que muda (medidas, material, espessura, orlas, "
+            "CAM, notas por preencher, colagens…). Clique para ver os avisos."
         )
         self.pasta_btn = QPushButton("Abrir pasta")
         self.pasta_btn.setToolTip("Abrir a pasta onde a lista de ensaio é gravada.")
@@ -194,8 +262,12 @@ class ListaMaterialIntegradaDialog(QDialog):
         self.ver_apagadas = QCheckBox("Mostrar apagadas")
         self.ver_apagadas.setToolTip("Mostrar também as linhas apagadas (riscadas).")
         for w in (self.atualizar_btn, self.gravar_btn, self.ordenar_btn, self.ordem_btn,
-                  self.pdf_btn, self.pasta_btn):
+                  self.exportar_btn, self.preferencias_btn, self.pasta_btn):
             barra.addWidget(w)
+        barra.addWidget(self.revisor_btn)
+        decorar_botoes(self.atualizar_btn, self.gravar_btn, self.exportar_btn, self.pasta_btn,
+                       self.filtros_btn)
+        self.preferencias_btn.setIcon(icone("nav_configuracoes"))
         barra.addStretch(1)
         barra.addWidget(self.pesquisa, 1)
         barra.addWidget(self.filtros_btn)
@@ -205,6 +277,7 @@ class ListaMaterialIntegradaDialog(QDialog):
         self.separadores = QTabWidget()
         layout.addWidget(self.separadores, 1)
         self._montar_pecas()
+        self._montar_revisor()
         self._montar_colagens()
         self._montar_orlas()
         self._montar_placas()
@@ -230,6 +303,10 @@ class ListaMaterialIntegradaDialog(QDialog):
         self.ordenar_btn.clicked.connect(self._ordenar)
         self.ordem_btn.clicked.connect(self._editar_ordem)
         self.filtros_btn.clicked.connect(self._limpar_filtros)
+        self.exportar_btn.clicked.connect(self._exportar)
+        self.preferencias_btn.clicked.connect(self._preferencias)
+        self.revisor_btn.clicked.connect(
+            lambda: self.separadores.setCurrentWidget(self.pagina_revisor))
 
     def _montar_pecas(self) -> None:
         pagina = QWidget()
@@ -283,6 +360,8 @@ class ListaMaterialIntegradaDialog(QDialog):
             "refazer": self._refazer_ultima,
             "pesquisar": self._pesquisar_substituir,
         }
+        self.tabela.setItemDelegateForColumn(lmi.COLUNAS.index("Tipo_Lacagem"),
+                                             TipoLacagemDelegate(self.tabela))
         v.addWidget(self.tabela, 1)
         self.separadores.addTab(pagina, "Peças")
 
@@ -316,21 +395,25 @@ class ListaMaterialIntegradaDialog(QDialog):
     def _montar_placas(self) -> None:
         pagina = QWidget()
         v = QVBoxLayout(pagina)
-        self.titulo_placas = QLabel(
-            "m² das peças por material (era a folha MP_Placas). O consumo real e o custo "
-            "das placas vêm mais tarde do plano do Cut-Rite."
-        )
+        self.titulo_placas = QLabel()
         self.titulo_placas.setWordWrap(True)
         v.addWidget(self.titulo_placas)
-        self.tabela_placas = QTableWidget(0, 6)
+        self.tabela_placas = QTableWidget(0, 12)
         self.tabela_placas.setHorizontalHeaderLabels(
-            ["Material", "Esp", "Linhas", "Peças", "m² peças", "m² c/ 20% desperdício"]
+            ["Imagem", "Tracejado", "Material", "Esp", "Linhas", "Peças", "m² peças",
+             "m² c/ desperdício", "Placa (mm)", "Nº placas (estim.)", "Disponível (Woodstore)",
+             "De onde vem a placa"]
         )
         self.tabela_placas.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.tabela_placas.verticalHeader().setDefaultSectionSize(50)
+        self.tabela_placas.setIconSize(QSize(90, 44))
         self.tabela_placas.horizontalHeader().setSectionResizeMode(
-            0, QHeaderView.ResizeMode.Stretch
+            2, QHeaderView.ResizeMode.Stretch
         )
-        self.tabela_placas.setToolTip("Resumo das placas desta lista. Ctrl+C copia.")
+        self.tabela_placas.setToolTip(
+            "Placas da lista: imagem e tracejado do material no iMos, m², dimensões da placa no "
+            "Woodstore e nº de placas estimado (m² com desperdício ÷ área da placa). Ctrl+C copia."
+        )
         self.tabela_placas.addAction(self._acao_copiar(self.tabela_placas))
         v.addWidget(self.tabela_placas, 1)
         self.separadores.addTab(pagina, "Placas")
@@ -341,14 +424,14 @@ class ListaMaterialIntegradaDialog(QDialog):
         self.titulo_lacagens = QLabel()
         self.titulo_lacagens.setWordWrap(True)
         v.addWidget(self.titulo_lacagens)
-        self.tabela_lacagens = QTableWidget(0, 8)
+        self.tabela_lacagens = QTableWidget(0, 9)
         self.tabela_lacagens.setHorizontalHeaderLabels(
-            ["ID", "Descrição", "Material", "Comp", "Larg", "Qt", "Orlas / Notas",
+            ["ID", "Descrição", "Material", "Comp", "Larg", "Qt", "Orlas", "Notas",
              "Tipo_Lacagem"]
         )
         self.tabela_lacagens.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.tabela_lacagens.horizontalHeader().setSectionResizeMode(
-            6, QHeaderView.ResizeMode.Stretch
+            7, QHeaderView.ResizeMode.Stretch
         )
         self.tabela_lacagens.setToolTip(
             "Peças com orla LACAR ou lacagem nas Notas. Escolha o Tipo_Lacagem (fica na "
@@ -360,20 +443,50 @@ class ListaMaterialIntegradaDialog(QDialog):
     def _montar_por_artigo(self) -> None:
         pagina = QWidget()
         v = QVBoxLayout(pagina)
+        linha = QHBoxLayout()
         self.titulo_artigos = QLabel()
-        v.addWidget(self.titulo_artigos)
-        self.arvore_artigos = QTreeWidget()
-        self.arvore_artigos.setColumnCount(7)
-        self.arvore_artigos.setHeaderLabels(
-            ["Artigo / Descrição", "ID", "Material", "Comp", "Larg", "Qt", "Notas"]
+        linha.addWidget(self.titulo_artigos, 1)
+        pdf = QPushButton("PDF A3 por artigo")
+        pdf.setToolTip("Gravar já o PDF A3 horizontal da listagem por artigo (cores por artigo).")
+        pdf.clicked.connect(lambda: self._exportar(["pdf_artigo"]))
+        linha.addWidget(pdf)
+        v.addLayout(linha)
+        self.tabela_artigos = QTableWidget(0, len(exportar.POR_ARTIGO))
+        self.tabela_artigos.setHorizontalHeaderLabels([t for _, t in exportar.POR_ARTIGO])
+        self.tabela_artigos.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.tabela_artigos.verticalHeader().setVisible(False)
+        self.tabela_artigos.setToolTip(
+            "As peças por artigo, com as colunas da LISTAGEM_por_Artigo do Excel e uma cor por "
+            "artigo. Duplo clique abre a peça nas Peças. Ctrl+C copia."
         )
-        self.arvore_artigos.setToolTip(
-            "As peças agrupadas por artigo (era a LISTAGEM_por_Artigo). Duplo clique numa "
-            "peça para a abrir nas Peças."
-        )
-        self.arvore_artigos.itemDoubleClicked.connect(self._ir_peca_do_artigo)
-        v.addWidget(self.arvore_artigos, 1)
+        self.tabela_artigos.addAction(self._acao_copiar(self.tabela_artigos))
+        self.tabela_artigos.cellDoubleClicked.connect(self._ir_peca_do_artigo)
+        v.addWidget(self.tabela_artigos, 1)
         self.separadores.addTab(pagina, "Por artigo")
+
+    def _montar_revisor(self) -> None:
+        self.pagina_revisor = QWidget()
+        v = QVBoxLayout(self.pagina_revisor)
+        self.titulo_revisor = QLabel()
+        self.titulo_revisor.setWordWrap(True)
+        v.addWidget(self.titulo_revisor)
+        self.tabela_revisor = QTableWidget(0, 5)
+        self.tabela_revisor.setHorizontalHeaderLabels(
+            ["Gravidade", "Regra", "ID", "Coluna", "O que se passa"]
+        )
+        self.tabela_revisor.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.tabela_revisor.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.tabela_revisor.horizontalHeader().setSectionResizeMode(
+            4, QHeaderView.ResizeMode.Stretch
+        )
+        self.tabela_revisor.setToolTip(
+            "Duplo clique: ir à célula nas Peças. As regras ligam-se e desligam-se nas "
+            "Preferências › Revisor."
+        )
+        self.tabela_revisor.cellDoubleClicked.connect(self._ir_aviso_revisor)
+        self.tabela_revisor.addAction(self._acao_copiar(self.tabela_revisor))
+        v.addWidget(self.tabela_revisor, 1)
+        self.separadores.addTab(self.pagina_revisor, "Revisor")
 
     def _acao_copiar(self, tabela: QTableWidget):
         from PySide6.QtGui import QAction  # noqa: PLC0415
@@ -445,8 +558,13 @@ class ListaMaterialIntegradaDialog(QDialog):
         self.texto_conjunto = QLabel()
         self.texto_conjunto.setWordWrap(True)
         vd.addWidget(self.texto_conjunto)
+        linha_pdf = QHBoxLayout()
+        linha_pdf.addWidget(self.pdf_btn)
+        linha_pdf.addStretch(1)
+        vd.addLayout(linha_pdf)
         pagina.addWidget(direita)
         pagina.setSizes([320, 1100])
+        self.pagina_colagens = pagina
         self.combo_base.currentIndexChanged.connect(self._mudar_base)
         self.combo_peca.currentIndexChanged.connect(self._mostrar_controlos)
         self.combo_encosto.currentIndexChanged.connect(self._controlos_mudaram)
@@ -575,6 +693,7 @@ class ListaMaterialIntegradaDialog(QDialog):
             self.status_label.setText(
                 "Não foi possível ler o iMos: a lista abriu como estava gravada."
             )
+        self._carregar_materiais()
         self._encher_tudo()
         if self.so_ver:
             self._modo_so_ver()
@@ -604,14 +723,51 @@ class ListaMaterialIntegradaDialog(QDialog):
             self._aprovados = set()
 
     def _carregar_ordem(self) -> None:
-        """A lista da ordem das peças guardada no Martelo (sem ligação: a do Excel)."""
+        """As preferências de quem está a trabalhar (sem ligação: as de origem)."""
         try:
             from app.db.session import SessionLocal  # noqa: PLC0415
 
             with SessionLocal() as session:
-                self.ordem = lmi.ler_ordem(session)
+                self.prefs = lmi.ler_preferencias(session)
         except Exception:
-            self.ordem = list(lmi.ORDEM_PADRAO)
+            self.prefs = dict(lmi.PREFERENCIAS_PADRAO)
+            self.prefs["ordem_pecas"] = list(lmi.ORDEM_PADRAO)
+        self.ordem = list(self.prefs.get("ordem_pecas") or lmi.ORDEM_PADRAO)
+        self._aplicar_colunas_ocultas()
+
+    def _aplicar_colunas_ocultas(self) -> None:
+        ocultas = set(self.prefs.get("colunas_ocultas", lmi.OCULTAS_PADRAO))
+        for c, coluna in enumerate(lmi.COLUNAS):
+            self.tabela.setColumnHidden(c, coluna in ocultas)
+
+    def _carregar_materiais(self) -> None:
+        """Imagem/tracejado/veio dos materiais (iMos) e a placa de cada um (Woodstore)."""
+        if self.lista is None:
+            return
+        nomes = sorted({l["v"].get("Material", "") for l in self.lista["linhas"]} - {""})
+        if self.cfg_imos is not None:
+            try:
+                self._materiais = lmi.materiais_imos(self.cfg_imos, nomes)
+            except Exception:
+                self._materiais = {}
+        try:
+            from app.db.session import SessionLocal  # noqa: PLC0415
+            from app.services.woodstore_service import query_woodstore  # noqa: PLC0415
+
+            with SessionLocal() as session:
+                catalogo = query_woodstore(session)
+            self._aviso_woodstore = ""
+        except Exception as erro:
+            catalogo = []
+            self._aviso_woodstore = str(erro)
+        self._placas = {}
+        for nome in nomes:
+            placa = lmi.placa_do_woodstore(nome, catalogo)
+            if placa:
+                self._placas[nome] = placa
+            info = self._materiais.setdefault(nome, {})
+            if placa:
+                info["placa"] = (placa["comp"], placa["larg"])
 
     def _ler_imos(self):
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
@@ -676,7 +832,8 @@ class ListaMaterialIntegradaDialog(QDialog):
     def _modo_so_ver(self) -> None:
         self.tabela.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         for w in (self.atualizar_btn, self.gravar_btn, self.combo_base, self.combo_encosto,
-                  self.spin_desvio, self.check_rodar, self.sugerir_btn, self.ordenar_btn):
+                  self.spin_desvio, self.check_rodar, self.sugerir_btn, self.ordenar_btn,
+                  *self.fase_botoes.values()):
             w.setEnabled(False)
         self.status_label.setText(
             "Aberta só para ver: outra pessoa está a editar esta lista."
@@ -685,11 +842,13 @@ class ListaMaterialIntegradaDialog(QDialog):
     # ---- encher --------------------------------------------------------------
 
     def _encher_tudo(self) -> None:
+        self._encher_fases()
         self._encher_cabecalho()
         self._encher_pecas()
         self._encher_colagens()
         self._encher_resumos()
         self._encher_avisos()
+        self._encher_revisor()
         self._encher_historico()
 
     def _encher_resumos(self) -> None:
@@ -763,6 +922,11 @@ class ListaMaterialIntegradaDialog(QDialog):
                         "NCNO": "Nº das peças no iMos (código de barras): liga a linha ao "
                                 "iMos para atualizar sem perder o trabalho.",
                     }[coluna])
+                if coluna == "Material" and not saiu:
+                    texto_esp = lmi.aviso_espessura(linha["v"])
+                    if texto_esp:
+                        item.setBackground(QBrush(COR_ESPESSURA))
+                        item.setToolTip(texto_esp)
                 cor = cores.get(f"{linha['id']}|{coluna}")
                 if cor:
                     item.setBackground(QBrush(QColor(cor)))
@@ -811,7 +975,7 @@ class ListaMaterialIntegradaDialog(QDialog):
             item.setToolTip("\n".join(conjunto.avisos) or "Sem avisos.")
             self.lista_conjuntos.addItem(item)
         self.lista_conjuntos.blockSignals(False)
-        self.separadores.setTabText(1, f"Colagens ({len(self._conjuntos)})")
+        self.separadores.setTabText(self.separadores.indexOf(self.pagina_colagens), f"Colagens ({len(self._conjuntos)})")
         if self._conjuntos:
             self.lista_conjuntos.setCurrentRow(min(max(atual, 0), len(self._conjuntos) - 1))
             self._mostrar_conjunto(self.lista_conjuntos.currentRow())
@@ -939,6 +1103,7 @@ class ListaMaterialIntegradaDialog(QDialog):
         self._encher_resumos()
         if colunas is None or colunas & (set(lmi.COLUNAS_ORLA) | {"Material", "Notas"}):
             self._encher_avisos()
+        self._encher_revisor()
 
     def _marcar_alterada(self) -> None:
         self.alterada = True
@@ -1248,6 +1413,7 @@ class ListaMaterialIntegradaDialog(QDialog):
                                 f"Não foi possível gravar a lista no Martelo:\n{erro}")
             return
         self.ordem = nova
+        self.prefs["ordem_pecas"] = nova
         if self.lista is not None and not self.so_ver and QMessageBox.question(
             self, "Ordem das peças",
             "Lista gravada. Ordenar já as peças desta obra pela lista nova?",
@@ -1255,6 +1421,94 @@ class ListaMaterialIntegradaDialog(QDialog):
             self._ordenar()
         else:
             self.status_label.setText("Lista da ordem das peças gravada.")
+
+    def _gravar_prefs(self) -> bool:
+        try:
+            from app.db.session import SessionLocal  # noqa: PLC0415
+
+            with SessionLocal() as session:
+                lmi.gravar_preferencias(session, self.prefs)
+        except Exception as erro:  # base do Martelo
+            QMessageBox.warning(self, "Preferências",
+                                f"Não foi possível gravar as preferências:\n{erro}")
+            return False
+        return True
+
+    def _preferencias(self) -> None:
+        janela = PreferenciasDialog(self.prefs, self._editar_ordem, self)
+        if janela.exec() != QDialog.DialogCode.Accepted:
+            return
+        novas = janela.resultado()
+        novas["ordem_pecas"] = self.ordem
+        self.prefs = novas
+        if self._gravar_prefs():
+            self.status_label.setText("Preferências gravadas (só para si).")
+        self._aplicar_colunas_ocultas()
+        self._encher_resumos()
+        self._encher_revisor()
+
+    def _exportar(self, escolhidos: list[str] | None = None) -> None:
+        if self.lista is None:
+            return
+        pasta = self.caminho.parent
+        if escolhidos is None:
+            janela = ExportarDialog(self.prefs.get("exportar", []), pasta, self)
+            if janela.exec() != QDialog.DialogCode.Accepted:
+                return
+            escolhidos = janela.escolhidos()
+            abrir = janela.abrir.isChecked()
+            self.prefs["exportar"] = escolhidos
+            self._gravar_prefs()
+        else:
+            abrir = True
+        if not escolhidos:
+            return
+        margem = float(self.prefs.get("margem_orlas", 10)) / 100
+        desperdicio = float(self.prefs.get("desperdicio_placas", 20)) / 100
+        base = pasta / f"LMI_{self.obra}"
+        tarefas = {
+            "pdf_pecas": lambda: exportar.pdf_pecas(Path(f"{base}_PECAS.pdf"), self.lista,
+                                                    self.prefs.get("colunas_ocultas", [])),
+            "pdf_artigo": lambda: exportar.pdf_por_artigo(Path(f"{base}_POR_ARTIGO.pdf"), self.lista),
+            "pdf_colagens": lambda: exportar_pdf_colagens(Path(f"{base}_COLAGENS.pdf"), self.obra,
+                                                          self._conjuntos)
+            if self._conjuntos else None,
+            "pdf_orlas": lambda: exportar.pdf_orlas(Path(f"{base}_ORLAS.pdf"), self.lista,
+                                                    self._refs_orla, margem),
+            "pdf_placas": lambda: exportar.pdf_placas(Path(f"{base}_PLACAS.pdf"), self.lista,
+                                                      self._placas, desperdicio),
+            "pdf_lacagens": lambda: exportar.pdf_lacagens(Path(f"{base}_LACAGENS.pdf"), self.lista),
+            "excel": lambda: exportar.excel(pasta / f"Lista_Material_{self.obra}_INTEGRADA.xlsx",
+                                            self.lista, margem=margem, desperdicio=desperdicio,
+                                            placas=self._placas),
+        }
+        feitos, falhas = [], []
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            for codigo in escolhidos:
+                try:
+                    caminho = tarefas[codigo]()
+                    if caminho:
+                        feitos.append(Path(caminho).name)
+                    else:
+                        falhas.append(f"{codigo}: sem colagens")
+                except Exception as erro:  # ficheiro aberto, rede
+                    falhas.append(f"{codigo}: {erro}")
+        finally:
+            QApplication.restoreOverrideCursor()
+        if "exportar" not in self.lista.get("fases", {}) and feitos and not self.so_ver:
+            lmi.marcar_fase(self.lista, "exportar", "feita")
+            self._marcar_alterada()
+            self._encher_fases()
+        self.status_label.setText(
+            f"Exportado para {pasta}: {', '.join(feitos) or 'nada'}."
+            + (f" Falhou: {'; '.join(falhas)}" if falhas else "")
+        )
+        if falhas:
+            QMessageBox.warning(self, "Exportar", "Alguns ficheiros não foram criados:\n\n"
+                                + "\n".join(falhas))
+        if abrir and feitos:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(pasta)))
 
     def _ids_selecionados(self) -> list[int]:
         ids = []
@@ -1269,8 +1523,8 @@ class ListaMaterialIntegradaDialog(QDialog):
             return
         menu = QMenu(self)
         menu.setToolTipsVisible(True)
-        copiar = menu.addAction("Copiar\tCtrl+C")
-        copiar_linha = menu.addAction("Copiar as linhas inteiras (com títulos)")
+        copiar = menu.addAction(icone_simbolo("⧉"), "Copiar\tCtrl+C")
+        copiar_linha = menu.addAction(icone_simbolo("☰"), "Copiar as linhas inteiras (com títulos)")
         if self.so_ver:
             escolha = menu.exec(self.tabela.viewport().mapToGlobal(posicao))
             if escolha == copiar:
@@ -1278,36 +1532,34 @@ class ListaMaterialIntegradaDialog(QDialog):
             elif escolha == copiar_linha:
                 self._copiar_linhas()
             return
-        colar = menu.addAction("Colar\tCtrl+V")
-        cortar = menu.addAction("Cortar\tCtrl+X")
-        limpar = menu.addAction("Limpar conteúdo\tDelete")
+        colar = menu.addAction(icone_simbolo("📋"), "Colar\tCtrl+V")
+        cortar = menu.addAction(icone_simbolo("✂"), "Cortar\tCtrl+X")
+        limpar = menu.addAction(icone("acao_limpar"), "Limpar conteúdo\tDelete")
         menu.addSeparator()
-        sub_preencher = menu.addMenu("Preencher")
-        p_baixo = sub_preencher.addAction("Para baixo\tCtrl+D")
-        p_cima = sub_preencher.addAction("Para cima")
-        p_direita = sub_preencher.addAction("Para a direita\tCtrl+R")
-        p_esquerda = sub_preencher.addAction("Para a esquerda")
-        sub_inserir = menu.addMenu("Inserir linha")
-        i_vazia_cima = sub_inserir.addAction("Vazia, acima")
-        i_vazia_baixo = sub_inserir.addAction("Vazia, abaixo")
-        i_copia = sub_inserir.addAction("Cópia desta linha, abaixo")
-        sub_cor = menu.addMenu("Cor de preenchimento")
-        acoes_cor = {}
-        for nome, cor in CORES_PREENCHIMENTO:
-            acoes_cor[sub_cor.addAction(nome)] = cor
-        sem_cor = sub_cor.addAction("Sem cor")
-        acoes_cor[sem_cor] = None
+        sub_preencher = menu.addMenu(icone_simbolo("⇣"), "Preencher")
+        p_baixo = sub_preencher.addAction(icone_simbolo("↓"), "Para baixo\tCtrl+D")
+        p_cima = sub_preencher.addAction(icone_simbolo("↑"), "Para cima")
+        p_direita = sub_preencher.addAction(icone_simbolo("→"), "Para a direita\tCtrl+R")
+        p_esquerda = sub_preencher.addAction(icone_simbolo("←"), "Para a esquerda")
+        sub_inserir = menu.addMenu(icone("acao_adicionar"), "Inserir linha")
+        i_vazia_cima = sub_inserir.addAction(icone_simbolo("⤒"), "Vazia, acima")
+        i_vazia_baixo = sub_inserir.addAction(icone_simbolo("⤓"), "Vazia, abaixo")
+        i_copia = sub_inserir.addAction(icone_simbolo("⧉"), "Cópia desta linha, abaixo")
         menu.addSeparator()
-        filtrar = menu.addAction("Filtrar por este valor")
-        tirar_filtros = menu.addAction("Limpar filtros")
-        substituir = menu.addAction("Pesquisar e substituir…\tCtrl+H")
+        menu_de_cores(menu, CORES_PREENCHIMENTO, self._pintar)
+        acoes_cor: dict = {}
         menu.addSeparator()
-        repor = menu.addAction("Repor o valor do iMos nas células escolhidas")
-        apagar = menu.addAction("Apagar linha(s) (fica riscada)")
-        recuperar = menu.addAction("Recuperar linha(s)")
-        aceitar = menu.addAction("Esta orla está certa para este material")
+        filtrar = menu.addAction(icone_simbolo("▼"), "Filtrar por este valor")
+        tirar_filtros = menu.addAction(icone_simbolo("⊘"), "Limpar filtros")
+        substituir = menu.addAction(icone_simbolo("⇄"), "Pesquisar e substituir…\tCtrl+H")
         menu.addSeparator()
-        desfazer = menu.addAction(f"Desfazer\tCtrl+Z ({len(self._desfazer)})")
+        repor = menu.addAction(icone("atualizar"), "Repor o valor do iMos nas células escolhidas")
+        apagar = menu.addAction(icone("orcamento_eliminar"), "Apagar linha(s) (fica riscada)")
+        recuperar = menu.addAction(icone_simbolo("↶"), "Recuperar linha(s)")
+        aceitar = menu.addAction(icone_simbolo("✔", "#2E7D4F"),
+                                 "Esta orla está certa para este material")
+        menu.addSeparator()
+        desfazer = menu.addAction(icone_simbolo("↺"), f"Desfazer\tCtrl+Z ({len(self._desfazer)})")
         desfazer.setEnabled(bool(self._desfazer))
         escolha = menu.exec(self.tabela.viewport().mapToGlobal(posicao))
         if escolha is None:
@@ -1448,7 +1700,8 @@ class ListaMaterialIntegradaDialog(QDialog):
     def _encher_resumo_orlas(self) -> None:
         if self.lista is None:
             return
-        resumo = lmi.resumo_orlas(self.lista, margem=0.10)
+        margem = float(self.prefs.get("margem_orlas", 10)) / 100
+        resumo = lmi.resumo_orlas(self.lista, margem=margem)
         nomes = {l["v"].get("Material", "") for l in self.lista["linhas"]}
         sinonimos = lmi.sinonimos_de_codigos(nomes | {m for m, _ in self._aprovados})
         sem_ref = 0
@@ -1467,8 +1720,8 @@ class ListaMaterialIntegradaDialog(QDialog):
         self.tabela_resumo_orlas.setColumnWidth(7, 300)
         total = sum(g["ml_margem"] for g in resumo)
         self.titulo_resumo_orlas.setText(
-            f"<b>{len(resumo)} pares material + orla · {self._num(total)} ML com 10 % de "
-            f"margem.</b> Recalcula sozinho a partir das Peças. Orlas ESQ/DIR ao longo do "
+            f"<b>{len(resumo)} pares material + orla · {self._num(total)} ML com "
+            f"{margem:.0%} de margem.</b> Recalcula sozinho a partir das Peças. Orlas ESQ/DIR ao longo do "
             f"comprimento, CIMA/BAIXO da largura (+Comp/+Larg somam). A Ref PHC vem do "
             f"Streamlit (compatibilidades placa-orla): {len(resumo) - sem_ref} com Ref, "
             f"{sem_ref} sem ligação."
@@ -1481,12 +1734,65 @@ class ListaMaterialIntegradaDialog(QDialog):
     def _encher_placas(self) -> None:
         if self.lista is None:
             return
-        resumo = lmi.resumo_placas(self.lista)
-        self._encher_tabela(self.tabela_placas, [
-            [g["material"], g["esp"], str(g["linhas"]), self._num(g["pecas"], 0),
-             self._num(g["m2"], 2), self._num(g["m2_desperdicio"], 2)]
-            for g in resumo
-        ], {1, 2, 3, 4, 5})
+        from PySide6.QtGui import QIcon  # noqa: PLC0415
+
+        desperdicio = float(self.prefs.get("desperdicio_placas", 20)) / 100
+        resumo = lmi.resumo_placas(self.lista, desperdicio)
+        indice = getattr(self, "_indice_texturas", None)
+        if indice is None:
+            indice = self._indice_texturas = lmi.indice_texturas()
+        self.tabela_placas.setRowCount(len(resumo))
+        total = 0
+        for r, g in enumerate(resumo):
+            info = self._materiais.get(g["material"], {})
+            placa = self._placas.get(g["material"])
+            n = lmi.placas_estimadas(g["m2_desperdicio"], placa)
+            total += n or 0
+            imagem = QTableWidgetItem()
+            caminho = lmi.textura_do_render(info.get("render", ""), indice)
+            textura = pixmap_textura(caminho)
+            if textura is not None:
+                imagem.setIcon(QIcon(textura))
+                imagem.setToolTip(f"{caminho}")
+            else:
+                imagem.setText("sem imagem")
+                imagem.setToolTip("O iMos não tem imagem deste material (ou a biblioteca "
+                                  "I:\\Library\\IVIS não está acessível).")
+            self.tabela_placas.setItem(r, 0, imagem)
+            tracejado = QTableWidgetItem()
+            familias = lmi.ler_tracejado(info.get("tracejado", ""))
+            if familias:
+                tracejado.setIcon(QIcon(pixmap_tracejado(familias, info.get("cor_fundo"))))
+            tracejado.setToolTip(
+                f"Tracejado do iMos: {info.get('tracejado') or '—'} (categoria "
+                f"{info.get('categoria') or '—'})"
+            )
+            self.tabela_placas.setItem(r, 1, tracejado)
+            valores = [
+                g["material"], g["esp"], str(g["linhas"]), self._num(g["pecas"], 0),
+                self._num(g["m2"], 2), self._num(g["m2_desperdicio"], 2),
+                f"{placa['comp']:.0f} x {placa['larg']:.0f}" if placa else "—",
+                str(n) if n else "—",
+                self._num(placa["disponivel"], 0) if placa else "—",
+                (placa["origem"] + f" ({placa['codigo']})") if placa else
+                ("sem ligação ao Woodstore" if self._aviso_woodstore else "não está no Woodstore"),
+            ]
+            for c, texto in enumerate(valores, start=2):
+                item = QTableWidgetItem(texto)
+                item.setToolTip(texto)
+                if c in (3, 4, 5, 6, 7, 9, 10):
+                    item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                self.tabela_placas.setItem(r, c, item)
+        self.tabela_placas.resizeColumnsToContents()
+        self.tabela_placas.setColumnWidth(0, 100)
+        self.tabela_placas.setColumnWidth(1, 100)
+        self.titulo_placas.setText(
+            f"<b>{len(resumo)} materiais · {total or '—'} placas estimadas</b> (m² com "
+            f"{desperdicio:.0%} de desperdício ÷ área da placa do Woodstore). O consumo real "
+            "vem do plano do Cut-Rite."
+            + (f" <span style='color:#C0392B'>Woodstore: {self._aviso_woodstore}</span>"
+               if self._aviso_woodstore else "")
+        )
         self.separadores.setTabText(self.separadores.indexOf(
             self.tabela_placas.parentWidget()), f"Placas ({len(resumo)})")
 
@@ -1499,8 +1805,8 @@ class ListaMaterialIntegradaDialog(QDialog):
             v = linha["v"]
             orlas = " / ".join(v.get(c, "") for c in lmi.COLUNAS_ORLA if v.get(c, ""))
             valores = [str(linha["id"]), v.get("Descricao", ""), v.get("Material", ""),
-                       v.get("Comp.", ""), v.get("Larg.", ""), v.get("Qt.", ""),
-                       " · ".join(x for x in (orlas, v.get("Notas", "")) if x)]
+                       v.get("Comp.", ""), v.get("Larg.", ""), v.get("Qt.", ""), orlas,
+                       v.get("Notas", "")]
             for c, texto in enumerate(valores):
                 item = QTableWidgetItem(texto)
                 item.setToolTip(texto)
@@ -1517,12 +1823,13 @@ class ListaMaterialIntegradaDialog(QDialog):
             combo.currentIndexChanged.connect(
                 lambda _i, ident=linha["id"], cb=combo: self._mudar_lacagem(ident, cb.currentData())
             )
-            self.tabela_lacagens.setCellWidget(r, 7, combo)
+            self.tabela_lacagens.setCellWidget(r, 8, combo)
         self.tabela_lacagens.resizeColumnsToContents()
+        self.tabela_lacagens.setColumnWidth(8, 150)
         com_tipo = sum(1 for l in candidatas if l["v"].get("Tipo_Lacagem"))
         self.titulo_lacagens.setText(
             f"<b>{len(candidatas)} peça(s) com orla LACAR ou lacagem nas Notas</b> · "
-            f"{com_tipo} com Tipo_Lacagem. O cabeçalho do fornecedor e o PDF da lacagem "
+            f"{com_tipo} com Tipo_Lacagem. O cabeçalho do fornecedor e o PDF para o fornecedor "
             "ficam para a fase seguinte (falta confirmar os campos que se usam)."
         )
         self.separadores.setTabText(self.separadores.indexOf(
@@ -1541,35 +1848,132 @@ class ListaMaterialIntegradaDialog(QDialog):
     def _encher_por_artigo(self) -> None:
         if self.lista is None:
             return
-        grupos = lmi.por_artigo(self.lista)
-        abertos = {self.arvore_artigos.topLevelItem(i).text(0)
-                   for i in range(self.arvore_artigos.topLevelItemCount())
-                   if self.arvore_artigos.topLevelItem(i).isExpanded()}
-        self.arvore_artigos.clear()
-        for artigo, linhas in grupos:
-            qt = sum(lmi._f(l["v"].get("Qt.")) for l in linhas)
-            pai = QTreeWidgetItem([f"{artigo}   ({len(linhas)} linhas · {qt:g} peças)"])
-            pai.setData(0, Qt.ItemDataRole.UserRole, None)
-            for linha in linhas:
-                v = linha["v"]
-                filho = QTreeWidgetItem([v.get("Descricao", ""), str(linha["id"]),
-                                         v.get("Material", ""), v.get("Comp.", ""),
-                                         v.get("Larg.", ""), v.get("Qt.", ""),
-                                         v.get("Notas", "")])
-                filho.setData(0, Qt.ItemDataRole.UserRole, linha["id"])
-                pai.addChild(filho)
-            self.arvore_artigos.addTopLevelItem(pai)
-            pai.setExpanded(pai.text(0) in abertos)
-        self.arvore_artigos.resizeColumnToContents(0)
+        pares = exportar.linhas_por_artigo(self.lista)
+        artigos = list(dict.fromkeys(a for a, _ in pares))
+        self.tabela_artigos.setRowCount(len(pares))
+        for r, (artigo, linha) in enumerate(pares):
+            fundo = QBrush(QColor(exportar.cor_do_artigo(artigos, artigo)))
+            for c, (coluna, _t) in enumerate(exportar.POR_ARTIGO):
+                item = QTableWidgetItem(exportar.valor_celula(self.lista, linha, coluna))
+                item.setBackground(fundo)
+                item.setData(Qt.ItemDataRole.UserRole, linha["id"])
+                self.tabela_artigos.setItem(r, c, item)
+        self.tabela_artigos.resizeColumnsToContents()
+        for c, (coluna, _t) in enumerate(exportar.POR_ARTIGO):
+            if coluna in ("Material", "Notas", "Artigo", "Descricao"):
+                self.tabela_artigos.setColumnWidth(c, min(self.tabela_artigos.columnWidth(c), 240))
         self.titulo_artigos.setText(
-            f"{len(grupos)} artigos. O PDF por artigo com quebras de página fica para a "
-            "fase seguinte."
+            f"<b>{len(artigos)} artigos · {len(pares)} linhas</b>, com as colunas da "
+            "LISTAGEM_por_Artigo do Excel e uma cor por artigo. O PDF sai em A3 horizontal."
         )
+        self.separadores.setTabText(self.separadores.indexOf(
+            self.tabela_artigos.parentWidget()), f"Por artigo ({len(artigos)})")
 
-    def _ir_peca_do_artigo(self, item: QTreeWidgetItem, _coluna: int) -> None:
-        ident = item.data(0, Qt.ItemDataRole.UserRole)
-        if ident is not None:
-            self._ir_para_id(ident, "Descricao")
+    def _encher_revisor(self) -> None:
+        if self.lista is None:
+            return
+        self._revisao = lmi.rever(
+            self.lista, aprovados=self._aprovados, materiais=self._materiais,
+            desligadas=self.prefs.get("regras_desligadas", []),
+        )
+        self.tabela_revisor.setRowCount(len(self._revisao))
+        simbolo = {"erro": "✖ erro", "aviso": "⚠ aviso", "info": "ℹ info"}
+        for r, a in enumerate(self._revisao):
+            valores = [simbolo[a.gravidade], a.nome, str(a.id_linha or ""),
+                       lmi.TITULOS.get(a.coluna, a.coluna), a.texto]
+            for c, texto in enumerate(valores):
+                item = QTableWidgetItem(texto)
+                item.setToolTip(lmi.REGRAS.get(a.regra, ("", ""))[1] if c == 1 else texto)
+                if c == 0:
+                    item.setForeground(QBrush(QColor(CORES_GRAVIDADE[a.gravidade])))
+                self.tabela_revisor.setItem(r, c, item)
+        self.tabela_revisor.resizeColumnsToContents()
+        contagem = {g: sum(1 for a in self._revisao if a.gravidade == g)
+                    for g in ("erro", "aviso", "info")}
+        if contagem["erro"]:
+            cor, texto = CORES_GRAVIDADE["erro"], f"● Revisor: {contagem['erro']} erro(s)"
+        elif contagem["aviso"]:
+            cor, texto = CORES_GRAVIDADE["aviso"], f"● Revisor: {contagem['aviso']} aviso(s)"
+        else:
+            cor, texto = "#2E7D4F", "● Revisor: tudo certo"
+        self.revisor_btn.setText(texto)
+        self.revisor_btn.setStyleSheet(f"QPushButton {{ color: {cor}; font-weight: bold; }}")
+        self.titulo_revisor.setText(
+            f"<b>{contagem['erro']} erro(s), {contagem['aviso']} aviso(s), {contagem['info']} "
+            "informação(ões).</b> O Revisor volta a verificar sozinho a cada alteração. Os "
+            "erros impedem o Cut-Rite de cortar bem; os avisos merecem uma vista de olhos."
+        )
+        self.separadores.setTabText(self.separadores.indexOf(self.pagina_revisor),
+                                    f"Revisor ({contagem['erro'] + contagem['aviso']})")
+
+    def _ir_aviso_revisor(self, r: int, _c: int) -> None:
+        if 0 <= r < len(self._revisao):
+            a = self._revisao[r]
+            if a.id_linha is not None:
+                self._ir_para_id(a.id_linha, a.coluna if a.coluna in lmi.COLUNAS else "Descricao")
+
+    # ---- fases --------------------------------------------------------------------
+
+    def _encher_fases(self) -> None:
+        if self.lista is None:
+            return
+        estados = {codigo: lmi.estado_fase(self.lista, codigo) for codigo, _ in lmi.FASES}
+        self.fases.mostrar(estados)
+        self._fase_escolhida(self.fases.ativa, mudar_separador=False)
+
+    def _fase_escolhida(self, fase: str, mudar_separador: bool = True) -> None:
+        if self.lista is None:
+            return
+        nome = dict(lmi.FASES).get(fase, fase)
+        estado = lmi.estado_fase(self.lista, fase)["estado"]
+        self.fase_texto.setText(f"<b>{nome}</b> — {lmi.ESTADOS_FASE.get(estado, estado)}")
+        if not mudar_separador:
+            return
+        separador = {
+            "importar": None, "verificar": self.pagina_revisor, "preparar": None,
+            "colagens": self.pagina_colagens,
+            "lacagens": self.tabela_lacagens.parentWidget(),
+            "orlas": self.tabela_resumo_orlas.parentWidget(),
+            "artigo": self.tabela_artigos.parentWidget(),
+        }.get(fase)
+        self.separadores.setCurrentWidget(separador or self.separadores.widget(0))
+
+    def _marcar_fase(self, estado: str) -> None:
+        if self.lista is None or self.so_ver:
+            return
+        fase = self.fases.ativa
+        motivo = ""
+        if estado == "saltada":
+            from PySide6.QtWidgets import QInputDialog  # noqa: PLC0415
+
+            motivo, ok = QInputDialog.getItem(
+                self, "Saltar fase", "Motivo:",
+                ["Obra sem lacagem", "Obra sem colagens", "Feito fora do Martelo",
+                 "Não se aplica a esta obra"], 0, True,
+            )
+            if not ok:
+                return
+        requisitos = {"cutrite": "preparar", "exportar": "cutrite"}
+        req = requisitos.get(fase)
+        if estado == "feita" and req and lmi.estado_fase(self.lista, req)["estado"] not in (
+                "feita", "saltada"):
+            self.status_label.setText(
+                f"Aviso: «{dict(lmi.FASES)[req]}» ainda não está feita. Pode seguir na mesma."
+            )
+        if estado == "feita" and fase == "verificar" and any(
+                a.gravidade == "erro" for a in self._revisao):
+            self.status_label.setText(
+                "Aviso: o Revisor ainda tem erros. A fase ficou marcada na mesma."
+            )
+        lmi.marcar_fase(self.lista, fase, estado, motivo)
+        self._marcar_alterada()
+        self._encher_fases()
+        self._encher_historico()
+
+    def _ir_peca_do_artigo(self, r: int, _c: int) -> None:
+        item = self.tabela_artigos.item(r, 0)
+        if item is not None:
+            self._ir_para_id(item.data(Qt.ItemDataRole.UserRole), "Descricao")
 
     def _ir_para_id(self, ident: int, coluna: str) -> None:
         self.separadores.setCurrentIndex(0)
@@ -1798,6 +2202,13 @@ class ListaMaterialIntegradaDialog(QDialog):
             lmi.destrancar(self.caminho)
         self._fechar_confirmado = True
         return True
+
+    def keyPressEvent(self, evento) -> None:  # noqa: N802
+        """O Esc não fecha a lista (o Paulo, 29-11): fecha-se no X, com «Quer gravar?»."""
+        if evento.key() == Qt.Key.Key_Escape:
+            evento.accept()
+            return
+        super().keyPressEvent(evento)
 
     def reject(self) -> None:
         if self._pode_fechar():

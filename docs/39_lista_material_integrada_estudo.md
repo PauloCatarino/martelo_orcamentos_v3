@@ -572,6 +572,43 @@ Ficam para as próximas rondas: Ferragens (ler da base do iMos: F4), Excel/Cut-R
 PDF por artigo com quebras e PDF da lacagem, fita por espessura nas orlas, linha do tempo das fases, opções por
 utilizador, tabelas `lm_*` (F1).
 
+**4.ª ronda (29-11-2026, à noite) — correções do Paulo depois de testar a 3.ª ronda.**
+
+- **Ordem das peças:** 1.º descrição (pela lista), 2.º material, 3.º maior Comp. As descrições fora da lista
+  vão para o fim, por ordem alfabética. A lista da ordem passou para as **preferências de cada utilizador**
+  (`user_prefs`, chave `lista_material_integrada`): os utilizadores normais não podem escrever nas
+  `system_settings`; uma lista comum gravada pelo admin em `lista_material_integrada_ordem_pecas` serve de
+  ponto de partida.
+- **Peças:** «Orla» e «Grafico Orlas» escondidas por defeito (continuam na lista e no Excel, pela mesma ordem
+  para o Cut-Rite); «RP» aparece como **Posicao**; **Tipo_Lacagem** escolhe-se numa lista; a célula do
+  **Material fica laranja** quando a espessura no nome do material ≠ Esp do iMos (era o Esp.Mat/Esp.Final do
+  Excel). **O Esc já não fecha a lista** (fecha-se no X, com «Quer gravar?»).
+- **Revisor** (separador e botão «● Revisor» na barra, verde/laranja/vermelho): verifica a lista a cada
+  alteração com 11 regras — medidas em falta, material em falta, espessura ≠ material (informação se tiver
+  código Colar), orla de outra cor, CAM em falta, Notas com «__» por preencher, colagens com problemas, LACAR
+  sem Tipo_Lacagem, peças que saíram do iMos, Veio S em material sem veio no iMos, peça maior que a placa do
+  Woodstore. Duplo clique leva à célula. As regras ligam-se/desligam-se nas Preferências. 1885_02: 1 erro
+  (Tampo sem CAM), 60 avisos (13 espessuras, 2 notas «Rasgo__mm», orlas de outra cor), 44 informações.
+- **Placas:** imagem do material (biblioteca do iMos `I:\Library\IVIS`, pelo `MAT.RENDER_PRZ`; mesmo decor com
+  outro acabamento quando não há o nome exato), tracejado do iMos (`MATCAT.HATCH` → `I:\Library\pats\*.PAT`),
+  m², **dimensões da placa e nº de placas estimado** pelo Woodstore (`woodstore_service`, só SELECT; código
+  igual ou o mais parecido) e o disponível. O nome da lista é o `MAT.TEXT` do iMos (o `MAT.NAME` é outro).
+- **Lacagens:** coluna Notas. **Por artigo:** as colunas da LISTAGEM_por_Artigo do Excel (ID, Artigo, Descricao,
+  Material, QT., COMP, LARG, Cliente, Enc_PHC, Ref_Cliente, Notas, ORLA ESQ/DIR/CIMA/BAIXO, CNC 1, CNC 2) com
+  uma cor por artigo.
+- **Exportar…:** escolher (memorizado por utilizador) PDF peças (A3), PDF por artigo (A3 horizontal, cores por
+  artigo), PDF colagens, orlas, placas, lacagens e o **Excel** (`lista_material_integrada_export.py`): a
+  LISTAGEM_CUT_RITE pela ordem exata das colunas do Excel atual (ID na coluna S, cabeçalho na linha 2) e as
+  folhas LISTAGEM_por_Artigo, ResumoOrlas, MP_Placas, Lacagem. Um ficheiro que já existe vai para `_ARQUIVO`.
+- **Preferências…** (só para si): margem das orlas, desperdício das placas, ordem das peças, colunas à vista,
+  regras do Revisor; vão crescendo com regras novas.
+- **Linha do tempo das fases** por cima da lista (12 fases do protótipo; feita / em curso / saltada com
+  motivo / por fazer), gravada na lista (`fases`) e no Histórico.
+- **Menu do botão direito** com ícones e as cores de preenchimento lado a lado.
+
+Falta: Ferragens (ler do iMos, F4); Cut-Rite direto (F6); quebras de página escolhidas no PDF por artigo;
+cabeçalho do fornecedor e PDF da lacagem; fita por espessura nas orlas; tabelas `lm_*` (F1).
+
 Cada fase fecha com **teste na obra 1885_02_26_JF_VIVA**, guião passo a passo no doc 17 e **validação
 do Paulo** antes da seguinte. O Excel atual continua a ser o caminho oficial até à Fase 6 estar validada.
 

@@ -414,3 +414,97 @@ def test_pdf_das_colagens(tmp_path):
     assert "encostada ao comprimento C1" in instrucao(conjuntos[0], conjuntos[0].pecas[1])
     pdf = exportar_pdf_colagens(tmp_path / "COLAGENS.pdf", "OBRA", conjuntos)
     assert pdf.read_bytes().startswith(b"%PDF") and pdf.stat().st_size > 2000
+
+
+# ---- 4.ª ronda: ordem com material, revisor, materiais, preferências -------------------
+
+def test_ordem_descricao_material_comp():
+    linhas = [
+        _linha("Costa", comp="2000", mat="MDF_B", ncnos=("1",)),
+        _linha("Costa", comp="2400", mat="AGL_L", ncnos=("2",)),
+        _linha("Costa", comp="2500", mat="MDF_B", ncnos=("3",)),
+        _linha("Costa", comp="1000", mat="AGL_L", ncnos=("4",)),
+    ]
+    lista = lmi.nova_lista("OBRA", linhas, ordem=lmi.ORDEM_PADRAO)
+    assert [l["v"]["NCNO"] for l in lista["linhas"]] == ["2", "4", "3", "1"]
+
+
+def test_revisor_regras_principais():
+    lista = lmi.nova_lista("OBRA", [
+        _linha("Lateral", esp="25.2", mat="MDF_BRANCO_B3822/MA_16MM", orla="PVC_1.0_BRANCO",
+               notas="Rasgo__mm", ncnos=("1",)),
+        _linha("Teto", qt="0", ncnos=("2",)),
+        _linha("Porta", mat="", orla="PVC_1.0_LACAR", ncnos=("3",)),
+    ])
+    avisos = lmi.rever(lista, materiais={"AGL_MLM_LINHO_19MM": {"placa": (500, 400)}})
+    regras = {(a.regra, a.id_linha) for a in avisos}
+    assert ("espessura", 1) in regras and ("notas", 1) in regras
+    assert ("medidas", 2) in regras and ("material", 3) in regras and ("lacagem", 3) in regras
+    assert ("placa", 2) in regras                      # 600 x 300 não cabe em 500 x 400, nem rodada
+    assert avisos[0].gravidade == lmi.ERRO
+    assert lmi.rever(lista, desligadas=list(lmi.REGRAS)) == []
+    # com código Colar, a espessura diferente é só informação
+    lista["linhas"][0]["v"]["Colar"] = "1+1"
+    [esp] = [a for a in lmi.rever(lista) if a.regra == "espessura"]
+    assert esp.gravidade == lmi.INFO and "Colar" in esp.texto
+
+
+def test_texturas_e_tracejados(tmp_path):
+    for nome in ("EG_F425_M.JPG", "EG_H1714_ST19.jpg", "i_UNI_WHITE.jpg"):
+        (tmp_path / nome).write_bytes(b"x")
+    indice = lmi.indice_texturas(tmp_path)
+    assert lmi.textura_do_render("EG_F425_ST10", indice).name == "EG_F425_M.JPG"
+    assert lmi.textura_do_render("EG_H1714_ST19", indice).name == "EG_H1714_ST19.jpg"
+    assert lmi.textura_do_render("i_Uni_WHITE", indice).name == "i_UNI_WHITE.jpg"
+    assert lmi.textura_do_render("NADA_X", indice) is None
+    (tmp_path / "MDF.pat").write_text("*MDF\n90, 0,0, 0,0.5\n", encoding="latin-1")
+    assert lmi.ler_tracejado("mdf", tmp_path) == [(90.0, 0.0, 0.0, 0.0, 0.5)]
+
+
+def test_placa_do_woodstore_e_estimativa():
+    catalogo = [
+        {"Codigo": "AGL_MLM_LINHO_CANCUN_19MM", "Comprimento": 2800, "Largura": 2070,
+         "Espessura": 19, "Disponivel": 5},
+        {"Codigo": "AGL_MLM_LINHO_CANCUN_19MM", "Comprimento": 1200, "Largura": 600,
+         "Espessura": 19, "Disponivel": 2},
+    ]
+    placa = lmi.placa_do_woodstore("AGL_MLM_LINHO_CANCUN_19MM", catalogo)
+    assert (placa["comp"], placa["larg"], placa["disponivel"]) == (2800, 2070, 7)
+    assert lmi.placas_estimadas(158.39, placa) == 28
+    assert lmi.placa_do_woodstore("X", []) is None
+
+
+def test_preferencias_por_utilizador(monkeypatch):
+    guardado = {}
+
+    class Prefs:
+        def __init__(self, _s):
+            pass
+
+        def obter_valor(self, user_id, chave, default=None):
+            return guardado.get((user_id, chave), default)
+
+        def guardar_valor(self, user_id, chave, valor):
+            guardado[(user_id, chave)] = valor
+
+    class Sistema:
+        def __init__(self, _s):
+            pass
+
+        def obter_valor(self, chave, default=None):
+            return default
+
+    import app.services.system_setting_service as sss
+    import app.services.user_pref_service as ups
+
+    monkeypatch.setattr(ups, "UserPrefService", Prefs)
+    monkeypatch.setattr(sss, "SystemSettingService", Sistema)
+    prefs = lmi.ler_preferencias(None, user_id=7)
+    assert prefs["ordem_pecas"] == list(lmi.ORDEM_PADRAO)
+    assert prefs["colunas_ocultas"] == ["Orla", "Grafico Orlas"]
+    prefs["ordem_pecas"] = ["Porta", "Porta", " Teto "]
+    prefs["margem_orlas"] = 15
+    lmi.gravar_preferencias(None, prefs, user_id=7)
+    de_novo = lmi.ler_preferencias(None, user_id=7)
+    assert de_novo["ordem_pecas"] == ["Porta", "Teto"] and de_novo["margem_orlas"] == 15
+    assert lmi.ler_preferencias(None, user_id=8)["margem_orlas"] == 10

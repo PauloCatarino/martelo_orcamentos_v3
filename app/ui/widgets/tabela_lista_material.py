@@ -201,7 +201,7 @@ class OrdemPecasDialog(QDialog):
             "As peças ficam pela ordem desta lista (e, dentro de cada descrição, a maior "
             "medida primeiro). As descrições que não estão na lista ficam no fim. "
             "Maiúsculas, acentos e «_» não contam: «Painel_canto» = «Painel Canto». "
-            "Arraste para mudar a ordem. A lista é a mesma para todos."
+            "Arraste para mudar a ordem. A lista fica nas suas preferências (só para si)."
         )
         explica.setWordWrap(True)
         layout.addWidget(explica)
@@ -229,7 +229,7 @@ class OrdemPecasDialog(QDialog):
         layout.addLayout(botoes)
         caixa = QDialogButtonBox()
         ok = caixa.addButton("Gravar", QDialogButtonBox.ButtonRole.AcceptRole)
-        ok.setToolTip("Gravar a lista no Martelo (para todos).")
+        ok.setToolTip("Gravar a lista nas suas preferências.")
         cancelar = caixa.addButton("Cancelar", QDialogButtonBox.ButtonRole.RejectRole)
         cancelar.setToolTip("Fechar sem gravar.")
         caixa.accepted.connect(self.accept)

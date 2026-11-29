@@ -4407,3 +4407,28 @@ Produção › escolher a obra 1885_02 › Funções › «Lista Material Integr
    PVC_1.0_COR.
 10. Separadores Orlas / Placas / Lacagens / Por artigo. Esperado: 17 pares de orla (~1 055 ML com margem), 9
     materiais, 44 peças para lacar (escolher um Tipo_Lacagem: aparece na coluna das Peças), 24 artigos.
+
+### Lista de Material Integrada: 4.ª ronda — Revisor, placas, por artigo, exportar, fases (2026-11-29 noite)
+
+Produção › obra 1885_02 › Funções › «Lista Material Integrada (ensaio)…». Doc 39, secção 10 (4.ª ronda).
+
+1. Abrir. Esperado: por cima, a linha das 12 fases («Importar do iMos» feita); «Orla» e «Grafico Orlas» não
+   aparecem; a coluna RP chama-se «Posicao»; carregar em Esc não fecha a janela.
+2. «Ordenar peças». Esperado: Costa → todas as de AGL LINHO 10MM primeiro (maior Comp primeiro), depois 19MM,
+   NOGUEIRA, MDF… (descrição, material, Comp).
+3. Peças: as células Material a laranja (ex.: Gaveteiro Lateral, Esp 30.2 em material de 19 mm; passe o rato).
+   Duplo clique numa Tipo_Lacagem: aparece a lista (LACADO, VERNIZ…).
+4. Botão «● Revisor» (vermelho: 1 erro). Esperado: separador Revisor com o Tampo (CAM) em 1.º, as espessuras, as
+   Notas «Rasgo__mm» e as orlas; duplo clique leva à célula. Corrigir uma Notas: o Revisor atualiza sozinho.
+5. Placas. Esperado: imagem e tracejado de cada material; com o Woodstore ligado, a placa (ex.: 2800 x 2070) e o
+   nº de placas estimado; sem ligação, aparece o motivo a vermelho.
+6. Lacagens: coluna Notas. Por artigo: as colunas do Excel e uma cor por artigo; «PDF A3 por artigo» grava e
+   abre a pasta.
+7. «Exportar…»: marcar PDFs e Excel › Exportar. Esperado: ficheiros `LMI_<obra>_*.pdf` e
+   `Lista_Material_<obra>_INTEGRADA.xlsx` na pasta Lista_Material_Integrada; no Excel, LISTAGEM_CUT_RITE com
+   Descricao, Material, Comp… e o ID na coluna S. Exportar de novo: o anterior vai para `_ARQUIVO`.
+8. «Preferências…»: esconder/mostrar colunas, mudar a margem das orlas (separador Orlas recalcula), desligar
+   uma regra do Revisor. Fechar e abrir: as escolhas ficaram (só para este utilizador).
+9. Clicar na fase «Colagens» › «✓ Marcar feita»; «Lacagens» › «⤼ Saltar» (motivo). Esperado: a linha das
+   fases mostra ✓ e ⤼ e o Histórico regista.
+10. Botão direito numa célula: ícones em cada opção e as cores lado a lado; clicar numa cor pinta a seleção.
