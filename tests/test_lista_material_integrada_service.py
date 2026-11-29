@@ -172,23 +172,138 @@ def test_cor_da_orla_vs_material(material, orla, esperado):
 
 
 def test_codigos_de_cor_aprendidos_na_lista():
+    # X999 não está nos catálogos: aprende-se pelo nome de outro material da lista.
     lista = lmi.nova_lista("OBRA", [
-        _linha("Lateral", mat="AGL_MR_MLM_CINZA_CLARO_L166/SC_16MM", orla="PVC_0.4_CINZA"),
-        _linha("Tampo", mat="AGL_HPL_L166_MA_19MM", orla="PVC_0.4_CINZA", ncnos=("2",)),
-        _linha("Frente", mat="AGL_HPL_L166_MA_19MM", orla="CNC_FRESAR", ncnos=("3",)),
+        _linha("Lateral", mat="AGL_MR_MLM_CINZA_CLARO_X999/SC_16MM", orla="PVC_0.4_CINZA"),
+        _linha("Tampo", mat="AGL_HPL_X999_MA_19MM", orla="PVC_0.4_BRANCO", ncnos=("2",)),
+        _linha("Frente", mat="AGL_HPL_X999_MA_19MM", orla="CNC_FRESAR", ncnos=("3",)),
     ])
-    assert lmi.orla_combina("AGL_HPL_L166_MA_19MM", "PVC_0.4_CINZA") is False
-    assert lmi.avisos_orlas(lista) == []
+    assert lmi.orla_combina("AGL_HPL_X999_MA_19MM", "PVC_0.4_BRANCO") is None
+    [aviso] = lmi.avisos_orlas(lista)
+    assert aviso["id"] == 2 and aviso["cor_material"] == ["CINZA"]
 
 
-def test_avisos_de_orla_respeitam_streamlit_e_aceites():
-    lista = lmi.nova_lista("OBRA", [_linha("Lateral", mat="AGL_MLM_B3768_19MM",
-                                           orla="PVC_1.0_CARVALHO")])
+def test_codigos_dos_catalogos_dao_a_cor():
+    # L166 = Light Grey (Innovus), H1714 = Nogal Lincoln (EGGER), B3002 = Special White.
+    assert lmi.orla_combina("AGL_HPL_L166_MA_19MM", "PVC_0.4_CINZA") is True
+    assert lmi.familias_cor("AGL_MLM_H1714/ST19_19MM") == {"NOGUEIRA"}
+    assert lmi.orla_combina("AGL_MLM_H1714/ST19_19MM", "PVC_1.0_CARVALHO") is False
+    assert lmi.orla_combina("AGL_MLM_NOGUEIRA_H1714/ST19_19MM", "PVC_1.0_COR") is True
+
+
+def test_aprovado_no_streamlit_de_outra_cor_avisa_na_mesma():
+    lista = lmi.nova_lista("OBRA", [_linha("Lateral", mat="MDF_MR_MLM_BRANCO_B3002/MA_19MM",
+                                           orla="PVC_0.4_CARVALHO")])
     [aviso] = lmi.avisos_orlas(lista)
     assert aviso["coluna"] == "Orla ESQ" and aviso["editada"] is False
-    assert lmi.avisos_orlas(lista, {("AGL_MLM_B3768_19MM", "PVC_1.0_CARVALHO")}) == []
-    lista["orlas_aceites"].append(["AGL_MLM_B3768_19MM", "PVC_1.0_CARVALHO"])
+    aprovado = {("MDF_MR_MLM_BRANCO_B3002/MA_19MM", "PVC_0.4_CARVALHO")}
+    assert len(lmi.avisos_orlas(lista, aprovado)) == 1
+    lista["orlas_aceites"].append(["MDF_MR_MLM_BRANCO_B3002/MA_19MM", "PVC_0.4_CARVALHO"])
     assert lmi.avisos_orlas(lista) == []
+
+
+def test_sugestoes_de_orla_so_da_mesma_cor():
+    candidatas = ["PVC_0.4", "PVC_0.4_BRANCO", "PVC_0.4_CARVALHO", "PVC_0.4_LACAR",
+                  "PVC_0.4_REFUGO", "PVC_1.0_BRANCO", "PVC_1.0_TERMOLAMINADO",
+                  "SUTAR 1 COMP 45º", "PVC_1.0_B3002"]
+    assert lmi.orlas_sugeridas("MDF_MR_MLM_BRANCO_B3002/MA_19MM", candidatas) == [
+        "PVC_0.4_BRANCO", "PVC_1.0_B3002", "PVC_1.0_BRANCO",
+    ]
+
+
+# ---- colunas como no Excel, Veio, ordem das peças --------------------------------
+
+def test_colunas_pela_ordem_do_excel_com_id_primeiro():
+    assert lmi.COLUNAS[:8] == ("ID", "Descricao", "Material", "Comp.", "Larg.", "Qt.",
+                               "Veio", "Orla")
+    assert lmi.COLUNAS.index("Esp") > lmi.COLUNAS.index("Notas")
+    assert lmi.COLUNAS.index("Colar") == lmi.COLUNAS.index("CNC_2") + 1
+
+
+@pytest.mark.parametrize("veio, desc, mat, esperado", [
+    ("1", "Lateral", "AGL", "S"), ("0", "Lateral", "AGL", "N"), ("", "Lateral", "AGL", "N"),
+    ("1", "Gaveteiro Traseira Gaveta", "AGL", "N"), ("1", "Enchimento", "AGL", "N"),
+    ("1", "Rodape Frente", "AGL_MLM_CARVALHO_SERRADO_M6054/NTL_19MM", "N"),
+    ("1", "Rodape Frente", "AGL_MLM_LINHO_19MM", "S"), ("S", "Porta", "AGL", "S"),
+])
+def test_veio_em_s_n_como_a_macro(veio, desc, mat, esperado):
+    assert lmi.veio_sn(veio, desc, mat) == esperado
+
+
+def test_colunas_calculadas():
+    lista = lmi.nova_lista("OBRA", _imos(), cabecalho={
+        "cliente": "JF_VIVA", "ref_cliente": "2511034", "processo": "1885_02_01_26"})
+    linha = lista["linhas"][0]
+    linha["v"]["Esp"] = "19.2"
+    assert lmi.valor(lista, linha, "Esp.Mat") == "19"
+    assert lmi.valor(lista, linha, "Esp.Final") == "19"
+    assert lmi.valor(lista, linha, "Grafico Orlas") == "111:111:000:000"
+    assert lmi.valor(lista, linha, "Processo") == "1885_02_01_26"
+    assert lmi.processo_cutrite("1885", "2", "1", "2026") == "1885_02_01_26"
+
+
+def test_ordenar_como_a_lista_do_excel():
+    linhas = [
+        _linha("Prateleira Amovivel", comp="500", ncnos=("1",)),
+        _linha("Peça Esquisita", ncnos=("2",)),
+        _linha("Costa", comp="2000", larg="900", ncnos=("3",)),
+        _linha("Painel_canto", ncnos=("4",)),
+        _linha("Costa", comp="2400", larg="500", ncnos=("5",)),
+        _linha("prateleira amovivel", comp="800", ncnos=("6",)),
+    ]
+    lista = lmi.nova_lista("OBRA", linhas, ordem=lmi.ORDEM_PADRAO)
+    assert [(l["id"], l["v"]["NCNO"]) for l in lista["linhas"]] == [
+        (1, "5"), (2, "3"), (3, "4"), (4, "6"), (5, "1"), (6, "2"),
+    ]
+
+
+def test_renumerar_so_sem_colagens_e_arrumar_novas():
+    lista = lmi.nova_lista("OBRA", _imos())            # Lateral, Teto, Fundo, Prateleira
+    ordem = ["Fundo", "Teto", "Lateral"]
+    assert lmi.ordenar_lista(lista, ordem, renumerar=True) is True
+    assert [l["v"]["Descricao"] for l in lista["linhas"]] == ["Fundo", "Teto", "Lateral",
+                                                              "Prateleira"]
+    assert [l["id"] for l in lista["linhas"]] == [1, 2, 3, 4]
+    lista["linhas"][0]["v"]["Colar"] = "1+2_O4L"
+    assert lmi.ordenar_lista(lista, list(reversed(ordem)), renumerar=True) is False
+    # uma peça nova do iMos entra no sítio dela, não no fim
+    novo = [_linha(l["v"]["Descricao"], comp=l["v"]["Comp."], larg=l["v"]["Larg."],
+                   ncnos=tuple(l["v"]["NCNO"].split(", "))) for l in lista["linhas"]]
+    novo.append(_linha("Teto", comp="400", ncnos=("777",)))
+    r = lmi.fundir(lista, novo)
+    lmi.arrumar_novas(r.lista, ["Lateral", "Teto", "Fundo"])
+    descricoes = [l["v"]["Descricao"] for l in r.lista["linhas"]]
+    assert descricoes.index("Teto") < descricoes.index("Fundo")
+    assert r.lista["linhas"][descricoes.index("Fundo") - 1]["v"]["NCNO"] == "777"
+
+
+def test_migrar_veio_da_versao_1():
+    lista = lmi.nova_lista("OBRA", _imos())
+    lista["versao"] = 1
+    lista["linhas"][0]["v"]["Veio"] = "1"            # editado na lista
+    for linha in lista["linhas"][1:]:
+        linha["v"]["Veio"] = linha["base"]["Veio"] = "0"
+    lista["linhas"][0]["base"]["Veio"] = "0"
+    lmi.migrar(lista)
+    assert lista["versao"] == 2
+    assert lista["linhas"][0]["v"]["Veio"] == "S" and lista["linhas"][0]["base"]["Veio"] == "N"
+    assert all(l["v"]["Veio"] == "N" == l["base"]["Veio"] for l in lista["linhas"][1:])
+
+
+def test_resumos_de_orlas_placas_e_artigos():
+    lista = lmi.nova_lista("OBRA", [
+        _linha("Lateral", comp="2000", larg="500", qt="2", ncnos=("1", "2")),
+        _linha("Teto", comp="1000", larg="500", artigo="RP_10", ncnos=("3",)),
+        _linha("Porta", comp="2000", larg="400", artigo="RP_2", orla="PVC_1.0_LACAR",
+               ncnos=("4",)),
+    ])
+    [lacar, linho] = sorted(lmi.resumo_orlas(lista, margem=0.1), key=lambda g: g["orla"])
+    assert linho["orla"] == "PVC_1.0_LINHO" and linho["lados"] == 3
+    assert linho["ml"] == pytest.approx(5.0) and linho["ml_margem"] == pytest.approx(5.5)
+    [placa] = lmi.resumo_placas(lista)
+    assert placa["m2"] == pytest.approx(2.0 + 0.5 + 0.8) and placa["pecas"] == 4
+    assert [a for a, _ in lmi.por_artigo(lista)] == ["RP_01", "RP_2", "RP_10"]
+    assert [l["v"]["Descricao"] for l in lmi.candidatas_lacagem(lista)] == ["Porta"]
 
 
 # ---- CAM -----------------------------------------------------------------------

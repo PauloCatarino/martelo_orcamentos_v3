@@ -40,24 +40,57 @@ from pathlib import Path
 from app.domain import codigo_colar
 
 PASTA_LISTA = "Lista_Material_Integrada"
-VERSAO_FICHEIRO = 1
+# 2 (29-11-2026): Veio passou a S/N, como na LISTAGEM_CUT_RITE do Excel.
+VERSAO_FICHEIRO = 2
 
-# Colunas da lista, pela ordem da grelha. «ID» é o número da linha (fixo depois de
-# criado: o código Colar aponta para ele); «NCNO» são os Nº das peças no iMos.
+# Colunas da lista, pela ordem da LISTAGEM_CUT_RITE do Excel (pedido do Paulo, 29-11:
+# a mesma ordem, com o ID em 1.º). «ID» é o número da linha (fixo depois de criado: o
+# código Colar aponta para ele); no fim, as colunas que só esta lista tem.
 COLUNAS: tuple[str, ...] = (
-    "ID", "Descricao", "Material", "Comp.", "Larg.", "Esp", "Qt.", "Veio",
-    "Orla ESQ", "Orla DIR", "Orla CIMA", "Orla BAIXO", "CNC_1", "CNC_2", "Colar",
-    "Artigo", "Notas", "RP", "ISPEC", "NCNO",
+    "ID", "Descricao", "Material", "Comp.", "Larg.", "Qt.", "Veio", "Orla", "Cliente",
+    "Ref_Cliente", "Processo", "Artigo", "Notas", "Esp", "Grafico Orlas", "Orla ESQ",
+    "Orla DIR", "Orla CIMA", "Orla BAIXO", "CNC_1", "CNC_2", "Colar", "+Comp", "+Larg",
+    "Esp.Mat", "Esp.Final", "Tipo_Lacagem", "RP", "ISPEC", "NCNO",
 )
-# As que vêm do iMos (entram na fusão). Colar é só do utilizador.
+# Título de cada coluna na grelha (o Excel escreve Comp, Larg e Qt sem ponto).
+TITULOS: dict[str, str] = {"Comp.": "Comp", "Larg.": "Larg", "Qt.": "Qt", "Descricao": "Descrição"}
+# As que vêm do iMos (entram na fusão). Colar, Orla, +Comp, +Larg e Tipo_Lacagem são
+# só de quem faz a lista.
 COLUNAS_IMOS: tuple[str, ...] = (
     "Descricao", "Material", "Comp.", "Larg.", "Esp", "Qt.", "Veio",
     "Orla ESQ", "Orla DIR", "Orla CIMA", "Orla BAIXO", "CNC_1", "CNC_2",
     "Artigo", "Notas", "RP", "ISPEC", "NCNO",
 )
-SO_LEITURA: tuple[str, ...] = ("ID", "ISPEC", "NCNO")
-COLUNAS_NUMERO: tuple[str, ...] = ("Comp.", "Larg.", "Esp", "Qt.")
+# Calculadas (como as fórmulas do Excel): não se guardam nas linhas.
+CALCULADAS: tuple[str, ...] = (
+    "Cliente", "Ref_Cliente", "Processo", "Grafico Orlas", "Esp.Mat", "Esp.Final",
+)
+SO_LEITURA: tuple[str, ...] = ("ID", "ISPEC", "NCNO") + CALCULADAS
+COLUNAS_NUMERO: tuple[str, ...] = ("Comp.", "Larg.", "Esp", "Qt.", "+Comp", "+Larg")
 COLUNAS_ORLA: tuple[str, ...] = ("Orla ESQ", "Orla DIR", "Orla CIMA", "Orla BAIXO")
+GRAFICO_ORLAS = "111:111:000:000"   # o mesmo em todas as linhas (Copia_List_Soft_Cut_Rite)
+
+# Ordem das peças: a lista da folha DEFENICOES do Excel (coluna A, a partir da linha 4),
+# tal como estava a 29-11-2026. Cada utilizador pode mudá-la (Opções › Ordem das peças).
+ORDEM_PADRAO: tuple[str, ...] = (
+    "Costa", "Costas", "Costa_Gaveta", "Costa Canto Recorte", "Enchimento Guarnicao",
+    "Guarnição", "Divisória", "Painel", "Painel Costa", "Painel Canto",
+    "Painel Acabamento", "Lateral Acabamento", "Fundo Acabamento", "Lateral",
+    "Lateral Canto", "Lateral Esquerda", "Lateral Direita", "Regua Aro Correr Inf",
+    "Regua Aro Correr Sup", "Regua Aro Correr Vertical", "Tampo", "Topo", "Topo Canto L",
+    "Teto", "Fundo", "Fundo Canto L", "Maleiro", "Prateleira Fixa",
+    "Prateleira Fixa Canto L", "Prateleira Amovivel", "Prateleira Amovivel Canto L",
+    "Frente Falsa", "Porta Direita", "Porta Esquerda", "Porta Correr Painel", "Porta",
+    "Porta_Descer/Subir", "Gaveteiro Lateral", "Gaveteiro Vista",
+    "Travessa Tampo Gaveteiro", "Gaveteiro Tampo", "Gaveteiro Fundo", "Frente Gaveta",
+    "Frente de Gaveta", "Gaveteiro Lateral Gaveta", "Lateral Gaveta",
+    "Gaveteiro Lateral Gaveta_Vidro", "Gaveteiro Fundo Gaveta", "Fundo Gaveta",
+    "Prateleira Correr", "Gaveteiro Fundo Gaveta Veludo", "Gaveteiro Traseira Gaveta",
+    "Divisoes Gaveta Acrilica", "Vista Vertical", "Vista Horizontal", "Sanca",
+    "Remate Teto", "Rodape", "Rodape Frente", "Rodape Interior", "Guarnição Vertical",
+    "Guarnição Horizontal", "Enchimento",
+)
+CHAVE_ORDEM = "lista_material_integrada_ordem_pecas"
 
 ESTADO_NOVA = "nova"     # entrou na última importação
 ESTADO_SAIU = "saiu"     # já não está no iMos: fica riscada até alguém a apagar
@@ -92,25 +125,57 @@ def chave_da_linha(ncnos: list[str], v: dict) -> str:
     return assinatura(v)
 
 
+# Material com veio que nas peças abaixo não interessa (Converter_Veio_ListaOrdenada).
+_MATERIAL_VEIO_ESPECIAL = "AGL_MLM_CARVALHO_SERRADO_M6054/NTL_19MM"
+
+
+def veio_sn(veio: str, descricao: str = "", material: str = "") -> str:
+    """Veio do iMos (1/0) em S/N, com as exceções da macro do Excel
+    (Converter_Veio_ListaOrdenada): Traseira, Enchimento e Rodape Interior nunca têm
+    veio; Gaveteiro Vista e Rodape Frente não têm no carvalho serrado M6054."""
+    texto = str(veio or "").strip().upper()
+    if texto in ("S", "N"):
+        valor = texto
+    else:
+        try:
+            valor = "S" if int(float(texto.replace(",", "."))) == 1 else "N"
+        except ValueError:
+            valor = "N"
+    desc = str(descricao or "").casefold()
+    if any(p in desc for p in ("traseira", "enchimento", "rodape interior")):
+        return "N"
+    if ("gaveteiro vista" in desc or "rodape frente" in desc) and \
+            str(material or "").casefold() == _MATERIAL_VEIO_ESPECIAL.casefold():
+        return "N"
+    return valor
+
+
 def linhas_do_imos(linhas_corte) -> list[dict]:
     """As linhas da lista da base do iMos (``LinhaCorte``) no formato da lista integrada."""
     resultado = []
     for linha in linhas_corte:
-        v = {c: "" for c in COLUNAS}
+        v = {c: "" for c in COLUNAS if c not in CALCULADAS}
         for coluna in COLUNAS_IMOS:
             if coluna == "NCNO":
                 continue
             v[coluna] = linha.valor(coluna)
         for coluna in COLUNAS_NUMERO:
-            v[coluna] = _num(v[coluna])
+            v[coluna] = _num(v[coluna]) if v[coluna] != "" else ""
+        v["Veio"] = veio_sn(v["Veio"], v["Descricao"], v["Material"])
         ncnos = list(getattr(linha, "ncnos", []) or [])
         v["NCNO"] = ", ".join(ncnos)
         resultado.append({"chave": chave_da_linha(ncnos, v), "v": v})
     return resultado
 
 
-def nova_lista(obra: str, linhas_imos: list[dict], gravacao_imos: str = "") -> dict:
-    """A lista de trabalho na 1.ª importação: IDs 1, 2, 3… pela ordem do iMos."""
+def nova_lista(
+    obra: str, linhas_imos: list[dict], gravacao_imos: str = "",
+    ordem: list[str] | tuple[str, ...] | None = None, cabecalho: dict | None = None,
+) -> dict:
+    """A lista de trabalho na 1.ª importação: ordenada pela lista de descrições (como a
+    LISTA_ORDENADA do Excel) e com os IDs 1, 2, 3… por essa ordem."""
+    if ordem is not None:
+        linhas_imos = ordenar_linhas(linhas_imos, ordem)
     linhas = []
     for numero, linha in enumerate(linhas_imos, start=1):
         v = dict(linha["v"])
@@ -123,11 +188,176 @@ def nova_lista(obra: str, linhas_imos: list[dict], gravacao_imos: str = "") -> d
     return {
         "versao": VERSAO_FICHEIRO, "obra": obra, "gravacao_imos": gravacao_imos,
         "importada_em": _agora(), "linhas": linhas, "orlas_aceites": [],
-        "colagens": {}, "avisos_cam": [], "historico": [
+        "colagens": {}, "avisos_cam": [], "cores": {}, "cabecalho": dict(cabecalho or {}),
+        "historico": [
             {"quando": _agora(), "quem": utilizador_atual(),
              "o_que": f"1.ª importação do iMos: {len(linhas)} linhas"}
         ],
     }
+
+
+def migrar(lista: dict) -> dict:
+    """Põe uma lista gravada por uma versão anterior no formato atual (na própria lista).
+
+    Versão 1 → 2: Veio de 1/0 para S/N, no valor e na base (senão a próxima leitura do
+    iMos parecia ter mudado o veio em todas as linhas).
+    """
+    if int(lista.get("versao", 1)) < 2:
+        for linha in lista.get("linhas", []):
+            v, base = linha.get("v", {}), linha.get("base", {})
+            desc, mat = v.get("Descricao", ""), v.get("Material", "")
+            if "Veio" in base:
+                antes = base["Veio"]
+                base["Veio"] = veio_sn(antes, base.get("Descricao", desc), base.get("Material", mat))
+                if v.get("Veio", "") == antes:
+                    v["Veio"] = base["Veio"]
+                else:
+                    v["Veio"] = veio_sn(v.get("Veio", ""), desc, mat)
+            elif "Veio" in v:
+                v["Veio"] = veio_sn(v["Veio"], desc, mat)
+        lista["versao"] = 2
+    lista.setdefault("cores", {})
+    lista.setdefault("cabecalho", {})
+    return lista
+
+
+# ---------------------------------------------------------------------------
+# Colunas calculadas (as fórmulas da LISTAGEM_CUT_RITE)
+# ---------------------------------------------------------------------------
+
+def esp_material(material: str) -> str:
+    """Espessura no nome do material (EspMaterialMM): «…_19MM» → 19."""
+    achados = re.findall(r"(\d+(?:[.,]\d+)?)\s*MM", str(material or "").upper())
+    return _num(achados[-1]) if achados else ""
+
+
+def esp_final(esp: str) -> str:
+    """Espessura inteira (EspInteiro): 19.2 → 19, 10.4 → 10."""
+    try:
+        return str(int(float(str(esp).replace(",", "."))))
+    except (TypeError, ValueError):
+        return ""
+
+
+def processo_cutrite(num_enc_phc: str, versao_obra: str, versao_plano: str, ano: str) -> str:
+    """O «Processo» do Cut-Rite: 1885_01_01_26 (Enc PHC, versão da obra, plano, ano)."""
+    partes = [str(num_enc_phc or "").strip(), str(versao_obra or "").strip().zfill(2),
+              str(versao_plano or "").strip().zfill(2), str(ano or "").strip()[-2:]]
+    return "_".join(p for p in partes if p)
+
+
+def valor(lista: dict, linha: dict, coluna: str) -> str:
+    """O valor de uma célula, com as colunas calculadas resolvidas."""
+    v = linha.get("v", {})
+    if coluna not in CALCULADAS:
+        return str(v.get(coluna, "") or "")
+    cab = lista.get("cabecalho", {}) or {}
+    if coluna == "Cliente":
+        return str(cab.get("cliente", ""))
+    if coluna == "Ref_Cliente":
+        return str(cab.get("ref_cliente", ""))
+    if coluna == "Processo":
+        return str(cab.get("processo", ""))
+    if coluna == "Grafico Orlas":
+        return GRAFICO_ORLAS
+    if coluna == "Esp.Mat":
+        return esp_material(v.get("Material", ""))
+    if coluna == "Esp.Final":
+        return esp_final(v.get("Esp", ""))
+    return ""
+
+
+# ---------------------------------------------------------------------------
+# Ordem das peças (lista de descrições, como a folha DEFENICOES)
+# ---------------------------------------------------------------------------
+
+def _norma_descricao(texto: str) -> str:
+    """«Painel_Canto», «Painel canto» e «Painel Canto» contam como a mesma descrição
+    (no Excel eram precisas as três variantes na lista)."""
+    from app.domain.cores_materiais import sem_acentos  # noqa: PLC0415
+
+    return re.sub(r"[\s_]+", " ", sem_acentos(texto)).strip()
+
+
+def chave_de_ordem(v: dict, posicoes: dict[str, int], maior_medida: bool = True) -> tuple:
+    posicao = posicoes.get(_norma_descricao(v.get("Descricao", "")), len(posicoes))
+    if posicao == len(posicoes) or not maior_medida:
+        return (posicao, 0.0)
+    medida = max(_f(v.get("Comp.")), _f(v.get("Larg.")))
+    return (posicao, -medida)
+
+
+def posicoes_da_ordem(ordem) -> dict[str, int]:
+    posicoes: dict[str, int] = {}
+    for texto in ordem or ():
+        posicoes.setdefault(_norma_descricao(texto), len(posicoes))
+    return posicoes
+
+
+def ordenar_linhas(linhas: list[dict], ordem, maior_medida: bool = True) -> list[dict]:
+    """Ordena como a macro do Excel: primeiro as descrições da lista, pela ordem dela (e,
+    dentro de cada uma, a maior medida primeiro: OrdenarPorDescricao_DimMaiorDecrescente);
+    depois as que não estão na lista, pela ordem em que vieram."""
+    posicoes = posicoes_da_ordem(ordem)
+    return sorted(linhas, key=lambda l: chave_de_ordem(l["v"], posicoes, maior_medida))
+
+
+def ordenar_lista(lista: dict, ordem, *, renumerar: bool = False) -> bool:
+    """Reordena as linhas da lista. ``renumerar``: os IDs passam a 1, 2, 3… pela nova
+    ordem — só se nenhuma linha tiver código Colar (o código aponta para os IDs).
+    Devolve True se renumerou."""
+    lista["linhas"] = ordenar_linhas(lista["linhas"], ordem)
+    if not renumerar or any(str(l["v"].get("Colar", "")).strip() for l in lista["linhas"]):
+        return False
+    for numero, linha in enumerate(lista["linhas"], start=1):
+        linha["id"] = numero
+        linha["v"]["ID"] = str(numero)
+    lista["colagens"] = {}
+    return True
+
+
+def arrumar_novas(lista: dict, ordem) -> None:
+    """Põe as linhas novas (da última leitura do iMos) no sítio pela ordem das peças,
+    sem mexer na ordem das outras."""
+    posicoes = posicoes_da_ordem(ordem)
+    novas = [l for l in lista["linhas"] if l.get("estado") == ESTADO_NOVA]
+    if not novas:
+        return
+    resto = [l for l in lista["linhas"] if l.get("estado") != ESTADO_NOVA]
+    for nova in novas:
+        chave = chave_de_ordem(nova["v"], posicoes)
+        indice = len(resto)
+        for i, linha in enumerate(resto):
+            if chave_de_ordem(linha["v"], posicoes) > chave:
+                indice = i
+                break
+        resto.insert(indice, nova)
+    lista["linhas"] = resto
+
+
+def ler_ordem(session) -> list[str]:
+    """A lista de descrições guardada no Martelo (para todos); sem ela, a do Excel."""
+    from app.services.system_setting_service import SystemSettingService  # noqa: PLC0415
+
+    texto = SystemSettingService(session).obter_valor(CHAVE_ORDEM, "") or ""
+    try:
+        ordem = json.loads(texto) if texto else None
+    except ValueError:
+        ordem = None
+    return [str(x) for x in ordem] if isinstance(ordem, list) and ordem else list(ORDEM_PADRAO)
+
+
+def gravar_ordem(session, ordem: list[str]) -> None:
+    from app.services.system_setting_service import SystemSettingService  # noqa: PLC0415
+
+    limpa = []
+    for texto in ordem:
+        texto = str(texto or "").strip()
+        if texto and texto not in limpa:
+            limpa.append(texto)
+    SystemSettingService(session).guardar_valor(
+        CHAVE_ORDEM, json.dumps(limpa, ensure_ascii=False)
+    )
 
 
 def _agora() -> str:
@@ -461,63 +691,85 @@ def contornos_por_ncno(pasta_imorder: Path | None, obra: str, ncnos: set[str]) -
 _GENERICOS = {
     "AGL", "MLM", "MDF", "MR", "HPL", "CTP", "PVC", "ABS", "PP", "ACR", "MM", "ST", "MA",
     "SC", "SM", "PE", "HG", "TAMPO", "POSTFORMING", "PF", "ORLA", "FOLHA", "CLARO",
-    "ESCURO", "HIDRO", "IGNIFUGO", "FR", "MAT", "BRILHO", "SUPERMATE", "TEXTURADO",
-    "LACAR", "LACADO", "LACAGEM", "CRU", "PINTAR", "CONTRAPLACADO", "OSB", "VIDRO",
+    "ESCURO", "HIDRO", "HID", "IGNIFUGO", "FR", "MAT", "BRILHO", "SUPERMATE", "TEXTURADO",
+    "LACAR", "LACADO", "LACAGEM", "CRU", "PINTAR", "CONTRAPLACADO", "OSB", "VIDRO", "NTL",
+    "TL", "LP", "FLW", "STU",
 }
-_SEM_COR = {"LACAR", "LACADO", "LACAGEM", "CRU", "PINTAR", "CNC", "FRESAR", "SEM"}
-# Códigos de cor que são da família do branco (Egger W..., e os brancos usados na LE).
-_BRANCOS = {"BRANCO", "W980", "W1000", "W1100", "W908", "B3002", "B3768", "B3822", "B3000"}
+_SEM_COR = {"LACAR", "LACADO", "LACAGEM", "CRU", "PINTAR", "CNC", "FRESAR", "SEM", "REFUGO",
+            "SUTAR", "TERMOLAMINADO"}
 
 
 def _fichas(nome: str) -> set[str]:
-    partes = re.split(r"[_/\s\-.]+", str(nome or "").upper())
+    """As palavras e códigos de um nome que podem dizer a cor (sem tipo nem espessura)."""
+    from app.domain.cores_materiais import palavras  # noqa: PLC0415
+
     fichas = set()
-    for parte in partes:
-        if not parte or parte in _GENERICOS:
+    for parte in palavras(nome):
+        if parte in _GENERICOS:
             continue
         if re.fullmatch(r"\d+(MM)?", parte) or re.fullmatch(r"ST\d+", parte):
             continue  # espessuras e estruturas (ST19)
         if len(parte) < 3 and not re.search(r"\d", parte):
             continue
         fichas.add(parte)
-    if fichas & _BRANCOS:
-        fichas.add("BRANCO")
     return fichas
 
 
+def _decores() -> dict[str, tuple[str, ...]]:
+    """Código do decor -> famílias de cor, pelos catálogos EGGER / Innovus / FINSA."""
+    from app.domain.cores_decores_catalogo import DECORES  # noqa: PLC0415
+
+    return {codigo: dados[2] for codigo, dados in DECORES.items() if dados[2]}
+
+
 def sinonimos_de_codigos(nomes) -> dict[str, set[str]]:
-    """Aprende, pelos nomes dos materiais, que código de cor é que cor.
+    """Aprende, pelos nomes dos materiais da própria lista, que código de cor é que cor.
 
     Ex.: «AGL_MR_MLM_CINZA_CLARO_L166/SC_16MM» ensina que L166 = CINZA; depois o
     «AGL_HPL_L166_MA_19MM» (sem a palavra) já combina com a orla PVC_0.4_CINZA.
+    Devolve código -> famílias de cor.
     """
+    from app.domain.cores_materiais import codigos_do_texto, familias_do_texto  # noqa: PLC0415
+
     mapa: dict[str, set[str]] = {}
     for nome in nomes:
-        fichas = _fichas(nome)
-        codigos = {f for f in fichas if re.search(r"\d", f)}
-        palavras = fichas - codigos
-        for codigo in codigos:
-            mapa.setdefault(codigo, set()).update(palavras)
+        familias = familias_do_texto(nome)
+        for codigo in codigos_do_texto(nome):
+            if familias:
+                mapa.setdefault(codigo, set()).update(familias)
     return mapa
+
+
+def familias_cor(nome: str, sinonimos: dict[str, set[str]] | None = None) -> set[str]:
+    """Famílias de cor de um material ou de uma orla (palavras + catálogos + a lista)."""
+    from app.domain.cores_materiais import familias_de  # noqa: PLC0415
+
+    return familias_de(nome, _decores(), sinonimos)
 
 
 def orla_combina(
     material: str, orla: str, sinonimos: dict[str, set[str]] | None = None
 ) -> bool | None:
-    """A orla parece da cor do material? None = não se consegue dizer (sem cor no nome).
+    """A orla parece da cor do material? None = não se consegue dizer.
 
-    Ex.: AGL_MLM_LINHO_CANCUN_19MM + PVC_1.0_LINHO → True; MDF_MR_MLM_BRANCO_B3002 +
-    PVC_0.4_LINHO → False; orla para lacar ou perfil de CNC → None.
+    Compara as famílias de cor (BRANCO, CINZA, BEGE, CARVALHO, NOGUEIRA…), tiradas das
+    palavras do nome e do código do decor nos catálogos. Ex.: AGL_MLM_LINHO_CANCUN +
+    PVC_1.0_LINHO → True; MDF_MR_MLM_BRANCO_B3002 + PVC_0.4_CARVALHO → False;
+    AGL_MLM_NOGUEIRA_H1714 + PVC_1.0_COR → True (orla «da cor»); orla para lacar ou
+    perfil de CNC → None.
     """
+    from app.domain.cores_materiais import combina_com_tudo, palavras  # noqa: PLC0415
+
     if not material or not orla:
         return None
-    if set(re.split(r"[_/\s\-.]+", orla.upper())) & _SEM_COR:
+    if set(palavras(orla)) & _SEM_COR:
         return None
-    da_orla = _fichas(orla)
-    do_material = _fichas(material)
-    for fichas in (da_orla, do_material):
-        for codigo in list(fichas):
-            fichas.update((sinonimos or {}).get(codigo, ()))
+    if combina_com_tudo(orla):
+        return True
+    if _fichas(orla) & _fichas(material):
+        return True  # o mesmo código ou a mesma palavra (H1714, LINHO, CANCUN)
+    da_orla = familias_cor(orla, sinonimos)
+    do_material = familias_cor(material, sinonimos)
     if not da_orla or not do_material:
         return None
     return bool(da_orla & do_material)
@@ -526,13 +778,13 @@ def orla_combina(
 def avisos_orlas(lista: dict, aprovados: set[tuple[str, str]] | None = None) -> list[dict]:
     """Orlas que não parecem da cor do material, linha a linha.
 
-    ``aprovados`` = pares (material, orla) que o Streamlit liga a uma Ref PHC: contam
-    como certos. Os pares aceites à mão ficam em ``lista["orlas_aceites"]``.
+    A cor manda: um par aprovado no Streamlit (``aprovados``) que é claramente de outra
+    cor também avisa (o Paulo, 29-11: B3002 branco com PVC carvalho não é verdade). Os
+    pares aceites à mão nesta lista ficam em ``lista["orlas_aceites"]`` e não avisam.
     """
-    aprovados = aprovados or set()
     aceites = {tuple(p) for p in lista.get("orlas_aceites", [])}
     nomes = {l["v"].get("Material", "") for l in lista.get("linhas", [])}
-    nomes |= {m for m, _ in aprovados}
+    nomes |= {m for m, _ in (aprovados or set())}
     sinonimos = sinonimos_de_codigos(nomes)
     avisos = []
     for linha in lista.get("linhas", []):
@@ -542,16 +794,118 @@ def avisos_orlas(lista: dict, aprovados: set[tuple[str, str]] | None = None) -> 
         material = v.get("Material", "")
         for coluna in COLUNAS_ORLA:
             orla = v.get(coluna, "")
-            par = (material, orla)
-            if not orla or par in aprovados or par in aceites:
+            if not orla or (material, orla) in aceites:
                 continue
             if orla_combina(material, orla, sinonimos) is False:
                 avisos.append({
                     "id": linha["id"], "coluna": coluna, "material": material,
                     "orla": orla, "descricao": v.get("Descricao", ""),
                     "editada": orla != linha.get("base", {}).get(coluna, orla),
+                    "cor_material": sorted(familias_cor(material, sinonimos)),
+                    "cor_orla": sorted(familias_cor(orla, sinonimos)),
                 })
     return avisos
+
+
+def orlas_sugeridas(
+    material: str, candidatas, sinonimos: dict[str, set[str]] | None = None
+) -> list[str]:
+    """Das orlas candidatas (as aprovadas no Streamlit para este material e as que a obra
+    já usa), só as que são da cor do material — primeiro as do mesmo código/palavra."""
+    boas = [o for o in dict.fromkeys(candidatas) if orla_combina(material, o, sinonimos) is True]
+    return sorted(boas, key=lambda o: (not (_fichas(o) & _fichas(material)), o))
+
+
+# ---------------------------------------------------------------------------
+# Resumos para os separadores Orlas, Placas, Por artigo e Lacagens
+# ---------------------------------------------------------------------------
+
+def linhas_ativas(lista: dict) -> list[dict]:
+    return [
+        l for l in lista.get("linhas", [])
+        if not l.get("apagada") and l.get("estado") != ESTADO_SAIU
+    ]
+
+
+def resumo_orlas(lista: dict, margem: float = 0.10) -> list[dict]:
+    """Metros lineares por material + orla (como o ResumoOrlas do Excel, ainda sem as
+    regras de fita por espessura): orlas ESQ/DIR ao longo do comprimento, CIMA/BAIXO da
+    largura. ``+Comp``/``+Larg`` (sobremedidas) somam-se à medida."""
+    acumulado: dict[tuple[str, str], dict] = {}
+    for linha in linhas_ativas(lista):
+        v = linha["v"]
+        qt = _f(v.get("Qt."))
+        comp = _f(v.get("Comp.")) + _f(v.get("+Comp"))
+        larg = _f(v.get("Larg.")) + _f(v.get("+Larg"))
+        for coluna, medida in (("Orla ESQ", comp), ("Orla DIR", comp),
+                               ("Orla CIMA", larg), ("Orla BAIXO", larg)):
+            orla = str(v.get(coluna, "") or "").strip()
+            if not orla:
+                continue
+            grupo = acumulado.setdefault((v.get("Material", ""), orla), {
+                "material": v.get("Material", ""), "orla": orla, "lados": 0, "ml": 0.0,
+                "ids": [],
+            })
+            grupo["lados"] += int(qt) if qt else 0
+            grupo["ml"] += qt * medida / 1000
+            if linha["id"] not in grupo["ids"]:
+                grupo["ids"].append(linha["id"])
+    resultado = []
+    for grupo in acumulado.values():
+        grupo["ml_margem"] = grupo["ml"] * (1 + margem)
+        resultado.append(grupo)
+    return sorted(resultado, key=lambda g: (g["material"], -g["ml"]))
+
+
+def resumo_placas(lista: dict, desperdicio: float = 0.20) -> list[dict]:
+    """m² das peças por material (antigo MP_Placas)."""
+    acumulado: dict[str, dict] = {}
+    for linha in linhas_ativas(lista):
+        v = linha["v"]
+        material = v.get("Material", "") or "(sem material)"
+        qt = _f(v.get("Qt."))
+        grupo = acumulado.setdefault(material, {
+            "material": material, "esp": v.get("Esp", ""), "pecas": 0.0, "linhas": 0,
+            "m2": 0.0,
+        })
+        grupo["pecas"] += qt
+        grupo["linhas"] += 1
+        grupo["m2"] += _f(v.get("Comp.")) * _f(v.get("Larg.")) * qt / 1e6
+    resultado = []
+    for grupo in acumulado.values():
+        grupo["m2_desperdicio"] = grupo["m2"] * (1 + desperdicio)
+        resultado.append(grupo)
+    return sorted(resultado, key=lambda g: -g["m2"])
+
+
+def _chave_natural(texto: str) -> list:
+    return [int(p) if p.isdigit() else p.casefold() for p in re.split(r"(\d+)", texto or "")]
+
+
+def por_artigo(lista: dict) -> list[tuple[str, list[dict]]]:
+    """As linhas agrupadas por Artigo, por ordem natural (RP_K_42 antes de RP_K_100)."""
+    grupos: dict[str, list[dict]] = {}
+    for linha in linhas_ativas(lista):
+        grupos.setdefault(linha["v"].get("Artigo", "") or "(sem artigo)", []).append(linha)
+    return sorted(grupos.items(), key=lambda g: _chave_natural(g[0]))
+
+
+TIPOS_LACAGEM: tuple[str, ...] = (
+    "", "LACADO", "LACADO 2 FACES", "VERNIZ", "PINTURA", "PRIMARIO",
+)
+
+
+def candidatas_lacagem(lista: dict) -> list[dict]:
+    """Peças que parecem ir à lacagem: orla LACAR, «LAC» nas Notas, ou Tipo_Lacagem já
+    escolhido."""
+    resultado = []
+    for linha in linhas_ativas(lista):
+        v = linha["v"]
+        orlas = " ".join(str(v.get(c, "")) for c in COLUNAS_ORLA).upper()
+        if "LACAR" in orlas or re.search(r"LAC", str(v.get("Notas", "")), re.I) \
+                or str(v.get("Tipo_Lacagem", "")).strip():
+            resultado.append(linha)
+    return resultado
 
 
 # ---------------------------------------------------------------------------
@@ -744,7 +1098,7 @@ def ler_lista(caminho: Path) -> dict | None:
     caminho = Path(caminho)
     if not caminho.is_file():
         return None
-    return json.loads(caminho.read_text(encoding="utf-8"))
+    return migrar(json.loads(caminho.read_text(encoding="utf-8")))
 
 
 def gravar_lista(caminho: Path, lista: dict, *, copia_anterior: bool = False) -> Path:

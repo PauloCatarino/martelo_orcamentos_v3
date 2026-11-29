@@ -2775,9 +2775,19 @@ class ProducaoPage(QWidget):
         except Exception as error:  # base do Martelo
             QMessageBox.critical(self, titulo, f"Não foi possível ler a configuração.\n\n{error}")
             return
+        from app.services import lista_material_integrada_service as lmi  # noqa: PLC0415
+
+        cabecalho = {
+            "cliente": processo.nome_cliente_simplex or processo.nome_cliente or "",
+            "ref_cliente": processo.ref_cliente or "",
+            "processo": lmi.processo_cutrite(
+                processo.num_enc_phc, processo.versao_obra, processo.versao_plano,
+                processo.ano,
+            ),
+        }
         janela = ListaMaterialIntegradaDialog(
             obra=nome_enc, pasta_obra=Path(pasta_obra), cfg_imos=cfg,
-            pasta_imorder=pasta_imorder or "", parent=self,
+            pasta_imorder=pasta_imorder or "", cabecalho=cabecalho, parent=self,
         )
         if not janela.iniciar():
             self.status_label.setText("Lista Material Integrada: não foi aberta.")

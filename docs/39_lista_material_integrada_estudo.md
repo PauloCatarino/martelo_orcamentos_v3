@@ -533,6 +533,45 @@ Martelo, sem mexer na Lista Material Excel). Código: `app/services/lista_materi
 Ficou para as fases seguintes: Excel/Cut-Rite a partir desta lista (F6), separadores Orlas/Placas/Lacagens/Por
 artigo/Ferragens (F3/F4), linha do tempo das fases, filtros por coluna e Ctrl+Z (F2), tabelas `lm_*` (F1).
 
+**3.ª ronda (29-11-2026) — correções do Paulo depois de testar na 1885_02, dentro do Martelo.**
+
+- **Colunas pela ordem da LISTAGEM_CUT_RITE do Excel**, com o ID em 1.º: ID, Descrição, Material, Comp, Larg,
+  Qt, Veio, Orla, Cliente, Ref_Cliente, Processo, Artigo, Notas, Esp, Grafico Orlas, Orla ESQ/DIR/CIMA/BAIXO,
+  CNC_1, CNC_2, Colar, +Comp, +Larg, Esp.Mat, Esp.Final, Tipo_Lacagem e, no fim, RP, ISPEC, NCNO. As que no
+  Excel são fórmulas (Cliente, Ref_Cliente, Processo, Grafico Orlas, Esp.Mat, Esp.Final) ficam calculadas e
+  sombreadas. **Veio em S/N** com as exceções da macro `Converter_Veio_ListaOrdenada` (Traseira, Enchimento,
+  Rodape Interior; carvalho serrado M6054). As listas já gravadas passam ao formato novo sozinhas (versão 2 do
+  ficheiro), sem a próxima leitura do iMos parecer mudar o veio de todas as linhas (confirmado na 1885_02:
+  0 alterações).
+- **Ordem das peças:** a lista da folha DEFENICOES passou para o Martelo («Ordem das peças…»: acrescentar,
+  remover, subir/descer, arrastar, «Da obra…», «Repor a do Excel»). Fica nas definições do sistema (a mesma para
+  todos), chave `lista_material_integrada_ordem_pecas`. Ordena como a macro: as descrições pela ordem da lista
+  e, dentro de cada uma, a maior medida primeiro; as que não estão na lista vão para o fim. Maiúsculas, acentos
+  e «_» não contam (a lista do Excel tinha «Painel_Canto», «Painel_canto» e «Painel Canto»). A 1.ª importação
+  já vem ordenada e com os IDs por essa ordem; «Ordenar peças» renumera os IDs só se ainda não houver códigos
+  Colar (que apontam para os IDs); as peças novas de uma atualização do iMos entram no sítio delas.
+- **Comandos tipo Excel:** selecionar células (arrastar, Shift/Ctrl+clique) e Ctrl+C para o Excel; Ctrl+V
+  (um valor vai para todas as células escolhidas; um bloco cola a partir da célula escolhida); Ctrl+X;
+  Delete; Ctrl+D / Ctrl+R e «Preencher» para cima/baixo/esquerda/direita; Ctrl+Z / Ctrl+Y (50 passos);
+  Ctrl+H pesquisar e substituir; filtro por coluna ao clicar no título (valores a marcar, como o Excel);
+  «Filtrar por este valor»; cor de preenchimento (fica gravada); inserir linha vazia acima/abaixo ou cópia;
+  copiar linhas inteiras com títulos; soma e média da seleção na linha de estado.
+- **Orlas — cor pelos catálogos:** `app/domain/cores_materiais.py` (famílias de cor: BRANCO, CINZA, PRETO, BEGE,
+  CASTANHO… e as madeiras CARVALHO, NOGUEIRA, WENGE…, em português, espanhol e inglês) e
+  `app/domain/cores_decores_catalogo.py`, gerado por `scripts/gerar_cores_decores.py` a partir dos catálogos que
+  estão no Martelo (EGGER, Innovus/Sonae, FINSA: 618 decores, 489 com cor; ex.: H1714 = Nogal Lincoln →
+  NOGUEIRA, B3002 = Special White → BRANCO, L166 = Light Grey → CINZA). **A cor manda:** um par aprovado no
+  Streamlit que é de outra cor avisa na mesma (B3002 branco + PVC carvalho). As sugestões («Orlas da mesma cor»)
+  só mostram as orlas do Streamlit e da obra que são da cor do material; `PVC_1.0_COR` conta como «da cor».
+- **Separadores novos:** Orlas (ML por material + orla, 10 % de margem, Ref PHC do Streamlit, aviso de cor;
+  ainda sem a fita por espessura do ResumoOrlas), Placas (m² por material, 20 % de desperdício), Lacagens
+  (peças com orla LACAR ou lacagem nas Notas, escolha do Tipo_Lacagem) e Por artigo (árvore por artigo).
+  1885_02: 17 pares de orla (1 055 ML com margem), 9 materiais, 44 peças para lacar, 24 artigos.
+
+Ficam para as próximas rondas: Ferragens (ler da base do iMos: F4), Excel/Cut-Rite a partir desta lista (F6),
+PDF por artigo com quebras e PDF da lacagem, fita por espessura nas orlas, linha do tempo das fases, opções por
+utilizador, tabelas `lm_*` (F1).
+
 Cada fase fecha com **teste na obra 1885_02_26_JF_VIVA**, guião passo a passo no doc 17 e **validação
 do Paulo** antes da seguinte. O Excel atual continua a ser o caminho oficial até à Fase 6 estar validada.
 

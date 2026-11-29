@@ -4381,3 +4381,29 @@ LMI_<obra>.json`; a Lista Material Excel não é tocada. Doc 39, secção 10. Gu
    corrigir no iMos; ao clicar, a imagem da peça do iMos (se tiver CAM) e o contorno com as arestas a vermelho.
 8. Abrir a mesma lista noutro PC (ou com outro utilizador) com a 1.ª ainda aberta. Esperado: aviso «Lista em uso»
    e abre só para ver.
+
+### Lista de Material Integrada: 3.ª ronda — colunas do Excel, ordem das peças, comandos do Excel, orlas (2026-11-29)
+
+Produção › escolher a obra 1885_02 › Funções › «Lista Material Integrada (ensaio)…». Doc 39, secção 10 (3.ª ronda).
+
+1. Abrir a lista. Esperado: abre sem perguntas (a lista que já gravou passa ao formato novo sem «mudanças do
+   iMos»); colunas pela ordem do Excel com o ID primeiro; Veio em S/N; Cliente, Ref_Cliente, Processo, Grafico
+   Orlas, Esp.Mat e Esp.Final a cinzento (passe o rato: diz de onde vêm).
+2. «Ordenar peças» › «Sim» (renumerar). Esperado: Costa, Costas, Divisória, Painel Canto…, cada descrição com a
+   maior medida primeiro, IDs 1, 2, 3…; as descrições que não estão na lista no fim.
+3. «Ordem das peças…»: «Da obra…» (aparecem Travessa, RodaTeto…), acrescentar uma, subir/descer, Gravar ›
+   «Sim» para ordenar. Esperado: a nova ordem aplica-se; voltando a abrir a janela a lista está lá.
+4. Selecionar várias células (arrastar) › Ctrl+C › colar no Excel. Esperado: o mesmo bloco, em colunas.
+5. Escrever 490 numa Larg., selecionar essa célula e as 3 de baixo › Ctrl+D. Esperado: as 4 com 490, a amarelo.
+   Ctrl+Z: voltam; Ctrl+Y: refaz. Copiar um valor, selecionar 5 células de Notas › Ctrl+V: as 5 com o valor.
+6. Clicar no título «Material» › desmarcar tudo e marcar só o NOGUEIRA › Filtrar. Esperado: só essas linhas e
+   «Material ▼» no título; «Limpar filtros» mostra todas.
+7. Ctrl+H: Pesquisar `PVC_0.4_LINHO`, Substituir por `PVC_0.4_BRANCO`, Em «Orla ESQ», «Só nas células
+   selecionadas» (com umas linhas escolhidas). Esperado: «N células substituídas»; Ctrl+Z desfaz.
+8. Botão direito › Cor de preenchimento › Amarelo; Inserir linha › Vazia, acima. Gravar, fechar e abrir.
+   Esperado: a cor e a linha nova continuam.
+9. Avisos › Orlas. Esperado: 7 combinações; coluna «Cores» (ex.: material BRANCO · orla BEGE); «Orlas da mesma
+   cor» do MDF B3002 sem nenhuma CARVALHO (só PVC_0.4_BRANCO, PVC_1.0_BRANCO); a Nogueira sugere PVC_1.0_H1714 e
+   PVC_1.0_COR.
+10. Separadores Orlas / Placas / Lacagens / Por artigo. Esperado: 17 pares de orla (~1 055 ML com margem), 9
+    materiais, 44 peças para lacar (escolher um Tipo_Lacagem: aparece na coluna das Peças), 24 artigos.
