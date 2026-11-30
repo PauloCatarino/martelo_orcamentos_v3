@@ -654,6 +654,57 @@ cabeçalho do fornecedor e PDF da lacagem; fita por espessura nas orlas; tabelas
 Falta: catálogo de ferragens extra como vista das Matérias-Primas (hoje só pela Ref PHC); orlas depois de colar
 no resumo de orlas (contar uma vez por conjunto); preços/custo (F7); tabelas `lm_*` (F1).
 
+**7.ª ronda (30-11-2026) — pedidos do Paulo depois de testar a 5.ª/6.ª.**
+
+- **IDs:** sempre 1, 2, 3… pela ordem das linhas ativas; inserir, apagar, recuperar, ordenar e as
+  linhas novas do iMos voltam a numerar. Os códigos Colar, as posições das colagens, as cores e as
+  contas seguem as suas peças (`renumerar_ids`). **Depois de «Enviar Cut-Rite» a ordem fica presa**
+  (`cutrite_enviado`, 🔒 no cabeçalho): linhas novas vão para o fim com o ID seguinte, as apagadas
+  não renumeram, «Ordenar» não corre; botão direito › «Desbloquear a ordem dos IDs…» só para um
+  plano de corte novo. Linha inserida (cópia, ou descrição escrita numa linha nova) fora do sítio
+  da lista da ordem das peças: pergunta «Reorganizar pela ordem» ou «Manter aqui».
+- **Contas nas medidas:** a célula guarda a conta (`formulas`) e mostra um *f* no canto; a conta
+  aparece ao passar o rato e ao editar. Listas, Excel e Cut-Rite levam só o valor; o Cut-Rite leva
+  pontos em vez de vírgulas. **Artigo:** no máximo 30 caracteres (editor, Revisor «Artigo
+  comprido», e ao enviar para o Cut-Rite pergunta se corta). Pesquisa com o X para limpar.
+- **Colagens:** a janela «Colar» (botão direito nas Peças, ou «Editar a colagem…» no separador)
+  abre com os valores de uma colagem já feita; +Comp/+Larg 20 por defeito; nº de conjuntos → a Qt
+  de cada linha passa a conjuntos × peças, com a conta no *f* e a explicação; «Limpar as orlas das
+  peças» (orlas preenchidas = orladas antes de colar); «Desfazer a colagem». A espessura de uma
+  peça colada é a do material (19), não a do desenho: 188+188 = 38 mm e o Revisor avisa quando é
+  diferente da Esp do iMos (30.2). **Orla depois de colar** entra no resumo de orlas uma vez por
+  conjunto, na espessura colada (38 → fita 43) e à medida final; as orlas antes de colar usam a
+  espessura do material (19 → 22). Na 1885_02: 188+188_O4L, 2 conjuntos, 9,14 ML de PVC_1.0_LINHO 43.
+- **Colunas:** botão direito no título de qualquer tabela → mostrar/ocultar colunas (memorizado por
+  utilizador e por tabela); o separador «Colunas à vista» das Preferências saiu (fica «Repor as
+  larguras e mostrar todas as colunas»). **Por artigo:** a lista das peças a ocultar edita-se
+  nas Preferências (acrescentar, da obra, editar, remover, repor).
+- **Pré-visualizar e quebras:** já não dá «WinError 32» (um PDF novo de cada vez, lido para a
+  memória) e o artigo escolhido fica legível. **Todos os PDFs** levam «pag: 1/3» no canto de baixo
+  e o cabeçalho sem a palavra «Cliente».
+- **Orlas:** encomenda editável como o Excel (qualquer célula; mudado = amarelo com o calculado na
+  dica; inserir linha vazia ou cópia; remover/recuperar; repor), coluna **Notas**, **descrição da
+  orla do PHC** ao lado da Ref (e nas opções da lista), preço €/ml (interno, PHC ou
+  Matérias-Primas). A Ref PHC escolhida para cada orla + fita fica lembrada nas preferências.
+- **Ferragens** (como o protótipo): imagem de cada ferragem — vem do `CONNDESC.PHOTO` da união,
+  como a lista .rdl (46 de 49 ferragens e 11 de 12 perfis na 1885_02; o `PICTURE_1` da obra vem
+  vazio); colunas Ref PHC, Descrição, **Cor** (do iMos), Qt, UN, Fornecedor, Ref Fornecedor,
+  **Artigo** (só o mais representado, «+N»; duplo clique abre todos os artigos com a quantidade e
+  o PDF), Cortes, **Notas**, **Preço un. / Total / Origem** (lista → Matérias-Primas → PHC →
+  iMos provisório; só no ecrã: não sai no PDF nem no Excel). «Ver por» Tipo / Artigo / Fornecedor
+  / Jogo de uniões. Tudo editável (duplo clique; amarelo; Repor), linhas removidas riscadas,
+  botão direito como nas Peças; **+ Acrescentar**: linha livre (com imagem), do catálogo
+  (Matérias-Primas e PHC, só SELECT) e **as minhas listas** de ferragens (por utilizador:
+  «enviar 2 réguas extra», «tampas autocolantes»…). Receb/Envia só no PDF (em branco). PDF
+  «Ferragens por artigo» no Exportar. Placas com preço €/m² (interno, Matérias-Primas).
+- **Sites:** a pesquisa da EGGER não aceita o termo no endereço: abre-se
+  `egger.com/pt/search/?country=PT` e o código fica copiado para colar; a Finsa abre já com a
+  pesquisa (`finsa.com/pt/search?q=…`).
+
+Falta: a Ref PHC da orla de uma colagem (fita 43) vem do par material + orla do Streamlit, sem olhar
+à largura — confirmar na encomenda. As listas antigas não ficam presas: o 🔒 só entra no próximo
+envio para o Cut-Rite.
+
 Cada fase fecha com **teste na obra 1885_02_26_JF_VIVA**, guião passo a passo no doc 17 e **validação
 do Paulo** antes da seguinte. O Excel atual continua a ser o caminho oficial até à Fase 6 estar validada.
 

@@ -268,13 +268,24 @@ def test_ferragens_separador_e_extra(janela, monkeypatch):
     d._encher_ferragens()
     assert d.arvore_ferragens.topLevelItemCount() == 3          # ferragens, perfis, comprados
     ferragem = d.arvore_ferragens.topLevelItem(0).child(0)
-    assert ferragem.text(1) == "FF00003" and ferragem.text(3) == "2"
+    col = {c: i for i, (c, _t) in enumerate(d.COLUNAS_FERRAGEM)}
+    assert ferragem.text(col["ref_phc"]) == "FF00003" and ferragem.text(col["qt"]) == "2"
+    assert ferragem.text(col["artigo"]) == "RP_01"
     from PySide6.QtCore import Qt
 
-    ferragem.setCheckState(8, Qt.CheckState.Checked)
-    assert d.lista["ferragens_marcas"][ferragem.data(0, Qt.ItemDataRole.UserRole)["chave"]]["receb"]
+    chave = ferragem.data(0, Qt.ItemDataRole.UserRole)["chave"]
+    ferragem.setText(col["obs"], "levar 2 a mais")      # Notas: texto livre
+    assert d.lista["ferragens_marcas"][chave]["obs"] == "levar 2 a mais"
+    QApplication.processEvents()
+    d._encher_ferragens()
+    ferragem = d.arvore_ferragens.topLevelItem(0).child(0)
+    ferragem.setText(col["qt"], "2+2")                    # contas também aqui
+    QApplication.processEvents()
+    d._encher_ferragens()
+    ferragem = d.arvore_ferragens.topLevelItem(0).child(0)
+    assert ferragem.text(col["qt"]) == "4" and "qt" in ferragem.data(0, Qt.ItemDataRole.UserRole)["editadas"]
     spp = d.arvore_ferragens.topLevelItem(1).child(0)
-    assert spp.text(3) == "3.24" and "3 cortes" in spp.text(6)
+    assert spp.text(col["qt"]) == "3.24" and "3 cortes" in spp.text(col["cortes"])
     d.ver_fora.setChecked(True)
     assert d.arvore_ferragens.topLevelItem(0).childCount() == 2   # + cavilha fora da lista
     lmi.acrescentar_extra(d.lista, "FF09999", "Transformador LED 60 W", 2)
@@ -285,7 +296,8 @@ def test_ferragens_separador_e_extra(janela, monkeypatch):
 def test_encomenda_de_orlas_editavel(janela):
     d = janela
     assert d.tabela_encomenda.rowCount() >= 1
-    item = d.tabela_encomenda.item(0, 5)
+    obs = [c for c, _t in d.COLUNAS_ENCOMENDA].index("obs")
+    item = d.tabela_encomenda.item(0, obs)
     item.setText("pedir 2 rolos")
     chave = item.data(0x0100)
     assert d.lista["orlas_encomenda"][chave]["obs"] == "pedir 2 rolos"
@@ -369,3 +381,200 @@ def test_larguras_memorizadas(janela, monkeypatch):
     d.prefs["larguras"]["artigos"] = {"Notas": 401}
     d._encher_por_artigo()
     assert d.tabela_artigos.columnWidth(10) == 401
+
+
+# ---- 6.ª ronda (30-11-2026) -----------------------------------------------------------
+
+def _sem_janelas(monkeypatch, resposta="Yes"):
+    """As caixas de mensagem respondem sozinhas (os testes não têm ninguém a clicar)."""
+    from PySide6.QtWidgets import QMessageBox
+
+    avisos = []
+    monkeypatch.setattr(QMessageBox, "question",
+                        lambda *a, **k: getattr(QMessageBox.StandardButton, resposta))
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: avisos.append(a[2]))
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: avisos.append(a[2]))
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: avisos.append(self.text()) or 0)
+    return avisos
+
+
+def test_inserir_e_apagar_renumera_e_pergunta_a_ordem(janela, monkeypatch):
+    d = janela
+    avisos = _sem_janelas(monkeypatch)
+    ultima = d.lista["linhas"][-1]
+    d._inserir_linha(ultima, copia=False)
+    assert [l["id"] for l in d.lista["linhas"]] == [1, 2, 3, 4, 5]
+    primeira = d.lista["linhas"][0]
+    d._inserir_linha(primeira, acima=True, copia=False)
+    assert d.lista["linhas"][0]["id"] == 1 and primeira["id"] == 2
+    # cópia de uma linha da lista da ordem, posta no fim: pergunta se reorganiza
+    d._inserir_linha(d.lista["linhas"][-1], copia=True)
+    assert not avisos                                               # Fundo copiado a seguir ao Fundo: está no sítio
+    d.lista["linhas"][-1]["v"]["Descricao"] = "Teto"
+    d._perguntar_ordem(d.lista["linhas"][-1])
+    assert avisos and "não está no sítio" in avisos[-1]
+
+
+def test_depois_do_cutrite_nao_renumera(janela, monkeypatch, tmp_path):
+    d = janela
+    avisos = _sem_janelas(monkeypatch)
+    d.caminho = tmp_path / "Lista_Material_Integrada" / "LMI_OBRA.json"
+    d._revisao = []
+    d._enviar_cutrite = lambda _c: None
+    d._enviar_para_cutrite()
+    assert lmi.ids_bloqueados(d.lista) and "Cut-Rite" in d.cabecalho.text()
+    d._inserir_linha(d.lista["linhas"][0], acima=True)
+    assert d.lista["linhas"][-1]["id"] == 5 and "ficou no fim" in avisos[-1]
+    d._ordenar()
+    assert "Não é possível ordenar" in avisos[-1]
+    d._desbloquear_ids()
+    assert not lmi.ids_bloqueados(d.lista)
+
+
+def test_cutrite_corta_artigos_compridos(janela, monkeypatch, tmp_path):
+    d = janela
+    _sem_janelas(monkeypatch)
+    d.caminho = tmp_path / "Lista_Material_Integrada" / "LMI_OBRA.json"
+    d._revisao = []
+    d._enviar_cutrite = lambda _c: None
+    d.lista["linhas"][0]["v"]["Artigo"] = "RP_K_42_T3_DUPLEX_(a)_VARAO_RP_VARIAVEL"
+    d._encher_pecas()
+    c = lmi.COLUNAS.index("Artigo")
+    assert d.tabela.item(0, c).foreground().color().name().upper() == "#C0392B"
+    d._enviar_para_cutrite()
+    assert d.lista["linhas"][0]["v"]["Artigo"] == "RP_K_42_T3_DUPLEX_(a)_VARAO_RP"
+    assert len(d.lista["linhas"][0]["v"]["Artigo"]) == lmi.MAX_ARTIGO_CUTRITE
+
+
+def test_formula_fica_com_f_e_dica(janela):
+    from app.ui.dialogs.lista_material_integrada_dialog import PAPEL_FORMULA
+
+    d = janela
+    c = lmi.COLUNAS.index("Comp.")
+    d.tabela.item(0, c).setText("=450+450")
+    assert d.lista["linhas"][0]["v"]["Comp."] == "900"
+    item = d.tabela.item(0, c)
+    assert item.text() == "900" and item.data(PAPEL_FORMULA) == "450+450"
+    assert "Conta: =450+450" in item.toolTip()
+    d.tabela.item(0, c).setText("905")                  # valor escrito: a conta vai-se
+    assert d.tabela.item(0, c).data(PAPEL_FORMULA) is None
+
+
+def test_pesquisa_tem_o_x_para_limpar(janela):
+    assert janela.pesquisa.isClearButtonEnabled()
+
+
+def test_assistente_colar_conjuntos_sobremedida_e_limpar_orlas(janela, monkeypatch):
+    from PySide6.QtWidgets import QDialog
+
+    from app.ui.widgets import lista_material_extras as ex
+
+    d = janela
+    _selecionar(d, [0], ["Descricao"])
+
+    class Falso(ex.ColarDialog):
+        def exec(self):
+            assert self.mais_comp() == 20 == self.mais_larg()      # 20 por defeito
+            self.n_conjuntos.setValue(2)
+            self.limpar_orlas.setChecked(True)
+            self.comprimentos.setValue(2)
+            self.larguras.setValue(2)
+            return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(ex, "ColarDialog", Falso)
+    d._assistente_colar()
+    linha = d.lista["linhas"][0]
+    assert linha["v"]["Qt."] == "4" and linha["v"]["+Comp"] == "20"
+    assert linha["v"]["Orla ESQ"] == "" and linha["v"]["Colar"].endswith("_O4L")
+    assert lmi.formula_de(d.lista, linha["id"], "Qt.")["f"] == "2*2"
+    # editar a colagem: a janela abre com os valores dela
+    vistos = {}
+
+    class Ver(ex.ColarDialog):
+        def exec(self):
+            vistos.update(conj=self.conjuntos(), mais=self.mais_comp(), c=self.comprimentos.value())
+            return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(ex, "ColarDialog", Ver)
+    _selecionar(d, [0], ["Descricao"])
+    d._assistente_colar()
+    assert vistos == {"conj": 2, "mais": 20, "c": 2}
+    _selecionar(d, [0], ["Descricao"])
+    d._desfazer_colagem()
+    assert d.lista["linhas"][0]["v"]["Colar"] == ""
+
+
+def test_colunas_ocultas_por_tabela(janela):
+    d = janela
+    d.prefs["colunas_ocultas_tabelas"] = {"artigos": ["Cliente"]}
+    d._encher_por_artigo()
+    c = [t for _c, t in __import__("app.services.lista_material_integrada_export",
+                                   fromlist=["x"]).POR_ARTIGO].index("Cliente")
+    assert d.tabela_artigos.isColumnHidden(c)
+    d.prefs["colunas_ocultas"] = ["Notas"]
+    d._aplicar_colunas_ocultas()
+    assert d.tabela.isColumnHidden(lmi.COLUNAS.index("Notas"))
+
+
+def test_preferencias_lista_de_pecas_a_ocultar(janela):
+    from app.ui.widgets.lista_material_extras import PreferenciasDialog
+
+    janela_prefs = PreferenciasDialog(dict(lmi.PREFERENCIAS_PADRAO), None, janela,
+                                      ["Teto", "Fundo"])
+    janela_prefs._mais_descricao("Costa Gaveta")
+    janela_prefs.descricoes_gaveteiro.setCurrentRow(0)
+    janela_prefs._remover_descricao()
+    resultado = janela_prefs.resultado()
+    assert "Costa Gaveta" in resultado["descricoes_gaveteiro"]
+    assert "Gaveteiro Lateral Gaveta" not in resultado["descricoes_gaveteiro"]
+    assert "colunas_ocultas" not in resultado or resultado["colunas_ocultas"] == list(lmi.OCULTAS_PADRAO)
+
+
+def test_previsualizacao_duas_vezes_sem_ficheiro_preso(janela):
+    from app.ui.widgets.lista_material_extras import PreVisualizacaoArtigoDialog
+
+    previa = PreVisualizacaoArtigoDialog(janela.lista, None, [], janela)
+    previa._automaticas()
+    previa._desenhar()
+    assert "Não foi possível" not in previa.status_label.text()
+    assert "::item:selected" in previa.artigos.styleSheet()
+
+
+def test_encomenda_de_orlas_inserir_remover_repor(janela):
+    d = janela
+    antes = d.tabela_encomenda.rowCount()
+    d._orla_manual(None)
+    assert d.tabela_encomenda.rowCount() == antes + 1
+    e = d._encomenda[0]
+    d._remover_orlas([e], True)
+    assert d.tabela_encomenda.rowCount() == antes
+    d.ver_orlas_removidas.setChecked(True)
+    assert d.tabela_encomenda.rowCount() == antes + 1
+    removida = next(x for x in d._encomenda if x["removida"])
+    d._remover_orlas([removida], False)
+    assert not any(x["removida"] for x in d._encomenda)
+
+
+def test_ferragens_vistas_livre_e_artigos(janela, monkeypatch):
+    from app.ui.widgets import lista_material_ferragens as lf
+
+    d = janela
+    d.lista["ferragens_imos"] = lmi.agrupar_ferragens(FERRAGENS_PURCH, FERRAGENS_SPP,
+                                                      {"10": "RP_01", "11": "RP_10"})
+    d._encher_ferragens()
+    for botao in d.ver_ferragens.buttons():
+        if botao.property("codigo") == "artigo":
+            botao.setChecked(True)
+    nomes = [d.arvore_ferragens.topLevelItem(i).text(0)
+             for i in range(d.arvore_ferragens.topLevelItemCount())]
+    assert any(n.startswith("RP_01") for n in nomes) and any(n.startswith("RP_10") for n in nomes)
+    d._ferragem_livre()
+    assert d._modo_ferragens() == "tipo" and d.lista["ferragens_extra"]
+    abertas = []
+    monkeypatch.setattr(lf.FerragemArtigosDialog, "exec", lambda self: abertas.append(self.linhas))
+    monkeypatch.setattr("app.ui.dialogs.lista_material_integrada_dialog.FerragemArtigosDialog",
+                        lf.FerragemArtigosDialog)
+    g = d.lista["ferragens_imos"][0]
+    d._ver_artigos_ferragem(lmi.ferragens_da_lista(d.lista)[0])
+    assert [(a, q) for a, _g, q in abertas[0]] == [("RP_01", 1), ("RP_10", 1)]
+    assert g["chave"]

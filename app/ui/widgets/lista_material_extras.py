@@ -231,8 +231,9 @@ class PreferenciasDialog(QDialog):
     """Preferências de quem faz a lista (só para si). Vão crescendo com regras novas."""
 
     def __init__(self, prefs: dict, ao_editar_ordem: Callable[[], None] | None = None,
-                 parent=None) -> None:
+                 parent=None, descricoes_obra: list[str] | None = None) -> None:
         super().__init__(parent)
+        self.descricoes_obra = list(dict.fromkeys(d for d in descricoes_obra or [] if d))
         self.setWindowTitle("Preferências da Lista Material Integrada (só para si)")
         self.resize(560, 520)
         self.prefs = dict(prefs)
@@ -259,42 +260,50 @@ class PreferenciasDialog(QDialog):
         if ao_editar_ordem:
             ordem.clicked.connect(ao_editar_ordem)
         f.addRow("Ordem das peças:", ordem)
+        repor = QPushButton("Repor as larguras e mostrar todas as colunas")
+        repor.setToolTip("Esquecer as larguras que arrastou e as colunas que escondeu em todas as "
+                         "tabelas da lista. (Para esconder uma coluna: botão direito no título dela.)")
+        repor.clicked.connect(self._repor_larguras)
+        f.addRow("Colunas:", repor)
         separadores.addTab(geral, "Geral")
 
         artigo = QWidget()
         va = QVBoxLayout(artigo)
-        self.ocultar_gaveteiro = QCheckBox("Ocultar as peças do gaveteiro na listagem por artigo")
+        self.ocultar_gaveteiro = QCheckBox("Ocultar estas peças na listagem por artigo")
         self.ocultar_gaveteiro.setChecked(bool(prefs.get("ocultar_gaveteiro")))
         self.ocultar_gaveteiro.setToolTip(
-            "Como o «Ocultar gaveteiro» do Excel: as descrições abaixo não aparecem no separador "
-            "Por artigo nem no PDF/Excel por artigo."
+            "As descrições abaixo não aparecem no separador Por artigo nem no PDF/Excel por artigo "
+            "(a folha A3 dos operadores fica mais simples). Continuam nas Peças e no Cut-Rite."
         )
         va.addWidget(self.ocultar_gaveteiro)
-        va.addWidget(QLabel("Descrições do gaveteiro (uma por linha):"))
-        self.descricoes_gaveteiro = QPlainTextEdit()
-        self.descricoes_gaveteiro.setPlainText("\n".join(
-            prefs.get("descricoes_gaveteiro") or lmi.PREFERENCIAS_PADRAO["descricoes_gaveteiro"]))
-        self.descricoes_gaveteiro.setToolTip("Maiúsculas, acentos e «_» não contam.")
+        va.addWidget(QLabel("Peças a ocultar (descrições; maiúsculas, acentos e «_» não contam):"))
+        self.descricoes_gaveteiro = QListWidget()
+        self.descricoes_gaveteiro.setSelectionMode(QListWidget.SelectionMode.ExtendedSelection)
+        self.descricoes_gaveteiro.setToolTip("Duplo clique para mudar o texto de uma linha.")
+        try:
+            from app.ui import tema  # noqa: PLC0415
+
+            self.descricoes_gaveteiro.setStyleSheet(tema.ESTILO_LISTAS)
+        except Exception:  # pragma: no cover
+            pass
+        for texto in prefs.get("descricoes_gaveteiro") or lmi.PREFERENCIAS_PADRAO["descricoes_gaveteiro"]:
+            self._mais_descricao(texto)
         va.addWidget(self.descricoes_gaveteiro, 1)
+        botoes = QHBoxLayout()
+        for texto, dica, funcao in (
+            ("Acrescentar…", "Escrever uma descrição nova.", self._acrescentar_descricao),
+            ("Da obra…", "Escolher das descrições da obra aberta.", self._descricao_da_obra),
+            ("Editar", "Mudar o texto da descrição escolhida.", self._editar_descricao),
+            ("Remover", "Tirar as descrições escolhidas da lista.", self._remover_descricao),
+            ("Repor", "Voltar à lista de origem (gaveteiro).", self._repor_descricoes),
+        ):
+            b = QPushButton(texto)
+            b.setToolTip(dica)
+            b.clicked.connect(funcao)
+            botoes.addWidget(b)
+        va.addLayout(botoes)
         separadores.addTab(artigo, "Por artigo")
 
-        colunas = QWidget()
-        g = QGridLayout(colunas)
-        self.caixas_colunas: dict[str, QCheckBox] = {}
-        ocultas = set(prefs.get("colunas_ocultas", []))
-        for i, coluna in enumerate(c for c in lmi.COLUNAS if c != "ID"):
-            caixa = QCheckBox(lmi.TITULOS.get(coluna, coluna))
-            caixa.setChecked(coluna not in ocultas)
-            caixa.setToolTip("Marcada = a coluna aparece nas Peças. Escondida continua na "
-                             "lista e no Excel/Cut-Rite, pela mesma ordem.")
-            self.caixas_colunas[coluna] = caixa
-            g.addWidget(caixa, i // 3, i % 3)
-        repor = QPushButton("Repor as larguras das colunas")
-        repor.setToolTip("Esquecer as larguras que arrastou em todas as tabelas da lista (voltam "
-                         "às automáticas).")
-        repor.clicked.connect(self._repor_larguras)
-        g.addWidget(repor, (len(self.caixas_colunas) // 3) + 1, 0, 1, 3)
-        separadores.addTab(colunas, "Colunas à vista")
 
         revisor = QWidget()
         vr = QVBoxLayout(revisor)
@@ -323,17 +332,62 @@ class PreferenciasDialog(QDialog):
 
     def _repor_larguras(self) -> None:
         self.prefs["larguras"] = {}
-        self.status_label.setText("As larguras das colunas voltam às automáticas depois de Gravar.")
+        self.prefs["colunas_ocultas"] = list(lmi.OCULTAS_PADRAO)
+        self.prefs["colunas_ocultas_tabelas"] = {}
+        self.status_label.setText("Larguras automáticas e todas as colunas à vista depois de Gravar.")
+
+    # ---- peças a ocultar no Por artigo ----
+    def _mais_descricao(self, texto: str) -> None:
+        item = QListWidgetItem(texto)
+        item.setFlags(item.flags() | Qt.ItemFlag.ItemIsEditable)
+        self.descricoes_gaveteiro.addItem(item)
+
+    def _descricoes(self) -> list[str]:
+        return [self.descricoes_gaveteiro.item(i).text().strip()
+                for i in range(self.descricoes_gaveteiro.count())
+                if self.descricoes_gaveteiro.item(i).text().strip()]
+
+    def _acrescentar_descricao(self) -> None:
+        from PySide6.QtWidgets import QInputDialog  # noqa: PLC0415
+
+        texto, ok = QInputDialog.getText(self, "Peça a ocultar", "Descrição:")
+        if ok and texto.strip():
+            self._mais_descricao(texto.strip())
+
+    def _descricao_da_obra(self) -> None:
+        from PySide6.QtWidgets import QInputDialog  # noqa: PLC0415
+
+        ja = {lmi._norma_descricao(d) for d in self._descricoes()}
+        faltam = [d for d in self.descricoes_obra if lmi._norma_descricao(d) not in ja]
+        if not faltam:
+            self.status_label.setText("Todas as descrições da obra já estão na lista (ou não há obra).")
+            return
+        texto, ok = QInputDialog.getItem(self, "Peça a ocultar", "Descrição da obra:",
+                                         sorted(faltam, key=str.casefold), 0, False)
+        if ok and texto:
+            self._mais_descricao(texto)
+
+    def _editar_descricao(self) -> None:
+        item = self.descricoes_gaveteiro.currentItem()
+        if item is not None:
+            self.descricoes_gaveteiro.editItem(item)
+
+    def _remover_descricao(self) -> None:
+        for item in self.descricoes_gaveteiro.selectedItems():
+            self.descricoes_gaveteiro.takeItem(self.descricoes_gaveteiro.row(item))
+
+    def _repor_descricoes(self) -> None:
+        self.descricoes_gaveteiro.clear()
+        for texto in lmi.PREFERENCIAS_PADRAO["descricoes_gaveteiro"]:
+            self._mais_descricao(texto)
 
     def resultado(self) -> dict:
         prefs = dict(self.prefs)
         prefs["margem_orlas"] = self.margem.value()
         prefs["desperdicio_placas"] = self.desperdicio.value()
-        prefs["colunas_ocultas"] = [c for c, cx in self.caixas_colunas.items() if not cx.isChecked()]
         prefs["regras_desligadas"] = [c for c, cx in self.caixas_regras.items() if not cx.isChecked()]
         prefs["ocultar_gaveteiro"] = self.ocultar_gaveteiro.isChecked()
-        prefs["descricoes_gaveteiro"] = [
-            l.strip() for l in self.descricoes_gaveteiro.toPlainText().splitlines() if l.strip()]
+        prefs["descricoes_gaveteiro"] = self._descricoes()
         return prefs
 
 
@@ -352,6 +406,8 @@ EXPORTACOES: tuple[tuple[str, str, str], ...] = (
      "Cabeçalho do fornecedor e as peças com Tipo_Lacagem (cópia fornecedor e cliente)."),
     ("pdf_ferragens", "PDF — Ferragens para o armazém",
      "Ferragens, perfis/SPP, comprados e extra, com Receb e Envia."),
+    ("pdf_ferragens_artigo", "PDF — Ferragens por artigo",
+     "Cada ferragem com o artigo onde entra e a quantidade nesse artigo (para a produção)."),
     ("excel", "Excel — Lista Material (formato do Excel atual)",
      "LISTAGEM_CUT_RITE pela ordem das colunas do Excel, e as folhas de resumo."),
 )
@@ -472,6 +528,12 @@ class PreVisualizacaoArtigoDialog(QDialog):
         esquerda.addWidget(QLabel("<b>Página nova antes de:</b>"))
         self.artigos = QListWidget()
         self.artigos.setToolTip("Marque um artigo para ele começar numa página nova do PDF.")
+        try:
+            from app.ui import tema  # noqa: PLC0415
+
+            self.artigos.setStyleSheet(tema.ESTILO_LISTAS)
+        except Exception:  # pragma: no cover
+            pass
         from app.services import lista_material_integrada_export as exportar  # noqa: PLC0415
 
         self._exportar = exportar
@@ -535,20 +597,31 @@ class PreVisualizacaoArtigoDialog(QDialog):
 
     def _desenhar(self) -> None:
         import tempfile  # noqa: PLC0415
+        import uuid  # noqa: PLC0415
 
-        from PySide6.QtCore import QSize  # noqa: PLC0415
+        from PySide6.QtCore import QBuffer, QByteArray, QSize  # noqa: PLC0415
         from PySide6.QtPdf import QPdfDocument  # noqa: PLC0415
 
+        # Um ficheiro novo de cada vez e lido para a memória: o Windows não deixava escrever
+        # por cima do anterior enquanto estava aberto («WinError 32», o Paulo, 30-11).
         pasta = Path(tempfile.gettempdir()) / "martelo_previsualizacao"
         pasta.mkdir(exist_ok=True)
-        destino = pasta / f"previa_{abs(hash(self.lista_obra.get('obra', '')))}.pdf"
+        destino = pasta / f"previa_{uuid.uuid4().hex}.pdf"
         try:
             self._exportar.pdf_por_artigo(destino, self.lista_obra, self.ocultar, self.quebras())
+            dados = destino.read_bytes()
         except OSError as erro:
             self.status_label.setText(f"Não foi possível desenhar: {erro}")
             return
+        try:
+            destino.unlink()
+        except OSError:
+            pass
+        self._buffer = QBuffer(self)
+        self._buffer.setData(QByteArray(dados))
+        self._buffer.open(QBuffer.OpenModeFlag.ReadOnly)
         documento = QPdfDocument(self)
-        documento.load(str(destino))
+        documento.load(self._buffer)
         caixa = QWidget()
         v = QVBoxLayout(caixa)
         for n in range(documento.pageCount()):
@@ -572,13 +645,29 @@ class PreVisualizacaoArtigoDialog(QDialog):
 # ---------------------------------------------------------------------------
 
 class ColarDialog(QDialog):
-    def __init__(self, linhas: list[dict], parent=None) -> None:
+    """Colar as linhas escolhidas (ou editar uma colagem já feita, ``codigo_antigo``).
+
+    Pedido do Paulo (30-11): sobremedida +Comp/+Larg (20 por defeito, para o Cut-Rite cortar
+    maior e retificar depois de colar), quantidade de conjuntos (a Qt das linhas passa a
+    conjuntos × peças, com a conta no «f»), limpar as orlas das peças (se estão preenchidas
+    quer dizer que se orlam ANTES de colar) e a orla que se põe depois de colar."""
+
+    def __init__(self, linhas: list[dict], parent=None, codigo_antigo: str = "") -> None:
         super().__init__(parent)
         from app.domain import codigo_colar  # noqa: PLC0415
 
         self._cc = codigo_colar
         self.linhas = linhas
-        self.setWindowTitle("Colar as linhas escolhidas")
+        self.codigo_antigo = codigo_antigo
+        antigo = None
+        if codigo_antigo:
+            try:
+                antigo = codigo_colar.ler(codigo_antigo)
+            except ValueError:
+                antigo = None
+        qts_antigas = dict(antigo.pecas) if antigo else {}
+        self.setWindowTitle(f"Editar a colagem {codigo_antigo}" if codigo_antigo
+                            else "Colar as linhas escolhidas")
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("Quantas peças de cada linha entram num conjunto colado:"))
         grelha = QFormLayout()
@@ -586,14 +675,55 @@ class ColarDialog(QDialog):
         for linha in linhas:
             spin = SpinSemScroll()
             spin.setRange(1, 20)
-            spin.setValue(2 if len(linhas) == 1 else 1)
+            spin.setValue(qts_antigas.get(linha["id"], 2 if len(linhas) == 1 else 1))
             spin.setToolTip("Peças desta linha em cada conjunto (2 = duas peças iguais coladas).")
             spin.valueChanged.connect(self._atualizar)
             v = linha["v"]
             grelha.addRow(f"ID {linha['id']} — {v.get('Descricao', '')} "
-                          f"({v.get('Comp.', '')} x {v.get('Larg.', '')} x {v.get('Esp', '')}):", spin)
+                          f"({v.get('Comp.', '')} x {v.get('Larg.', '')} · {v.get('Material', '')}):",
+                          spin)
             self.quantidades[linha["id"]] = spin
         layout.addLayout(grelha)
+
+        caixa_qt = QGroupBox("Conjuntos e corte")
+        fq = QFormLayout(caixa_qt)
+        self.n_conjuntos = SpinSemScroll()
+        self.n_conjuntos.setRange(1, 999)
+        self.n_conjuntos.setValue(lmi.conjuntos_sugeridos(linhas, self.pecas()))
+        self.n_conjuntos.setToolTip("Quantos conjuntos colados se fazem. A Qt a cortar de cada linha "
+                                    "passa a ser conjuntos × peças por conjunto (fica a conta no «f»).")
+        self.spin_mais_comp = SpinSemScroll()
+        self.spin_mais_comp.setRange(0, 500)
+        self.spin_mais_comp.setSuffix(" mm")
+        self.spin_mais_larg = SpinSemScroll()
+        self.spin_mais_larg.setRange(0, 500)
+        self.spin_mais_larg.setSuffix(" mm")
+        primeira = linhas[0]["v"] if linhas else {}
+        for spin, coluna in ((self.spin_mais_comp, "+Comp"), (self.spin_mais_larg, "+Larg")):
+            atual = str(primeira.get(coluna, "") or "").strip()
+            spin.setValue(int(lmi._f(atual)) if (codigo_antigo and atual) else
+                          lmi.SOBREMEDIDA_COLAGEM)
+            spin.setToolTip("Sobremedida no corte (coluna " + coluna + "): o Cut-Rite corta a peça "
+                            "maior e depois de colar retifica-se para a medida final.")
+            spin.valueChanged.connect(self._atualizar)
+        self.n_conjuntos.valueChanged.connect(self._atualizar)
+        fq.addRow("Nº de conjuntos:", self.n_conjuntos)
+        fq.addRow("+Comp:", self.spin_mais_comp)
+        fq.addRow("+Larg:", self.spin_mais_larg)
+        layout.addWidget(caixa_qt)
+
+        caixa_antes = QGroupBox("Orlas ANTES de colar")
+        fa = QVBoxLayout(caixa_antes)
+        orlas_pecas = sorted({l["v"].get(c, "") for l in linhas for c in lmi.COLUNAS_ORLA} - {""})
+        self.limpar_orlas = QCheckBox("Limpar as orlas das peças (não levam orla antes de colar)")
+        self.limpar_orlas.setToolTip("Apaga Orla ESQ/DIR/CIMA/BAIXO destas linhas. Se ficarem "
+                                     "preenchidas, as peças são orladas antes de colar.")
+        self.limpar_orlas.setEnabled(bool(orlas_pecas))
+        fa.addWidget(QLabel("Orlas nas peças: " + (", ".join(orlas_pecas) if orlas_pecas
+                                                    else "nenhuma")))
+        fa.addWidget(self.limpar_orlas)
+        layout.addWidget(caixa_antes)
+
         caixa_orla = QGroupBox("Orla DEPOIS de colar")
         fo = QFormLayout(caixa_orla)
         self.comprimentos = SpinSemScroll()
@@ -607,14 +737,22 @@ class ColarDialog(QDialog):
         self.orla = QLineEdit()
         self.orla.setPlaceholderText("ex.: PVC_1.0_LINHO")
         self.orla.setToolTip("A orla que se põe depois de colar (fica nas Notas como «Orla depois "
-                             "de colar: …», para o resumo de orlas).")
+                             "de colar: …» e entra no resumo de orlas com a espessura colada).")
+        import re  # noqa: PLC0415
+
         for linha in linhas:
-            for coluna in lmi.COLUNAS_ORLA:
-                if linha["v"].get(coluna) and lmi.familia_orla(linha["v"][coluna]):
-                    self.orla.setText(linha["v"][coluna])
-                    break
-            if self.orla.text():
+            achado = re.search(r"orla depois de colar\s*:\s*(\S+)", str(linha["v"].get("Notas", "")),
+                               re.I)
+            if achado:
+                self.orla.setText(achado.group(1))
                 break
+        if not self.orla.text() and orlas_pecas:
+            self.orla.setText(next((o for o in orlas_pecas if lmi.familia_orla(o)), ""))
+        if antigo:
+            orlas = set(antigo.orlas)
+            self.comprimentos.setValue(2 if orlas & {"O4L", "OC2"} else 1 if "OC1" in orlas else 0)
+            self.larguras.setValue(2 if orlas & {"O4L", "OL2"} else 1 if "OL1" in orlas else 0)
+            self.raio.setChecked("OR" in orlas)
         fo.addRow("Comprimentos:", self.comprimentos)
         fo.addRow("Larguras:", self.larguras)
         fo.addRow(self.raio)
@@ -624,6 +762,9 @@ class ColarDialog(QDialog):
         self.cnc_antes.setToolTip("As peças passam na CNC soltas, antes de colar.")
         self.cnc_depois = QCheckBox("CNC depois de colar")
         self.cnc_depois.setToolTip("O conjunto já colado passa na CNC.")
+        if antigo:
+            self.cnc_antes.setChecked(antigo.cnc_inicio)
+            self.cnc_depois.setChecked(antigo.cnc_fim)
         for caixa in (self.cnc_antes, self.cnc_depois):
             layout.addWidget(caixa)
         for w in (self.comprimentos, self.larguras):
@@ -631,10 +772,12 @@ class ColarDialog(QDialog):
         for w in (self.raio, self.cnc_antes, self.cnc_depois):
             w.toggled.connect(self._atualizar)
         self.previa = QLabel()
+        self.previa.setWordWrap(True)
         layout.addWidget(self.previa)
         caixa = QDialogButtonBox()
-        ok = caixa.addButton("Escrever o código", QDialogButtonBox.ButtonRole.AcceptRole)
-        ok.setToolTip("Escrever este código na coluna Colar das linhas escolhidas.")
+        ok = caixa.addButton("Gravar a colagem" if codigo_antigo else "Escrever o código",
+                             QDialogButtonBox.ButtonRole.AcceptRole)
+        ok.setToolTip("Escrever o código Colar, a Qt, +Comp/+Larg e as orlas nas linhas.")
         cancelar = caixa.addButton("Cancelar", QDialogButtonBox.ButtonRole.RejectRole)
         cancelar.setToolTip("Fechar sem escrever.")
         caixa.accepted.connect(self.accept)
@@ -645,11 +788,22 @@ class ColarDialog(QDialog):
         layout.addWidget(self.status_label)
         self._atualizar()
 
+    def pecas(self) -> list[tuple[int, int]]:
+        return [(ident, spin.value()) for ident, spin in self.quantidades.items()]
+
+    def conjuntos(self) -> int:
+        return self.n_conjuntos.value()
+
+    def mais_comp(self) -> int:
+        return self.spin_mais_comp.value()
+
+    def mais_larg(self) -> int:
+        return self.spin_mais_larg.value()
+
     def codigo(self):
-        pecas = tuple((ident, spin.value()) for ident, spin in self.quantidades.items())
         orlas = self._cc.orlas_depois(self.comprimentos.value(), self.larguras.value(),
                                       self.raio.isChecked())
-        return self._cc.CodigoColar(pecas, orlas, self.cnc_antes.isChecked(),
+        return self._cc.CodigoColar(tuple(self.pecas()), orlas, self.cnc_antes.isChecked(),
                                     self.cnc_depois.isChecked())
 
     def orla_depois(self) -> str:
@@ -658,9 +812,13 @@ class ColarDialog(QDialog):
         return self.orla.text().strip()
 
     def _atualizar(self, *_x) -> None:
+        if not hasattr(self, "n_conjuntos"):
+            return
         texto = self._cc.montar(self.codigo())
+        qts = " · ".join(f"ID {i}: {self.conjuntos()} × {q} = {self.conjuntos() * q}"
+                         for i, q in self.pecas())
         try:
             self._cc.ler(texto)
-            self.previa.setText(f"Código: <b>{texto}</b>")
+            self.previa.setText(f"Código: <b>{texto}</b><br>Qt a cortar: {qts}")
         except ValueError as erro:
             self.previa.setText(f"<span style='color:#C0392B'>Código «{texto}» {erro}.</span>")

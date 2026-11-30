@@ -4465,3 +4465,38 @@ Os PDFs e o Excel de ensaio já estão na pasta Lista_Material_Integrada da obra
 9. Por artigo: só as colunas ID e Artigo têm a cor do artigo (as outras sem preenchimento), também no PDF/Excel.
 10. Arrastar a largura de uma coluna (ex.: Material nas Peças), fechar e abrir a lista. Esperado: a largura
     ficou (só para este utilizador); Preferências › Colunas à vista › «Repor as larguras das colunas» volta às automáticas.
+
+### Lista de Material Integrada: 7.ª ronda — IDs, Cut-Rite, contas, colagens, colunas, orlas e ferragens (2026-11-30)
+
+Produção › obra 1885_02 › Funções › «Lista Material Integrada (ensaio)…». Doc 39, secção 10 (7.ª ronda).
+
+1. Peças › botão direito numa linha › Inserir linha › Vazia, acima. Esperado: a linha nova fica
+   com o ID dessa posição e as de baixo sobem 1 (o código 188+188 passa a 189+189). Ctrl+Z desfaz.
+2. Botão direito › Inserir linha › Cópia desta linha, numa linha de Teto, e mover a cópia para o
+   fim (ou escrever «Teto» numa linha nova no fim). Esperado: pergunta «Reorganizar pela ordem» /
+   «Manter aqui».
+3. Escrever `=450+450` numa célula Comp. Esperado: 900 e um *f* azul no canto; o rato mostra a
+   conta; duplo clique volta a mostrar `=450+450`. Exportar › Excel: a célula tem 900.
+4. Escrever um Artigo com mais de 30 letras: o campo não deixa (máximo 30). Artigos que vêm assim do
+   iMos ficam a vermelho (ex.: ID 159 RP_K_42_T3_DUPLEX_(a)_VARAO_RP_VARIAVEL).
+5. «Enviar Cut-Rite». Esperado: pergunta se corta os artigos compridos; depois do envio o cabeçalho
+   mostra 🔒 «Enviada para o Cut-Rite»; inserir linha vai para o fim; «Ordenar peças» explica que não
+   pode; botão direito › «Desbloquear a ordem dos IDs…» volta a deixar.
+6. Peças › ID 188 › botão direito › «Editar a colagem…». Esperado: abre com 2 conjuntos, +Comp/+Larg,
+   O4L; mudar para 3 conjuntos e marcar «Limpar as orlas das peças» › Gravar. Esperado: Qt 6 com *f*
+   («3 conjunto(s) × 2 peça(s)…»), +Comp 20, orlas da linha vazias; separador Colagens com o aviso
+   «A colagem dá 38 mm… Esp 30.2»; Orlas › resumo com AGL_MLM_LINHO_CANCUN_38MM, PVC_1.0_LINHO, 43 x 1.0.
+7. Botão direito no título de qualquer tabela (ex.: Por artigo › Cliente). Esperado: lista das colunas
+   com visto; tirar uma esconde-a e fica memorizada ao reabrir.
+8. Preferências › Por artigo: Acrescentar / Da obra… / Editar / Remover nas peças a ocultar.
+9. Por artigo › «Pré-visualizar e quebras…» › Automáticas › Atualizar pré-visualização duas vezes.
+   Esperado: sem «WinError 32»; o artigo escolhido lê-se bem. Os PDFs dizem «pag: 1/14»… no canto.
+10. Orlas: duplo clique em ML a encomendar (escrever 300+20), Notas e Ref PHC; botão direito ›
+    Inserir linha / Remover / Repor. Esperado: amarelo no mudado, a descrição PHC ao lado da Ref
+    (ex.: FO00035 — ORLA PVC LINHO CANCUN 12G 22X0.4) e o preço €/ml; ao reabrir outra obra, a Ref
+    escolhida para essa orla vem sugerida.
+11. Ferragens: imagens nas linhas; «Ver por» Artigo/Fornecedor/Jogo; duplo clique no Artigo abre a
+    lista dos artigos com o PDF; duplo clique em Qt/Notas/Cor/Preço para mudar; botão direito ›
+    Inserir linha livre › Escolher imagem…; + Acrescentar › Das minhas listas… (criar uma lista
+    «Enviar sempre» com «Régua extra», marcar e pôr na obra); PDF do armazém sem «Cliente» e sem
+    preços.

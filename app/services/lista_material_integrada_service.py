@@ -312,18 +312,17 @@ def ordenar_linhas(linhas: list[dict], ordem, maior_medida: bool = True) -> list
     return sorted(linhas, key=lambda l: chave_de_ordem(l["v"], posicoes, maior_medida))
 
 
-def ordenar_lista(lista: dict, ordem, *, renumerar: bool = False) -> bool:
-    """Reordena as linhas da lista. ``renumerar``: os IDs passam a 1, 2, 3… pela nova
-    ordem — só se nenhuma linha tiver código Colar (o código aponta para os IDs).
-    Devolve True se renumerou."""
-    lista["linhas"] = ordenar_linhas(lista["linhas"], ordem)
-    if not renumerar or any(str(l["v"].get("Colar", "")).strip() for l in lista["linhas"]):
+def ordenar_lista(lista: dict, ordem, *, renumerar: bool = True) -> bool:
+    """Reordena as linhas da lista e (``renumerar``) põe os IDs 1, 2, 3… pela nova ordem;
+    os códigos Colar, as colagens, as cores e as fórmulas seguem as suas peças
+    (:func:`renumerar_ids`). Depois de a lista ir para o Cut-Rite a ordem não muda.
+    Devolve True se algum ID mudou."""
+    if ids_bloqueados(lista):
         return False
-    for numero, linha in enumerate(lista["linhas"], start=1):
-        linha["id"] = numero
-        linha["v"]["ID"] = str(numero)
-    lista["colagens"] = {}
-    return True
+    lista["linhas"] = ordenar_linhas(lista["linhas"], ordem)
+    if not renumerar:
+        return False
+    return bool(renumerar_ids(lista))
 
 
 def arrumar_novas(lista: dict, ordem) -> None:
@@ -362,11 +361,19 @@ PREFERENCIAS_PADRAO: dict = {
     "larguras": {},
     # Por artigo: esconder as peças do gaveteiro (como o OcultaLinhasPecas_Gaveteiro do Excel).
     "ocultar_gaveteiro": False,
+    # As descrições que o «Ocultar» esconde no Por artigo (o Paulo, 30-11: lista editável,
+    # para simplificar a folha A3 que vai para os operadores).
     "descricoes_gaveteiro": [
         "Gaveteiro Lateral Gaveta", "Gaveteiro Fundo Gaveta", "Gaveteiro Traseira Gaveta",
         "Gaveteiro Lateral Gaveta_Vidro", "Gaveteiro Fundo Gaveta Veludo", "Lateral Gaveta",
         "Fundo Gaveta", "Traseira Gaveta", "Costa_Gaveta",
     ],
+    # Colunas escondidas nas outras tabelas (botão direito no título): {tabela: [colunas]}.
+    "colunas_ocultas_tabelas": {},
+    # Ref PHC escolhida para cada orla + largura de fita (memória para as próximas listas).
+    "refs_orla_escolhidas": {},
+    # As listas de ferragens de cada um (ex.: «Enviar sempre»: réguas extra, tampas…).
+    "listas_ferragens": {},
 }
 
 
@@ -645,6 +652,183 @@ def avaliar(texto: str) -> str:
         return str(texto or "").strip()
     valor = round(valor, 1)
     return f"{valor:.0f}" if valor == int(valor) else f"{valor:g}"
+
+
+def e_formula(texto) -> bool:
+    """«20+20», «=(1000-20)/2», «2*2» são contas; «600», «-5» ou «18,5» não."""
+    bruto = str(texto or "").strip().lstrip("=").replace(",", ".")
+    return bool(bruto) and bool(re.fullmatch(r"[\d\s.+\-*/()]+", bruto)) \
+        and bool(re.search(r"[\d)]\s*[+\-*/]|[()]", bruto))
+
+
+def chave_celula(ident, coluna: str) -> str:
+    return f"{ident}|{coluna}"
+
+
+def formula_de(lista: dict, ident, coluna: str) -> dict | None:
+    """A conta escrita numa célula ({"f": "20+20", "nota": ""}), ou None.
+
+    Só para se ver no ecrã (o «f» no canto da célula): na lista, nas exportações e no
+    Cut-Rite fica sempre o valor final."""
+    return (lista.get("formulas") or {}).get(chave_celula(ident, coluna))
+
+
+def definir_formula(lista: dict, ident, coluna: str, texto, nota: str = "") -> None:
+    """Guarda a conta (se o texto for uma conta) ou esquece-a (se for um valor)."""
+    formulas = lista.setdefault("formulas", {})
+    chave = chave_celula(ident, coluna)
+    if e_formula(texto):
+        formulas[chave] = {"f": str(texto).strip().lstrip("=").strip(), "nota": nota}
+    else:
+        formulas.pop(chave, None)
+
+
+def limpar_formulas(lista: dict) -> None:
+    """Esquece as contas cujo resultado já não é o valor da célula (ex.: o iMos mudou)."""
+    formulas = lista.get("formulas") or {}
+    por_id = {l["id"]: l for l in lista.get("linhas", [])}
+    for chave in list(formulas):
+        ident, _, coluna = chave.partition("|")
+        try:
+            linha = por_id.get(int(ident))
+        except ValueError:
+            linha = None
+        if linha is None or avaliar(formulas[chave]["f"]) != str(linha["v"].get(coluna, "")):
+            formulas.pop(chave, None)
+
+
+# ---------------------------------------------------------------------------
+# IDs 1, 2, 3… pela ordem da lista; depois do Cut-Rite a ordem fica presa
+# ---------------------------------------------------------------------------
+
+# O Cut-Rite dá erro com artigos mais compridos (o Paulo, 30-11-2026).
+MAX_ARTIGO_CUTRITE = 30
+
+
+def ids_bloqueados(lista: dict) -> dict | None:
+    """Quando e por quem a lista foi enviada para o Cut-Rite (None = ainda não foi).
+
+    Depois disso cada ID está preso à sua peça (etiqueta, peças a repetir): linhas novas
+    vão para o fim com o ID seguinte e as apagadas não renumeram as outras."""
+    return lista.get("cutrite_enviado") or None
+
+
+def bloquear_ids(lista: dict) -> None:
+    lista["cutrite_enviado"] = {
+        "quando": _agora(), "quem": utilizador_atual(),
+        "linhas": len(linhas_ativas(lista)),
+        "ultimo_id": max((l["id"] for l in lista.get("linhas", [])), default=0),
+    }
+    lista.setdefault("historico", []).append({
+        "quando": _agora(), "quem": utilizador_atual(),
+        "o_que": "Enviada para o Cut-Rite: a ordem dos IDs ficou presa",
+    })
+
+
+def desbloquear_ids(lista: dict, motivo: str = "") -> None:
+    if lista.pop("cutrite_enviado", None) is not None:
+        lista.setdefault("historico", []).append({
+            "quando": _agora(), "quem": utilizador_atual(),
+            "o_que": "Ordem dos IDs desbloqueada" + (f" ({motivo})" if motivo else ""),
+        })
+
+
+def _mapa_colar(texto: str, mapa: dict[int, int]) -> str:
+    """O código Colar com os IDs trocados pelos novos (o que não se lê fica igual)."""
+    texto = str(texto or "").strip()
+    if not texto:
+        return texto
+    try:
+        codigo = codigo_colar.ler(texto)
+    except ValueError:
+        return texto
+    if all(mapa.get(i, i) == i for i, _q in codigo.pecas):
+        return texto
+    return codigo_colar.montar(codigo_colar.CodigoColar(
+        tuple((mapa.get(i, i), q) for i, q in codigo.pecas), codigo.orlas,
+        codigo.cnc_inicio, codigo.cnc_fim))
+
+
+def renumerar_ids(lista: dict) -> dict[int, int]:
+    """IDs 1, 2, 3… pela ordem das linhas ativas (as apagadas/saídas ficam depois). Os
+    códigos Colar, as colagens guardadas, as cores e as fórmulas passam para os IDs novos.
+    Devolve {id antigo: id novo} dos que mudaram. Não faz nada depois do Cut-Rite."""
+    if ids_bloqueados(lista):
+        return {}
+    linhas = lista.get("linhas", [])
+    ativas = [l for l in linhas if not l.get("apagada") and l.get("estado") != ESTADO_SAIU]
+    vistas = {id(l) for l in ativas}
+    ordem = ativas + [l for l in linhas if id(l) not in vistas]
+    mapa = {l["id"]: n for n, l in enumerate(ordem, start=1)}
+    mudou = {a: b for a, b in mapa.items() if a != b}
+    if not mudou:
+        return {}
+    for linha in linhas:
+        linha["id"] = mapa[linha["id"]]
+        linha["v"]["ID"] = str(linha["id"])
+        if str(linha["v"].get("Colar", "") or "").strip():
+            linha["v"]["Colar"] = _mapa_colar(linha["v"]["Colar"], mapa)
+    colagens = {}
+    for codigo, dados in (lista.get("colagens") or {}).items():
+        base = dados.get("base")
+        colagens[_mapa_colar(codigo, mapa)] = {
+            "base": mapa.get(base, base),
+            "pos": {str(mapa.get(int(i), int(i))): p for i, p in (dados.get("pos") or {}).items()
+                    if str(i).isdigit()},
+        }
+    lista["colagens"] = colagens
+    for nome in ("cores", "formulas"):
+        novas = {}
+        for chave, valor in (lista.get(nome) or {}).items():
+            ident, _, coluna = chave.partition("|")
+            if ident.isdigit():
+                chave = chave_celula(mapa.get(int(ident), int(ident)), coluna)
+            novas[chave] = valor
+        lista[nome] = novas
+    return mudou
+
+
+def linha_fora_de_ordem(lista: dict, ident: int, ordem) -> bool:
+    """A linha tem uma descrição da lista da ordem das peças e não está no sítio dela
+    (comparada com a de cima e a de baixo)."""
+    posicoes = posicoes_da_ordem(ordem)
+    ativas = linhas_ativas(lista)
+    indice = next((i for i, l in enumerate(ativas) if l["id"] == ident), None)
+    if indice is None:
+        return False
+    v = ativas[indice]["v"]
+    if _norma_descricao(v.get("Descricao", "")) not in posicoes:
+        return False
+    chave = chave_de_ordem(v, posicoes)
+    if indice > 0 and chave_de_ordem(ativas[indice - 1]["v"], posicoes) > chave:
+        return True
+    return indice + 1 < len(ativas) and chave_de_ordem(ativas[indice + 1]["v"], posicoes) < chave
+
+
+def nova_linha(lista: dict, *, depois_de: int | None = None, antes_de: int | None = None,
+               copia_de: dict | None = None) -> dict:
+    """Linha acrescentada à mão. Com a lista enviada ao Cut-Rite vai sempre para o fim."""
+    novo_id = max((l["id"] for l in lista["linhas"]), default=0) + 1
+    v = dict(copia_de["v"]) if copia_de else {c: "" for c in COLUNAS if c not in CALCULADAS}
+    v["ID"], v["NCNO"] = str(novo_id), ""
+    if copia_de:
+        v["Colar"] = ""
+    linha = {"id": novo_id, "chave": f"manual:{novo_id}", "v": v, "base": {},
+             "estado": ESTADO_MANUAL, "apagada": False, "do_imos": []}
+    indice = len(lista["linhas"])
+    if not ids_bloqueados(lista):
+        alvo = depois_de if depois_de is not None else antes_de
+        for i, l in enumerate(lista["linhas"]):
+            if l["id"] == alvo:
+                indice = i + (1 if depois_de is not None else 0)
+                break
+    lista["linhas"].insert(indice, linha)
+    return linha
+
+
+def artigos_longos(lista: dict) -> list[tuple[int, str]]:
+    return [(l["id"], str(l["v"].get("Artigo", ""))) for l in linhas_ativas(lista)
+            if len(str(l["v"].get("Artigo", "") or "").strip()) > MAX_ARTIGO_CUTRITE]
 
 
 # ---------------------------------------------------------------------------
@@ -952,26 +1136,54 @@ def resumo_orlas(lista: dict, margem: float = 0.08) -> list[dict]:
     arredondado para cima ao metro; fita pela espessura da peça; só PVC/FOL/ABS/LASER.
     ``+Comp``/``+Larg`` (sobremedidas) somam-se à medida."""
     acumulado: dict[tuple[str, str, int], dict] = {}
+
+    def somar(material, material_lista, orla, fita, lados, ml, ident, colagem=""):
+        grupo = acumulado.setdefault((material, orla, fita), {
+            "material": material, "material_lista": material_lista, "orla": orla,
+            "fita": fita, "lados": 0, "ml": 0.0, "ids": [], "colagens": [],
+        })
+        grupo["lados"] += lados
+        grupo["ml"] += ml
+        if ident not in grupo["ids"]:
+            grupo["ids"].append(ident)
+        if colagem and colagem not in grupo["colagens"]:
+            grupo["colagens"].append(colagem)
+
     for linha in linhas_ativas(lista):
         v = linha["v"]
         qt = _f(v.get("Qt."))
         comp = _f(v.get("Comp.")) + _f(v.get("+Comp"))
         larg = _f(v.get("Larg.")) + _f(v.get("+Larg"))
-        fita = largura_fita(v.get("Esp"))
-        material = material_do_resumo(v.get("Material", ""), v.get("Esp"))
+        # Peça que se cola: a orla que leva ANTES de colar vai na espessura do material
+        # (ex.: 19 mm), não na espessura final do desenho.
+        colada = bool(str(v.get("Colar", "") or "").strip())
+        esp = esp_material(v.get("Material", "")) if colada else ""
+        esp = esp or v.get("Esp")
+        fita = largura_fita(esp)
+        material = material_do_resumo(v.get("Material", ""), esp)
         for coluna, medida in (("Orla ESQ", comp), ("Orla DIR", comp),
                                ("Orla CIMA", larg), ("Orla BAIXO", larg)):
             orla = str(v.get(coluna, "") or "").strip()
             if not orla or not familia_orla(orla):
                 continue
-            grupo = acumulado.setdefault((material, orla, fita), {
-                "material": material, "material_lista": v.get("Material", ""), "orla": orla,
-                "fita": fita, "lados": 0, "ml": 0.0, "ids": [],
-            })
-            grupo["lados"] += int(qt) if qt else 0
-            grupo["ml"] += qt * medida / 1000
-            if linha["id"] not in grupo["ids"]:
-                grupo["ids"].append(linha["id"])
+            somar(material, v.get("Material", ""), orla, fita, int(qt) if qt else 0,
+                  qt * medida / 1000, linha["id"])
+    # Orla DEPOIS de colar: uma vez por conjunto colado, na espessura colada (19+19 = 38 →
+    # fita 43), à medida final da peça base (o Paulo, 30-11-2026).
+    for conjunto in conjuntos_colagem(lista):
+        orla = conjunto.orla_depois
+        if not conjunto.orlas or not orla or not familia_orla(orla):
+            continue
+        n = conjunto.n_conjuntos
+        base = conjunto.base
+        medidas = {"C1": base.comp, "C2": base.comp, "L1": base.larg, "L2": base.larg}
+        lados = [l for l in conjunto.lados_orla if l in medidas]
+        if not lados or n <= 0:
+            continue
+        material_base = base.linha["v"].get("Material", "")
+        somar(material_do_resumo(material_base, conjunto.esp_total), material_base, orla,
+              largura_fita(conjunto.esp_total), int(round(n * len(lados))),
+              n * sum(medidas[l] for l in lados) / 1000, base.id_linha, conjunto.codigo)
     resultado = []
     for grupo in acumulado.values():
         grupo["ml_margem"] = grupo["ml"] * (1 + margem)
@@ -982,10 +1194,18 @@ def resumo_orlas(lista: dict, margem: float = 0.08) -> list[dict]:
     return sorted(resultado, key=lambda g: (g["material"], g["orla"], g["fita"]))
 
 
+CAMPOS_ENCOMENDA_ORLA: tuple[str, ...] = ("orla", "larg_x_esp", "ml_final", "ref", "stock", "obs")
+
+
 def encomenda_orlas(resumo: list[dict], refs: dict | None = None,
-                    escolhas: dict | None = None) -> list[dict]:
+                    escolhas: dict | None = None, *, manuais: list[dict] | None = None,
+                    lembradas: dict | None = None, mostrar_removidas: bool = False) -> list[dict]:
     """A encomenda de orlas: uma linha por orla + largura de fita (somando os materiais), com
-    a Ref PHC do Streamlit (``refs``: (material, orla) → refs) ou a escolhida na lista."""
+    a Ref PHC do Streamlit (``refs``: (material, orla) → refs) ou a escolhida na lista.
+
+    O utilizador pode mudar qualquer valor (``escolhas[chave][campo]``: fica a amarelo, com
+    o calculado na dica), tirar linhas (``removida``) e acrescentar linhas à mão
+    (``manuais``). ``lembradas``: «orla|fita» → a Ref PHC escolhida noutras listas."""
     grupos: dict[tuple[str, int], dict] = {}
     for g in resumo:
         chave = (g["orla"], g["fita"])
@@ -1003,11 +1223,63 @@ def encomenda_orlas(resumo: list[dict], refs: dict | None = None,
         e["ml_final"] = math.ceil(e["ml"] - 1e-7) if e["ml"] > 0 else 0
         e["chave"] = f"{orla}|{fita}"
         escolha = (escolhas or {}).get(e["chave"], {})
-        e["ref"] = escolha.get("ref") or (e["refs"][0] if len(e["refs"]) == 1 else "")
-        e["stock"] = escolha.get("stock", "")
-        e["obs"] = escolha.get("obs", "")
+        lembrada = (lembradas or {}).get(e["chave"], "")
+        e["ref_sugerida"] = lembrada if lembrada and (lembrada in e["refs"] or not e["refs"]) else ""
+        e["ref"] = e["refs"][0] if len(e["refs"]) == 1 else e["ref_sugerida"]
+        e["stock"] = e["obs"] = ""
+        e["calculado"] = {c: e[c] for c in CAMPOS_ENCOMENDA_ORLA}
+        e["editadas"] = []
+        for campo in CAMPOS_ENCOMENDA_ORLA:
+            if campo in escolha and str(escolha[campo]) != str(e["calculado"][campo]):
+                e[campo] = escolha[campo]
+                if campo not in ("stock", "obs") and not (campo == "ref" and not e["calculado"]["ref"]):
+                    e["editadas"].append(campo)
+        e["removida"] = bool(escolha.get("removida"))
+        e["manual"] = False
+        if e["removida"] and not mostrar_removidas:
+            continue
         resultado.append(e)
-    return sorted(resultado, key=lambda e: (e["orla"], e["fita"]))
+    resultado.sort(key=lambda e: (e["orla"], e["fita"]))
+    for m in manuais or []:
+        e = {"orla": "", "fita": 0, "larg_x_esp": "", "ml": 0.0, "ml_final": "", "materiais": [],
+             "refs": [], "ref": "", "stock": "", "obs": "", "ref_sugerida": "", "editadas": [],
+             "calculado": {}, "removida": bool(m.get("removida")), "manual": True}
+        e.update({k: m[k] for k in CAMPOS_ENCOMENDA_ORLA if k in m})
+        e["chave"] = m["chave"]
+        if e["removida"] and not mostrar_removidas:
+            continue
+        resultado.append(e)
+    return resultado
+
+
+def nova_orla_manual(lista: dict, copia_de: dict | None = None) -> dict:
+    manuais = lista.setdefault("orlas_manuais", [])
+    numero = max((int(m["chave"].split(":")[1]) for m in manuais), default=0) + 1
+    linha = {"chave": f"manual:{numero}"}
+    if copia_de:
+        linha.update({k: copia_de.get(k, "") for k in CAMPOS_ENCOMENDA_ORLA})
+    manuais.append(linha)
+    return linha
+
+
+def mudar_orla_encomenda(lista: dict, chave: str, campo: str, valor) -> None:
+    """Escreve um valor na encomenda de orlas (linha calculada ou acrescentada à mão)."""
+    if campo == "ml_final":
+        valor = avaliar(str(valor))
+    if chave.startswith("manual:"):
+        for m in lista.setdefault("orlas_manuais", []):
+            if m["chave"] == chave:
+                m[campo] = valor
+        return
+    lista.setdefault("orlas_encomenda", {}).setdefault(chave, {})[campo] = valor
+
+
+def repor_orla_encomenda(lista: dict, chave: str, campos=None) -> None:
+    dados = (lista.get("orlas_encomenda") or {}).get(chave)
+    if dados is None:
+        return
+    for campo in list(campos or [c for c in CAMPOS_ENCOMENDA_ORLA if c not in ("stock", "obs")]):
+        dados.pop(campo, None)
 
 
 def resumo_placas(lista: dict, desperdicio: float = 0.20) -> list[dict]:
@@ -1108,6 +1380,8 @@ REGRAS: dict[str, tuple[str, str]] = {
     "placa": ("Maior que a placa", "A peça não cabe na placa do material (dimensões do Woodstore)."),
     "woodstore": ("Material fora do Woodstore",
                   "O nome do material não existe igual no Woodstore: o Cut-Rite não o corta."),
+    "artigo": ("Artigo comprido",
+               f"O Cut-Rite dá erro com artigos de mais de {MAX_ARTIGO_CUTRITE} caracteres."),
 }
 
 
@@ -1164,6 +1438,10 @@ def rever(
                        ident, coluna)
         if not str(v.get("Material", "")).strip():
             juntar("material", ERRO, f"{desc}: sem material.", ident, "Material")
+        artigo = str(v.get("Artigo", "") or "").strip()
+        if len(artigo) > MAX_ARTIGO_CUTRITE:
+            juntar("artigo", ERRO, f"{desc}: o Artigo «{artigo}» tem {len(artigo)} caracteres "
+                   f"(o Cut-Rite aceita {MAX_ARTIGO_CUTRITE}).", ident, "Artigo")
         texto = aviso_espessura(v)
         if texto:
             juntar("espessura", INFO if str(v.get("Colar", "")).strip() else AVISO,
@@ -1212,6 +1490,11 @@ def rever(
         [(l["id"], l["v"].get("Colar", "")) for l in ativas]
     ):
         juntar("colar", AVISO, problema, None, "Colar")
+    for conjunto in conjuntos_colagem(lista):
+        for aviso in conjunto.avisos:
+            if aviso.startswith(("A colagem dá", "Faltam peças", "As quantidades dão")):
+                juntar("colar", AVISO, f"Colagem {conjunto.codigo}: {aviso}",
+                       conjunto.base.id_linha, "Colar")
     ordem = {ERRO: 0, AVISO: 1, INFO: 2}
     return sorted(avisos, key=lambda a: (ordem[a.gravidade], a.regra, a.id_linha or 0))
 
@@ -1345,13 +1628,13 @@ def pagina_fabricante(material: str, fabricante: str = "") -> str:
     from app.domain.cores_materiais import codigos_do_texto  # noqa: PLC0415
 
     codigos = sorted(codigos_do_texto(material))
-    estrutura = re.search(r"ST(\d+)", str(material or "").upper())
     fab = (fabricante or "").upper()
     if codigos and (fab.startswith("EG") or re.match(r"^[HFUW]\d{3,4}$", codigos[0])):
-        return (f"https://www.egger.com/pt/mobiliario-design-interior/decores/{codigos[0]}_"
-                f"{estrutura.group(1) if estrutura else ''}".rstrip("_"))
+        # A pesquisa da EGGER não aceita o termo no endereço: abre-se a pesquisa e o código
+        # vai copiado para colar no campo Procurar (o Paulo, 30-11).
+        return "https://www.egger.com/pt/search/?country=PT"
     termo = " ".join(codigos) or str(material or "")
-    if "FINSA" in fab:
+    if "FINSA" in fab or "FINSA" in str(material or "").upper():
         return f"https://www.finsa.com/pt/search?q={quote_plus(termo)}"
     if "INNOVUS" in fab or "SONAE" in fab or (codigos and re.match(r"^[BLM]\d{3,4}$", codigos[0])):
         return f"https://www.sonaearauco.com/pt/pesquisa?q={quote_plus(termo)}"
@@ -1384,11 +1667,14 @@ def ler_ferragens_imos(cfg, obra: str) -> tuple[list[dict], list[dict]]:
     o = _texto_sql(obra)
     purch = run_imos_select(cfg, (
         "SELECT ID, CONID, TEXT_SHORT, TEXT_LONG, ARTICLE_ID, ORDER_ID, SUPPLIER, PICTURE_1, "
-        "CONTYPE, CNT, ASSOCPART, BOM_FLAG, COLOR, CONNECTORSETNAME, LENGTH, WIDTH, THK, INFO1 "
+        "CONTYPE, CNT, ASSOCPART, BOM_FLAG, COLOR, CONNECTORSETNAME, LENGTH, WIDTH, THK, INFO1, "
+        "COST_1, (SELECT TOP 1 c.PHOTO FROM CONNDESC c WHERE c.NAME = IDBPURCH.CONID) AS PHOTO "
         f"FROM IDBPURCH WHERE ORDERID = {o}"))
     spp = run_imos_select(cfg, (
         "SELECT ID, TEXT_SHORT, ARTICLE_ID, ORDER_ID, SUPPLIER, PICTURE_1, CNT, LENGTH, CLENG, "
-        f"ASSOCPART, BOM_FLAG, PARTNAME FROM IDBSPP WHERE ORDERID = {o}"))
+        "ASSOCPART, BOM_FLAG, PARTNAME, COLOR, COST_1, "
+        "(SELECT TOP 1 c.PHOTO FROM CONNDESC c WHERE c.NAME = IDBSPP.CONID) AS PHOTO "
+        f"FROM IDBSPP WHERE ORDERID = {o}"))
     return purch, spp
 
 
@@ -1413,14 +1699,21 @@ def agrupar_ferragens(purch: list[dict], spp: list[dict],
         g = grupos.setdefault(chave, {
             "chave": chave, "tipo": tipo, "ref_phc": ref, "descricao": desc,
             "ref_fornecedor": ref_forn, "fornecedor": _limpo(linha.get("SUPPLIER")),
-            "imagem": _limpo(linha.get("PICTURE_1")), "cor": _limpo(linha.get("COLOR")),
+            # A imagem é a «Preview Image» da união (CONNDESC.PHOTO, em I:\Library\Info\BITMAPS),
+            # como na lista .rdl de ferragens; PICTURE_1 da obra vem quase sempre vazio.
+            "imagem": _limpo(linha.get("PHOTO") or linha.get("PICTURE_1")), "cor": _limpo(linha.get("COLOR")),
             "qt": 0.0, "un": "ml" if tipo == TIPO_SPP else "UN", "artigos": [], "jogos": [],
-            "cortes": [], "fora_da_lista": fora, "medidas": "",
+            "cortes": [], "fora_da_lista": fora, "medidas": "", "artigos_qt": {},
+            "preco_imos": 0.0,
         })
         g["qt"] += qt
+        if _f(linha.get("COST_1")) > 0 and not g["preco_imos"]:
+            g["preco_imos"] = _f(linha.get("COST_1"))  # €/UN (perfis: €/m) — provisório
         artigo = artigo_da_peca.get(str(linha.get("ASSOCPART") or ""), "")
         if artigo and artigo not in g["artigos"]:
             g["artigos"].append(artigo)
+        if artigo:
+            g["artigos_qt"][artigo] = round(g["artigos_qt"].get(artigo, 0) + qt, 3)
         jogo = _limpo(linha.get("CONNECTORSETNAME"))
         if jogo and jogo not in g["jogos"]:
             g["jogos"].append(jogo)
@@ -1454,18 +1747,118 @@ def avisos_ferragem(g: dict) -> list[str]:
     return avisos
 
 
-def ferragens_da_lista(lista: dict, mostrar_fora: bool = False) -> list[dict]:
-    """As ferragens do iMos (com as marcas Receb/Envia/Obs da lista) e as extra."""
+# Os campos que se podem mudar numa linha de ferragens (por cima do que veio do iMos).
+CAMPOS_FERRAGEM: tuple[str, ...] = (
+    "ref_phc", "ref_fornecedor", "descricao", "cor", "qt", "un", "fornecedor", "preco", "obs",
+)
+
+
+def ferragens_da_lista(lista: dict, mostrar_fora: bool = False,
+                       mostrar_removidas: bool = False) -> list[dict]:
+    """As ferragens do iMos (com o que se mudou na lista por cima) e as acrescentadas à mão.
+
+    Cada linha leva ``editadas`` (campos mudados), ``original`` (o valor do iMos),
+    ``artigo_principal`` (o artigo onde entra mais vezes) e ``removida``."""
     marcas = lista.get("ferragens_marcas", {})
     resultado = []
     for g in lista.get("ferragens_imos", []) + lista.get("ferragens_extra", []):
         if g.get("fora_da_lista") and not mostrar_fora:
             continue
         linha = dict(g)
-        linha.update(marcas.get(g["chave"], {}))
+        linha.setdefault("artigos_qt", {})
+        linha.setdefault("preco_imos", 0.0)
+        marca = marcas.get(g["chave"], {})
+        linha["original"] = {c: g.get(c, "") for c in CAMPOS_FERRAGEM}
+        linha["editadas"] = [c for c in CAMPOS_FERRAGEM if c in marca and c != "obs"
+                             and g.get("tipo") != TIPO_EXTRA
+                             and str(marca[c]) != str(g.get(c, ""))]
+        linha.update(marca)
+        linha["qt"] = _f(linha.get("qt"))
+        linha["removida"] = bool(marca.get("removida") or g.get("removida"))
+        if linha["removida"] and not mostrar_removidas:
+            continue
+        linha["artigo_principal"] = artigo_principal_ferragem(linha)
         linha["avisos"] = avisos_ferragem(linha)
         resultado.append(linha)
     return resultado
+
+
+def artigo_principal_ferragem(g: dict) -> str:
+    """O artigo onde a ferragem entra mais vezes (para a coluna Artigo não ficar enorme)."""
+    contagem = g.get("artigos_qt") or {}
+    if contagem:
+        maior = max(contagem.values())
+        return sorted((a for a, q in contagem.items() if q == maior), key=_chave_natural)[0]
+    return (g.get("artigos") or [""])[0]
+
+
+def ferragens_por_artigo(ferragens: list[dict]) -> list[tuple[str, dict, float]]:
+    """(artigo, ferragem, quantidade nesse artigo), por artigo (ordem natural)."""
+    linhas = []
+    for g in ferragens:
+        contagem = dict(g.get("artigos_qt") or {})
+        if not contagem and g.get("artigos"):
+            contagem = {a: 0 for a in g["artigos"]}
+        if not contagem:
+            contagem = {"(sem artigo)": g.get("qt", 0)}
+        for artigo, qt in contagem.items():
+            linhas.append((artigo, g, qt))
+    return sorted(linhas, key=lambda x: (_chave_natural(x[0]), x[1].get("descricao", "")))
+
+
+def mudar_ferragem(lista: dict, chave: str, campo: str, valor) -> None:
+    """Escreve um valor numa ferragem: nas do iMos fica por cima (``ferragens_marcas``);
+    nas acrescentadas à mão muda a própria linha."""
+    if campo in ("qt", "preco"):
+        valor = _f(avaliar(str(valor))) if str(valor).strip() else ""
+    for extra in lista.get("ferragens_extra", []):
+        if extra["chave"] == chave:
+            extra[campo] = valor
+            return
+    lista.setdefault("ferragens_marcas", {}).setdefault(chave, {})[campo] = valor
+
+
+def repor_ferragem(lista: dict, chave: str) -> None:
+    """Volta aos valores do iMos (as Obs. ficam)."""
+    marca = (lista.get("ferragens_marcas") or {}).get(chave)
+    if marca:
+        for campo in CAMPOS_FERRAGEM:
+            if campo != "obs":
+                marca.pop(campo, None)
+        marca.pop("removida", None)
+
+
+def remover_ferragem(lista: dict, chave: str, remover: bool = True) -> None:
+    """Tira (ou volta a pôr) uma ferragem da lista. Nada se apaga: fica marcada."""
+    for extra in lista.get("ferragens_extra", []):
+        if extra["chave"] == chave:
+            extra["removida"] = remover
+            return
+    lista.setdefault("ferragens_marcas", {}).setdefault(chave, {})["removida"] = remover
+
+
+def preco_ferragem(g: dict, mp_refs: dict | None = None,
+                   phc: dict | None = None) -> tuple[float, str]:
+    """Preço por unidade e de onde vem: escrito na lista → Matérias-Primas do Martelo →
+    PHC (só custo por UN, por cento ou por metro nos perfis) → iMos (provisório).
+    (0, "") = sem preço. Só para dentro (custo da obra): não sai nas exportações."""
+    if str(g.get("preco", "") or "").strip() not in ("", "0", "0.0"):
+        return _f(g["preco"]), "lista"
+    ref = str(g.get("ref_phc", "") or "").strip().upper()
+    mp = (mp_refs or {}).get(ref) or (mp_refs or {}).get(g.get("ref_phc", ""))
+    if mp and _f(mp.get("preco")) > 0:
+        return _f(mp["preco"]), "Matérias-Primas"
+    artigo = (phc or {}).get(ref)
+    if artigo:
+        unidade = str(artigo.get("Unidade") or "").strip().upper()
+        base = _f(artigo.get("Preco_Custo")) or _f(artigo.get("Preco_Ultimo"))
+        por_metro = unidade in ("ML", "M", "MT")
+        if base > 0 and unidade in ("", "UN", "UND", "UNI", "%", "ML", "M", "MT") \
+                and por_metro == (g.get("un") == "ml"):
+            return (base / 100 if unidade == "%" else base), "PHC"
+    if _f(g.get("preco_imos")) > 0:
+        return _f(g["preco_imos"]), "iMos (provisório)"
+    return 0.0, ""
 
 
 def acrescentar_extra(lista: dict, ref_phc: str, descricao: str, qt: float, un: str = "UN",
@@ -1475,7 +1868,8 @@ def acrescentar_extra(lista: dict, ref_phc: str, descricao: str, qt: float, un: 
     linha = {"chave": f"extra:{numero}", "tipo": TIPO_EXTRA, "ref_phc": ref_phc.strip(),
              "descricao": descricao.strip(), "ref_fornecedor": "", "fornecedor": fornecedor,
              "imagem": imagem, "cor": "", "qt": float(qt), "un": un, "artigos": [],
-             "jogos": [], "cortes": [], "fora_da_lista": False, "medidas": "", "obs": obs}
+             "jogos": [], "cortes": [], "fora_da_lista": False, "medidas": "", "obs": obs,
+             "artigos_qt": {}, "preco_imos": 0.0, "preco": ""}
     extra.append(linha)
     return linha
 
@@ -1510,6 +1904,7 @@ def materias_primas_info(session, nomes_materiais, refs_phc) -> tuple[dict, dict
             "orla_10": mp.coresp_orla_1_0 or "",
             "imagem": str(Path(pasta) / mp.imagem_ficheiro) if pasta and mp.imagem_ficheiro else "",
             "fabricante": mp.nome_fabricante or "",
+            "preco": float(mp.preco_liquido or mp.preco_tabela or 0),
         }
         for nome in (mp.nome_imos, mp.descricao):
             if nome in nomes:
@@ -1517,6 +1912,68 @@ def materias_primas_info(session, nomes_materiais, refs_phc) -> tuple[dict, dict
         if mp.ref_phc and mp.ref_phc in refs:
             por_ref.setdefault(mp.ref_phc, info)
     return por_material, por_ref
+
+
+_TERMO_SEGURO = re.compile(r"^[A-Za-z0-9À-ÿ .,_/+\-]{2,40}$")
+
+
+def termo_seguro(termo: str) -> str:
+    """O texto de pesquisa só com letras, números e « .,_/+-» (vai para um LIKE no PHC)."""
+    termo = re.sub(r"\s+", " ", str(termo or "")).strip()
+    return termo if _TERMO_SEGURO.match(termo) else ""
+
+
+def procurar_catalogo(session, termo: str, limite: int = 60) -> list[dict]:
+    """Ferragens/materiais para acrescentar à mão: Matérias-Primas do Martelo e o PHC (ST, só
+    SELECT). Cada resultado: origem, ref_phc, descricao, un, preco."""
+    from sqlalchemy import or_, select  # noqa: PLC0415
+
+    from app.models.def_materia_prima import DefMateriaPrima  # noqa: PLC0415
+
+    termo = termo_seguro(termo)
+    if not termo:
+        return []
+    resultado, vistas = [], set()
+    padrao = f"%{termo}%"
+    consulta = select(DefMateriaPrima).where(or_(
+        DefMateriaPrima.ref_phc.ilike(padrao), DefMateriaPrima.descricao.ilike(padrao),
+    )).limit(limite)
+    for mp in session.execute(consulta).scalars():
+        resultado.append({"origem": "Matérias-Primas", "ref_phc": mp.ref_phc or "",
+                          "descricao": mp.descricao or "", "un": mp.unidade or "UN",
+                          "preco": float(mp.preco_liquido or mp.preco_tabela or 0)})
+        vistas.add((mp.ref_phc or "").upper())
+    try:
+        from app.services.phc_sql import (  # noqa: PLC0415
+            assert_select_only, build_connection_string, load_phc_config, run_select,
+        )
+
+        texto = termo.replace("'", "''").replace("[", "[[]").replace("%", "[%]").replace("_", "[_]")
+        sql = (f"SELECT TOP {int(limite)} ref AS Ref, design AS Descricao, unidade AS Unidade, "
+               "epcusto AS Preco FROM ST WITH (NOLOCK) WHERE inactivo = 0 AND "
+               f"(ref LIKE '{texto}%' OR design LIKE '%{texto}%') ORDER BY ref")
+        assert_select_only(sql)
+        for linha in run_select(build_connection_string(load_phc_config(session)), sql):
+            ref = str(linha.get("Ref") or "").strip()
+            if ref.upper() in vistas:
+                continue
+            resultado.append({"origem": "PHC", "ref_phc": ref,
+                              "descricao": str(linha.get("Descricao") or "").strip(),
+                              "un": str(linha.get("Unidade") or "").strip() or "UN",
+                              "preco": _f(linha.get("Preco"))})
+    except Exception:  # sem PHC: só as Matérias-Primas
+        pass
+    return resultado
+
+
+def artigos_phc(session, refs) -> dict[str, dict]:
+    """Descrição, unidade e preço de custo do PHC para estas Ref PHC (só SELECT). Sem PHC: {}."""
+    try:
+        from app.services.custo_ferragens_service import ler_precos_phc  # noqa: PLC0415
+
+        return ler_precos_phc(session, refs)
+    except Exception:
+        return {}
 
 
 # ---------------------------------------------------------------------------
@@ -1753,8 +2210,10 @@ def conjuntos_colagem(lista: dict) -> list[Conjunto]:
             v = linha["v"]
             pecas.append(PecaColagem(
                 id_linha=ident, descricao=v.get("Descricao", ""), comp=_f(v.get("Comp.")),
-                larg=_f(v.get("Larg.")), esp=_f(v.get("Esp")), qt_no_conjunto=quantidade,
-                linha=linha,
+                larg=_f(v.get("Larg.")),
+                # Cola-se a placa: a espessura é a do material (19), não a do desenho.
+                esp=_f(esp_material(v.get("Material", "")) or v.get("Esp")),
+                qt_no_conjunto=quantidade, linha=linha,
             ))
         if not pecas:
             continue
@@ -1810,6 +2269,13 @@ def conjuntos_colagem(lista: dict) -> list[Conjunto]:
             orlas=tuple(codigo.orlas) if codigo else (),
             cnc_inicio=bool(codigo and codigo.cnc_inicio), cnc_fim=bool(codigo and codigo.cnc_fim),
         )
+        esp_desenho = _f(conjunto.base.linha["v"].get("Esp"))
+        if esp_desenho > conjunto.base.esp + 0.5 and abs(conjunto.esp_total - esp_desenho) > 0.5:
+            espessuras = " + ".join(f"{p.esp:g}" for p in pecas for _ in range(p.qt_no_conjunto))
+            avisos.append(
+                f"A colagem dá {conjunto.esp_total:g} mm ({espessuras}) e o iMos desenhou a peça com "
+                f"Esp {esp_desenho:g}: confirme as peças a colar ou a espessura no iMos."
+            )
         if conjunto.orlas and not conjunto.orla_depois:
             avisos.append("Tem orla depois de colar mas nenhuma orla escolhida (escreva nas Notas "
                           "«Orla depois de colar: PVC_…»).")
@@ -1825,6 +2291,78 @@ def guardar_posicao(lista: dict, conjunto: Conjunto) -> None:
             for p in conjunto.pecas if not p.base
         },
     }
+
+
+SOBREMEDIDA_COLAGEM = 20  # mm a mais no corte de uma peça para colar (+Comp / +Larg)
+
+
+def conjuntos_sugeridos(linhas: list[dict], pecas: list[tuple[int, int]]) -> int:
+    """Quantos conjuntos propor no assistente: com código já escrito, os que a Qt dá; peça
+    colada a si própria pela 1.ª vez (ex.: 188+188), cada peça do iMos é um conjunto."""
+    por_id = {l["id"]: l for l in linhas}
+    qts = [(_f(por_id[i]["v"].get("Qt.")), q) for i, q in pecas if i in por_id]
+    if not qts:
+        return 1
+    ja_tem = any(str(por_id[i]["v"].get("Colar", "") or "").strip() for i, _q in pecas if i in por_id)
+    if len(pecas) == 1 and not ja_tem:
+        return max(int(qts[0][0]), 1)
+    return max(int(min(qt / q for qt, q in qts) + 1e-6), 1)
+
+
+def aplicar_colagem(
+    lista: dict, pecas: list[tuple[int, int]], *, conjuntos: int, mais_comp: float = 0,
+    mais_larg: float = 0, orlas=(), cnc_inicio: bool = False, cnc_fim: bool = False,
+    orla_depois: str = "", limpar_orlas: bool = False, codigo_antigo: str = "",
+) -> str:
+    """Escreve a colagem nas linhas (o assistente «Colar» das Peças): código Colar, Qt =
+    conjuntos × peças por conjunto (com a conta à vista no «f»), +Comp/+Larg, a orla que se
+    põe depois de colar (nas Notas) e, se pedido, tira as orlas das peças (não se orlam
+    antes de colar). ``ValueError`` se o código não estiver certo."""
+    codigo = codigo_colar.CodigoColar(tuple(pecas), tuple(orlas), cnc_inicio, cnc_fim)
+    texto = codigo_colar.montar(codigo)
+    codigo_colar.ler(texto)
+    por_id = {l["id"]: l for l in lista["linhas"]}
+    novos = {i for i, _q in pecas}
+    if codigo_antigo:
+        for linha in lista["linhas"]:
+            if linha["id"] not in novos and str(linha["v"].get("Colar", "")).strip() == codigo_antigo:
+                linha["v"]["Colar"] = ""
+        guardado = (lista.get("colagens") or {}).pop(codigo_antigo, None)
+        if guardado:
+            lista.setdefault("colagens", {})[texto] = guardado
+    for ident, quantidade in pecas:
+        linha = por_id.get(ident)
+        if linha is None:
+            continue
+        v = linha["v"]
+        v["Colar"] = texto
+        v["Qt."] = _num(conjuntos * quantidade)
+        definir_formula(lista, ident, "Qt.", f"{conjuntos}*{quantidade}",
+                        f"{conjuntos} conjunto(s) × {quantidade} peça(s) por conjunto "
+                        f"(Colar {texto})")
+        v["+Comp"] = _num(mais_comp) if mais_comp else ""
+        v["+Larg"] = _num(mais_larg) if mais_larg else ""
+        if limpar_orlas:
+            for coluna in COLUNAS_ORLA:
+                v[coluna] = ""
+        notas = re.sub(r"\s*Orla depois de colar:\s*\S+", "", str(v.get("Notas", "") or ""))
+        if orla_depois and orlas:
+            notas += f" Orla depois de colar: {orla_depois}"
+        v["Notas"] = notas.strip()
+    return texto
+
+
+def retirar_colagem(lista: dict, codigo: str) -> int:
+    """Tira o código Colar das linhas desse conjunto (a Qt fica). Devolve quantas."""
+    n = 0
+    for linha in lista["linhas"]:
+        if str(linha["v"].get("Colar", "") or "").strip() == codigo:
+            linha["v"]["Colar"] = ""
+            linha["v"]["Notas"] = re.sub(r"\s*Orla depois de colar:\s*\S+", "",
+                                         str(linha["v"].get("Notas", "") or "")).strip()
+            n += 1
+    (lista.get("colagens") or {}).pop(codigo, None)
+    return n
 
 
 # ---------------------------------------------------------------------------

@@ -264,8 +264,12 @@ def test_renumerar_so_sem_colagens_e_arrumar_novas():
     assert [l["v"]["Descricao"] for l in lista["linhas"]] == ["Fundo", "Teto", "Lateral",
                                                               "Prateleira"]
     assert [l["id"] for l in lista["linhas"]] == [1, 2, 3, 4]
-    lista["linhas"][0]["v"]["Colar"] = "1+2_O4L"
-    assert lmi.ordenar_lista(lista, list(reversed(ordem)), renumerar=True) is False
+    # 30-11: com códigos Colar também renumera, e o código segue as peças.
+    lista["linhas"][0]["v"]["Colar"] = lista["linhas"][1]["v"]["Colar"] = "1+2_O4L"
+    assert lmi.ordenar_lista(lista, list(reversed(ordem)), renumerar=True) is True
+    por_desc = {l["v"]["Descricao"]: l for l in lista["linhas"]}
+    assert [l["v"]["Descricao"] for l in lista["linhas"]][:3] == ["Lateral", "Teto", "Fundo"]
+    assert por_desc["Fundo"]["v"]["Colar"] == "3+2_O4L" == por_desc["Teto"]["v"]["Colar"]
     # uma peça nova do iMos entra no sítio dela, não no fim
     novo = [_linha(l["v"]["Descricao"], comp=l["v"]["Comp."], larg=l["v"]["Larg."],
                    ncnos=tuple(l["v"]["NCNO"].split(", "))) for l in lista["linhas"]]
@@ -569,7 +573,10 @@ def test_agrupar_ferragens_e_avisos():
 
 
 def test_pagina_do_fabricante():
-    assert lmi.pagina_fabricante("AGL_MLM_NOGUEIRA_H1714/ST19_19MM").endswith("/H1714_19")
+    # A EGGER não aceita o termo no endereço: abre a pesquisa (o código vai copiado).
+    assert lmi.pagina_fabricante("AGL_MLM_NOGUEIRA_H1714/ST19_19MM") ==         "https://www.egger.com/pt/search/?country=PT"
+    assert lmi.pagina_fabricante("AGL_FINSA_U12_19MM", "FINSA").startswith(
+        "https://www.finsa.com/pt/search?q=")
     assert "sonaearauco" in lmi.pagina_fabricante("MDF_MR_MLM_BRANCO_B3002/MA_19MM")
 
 
@@ -583,7 +590,7 @@ def test_passos_da_colagem_e_orla_depois():
     lista["linhas"][0]["v"]["+Comp"] = "10"
     [cj] = lmi.conjuntos_colagem(lista)
     assert cj.cnc_inicio and cj.cnc_fim and cj.orlas == ("OC2", "OL1")
-    assert cj.lados_orla == {"C1", "C2", "L1"} and cj.esp_total == pytest.approx(38.4)
+    assert cj.lados_orla == {"C1", "C2", "L1"} and cj.esp_total == pytest.approx(38)  # 19 + 19 do material
     assert cj.orla_depois == "PVC_1.0_LINHO"
     passos = lmi.passos_colagem(cj)
     assert passos[0].startswith("1. CNC antes") and passos[-1].startswith("5. CNC depois")
@@ -592,3 +599,218 @@ def test_passos_da_colagem_e_orla_depois():
     lista["linhas"][1]["v"]["Notas"] = "Orla depois de colar: PVC_2.0_CARVALHO"
     [cj] = lmi.conjuntos_colagem(lista)
     assert cj.orla_depois == "PVC_2.0_CARVALHO"
+
+
+# ---- 6.ª ronda (30-11-2026): IDs, Cut-Rite, fórmulas, colagens, orlas, ferragens --------
+
+def test_ids_seguem_a_ordem_e_os_codigos_seguem_as_pecas():
+    lista = lmi.nova_lista("OBRA", _imos())                    # IDs 1..4
+    lista["linhas"][2]["v"]["Colar"] = lista["linhas"][3]["v"]["Colar"] = "3+4_O4L"
+    lista["colagens"] = {"3+4_O4L": {"base": 3, "pos": {"4": {"encosto": "C1"}}}}
+    lista["cores"] = {"4|Material": "#FFE066"}
+    lmi.definir_formula(lista, 4, "Comp.", "430+430")
+    nova = lmi.nova_linha(lista, antes_de=1, copia_de=lista["linhas"][0])
+    lmi.renumerar_ids(lista)
+    assert [l["id"] for l in lista["linhas"]] == [1, 2, 3, 4, 5] and nova["id"] == 1
+    assert nova["v"]["Colar"] == "" and lista["linhas"][3]["v"]["Colar"] == "4+5_O4L"
+    assert lista["colagens"] == {"4+5_O4L": {"base": 4, "pos": {"5": {"encosto": "C1"}}}}
+    assert "5|Material" in lista["cores"] and lmi.formula_de(lista, 5, "Comp.")["f"] == "430+430"
+    # apagar uma linha: as de baixo sobem; a apagada fica no fim da numeração
+    lista["linhas"][0]["apagada"] = True
+    lmi.renumerar_ids(lista)
+    assert [l["id"] for l in lista["linhas"]] == [5, 1, 2, 3, 4]
+    assert lista["linhas"][3]["v"]["Colar"] == "3+4_O4L"
+
+
+def test_depois_do_cutrite_os_ids_ficam_presos():
+    lista = lmi.nova_lista("OBRA", _imos())
+    lmi.bloquear_ids(lista)
+    assert lmi.ids_bloqueados(lista)["linhas"] == 4
+    nova = lmi.nova_linha(lista, antes_de=1)                     # vai para o fim
+    assert lista["linhas"][-1] is nova and nova["id"] == 5
+    lista["linhas"][0]["apagada"] = True
+    assert lmi.renumerar_ids(lista) == {}                         # não renumera
+    assert lmi.ordenar_lista(lista, ["Prateleira"]) is False
+    assert [l["id"] for l in lista["linhas"]] == [1, 2, 3, 4, 5]
+    lmi.desbloquear_ids(lista, "plano novo")
+    assert lmi.ids_bloqueados(lista) is None
+    assert lmi.renumerar_ids(lista)
+
+
+def test_linha_inserida_fora_da_ordem():
+    ordem = ["Lateral", "Teto", "Fundo", "Prateleira"]
+    lista = lmi.nova_lista("OBRA", _imos(), ordem=ordem)
+    nova = lmi.nova_linha(lista, depois_de=4, copia_de=lista["linhas"][0])   # Lateral no fim
+    assert lmi.linha_fora_de_ordem(lista, nova["id"], ordem)
+    nova["v"]["Descricao"] = "Coisa fora da lista"
+    assert not lmi.linha_fora_de_ordem(lista, nova["id"], ordem)
+
+
+@pytest.mark.parametrize("texto, formula", [
+    ("20+20", True), ("=(1000-20)/2", True), ("2*2", True), ("600", False), ("-5", False),
+    ("18,5", False), ("abc", False), ("", False),
+])
+def test_e_formula(texto, formula):
+    assert lmi.e_formula(texto) is formula
+
+
+def test_formulas_guardadas_e_esquecidas():
+    lista = lmi.nova_lista("OBRA", _imos())
+    lmi.definir_formula(lista, 1, "Comp.", "=300+300", "nota")
+    assert lmi.formula_de(lista, 1, "Comp.") == {"f": "300+300", "nota": "nota"}
+    lista["linhas"][0]["v"]["Comp."] = "600"
+    lmi.limpar_formulas(lista)
+    assert lmi.formula_de(lista, 1, "Comp.")                    # 300+300 = 600: fica
+    lista["linhas"][0]["v"]["Comp."] = "650"                       # o iMos mudou
+    lmi.limpar_formulas(lista)
+    assert lmi.formula_de(lista, 1, "Comp.") is None
+    lmi.definir_formula(lista, 1, "Qt.", "4")
+    assert lmi.formula_de(lista, 1, "Qt.") is None
+
+
+def test_artigo_comprido_no_revisor():
+    lista = lmi.nova_lista("OBRA", _imos())
+    lista["linhas"][0]["v"]["Artigo"] = "RP_K_42_T3_DUPLEX_(a)_VARAO_RP_VARIAVEL"
+    assert lmi.artigos_longos(lista) == [(1, "RP_K_42_T3_DUPLEX_(a)_VARAO_RP_VARIAVEL")]
+    assert any(a.regra == "artigo" and a.gravidade == "erro" for a in lmi.rever(lista))
+
+
+def _peca_30():
+    # A peça do iMos tem 30.2 mm num material de 19 mm: precisa de colagem.
+    return lmi.nova_lista("OBRA", [
+        _linha("Tampo", comp="1000", larg="600", esp="30.2", qt="2", ncnos=("188",),
+               mat="AGL_MLM_LINHO_CANCUN_19MM", orla="PVC_1.0_LINHO"),
+        _linha("Lateral", ncnos=("189",)),
+    ])
+
+
+def test_aplicar_colagem_qt_com_conta_sobremedida_e_orlas():
+    lista = _peca_30()
+    tampo = next(l for l in lista["linhas"] if l["v"]["Descricao"] == "Tampo")
+    t = tampo["id"]
+    assert lmi.conjuntos_sugeridos(lista["linhas"], [(t, 2)]) == 2   # cada peça = 1 conjunto
+    texto = lmi.aplicar_colagem(lista, [(t, 2)], conjuntos=2, mais_comp=20, mais_larg=20,
+                                orlas=("O4L",), orla_depois="PVC_1.0_LINHO", limpar_orlas=True)
+    v = tampo["v"]
+    assert texto == f"{t}+{t}_O4L" and v["Colar"] == texto
+    assert v["Qt."] == "4" and lmi.formula_de(lista, t, "Qt.")["f"] == "2*2"
+    assert "2 conjunto(s)" in lmi.formula_de(lista, t, "Qt.")["nota"]
+    assert v["+Comp"] == "20" == v["+Larg"] and v["Orla ESQ"] == ""
+    assert "Orla depois de colar: PVC_1.0_LINHO" in v["Notas"]
+    [cj] = lmi.conjuntos_colagem(lista)
+    assert cj.esp_total == 38 and cj.n_conjuntos == 2
+    assert any("A colagem dá 38 mm" in a for a in cj.avisos)      # ≠ 30.2 do iMos
+    # orla depois de colar: por conjunto, na espessura colada (38 → fita 43), medida final
+    resumo = {(g["orla"], g["fita"]): g for g in lmi.resumo_orlas(lista, margem=0)}
+    g = resumo[("PVC_1.0_LINHO", 43)]
+    assert g["ml"] == pytest.approx(2 * (1.0 + 1.0 + 0.6 + 0.6)) and g["colagens"] == [texto]
+    assert g["material"] == "AGL_MLM_LINHO_CANCUN_38MM"
+    assert any(a.regra == "colar" and "38 mm" in a.texto for a in lmi.rever(lista))
+    # editar: o código antigo sai das linhas e a posição guardada passa para o novo
+    lista["colagens"][texto] = {"base": t, "pos": {}}
+    novo = lmi.aplicar_colagem(lista, [(t, 2)], conjuntos=1, codigo_antigo=texto)
+    assert novo == f"{t}+{t}" and novo in lista["colagens"]
+    assert tampo["v"]["Qt."] == "2" and tampo["v"]["+Comp"] == ""
+    assert lmi.retirar_colagem(lista, novo) == 1 and tampo["v"]["Colar"] == ""
+
+
+def test_orlas_antes_de_colar_na_espessura_do_material():
+    lista = _peca_30()
+    tampo = next(l for l in lista["linhas"] if l["v"]["Descricao"] == "Tampo")
+    lmi.aplicar_colagem(lista, [(tampo["id"], 2)], conjuntos=1)   # orlas ficam: antes de colar
+    fitas = {g["fita"] for g in lmi.resumo_orlas(lista) if tampo["id"] in g["ids"]}
+    assert fitas == {22}                                          # 19 mm → 22, não 33
+
+
+def test_encomenda_de_orlas_editada_removida_e_manual():
+    lista = lmi.nova_lista("OBRA", _imos())
+    resumo = lmi.resumo_orlas(lista)
+    refs = {("AGL_MLM_LINHO_19MM", "PVC_1.0_LINHO"): ["FO00037", "FO00099"]}
+    [e] = lmi.encomenda_orlas(resumo, refs, lembradas={"PVC_1.0_LINHO|22": "FO00099"})
+    assert e["ref"] == "FO00099" == e["ref_sugerida"] and e["editadas"] == []
+    lmi.mudar_orla_encomenda(lista, e["chave"], "ml_final", "100+20")
+    lmi.mudar_orla_encomenda(lista, e["chave"], "obs", "rolo novo")
+    [e] = lmi.encomenda_orlas(resumo, refs, lista["orlas_encomenda"])
+    assert e["ml_final"] == "120" and e["editadas"] == ["ml_final"] and e["obs"] == "rolo novo"
+    manual = lmi.nova_orla_manual(lista)
+    lmi.mudar_orla_encomenda(lista, manual["chave"], "orla", "ABS_2_PRETO")
+    lmi.mudar_orla_encomenda(lista, e["chave"], "removida", True)
+    linhas = lmi.encomenda_orlas(resumo, refs, lista["orlas_encomenda"],
+                                 manuais=lista["orlas_manuais"])
+    assert [x["orla"] for x in linhas] == ["ABS_2_PRETO"] and linhas[0]["manual"]
+    assert len(lmi.encomenda_orlas(resumo, refs, lista["orlas_encomenda"],
+                                   manuais=lista["orlas_manuais"], mostrar_removidas=True)) == 2
+    lmi.repor_orla_encomenda(lista, e["chave"])
+    assert "ml_final" not in lista["orlas_encomenda"][e["chave"]]
+
+
+def test_ferragens_editaveis_preco_e_artigos():
+    purch = [
+        {"ARTICLE_ID": "FF00060", "TEXT_SHORT": "Dobradiça", "CONTYPE": 15, "CNT": 1,
+         "ASSOCPART": "1", "BOM_FLAG": 1, "COLOR": "Niquel", "COST_1": 2.47},
+        {"ARTICLE_ID": "FF00060", "TEXT_SHORT": "Dobradiça", "CONTYPE": 15, "CNT": 1,
+         "ASSOCPART": "2", "BOM_FLAG": 1, "COST_1": 2.47},
+        {"ARTICLE_ID": "FF00060", "TEXT_SHORT": "Dobradiça", "CONTYPE": 15, "CNT": 1,
+         "ASSOCPART": "3", "BOM_FLAG": 1, "COST_1": 2.47},
+    ]
+    lista = {"ferragens_imos": lmi.agrupar_ferragens(purch, [], {"1": "RP_10", "2": "RP_10",
+                                                                 "3": "RP_9"})}
+    [g] = lmi.ferragens_da_lista(lista)
+    assert g["cor"] == "Niquel" and g["artigos_qt"] == {"RP_10": 2, "RP_9": 1}
+    assert g["artigo_principal"] == "RP_10"
+    assert lmi.preco_ferragem(g) == (2.47, "iMos (provisório)")
+    assert lmi.preco_ferragem(g, {"FF00060": {"preco": 2.1}}) == (2.1, "Matérias-Primas")
+    phc = {"FF00060": {"Preco_Custo": 250, "Unidade": "%"}}
+    assert lmi.preco_ferragem(g, {}, phc) == (2.5, "PHC")
+    assert lmi.preco_ferragem(g, {}, {"FF00060": {"Preco_Custo": 7, "Unidade": "KG"}})[1] == \
+        "iMos (provisório)"
+    lmi.mudar_ferragem(lista, g["chave"], "qt", "3+1")
+    lmi.mudar_ferragem(lista, g["chave"], "preco", "2,30")
+    [g] = lmi.ferragens_da_lista(lista)
+    assert g["qt"] == 4 and set(g["editadas"]) == {"qt", "preco"}
+    assert lmi.preco_ferragem(g) == (2.3, "lista")
+    assert [(a, q) for a, _g, q in lmi.ferragens_por_artigo([g])] == [("RP_9", 1), ("RP_10", 2)]
+    lmi.remover_ferragem(lista, g["chave"])
+    assert lmi.ferragens_da_lista(lista) == []
+    assert lmi.ferragens_da_lista(lista, mostrar_removidas=True)[0]["removida"]
+    lmi.repor_ferragem(lista, g["chave"])
+    [g] = lmi.ferragens_da_lista(lista)
+    assert g["qt"] == 3 and g["editadas"] == []
+    extra = lmi.acrescentar_extra(lista, "", "Enviar 2 réguas extra", 2)
+    lmi.mudar_ferragem(lista, extra["chave"], "descricao", "Enviar 3 réguas extra")
+    assert lista["ferragens_extra"][0]["descricao"] == "Enviar 3 réguas extra"
+
+
+def test_termo_seguro_para_o_phc():
+    assert lmi.termo_seguro("  corrediça  450 ") == "corrediça 450"
+    assert lmi.termo_seguro("x'; DROP TABLE ST--") == ""
+    assert lmi.termo_seguro("a") == ""
+
+
+def _texto_pdf(caminho) -> str:
+    from pypdf import PdfReader
+
+    return "\n".join(p.extract_text() or "" for p in PdfReader(str(caminho)).pages)
+
+
+def test_cutrite_sem_virgulas_e_pdf_com_paginas(tmp_path):
+    from openpyxl import load_workbook
+
+    from app.services import lista_material_integrada_export as exportar
+
+    lista = lmi.nova_lista("OBRA", _imos(), cabecalho={"cliente": "JF_VIVA", "ref_cliente": "77"})
+    lista["linhas"][0]["v"]["Notas"] = "Rasgo 5,5 mm"
+    lista["linhas"][0]["v"]["Comp."] = "600.5"
+    lmi.definir_formula(lista, lista["linhas"][0]["id"], "Comp.", "600+0.5")
+    destino = exportar.excel(tmp_path / "L.xlsx", lista)
+    folha = load_workbook(destino)["LISTAGEM_CUT_RITE"]
+    titulos = [c.value for c in folha[2]]
+    linha = [c.value for c in folha[3]]
+    assert linha[titulos.index("Notas")] == "Rasgo 5.5 mm"
+    assert linha[titulos.index("Comp")] == 600.5                   # o valor, nunca a conta
+    texto = _texto_pdf(exportar.pdf_pecas(tmp_path / "P.pdf", lista))
+    assert "pag: 1/1" in texto and "Cliente" not in texto and "JF_VIVA · Ref. 77" in texto
+    lista["linhas"] *= 30                                          # várias páginas
+    texto = _texto_pdf(exportar.pdf_pecas(tmp_path / "P2.pdf", lista))
+    total = texto.count("pag: ")
+    assert total >= 2 and f"pag: {total}/{total}" in texto

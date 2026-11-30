@@ -382,13 +382,30 @@ def exportar_pdf_colagens(caminho: Path, obra: str, conjuntos: list[Conjunto]) -
         painter.drawLine(QPointF(0, 9 * mm), QPointF(largura_mm * mm, 9 * mm))
         return 12.0
 
-    y = cabecalho()
+    util_mm = altura_mm - 6  # o fundo da folha leva «pag: 1/3»
+    total_paginas, y_sim = 1, 12.0
     for conjunto in conjuntos:
         altura = _altura_bloco(conjunto, linha_mm)
-        if y + altura > altura_mm and y > 12.5:
+        if y_sim + altura > util_mm and y_sim > 12.5:
+            total_paginas += 1
+            y_sim = 12.0
+        y_sim += altura
+
+    def rodape() -> None:
+        fonte(7)
+        painter.setPen(QColor("#5D6D7E"))
+        painter.drawText(r(0, altura_mm - 4, largura_mm, 4), Qt.AlignmentFlag.AlignRight,
+                         f"pag: {numero_pagina[0]}/{total_paginas}")
+
+    y = cabecalho()
+    rodape()
+    for conjunto in conjuntos:
+        altura = _altura_bloco(conjunto, linha_mm)
+        if y + altura > util_mm and y > 12.5:
             pdf.newPage()
             numero_pagina[0] += 1
             y = cabecalho()
+            rodape()
         fonte(10.5, True)
         painter.setPen(QColor("#17202A"))
         n = conjunto.n_conjuntos
