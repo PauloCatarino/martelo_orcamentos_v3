@@ -705,6 +705,58 @@ Falta: a Ref PHC da orla de uma colagem (fita 43) vem do par material + orla do 
 à largura — confirmar na encomenda. As listas antigas não ficam presas: o 🔒 só entra no próximo
 envio para o Cut-Rite.
 
+**8.ª ronda (30-11-2026) — pedidos do Paulo depois de testar a 7.ª.**
+
+- **Orlas:** coluna **Origem** na encomenda e no resumo; a orla posta **depois de colar** fica numa
+  linha à parte («Colagem (190+190_O4L)», a laranja), porque a espessura final mudou (38 → fita
+  43) e encomenda-se à parte (chave `orla|fita|colagem`). «ML a encomendar» e «Larg x Esp» a
+  negrito, maiores e ao centro. A Ref lembrada é a da orla + fita.
+- **Tipo_Lacagem:** as opções da validação do Excel (A-1 Face + Topos, B-2 Face + Topos,
+  C-1 Face + Topos + 50mm Contraface, D-1 Face, E- Outro); cada utilizador muda a lista em
+  Preferências › Lacagem.
+- **Peças, botão direito:** «Copiar a(s) linha(s) inteira(s)» (sem títulos) e «Inserir a(s)
+  linha(s) copiada(s) abaixo» (IDs renumerados; depois do Cut-Rite vão para o fim). Saiu o
+  «copiar com títulos».
+- **Rodapé:** Seleção · Soma · Média · Mín · Máx · Contagem em «etiquetas», em todas as tabelas
+  (como a barra do Excel).
+- **Linha do tempo:** Orlas e Ferragens já abrem o seu separador (a página era a divisória).
+- **Pré-visualizar por artigo:** janela maximizada, páginas do tamanho da janela (ou 50–150 %),
+  as **colunas à vista no separador** (o PDF sai igual), e o separador **Linhas**: a linha azul
+  marca onde começa cada página (tracejada = automática, cheia = escolhida); arrasta-se como no
+  Excel ou duplo clique põe/tira (`quebras_linhas`). O registo das páginas vem do reportlab
+  (`registo` em `_pdf_documento`).
+- **Ferragens:** coluna **Imagem** à parte da Ref PHC; preços com €; linhas de grelha;
+  **perfis (SPP) com os cortes por artigo** por baixo de cada perfil (Comp x Larg x Esp do iMos;
+  o artigo dos perfis vem do artigo de topo IDBGRPS.HIGHARTID, porque não estão presos a uma
+  peça); Artigo e Cortes/medidas editáveis (`artigo`, `cortes_texto`); **Tab** passa à célula
+  seguinte (esquerda→direita, cima→baixo); copiar linhas / inserir copiadas / eliminar as
+  acrescentadas; **Ctrl+V na Imagem cola uma imagem copiada da Internet** (fica em `_IMAGENS`);
+  duplo clique na Imagem escolhe o ficheiro (abre a pasta do utilizador). Imagens: também
+  «<ref fornecedor inteira>.png» (porta de aro de alumínio); o PDF procura pela linha (os
+  puxadores Cubic/Arpa não tinham Ref PHC e ficavam sem imagem). Comprados com as refs da união
+  (CONNDESC) e Dimensões C x L x E; rodapé «H_XXX» → altura real; cor dos perfis = RENDERP.
+- **Catálogo:** Enter só procura (não acrescenta).
+- **As minhas listas:** janela grande, colunas que se arrastam e se escondem (botão direito no
+  título, memorizado), miniatura da imagem, menu do botão direito, Ctrl+V cola imagem. Imagens
+  em `pasta_imagens_lista_ferragens\<utilizador>\<lista>\` (Definições do Martelo, migração 122;
+  sem a linha usa a pasta do servidor `Minhas_Imagens_Lista_Ferragens`); pode escolher imagens de
+  outros utilizadores.
+- **PDF do armazém por folhas:** FERRAGENS | PERFIS & CALHAS (SPP) | OBJETOS COMPRADOS | EXTRAS,
+  cada folha com as suas colunas (perfis: um corte por linha com Comp, Larg x Esp e Artigo;
+  comprados: Dimensões). O Excel também.
+- **Etiqueta de palete** (separador novo, era a 5_ETIQUETA_PALETE): título, destaque, Nº Processo,
+  Ref_Cliente, volumes, peso, 3 linhas, imagem da obra (`I:\Factory\Imorder\<obra>\<obra>.PNG`,
+  ou escolhida/colada), cópias; PDF A4 no Exportar.
+- **Ferramentas:** **Corretor de rasgos de gaveta** (frmCorrigirRasgo: Rasgo = Esp do fundo da
+  mesma Posição + folga; Aplicar / Ignorar / esta Posição / restantes; regra «rasgo» no Revisor)
+  e **Agrupar duplicados (gaveteiro)** (frmAgruparGaveteiro: descrição + material + Comp + Larg
+  + CNC_1; as outras ficam riscadas, `agrupada_em`). Depois de «Atualizar do iMos» abrem sozinhos
+  (desliga-se nas Preferências › Rasgos / Gaveteiro).
+- **Produção:** o botão «Atualizar dados V2» saiu; no lugar dele «Lista Material Integrada» com
+  ícone próprio (o serviço e a janela do V2 ficaram no código, sem uso).
+
+Falta: o rodapé (SPP) não tem artigo na 1885_02 (o grupo dele não tem peças); confirmar.
+
 Cada fase fecha com **teste na obra 1885_02_26_JF_VIVA**, guião passo a passo no doc 17 e **validação
 do Paulo** antes da seguinte. O Excel atual continua a ser o caminho oficial até à Fase 6 estar validada.
 

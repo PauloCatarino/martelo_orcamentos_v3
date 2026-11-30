@@ -355,8 +355,9 @@ def test_producao_page_init_uses_expected_widgets() -> None:
     assert "customContextMenuRequested.connect(self._abrir_menu_colunas)" in init_source
     assert "Clique com o botão direito para escolher as colunas visíveis" in init_source
     assert "sectionResized" in init_source
-    assert '"⟳ Atualizar dados V2"' in init_source
-    assert "self.atualizar_v2_button.clicked.connect(self._atualizar_dados_v2)" in init_source
+    # «Atualizar dados V2» (só da transição) deu lugar ao botão da Lista Material Integrada.
+    assert '"⟳ Atualizar dados V2"' not in init_source
+    assert "self.lista_integrada_button.clicked.connect(self._lista_material_integrada)" in init_source
     assert "self.obras_ano_label" in init_source
     assert "ligar_persistencia_larguras" not in inspect.getsource(ProducaoPage)
     assert '"Atualizar"' in init_source
@@ -654,11 +655,9 @@ def test_producao_page_layout_detalhe_e_menu_colunas() -> None:
     assert hasattr(ProducaoPage, "_abrir_pasta_orcamento")
     assert "QLineEdit.ActionPosition.TrailingPosition" in source
 
-    # Botão temporário de sincronização com o V2.
-    assert hasattr(ProducaoPage, "_atualizar_dados_v2")
-    assert "comparar_v2_com_v3" in source
-    assert "ProducaoV2SyncDialog" in source
-    assert "aplicar_selecao" in source
+    # O botão temporário de sincronização com o V2 saiu (30-11-2026).
+    assert not hasattr(ProducaoPage, "_atualizar_dados_v2")
+    assert "ProducaoV2SyncDialog" not in source
 
     # Contador de obras do ano atual.
     contador_source = inspect.getsource(ProducaoPage._atualizar_contador_obras_ano)

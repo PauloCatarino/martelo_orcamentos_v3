@@ -227,6 +227,99 @@ class LinhaFases(QWidget):
 # Preferências
 # ---------------------------------------------------------------------------
 
+class EditorLista(QWidget):
+    """Uma lista de textos que o utilizador muda: acrescentar, da obra, editar, remover,
+    subir/descer e repor (as opções da lacagem, as descrições do gaveteiro…)."""
+
+    def __init__(self, textos, padrao, titulo: str, dica: str, parent=None,
+                 da_obra: list[str] | None = None) -> None:
+        super().__init__(parent)
+        self.padrao = list(padrao)
+        self.da_obra = list(da_obra or [])
+        self.titulo = titulo
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        self.lista = QListWidget()
+        self.lista.setSelectionMode(QListWidget.SelectionMode.ExtendedSelection)
+        self.lista.setToolTip(dica + " Duplo clique para mudar o texto.")
+        try:
+            from app.ui import tema  # noqa: PLC0415
+
+            self.lista.setStyleSheet(tema.ESTILO_LISTAS)
+        except Exception:  # pragma: no cover
+            pass
+        for texto in textos:
+            self._mais(texto)
+        v.addWidget(self.lista, 1)
+        botoes = QHBoxLayout()
+        acoes = [("Acrescentar…", "Escrever uma linha nova.", self._acrescentar)]
+        if self.da_obra:
+            acoes.append(("Da obra…", "Escolher das descrições da obra aberta.", self._da_obra))
+        acoes += [
+            ("Editar", "Mudar o texto da linha escolhida.", self._editar),
+            ("Remover", "Tirar as linhas escolhidas.", self._remover),
+            ("▲", "Subir a linha escolhida.", lambda: self._mover(-1)),
+            ("▼", "Descer a linha escolhida.", lambda: self._mover(1)),
+            ("Repor", "Voltar à lista de origem do Martelo.", self._repor),
+        ]
+        for texto, dica_b, funcao in acoes:
+            b = QPushButton(texto)
+            b.setToolTip(dica_b)
+            b.clicked.connect(funcao)
+            botoes.addWidget(b)
+        v.addLayout(botoes)
+
+    def _mais(self, texto: str) -> None:
+        item = QListWidgetItem(texto)
+        item.setFlags(item.flags() | Qt.ItemFlag.ItemIsEditable)
+        self.lista.addItem(item)
+
+    def textos(self) -> list[str]:
+        return [self.lista.item(i).text().strip() for i in range(self.lista.count())
+                if self.lista.item(i).text().strip()]
+
+    def _acrescentar(self) -> None:
+        from PySide6.QtWidgets import QInputDialog  # noqa: PLC0415
+
+        texto, ok = QInputDialog.getText(self, self.titulo, "Texto:")
+        if ok and texto.strip():
+            self._mais(texto.strip())
+
+    def _da_obra(self) -> None:
+        from PySide6.QtWidgets import QInputDialog  # noqa: PLC0415
+
+        ja = {lmi._norma_descricao(d) for d in self.textos()}
+        faltam = [d for d in self.da_obra if lmi._norma_descricao(d) not in ja]
+        if not faltam:
+            return
+        texto, ok = QInputDialog.getItem(self, self.titulo, "Descrição da obra:",
+                                         sorted(faltam, key=str.casefold), 0, False)
+        if ok and texto:
+            self._mais(texto)
+
+    def _editar(self) -> None:
+        item = self.lista.currentItem()
+        if item is not None:
+            self.lista.editItem(item)
+
+    def _remover(self) -> None:
+        for item in self.lista.selectedItems():
+            self.lista.takeItem(self.lista.row(item))
+
+    def _mover(self, passo: int) -> None:
+        r = self.lista.currentRow()
+        alvo = r + passo
+        if 0 <= r < self.lista.count() and 0 <= alvo < self.lista.count():
+            item = self.lista.takeItem(r)
+            self.lista.insertItem(alvo, item)
+            self.lista.setCurrentRow(alvo)
+
+    def _repor(self) -> None:
+        self.lista.clear()
+        for texto in self.padrao:
+            self._mais(texto)
+
+
 class PreferenciasDialog(QDialog):
     """Preferências de quem faz a lista (só para si). Vão crescendo com regras novas."""
 
@@ -235,7 +328,7 @@ class PreferenciasDialog(QDialog):
         super().__init__(parent)
         self.descricoes_obra = list(dict.fromkeys(d for d in descricoes_obra or [] if d))
         self.setWindowTitle("Preferências da Lista Material Integrada (só para si)")
-        self.resize(560, 520)
+        self.resize(640, 560)
         self.prefs = dict(prefs)
         layout = QVBoxLayout(self)
         separadores = QTabWidget()
@@ -303,6 +396,74 @@ class PreferenciasDialog(QDialog):
             botoes.addWidget(b)
         va.addLayout(botoes)
         separadores.addTab(artigo, "Por artigo")
+
+        lacagem = QWidget()
+        vl = QVBoxLayout(lacagem)
+        vl.addWidget(QLabel("As opções da coluna <b>Tipo_Lacagem</b> (Peças e Lacagens):"))
+        padrao_lacagem = [t for t in lmi.TIPOS_LACAGEM if t]
+        self.tipos_lacagem = EditorLista(
+            prefs.get("tipos_lacagem") or padrao_lacagem, padrao_lacagem, "Tipo de lacagem",
+            "As opções que aparecem na lista do Tipo_Lacagem (pode sempre escrever outra).")
+        vl.addWidget(self.tipos_lacagem, 1)
+        separadores.addTab(lacagem, "Lacagem")
+
+        gaveteiro = QWidget()
+        vg = QVBoxLayout(gaveteiro)
+        vg.addWidget(QLabel("<b>Agrupar duplicados (gaveteiro)</b>: peças iguais (descrição, "
+                            "material, Comp, Larg e CNC_1) passam a uma linha com a soma das Qt."))
+        self.agrupar_quando = QCheckBox("Perguntar depois de «Atualizar do iMos» (como o Excel)")
+        self.agrupar_quando.setChecked(prefs.get("agrupar_quando", "perguntar") == "perguntar")
+        self.agrupar_quando.setToolTip("Desligado: só quando escolher Ferramentas › Agrupar "
+                                       "duplicados.")
+        vg.addWidget(self.agrupar_quando)
+        vg.addWidget(QLabel("Descrições que se podem agrupar:"))
+        padrao_agrupar = lmi.PREFERENCIAS_PADRAO["agrupar_descricoes"]
+        self.agrupar_descricoes = EditorLista(
+            prefs.get("agrupar_descricoes") or padrao_agrupar, padrao_agrupar, "Agrupar duplicados",
+            "As descrições que aparecem na janela «Agrupar duplicados».",
+            da_obra=self.descricoes_obra)
+        vg.addWidget(self.agrupar_descricoes, 1)
+        separadores.addTab(gaveteiro, "Gaveteiro")
+
+        rasgos = QWidget()
+        vrg = QVBoxLayout(rasgos)
+        vrg.addWidget(QLabel("<b>Corretor de rasgos de gaveta</b>: nas notas das peças da gaveta, "
+                             "«Rasgo __mm» passa a <b>Esp do fundo + folga</b> (fundo da mesma "
+                             "Posição; sem fundo, a espessura da própria peça)."))
+        self.rasgos_ligado = QCheckBox("Mostrar os rasgos a corrigir depois de «Atualizar do iMos»")
+        self.rasgos_ligado.setChecked(bool(prefs.get("rasgos_ligado", True)))
+        self.rasgos_ligado.setToolTip("Desligado: só em Ferramentas › Corretor de rasgos de gaveta "
+                                      "(o Revisor avisa na mesma).")
+        vrg.addWidget(self.rasgos_ligado)
+        linha_folga = QHBoxLayout()
+        linha_folga.addWidget(QLabel("Folga (mm a somar à espessura do fundo):"))
+        self.rasgos_folga = SpinSemScroll()
+        self.rasgos_folga.setRange(0, 10)
+        self.rasgos_folga.setSuffix(" mm")
+        self.rasgos_folga.setValue(int(lmi._f(prefs.get("rasgos_folga", 1))))
+        self.rasgos_folga.setToolTip("Rasgo = espessura do fundo + esta folga (o Excel usa 1).")
+        linha_folga.addWidget(self.rasgos_folga)
+        linha_folga.addStretch(1)
+        vrg.addLayout(linha_folga)
+        colunas = QHBoxLayout()
+        caixa_f = QVBoxLayout()
+        caixa_f.addWidget(QLabel("Fundos da gaveta (o 1.º tem prioridade):"))
+        padrao_fundos = lmi.PREFERENCIAS_PADRAO["rasgos_fundos"]
+        self.rasgos_fundos = EditorLista(prefs.get("rasgos_fundos") or padrao_fundos, padrao_fundos,
+                                         "Fundo da gaveta", "Descrições das peças que são o fundo.",
+                                         da_obra=self.descricoes_obra)
+        caixa_f.addWidget(self.rasgos_fundos, 1)
+        caixa_g = QVBoxLayout()
+        caixa_g.addWidget(QLabel("Peças da gaveta com o rasgo nas notas:"))
+        padrao_gaveta = lmi.PREFERENCIAS_PADRAO["rasgos_gaveta"]
+        self.rasgos_gaveta = EditorLista(prefs.get("rasgos_gaveta") or padrao_gaveta, padrao_gaveta,
+                                         "Peça da gaveta", "Descrições das peças a corrigir.",
+                                         da_obra=self.descricoes_obra)
+        caixa_g.addWidget(self.rasgos_gaveta, 1)
+        colunas.addLayout(caixa_f)
+        colunas.addLayout(caixa_g)
+        vrg.addLayout(colunas, 1)
+        separadores.addTab(rasgos, "Rasgos")
 
 
         revisor = QWidget()
@@ -388,6 +549,13 @@ class PreferenciasDialog(QDialog):
         prefs["regras_desligadas"] = [c for c, cx in self.caixas_regras.items() if not cx.isChecked()]
         prefs["ocultar_gaveteiro"] = self.ocultar_gaveteiro.isChecked()
         prefs["descricoes_gaveteiro"] = self._descricoes()
+        prefs["tipos_lacagem"] = self.tipos_lacagem.textos()
+        prefs["agrupar_quando"] = "perguntar" if self.agrupar_quando.isChecked() else "nunca"
+        prefs["agrupar_descricoes"] = self.agrupar_descricoes.textos()
+        prefs["rasgos_ligado"] = self.rasgos_ligado.isChecked()
+        prefs["rasgos_folga"] = self.rasgos_folga.value()
+        prefs["rasgos_fundos"] = self.rasgos_fundos.textos()
+        prefs["rasgos_gaveta"] = self.rasgos_gaveta.textos()
         return prefs
 
 
@@ -408,6 +576,9 @@ EXPORTACOES: tuple[tuple[str, str, str], ...] = (
      "Ferragens, perfis/SPP, comprados e extra, com Receb e Envia."),
     ("pdf_ferragens_artigo", "PDF — Ferragens por artigo",
      "Cada ferragem com o artigo onde entra e a quantidade nesse artigo (para a produção)."),
+    ("pdf_palete", "PDF — Etiqueta de palete (A4 ao alto)",
+     "A etiqueta para as paletes (separador Etiqueta palete): obra, Ref_Cliente, imagem, "
+     "volumes e peso."),
     ("excel", "Excel — Lista Material (formato do Excel atual)",
      "LISTAGEM_CUT_RITE pela ordem das colunas do Excel, e as folhas de resumo."),
 )
@@ -509,135 +680,8 @@ class FerragemExtraDialog(QDialog):
                 "qt": qt, "un": self.un.text().strip() or "UN", "obs": self.obs.text().strip()}
 
 
-# ---------------------------------------------------------------------------
-# Pré-visualização do PDF por artigo, com as quebras de página
-# ---------------------------------------------------------------------------
-
-class PreVisualizacaoArtigoDialog(QDialog):
-    """À esquerda os artigos (marcado = começa página nova); à direita as páginas do PDF A3."""
-
-    def __init__(self, lista: dict, ocultar, quebras: list[str], parent=None) -> None:
-        super().__init__(parent)
-        self.setWindowTitle("Por artigo — pré-visualizar e escolher as quebras de página")
-        self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
-        self.resize(1500, 900)
-        self.lista_obra = lista
-        self.ocultar = ocultar
-        layout = QHBoxLayout(self)
-        esquerda = QVBoxLayout()
-        esquerda.addWidget(QLabel("<b>Página nova antes de:</b>"))
-        self.artigos = QListWidget()
-        self.artigos.setToolTip("Marque um artigo para ele começar numa página nova do PDF.")
-        try:
-            from app.ui import tema  # noqa: PLC0415
-
-            self.artigos.setStyleSheet(tema.ESTILO_LISTAS)
-        except Exception:  # pragma: no cover
-            pass
-        from app.services import lista_material_integrada_export as exportar  # noqa: PLC0415
-
-        self._exportar = exportar
-        nomes = list(dict.fromkeys(a for a, _ in exportar.linhas_por_artigo(lista, ocultar)))
-        for nome in nomes:
-            item = QListWidgetItem(nome)
-            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            item.setCheckState(Qt.CheckState.Checked if nome in set(quebras)
-                               else Qt.CheckState.Unchecked)
-            self.artigos.addItem(item)
-        esquerda.addWidget(self.artigos, 1)
-        linha = QHBoxLayout()
-        auto = QPushButton("Automáticas")
-        auto.setToolTip("Página nova sempre que muda o artigo principal (ex.: RP_K_40 → RP_K_41), "
-                        "como o «Inteligente» do Excel.")
-        auto.clicked.connect(self._automaticas)
-        limpar = QPushButton("Limpar")
-        limpar.setToolTip("Tirar todas as quebras (o PDF corre seguido).")
-        limpar.clicked.connect(lambda: self._marcar(set()))
-        atualizar = QPushButton("Atualizar pré-visualização")
-        atualizar.setToolTip("Voltar a desenhar as páginas com as quebras marcadas.")
-        atualizar.clicked.connect(self._desenhar)
-        for b in (auto, limpar, atualizar):
-            linha.addWidget(b)
-        esquerda.addLayout(linha)
-        caixa = QDialogButtonBox()
-        ok = caixa.addButton("Guardar quebras", QDialogButtonBox.ButtonRole.AcceptRole)
-        ok.setToolTip("Guardar as quebras na lista (usadas no PDF e no Excel por artigo).")
-        cancelar = caixa.addButton("Cancelar", QDialogButtonBox.ButtonRole.RejectRole)
-        cancelar.setToolTip("Fechar sem mudar as quebras.")
-        caixa.accepted.connect(self.accept)
-        caixa.rejected.connect(self.reject)
-        esquerda.addWidget(caixa)
-        self.status_label = QLabel()
-        self.status_label.setWordWrap(True)
-        esquerda.addWidget(self.status_label)
-        caixa_esq = QWidget()
-        caixa_esq.setLayout(esquerda)
-        caixa_esq.setMaximumWidth(380)
-        layout.addWidget(caixa_esq)
-        self.paginas = QScrollArea()
-        self.paginas.setWidgetResizable(True)
-        self.paginas.setToolTip("As páginas do PDF A3 horizontal, como vão sair.")
-        layout.addWidget(self.paginas, 1)
-        self._desenhar()
-
-    def quebras(self) -> list[str]:
-        return [self.artigos.item(i).text() for i in range(self.artigos.count())
-                if self.artigos.item(i).checkState() == Qt.CheckState.Checked]
-
-    def _marcar(self, nomes: set[str]) -> None:
-        for i in range(self.artigos.count()):
-            item = self.artigos.item(i)
-            item.setCheckState(Qt.CheckState.Checked if item.text() in nomes
-                               else Qt.CheckState.Unchecked)
-        self._desenhar()
-
-    def _automaticas(self) -> None:
-        nomes = [self.artigos.item(i).text() for i in range(self.artigos.count())]
-        self._marcar(set(lmi.quebras_automaticas(nomes)))
-
-    def _desenhar(self) -> None:
-        import tempfile  # noqa: PLC0415
-        import uuid  # noqa: PLC0415
-
-        from PySide6.QtCore import QBuffer, QByteArray, QSize  # noqa: PLC0415
-        from PySide6.QtPdf import QPdfDocument  # noqa: PLC0415
-
-        # Um ficheiro novo de cada vez e lido para a memória: o Windows não deixava escrever
-        # por cima do anterior enquanto estava aberto («WinError 32», o Paulo, 30-11).
-        pasta = Path(tempfile.gettempdir()) / "martelo_previsualizacao"
-        pasta.mkdir(exist_ok=True)
-        destino = pasta / f"previa_{uuid.uuid4().hex}.pdf"
-        try:
-            self._exportar.pdf_por_artigo(destino, self.lista_obra, self.ocultar, self.quebras())
-            dados = destino.read_bytes()
-        except OSError as erro:
-            self.status_label.setText(f"Não foi possível desenhar: {erro}")
-            return
-        try:
-            destino.unlink()
-        except OSError:
-            pass
-        self._buffer = QBuffer(self)
-        self._buffer.setData(QByteArray(dados))
-        self._buffer.open(QBuffer.OpenModeFlag.ReadOnly)
-        documento = QPdfDocument(self)
-        documento.load(self._buffer)
-        caixa = QWidget()
-        v = QVBoxLayout(caixa)
-        for n in range(documento.pageCount()):
-            tamanho = documento.pagePointSize(n)
-            escala = 1000 / max(tamanho.width(), 1)
-            imagem = documento.render(n, QSize(int(tamanho.width() * escala),
-                                               int(tamanho.height() * escala)))
-            rotulo = QLabel()
-            rotulo.setPixmap(QPixmap.fromImage(imagem))
-            rotulo.setStyleSheet("border:1px solid #AAB7B8; background:#FFFFFF;")
-            v.addWidget(QLabel(f"Página {n + 1} de {documento.pageCount()}"))
-            v.addWidget(rotulo)
-        documento.close()
-        self.paginas.setWidget(caixa)
-        self.status_label.setText(f"{len(self.quebras())} quebra(s) · as páginas à direita são o "
-                                  "PDF como vai sair (A3 horizontal).")
+# A pré-visualização do PDF por artigo passou para lista_material_ferramentas (8.ª ronda).
+from app.ui.widgets.lista_material_ferramentas import PreVisualizacaoArtigoDialog  # noqa: E402,F401
 
 
 # ---------------------------------------------------------------------------

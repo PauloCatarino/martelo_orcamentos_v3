@@ -4500,3 +4500,35 @@ Produção › obra 1885_02 › Funções › «Lista Material Integrada (ensaio
     Inserir linha livre › Escolher imagem…; + Acrescentar › Das minhas listas… (criar uma lista
     «Enviar sempre» com «Régua extra», marcar e pôr na obra); PDF do armazém sem «Cliente» e sem
     preços.
+
+### Lista de Material Integrada: 8.ª ronda — orlas das colagens, lacagem, ferragens, palete, rasgos e gaveteiro (2026-11-30)
+
+Produção › obra 1885_02 › botão **Lista Material Integrada** (no lugar do «Atualizar dados V2»).
+Doc 39, secção 10 (8.ª ronda).
+
+1. Orlas: na encomenda há a coluna Origem e uma linha a laranja «Colagem (190+190_O4L)»
+   PVC_1.0_LINHO 43 x 1.0, 10 ML; ML a encomendar e Larg x Esp a negrito e ao centro.
+2. Peças › Tipo_Lacagem (duplo clique): A-1 Face + Topos … E- Outro. Preferências › Lacagem:
+   acrescentar «F- Verniz», Gravar, ver que aparece.
+3. Peças › botão direito numa linha › Copiar a(s) linha(s) inteira(s); noutra linha › Inserir a(s)
+   linha(s) copiada(s) abaixo. Esperado: cópia abaixo, IDs renumerados; Ctrl+Z desfaz.
+4. Escolher várias células com números: em baixo à direita Seleção · Soma · Média · Mín · Máx ·
+   Contagem.
+5. Clicar no 6 (Orlas) e no 7 (Ferragens) da linha do tempo: abre o separador.
+6. Por artigo › Pré-visualizar e quebras: janela grande; esconder a coluna Cliente no separador
+   (botão direito no título) e ver que o PDF também não a tem; separador Linhas: arrastar a linha
+   azul para outra linha (ou duplo clique) › Guardar quebras › PDF A3 por artigo.
+7. Ferragens: coluna Imagem; preços com €; perfis com os cortes por artigo por baixo (ex.: Varão
+   SILK 850 × 7 no RP_K_37_T3_DUPLEX); duplo clique numa célula, escrever e Tab (passa à seguinte);
+   copiar uma imagem no browser e Ctrl+V na Imagem de uma linha extra; botão direito › Copiar /
+   Inserir a(s) linha(s) copiada(s) / Eliminar linha(s) acrescentada(s).
+8. + Acrescentar › Do catálogo: escrever «corrediça» e Enter: só procura. Das minhas listas:
+   janela grande, arrastar colunas, botão direito no título esconde; duplo clique na Imagem abre a
+   sua pasta em Minhas_Imagens_Lista_Ferragens.
+9. PDF do armazém: folhas FERRAGENS | PERFIS & CALHAS (SPP) | OBJETOS COMPRADOS | EXTRAS; puxadores
+   Cubic/Arpa e porta de aro de alumínio com imagem; comprados com Dimensões.
+10. Separador Etiqueta palete: escrever Peso 120 e volumes 1 / 3 › PDF da etiqueta (imagem da obra
+    do iMos).
+11. Ferramentas › Corretor de rasgos de gaveta: IDs 248/249 «Rasgo__mm» → «Rasgo 11mm» (fundo
+    10 mm + 1). Ferramentas › Agrupar duplicados: Gaveteiro Vista (2 / 1), Gaveteiro Lateral
+    Gaveta (20 / 6). Ctrl+Z desfaz.

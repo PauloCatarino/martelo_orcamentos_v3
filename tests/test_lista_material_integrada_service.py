@@ -814,3 +814,197 @@ def test_cutrite_sem_virgulas_e_pdf_com_paginas(tmp_path):
     texto = _texto_pdf(exportar.pdf_pecas(tmp_path / "P2.pdf", lista))
     total = texto.count("pag: ")
     assert total >= 2 and f"pag: {total}/{total}" in texto
+
+
+# ---- 8.ª ronda (30-11-2026) -----------------------------------------------------------
+
+def test_tipos_de_lacagem_do_excel_e_do_utilizador():
+    assert lmi.tipos_lacagem() == ["", "A-1 Face + Topos", "B-2 Face + Topos",
+                                   "C-1 Face + Topos + 50mm Contraface", "D-1 Face", "E- Outro"]
+    assert lmi.tipos_lacagem({"tipos_lacagem": ["X", " ", "Y"]}) == ["", "X", "Y"]
+
+
+def test_orla_da_colagem_fica_numa_linha_a_parte():
+    lista = _peca_30()
+    tampo = next(l for l in lista["linhas"] if l["v"]["Descricao"] == "Tampo")
+    codigo = lmi.aplicar_colagem(lista, [(tampo["id"], 2)], conjuntos=2, orlas=("O4L",),
+                                 orla_depois="PVC_1.0_LINHO")
+    resumo = lmi.resumo_orlas(lista, margem=0)
+    colagem = [g for g in resumo if g["origem"] == lmi.ORIGEM_COLAGEM]
+    assert len(colagem) == 1 and colagem[0]["fita"] == 43 and colagem[0]["colagens"] == [codigo]
+    assert lmi.texto_origem_orla(colagem[0]) == f"Colagem ({codigo})"
+    encomenda = lmi.encomenda_orlas(resumo)
+    da_colagem = [e for e in encomenda if e["origem"] == lmi.ORIGEM_COLAGEM]
+    assert [e["chave"] for e in da_colagem] == ["PVC_1.0_LINHO|43|colagem"]
+    assert all(e["chave"].count("|") == 1 for e in encomenda if e["origem"] == lmi.ORIGEM_PECAS)
+    # a mesma orla + fita nas peças e na colagem: duas linhas na encomenda
+    resumo.append(dict(colagem[0], origem=lmi.ORIGEM_PECAS, colagens=[]))
+    chaves = sorted(e["chave"] for e in lmi.encomenda_orlas(resumo) if e["orla"] == "PVC_1.0_LINHO"
+                    and e["fita"] == 43)
+    assert chaves == ["PVC_1.0_LINHO|43", "PVC_1.0_LINHO|43|colagem"]
+
+
+SPP_R8 = [
+    {"ID": 1, "CONID": "VARAO", "TEXT_SHORT": "Varao SILK", "ARTICLE_ID": "FF00888", "CNT": 1,
+     "CLENG": 850.1, "LENGTH": 850.1, "WIDTH": 15, "THK": 31, "ASSOCPART": "10", "BOM_FLAG": 1,
+     "RENDERP": "EG_U999", "COLOR": "Black", "PHOTO": "varao.jpg"},
+    {"ID": 2, "CONID": "VARAO", "TEXT_SHORT": "Varao SILK", "ARTICLE_ID": "FF00888", "CNT": 2,
+     "CLENG": 850.1, "LENGTH": 850.1, "WIDTH": 15, "THK": 31, "ASSOCPART": "11", "BOM_FLAG": 1,
+     "RENDERP": "EG_U999"},
+    {"ID": 3, "CONID": "VARAO", "TEXT_SHORT": "Varao SILK", "ARTICLE_ID": "FF00888", "CNT": 1,
+     "CLENG": 985, "LENGTH": 985, "WIDTH": 15, "THK": 31, "ASSOCPART": "10", "BOM_FLAG": 1,
+     "RENDERP": "EG_U999"},
+    {"ID": 4, "CONID": "RODAPE", "TEXT_SHORT": "Rodapé PVC H_XXX", "ARTICLE_ID": "FF00162",
+     "CNT": 1, "CLENG": 1310, "WIDTH": 12, "THK": 120, "ASSOCPART": "10", "BOM_FLAG": 1},
+]
+
+
+def test_perfis_cortes_por_artigo_cor_e_rodape():
+    purch = [{"ID": 9, "CONID": "Porta", "TEXT_SHORT": "", "ARTICLE_ID": "", "ORDER_ID": "",
+              "CONN_ORDER_ID": "Porta Aro Aluminio Plus4_Vidro", "CONN_ARTICLE_ID": "FX1",
+              "CONTYPE": 11, "CNT": 1, "LENGTH": 2425.9, "WIDTH": 671.5, "THK": 21,
+              "ASSOCPART": "10", "BOM_FLAG": 1}]
+    grupos = lmi.agrupar_ferragens(purch, SPP_R8, {"10": "RP_K_38", "11": "RP_K_10"})
+    varao = next(g for g in grupos if g["ref_phc"] == "FF00888")
+    assert varao["cor"] == "EG_U999" and varao["medidas"] == "15 x 31"
+    cortes = lmi.cortes_por_artigo(varao)
+    assert [(c["artigo"], c["comp"], c["qt"]) for c in cortes] == [
+        ("RP_K_10", 850, 2), ("RP_K_38", 985, 1), ("RP_K_38", 850, 1)]
+    assert lmi.texto_medida(cortes[0]) == "850 x 15 x 31"
+    rodape = next(g for g in grupos if g["ref_phc"] == "FF00162")
+    assert rodape["descricao"] == "Rodapé PVC H_120"
+    porta = next(g for g in grupos if g["tipo"] == lmi.TIPO_COMPRADO)
+    assert porta["ref_fornecedor"] == "Porta Aro Aluminio Plus4_Vidro"
+    assert porta["ref_phc"] == "FX1" and porta["medidas"] == "2426 x 672 x 21"
+
+
+def test_ferragem_artigo_e_cortes_escritos_a_mao_e_eliminar_extra():
+    lista = {"ferragens_imos": lmi.agrupar_ferragens([], SPP_R8, {"10": "RP_K_38"}),
+             "ferragens_extra": []}
+    chave = lista["ferragens_imos"][0]["chave"]
+    lmi.mudar_ferragem(lista, chave, "artigo", "RP_K_99")
+    lmi.mudar_ferragem(lista, chave, "cortes_texto", "2 x 900")
+    g = next(x for x in lmi.ferragens_da_lista(lista) if x["chave"] == chave)
+    assert g["artigo_principal"] == "RP_K_99" and g["cortes_texto"] == "2 x 900"
+    assert isinstance(g["cortes"], list) and "artigo" in g["editadas"]
+    extra = lmi.acrescentar_extra(lista, "", "Régua extra", 2)
+    assert lmi.eliminar_extra(lista, extra["chave"]) and not lista["ferragens_extra"]
+    assert not lmi.eliminar_extra(lista, chave)                 # as do iMos não se eliminam
+
+
+def _lista_gaveta():
+    return lmi.nova_lista("OBRA", [
+        _linha("Gaveteiro Fundo Gaveta", comp="500", mat="MDF_CRU_10MM", ncnos=("1",)),
+        _linha("Gaveteiro Lateral Gaveta", comp="500", notas="Rasgo__mm CNC", ncnos=("2",)),
+        _linha("Gaveteiro Lateral Gaveta", comp="500", notas="Rasgo 11mm", ncnos=("3",)),
+        _linha("Gaveteiro Lateral Gaveta", comp="500", notas="Rasgo 09mm", ncnos=("4",)),
+        _linha("Lateral Gaveta", comp="400", mat="AGL_16MM", notas="Rasgo 9mm", ncnos=("5",)),
+    ])
+
+
+def test_corretor_de_rasgos_como_o_excel():
+    assert lmi.substituir_rasgo("Rasgo__mm CNC", 11) == "Rasgo 11mm CNC"
+    assert lmi.substituir_rasgo("rasgo 09 mm", 7) == "Rasgo 7mm"
+    lista = _lista_gaveta()
+    lista["linhas"][-1]["v"]["RP"] = "RP_02"              # sem fundo nesta posição
+    itens = lmi.rasgos_a_corrigir(lista)
+    por_nota = {r.notas: r for r in itens}
+    assert set(por_nota) == {"Rasgo__mm CNC", "Rasgo 09mm", "Rasgo 9mm"}   # 11 já está certo
+    assert por_nota["Rasgo__mm CNC"].notas_nova == "Rasgo 11mm CNC"
+    assert por_nota["Rasgo__mm CNC"].fundo_esp == 10 and por_nota["Rasgo__mm CNC"].fundo_id
+    assert por_nota["Rasgo 9mm"].rasgo == 17 and por_nota["Rasgo 9mm"].fundo_id is None
+    assert [r.rasgo for r in lmi.rasgos_a_corrigir(lista, dict(lmi.PREFERENCIAS_PADRAO,
+                                                              rasgos_folga=2))][:1] == [12]
+    lmi.aplicar_rasgo(lista, por_nota["Rasgo__mm CNC"])
+    assert any(l["v"]["Notas"] == "Rasgo 11mm CNC" for l in lista["linhas"])
+    assert any(a.regra == "rasgo" for a in lmi.rever(lista))
+
+
+def test_agrupar_duplicados_do_gaveteiro():
+    lista = lmi.nova_lista("OBRA", [
+        _linha("Gaveteiro Vista", comp="500", larg="200", qt="1", ncnos=("1",)),
+        _linha("Gaveteiro Vista", comp="500", larg="200", qt="2", ncnos=("2",)),
+        _linha("Gaveteiro Vista", comp="500", larg="150", qt="1", ncnos=("3",)),
+        _linha("Gaveteiro Lateral Gaveta", comp="450", larg="120", qt="2", ncnos=("4",)),
+        _linha("Gaveteiro Lateral Gaveta", comp="450", larg="120", qt="2", ncnos=("5",)),
+    ])
+    estat = lmi.estatisticas_duplicados(lista, ["Gaveteiro Vista", "Gaveteiro Lateral Gaveta"])
+    assert estat == {"Gaveteiro Vista": (3, 1), "Gaveteiro Lateral Gaveta": (2, 1)}
+    feitas = lmi.agrupar_duplicados(lista, ["Gaveteiro Vista"])
+    assert len(feitas) == 1
+    vistas = [l for l in lmi.linhas_ativas(lista) if l["v"]["Descricao"] == "Gaveteiro Vista"]
+    assert sorted(l["v"]["Qt."] for l in vistas) == ["1", "3"]
+    apagada = next(l for l in lista["linhas"] if l.get("apagada"))
+    assert apagada["agrupada_em"] in [l["id"] for l in vistas]
+
+
+def test_etiqueta_de_palete(tmp_path):
+    from app.services import lista_material_integrada_export as ex
+
+    lista = lmi.nova_lista("1885_02_26_JF_VIVA", [_linha("Teto")],
+                           cabecalho={"cliente": "JF_VIVA", "ref_cliente": "2511034"})
+    dados = lmi.dados_palete(lista)
+    assert dados["processo"] == "1885_02_26_JF_VIVA" and dados["ref_cliente"] == "2511034"
+    lista["palete"] = {"peso": "120", "volumes": "1", "total_volumes": "3"}
+    assert lmi.dados_palete(lista)["peso"] == "120"
+    destino = ex.pdf_palete(tmp_path / "palete.pdf", lista, None, copias=2)
+    from pypdf import PdfReader
+
+    r = PdfReader(str(destino))
+    texto = r.pages[0].extract_text()
+    assert len(r.pages) == 2 and "Etiqueta Palete" in texto and "2511034" in texto
+    assert "120 kg" in texto
+
+
+def test_pdf_por_artigo_colunas_e_quebras_por_linha(tmp_path):
+    from app.services import lista_material_integrada_export as ex
+
+    linhas = [_linha("Teto", ncnos=(str(i),), artigo=f"RP_K_{i // 40:02d}") for i in range(1, 121)]
+    lista = lmi.nova_lista("OBRA", linhas)
+    alvo = lista["linhas"][30]["id"]
+    lmi.mudar_quebra_linha(lista, alvo, True)
+    registo = []
+    destino = ex.pdf_por_artigo(tmp_path / "a.pdf", lista, colunas_ocultas=["Cliente", "Notas"],
+                                quebras_linhas=lista["quebras_linhas"], registo=registo)
+    pares = ex.linhas_por_artigo(lista)
+    inicio = next(i for i, (_a, l) in enumerate(pares) if l["id"] == alvo)
+    assert (2, inicio) in registo and registo[0] == (1, 0)
+    from pypdf import PdfReader
+
+    texto = PdfReader(str(destino)).pages[0].extract_text()
+    assert "Ref_Cliente" in texto and "Notas" not in texto.split("Ref_Cliente")[1][:40]
+    lmi.mudar_quebra_linha(lista, alvo, False)
+    assert lista["quebras_linhas"] == []
+
+
+def test_pdf_ferragens_por_folhas_com_perfis_por_artigo():
+    from app.services import lista_material_integrada_export as ex
+
+    lista = {"ferragens_imos": lmi.agrupar_ferragens(
+        [{"ID": 1, "ARTICLE_ID": "FF1", "TEXT_SHORT": "Dobradiça", "CONTYPE": 15, "CNT": 2,
+          "ASSOCPART": "10", "BOM_FLAG": 1},
+         {"ID": 2, "TEXT_SHORT": "Tanque", "CONTYPE": 11, "CNT": 1, "LENGTH": 538, "WIDTH": 461.6,
+          "THK": 590.5, "BOM_FLAG": 1}], SPP_R8, {"10": "RP_K_38", "11": "RP_K_10"})}
+    lmi.acrescentar_extra(lista, "", "Régua extra", 2)
+    secoes = ex.linhas_pdf_ferragens(lmi.ferragens_da_lista(lista))
+    titulos = [s["titulo"].split(" (")[0] for s in secoes]
+    assert titulos == ["FERRAGENS", "PERFIS & CALHAS", "OBJETOS COMPRADOS", "EXTRAS"]
+    assert all(s["nova_pagina"] for s in secoes)
+    perfis = secoes[1]
+    assert "Comp (mm)" in perfis["cabecalhos"] and "Artigo" in perfis["cabecalhos"]
+    artigos = [l[perfis["cabecalhos"].index("Artigo")] for l in perfis["linhas"]]
+    assert "RP_K_10" in artigos and "RP_K_38" in artigos
+    comprados = secoes[2]
+    assert "Dimensões (C x L x E)" in comprados["cabecalhos"]
+    assert comprados["linhas"][0][comprados["cabecalhos"].index("Dimensões (C x L x E)")] \
+        == "538 x 462 x 591"
+
+
+def test_perfil_sem_peca_tem_o_artigo_do_topo():
+    spp = [{"ID": 50, "TEXT_SHORT": "Varao", "ARTICLE_ID": "FF00888", "CNT": 1, "CLENG": 850,
+            "ASSOCPART": "999", "BOM_FLAG": 1}]
+    sem_topo = lmi.agrupar_ferragens([], spp, {"10": "RP_K_37"})
+    assert lmi.cortes_por_artigo(sem_topo[0])[0]["artigo"] == ""
+    com_topo = lmi.agrupar_ferragens([], spp, {"10": "RP_K_37", "11": "RP_K_37"},
+                                     {"10": "T1", "11": "T1", "50": "T1"})
+    assert lmi.cortes_por_artigo(com_topo[0])[0]["artigo"] == "RP_K_37"

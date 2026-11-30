@@ -301,7 +301,7 @@ def test_encomenda_de_orlas_editavel(janela):
     item.setText("pedir 2 rolos")
     chave = item.data(0x0100)
     assert d.lista["orlas_encomenda"][chave]["obs"] == "pedir 2 rolos"
-    assert d.tabela_resumo_orlas.horizontalHeaderItem(3).text() == "Larg x Esp"
+    assert d.tabela_resumo_orlas.horizontalHeaderItem(4).text() == "Larg x Esp"
 
 
 def test_todos_os_botoes_tem_dica(janela):
@@ -578,3 +578,237 @@ def test_ferragens_vistas_livre_e_artigos(janela, monkeypatch):
     d._ver_artigos_ferragem(lmi.ferragens_da_lista(d.lista)[0])
     assert [(a, q) for a, _g, q in abertas[0]] == [("RP_01", 1), ("RP_10", 1)]
     assert g["chave"]
+
+
+# ---- 8.ª ronda (30-11-2026) -----------------------------------------------------------
+
+def test_linha_do_tempo_abre_orlas_e_ferragens(janela):
+    d = janela
+    d._fase_escolhida("orlas")
+    assert d.separadores.currentWidget() is d.pagina_orlas
+    d._fase_escolhida("ferragens")
+    assert d.separadores.currentWidget() is d.pagina_ferragens
+    d._fase_escolhida("colagens")
+    assert d.separadores.currentWidget() is d.pagina_colagens
+
+
+def test_copiar_linha_inteira_e_inserir_abaixo(janela, monkeypatch):
+    d = janela
+    _sem_janelas(monkeypatch)
+    _selecionar(d, [0], ["Descricao"])
+    descricao = _texto(d, 0, "Descricao")
+    d._copiar_linhas()
+    texto = QApplication.clipboard().text()
+    assert not texto.startswith("ID\t") and descricao in texto    # sem títulos
+    d.tabela.setCurrentCell(2, lmi.COLUNAS.index("Descricao"))
+    antes = len(d.lista["linhas"])
+    d._inserir_copiadas()
+    assert len(d.lista["linhas"]) == antes + 1
+    assert d.lista["linhas"][3]["v"]["Descricao"] == descricao
+    assert [l["id"] for l in d.lista["linhas"]] == list(range(1, antes + 2))
+
+
+def test_rodape_contagem_soma_media(janela):
+    d = janela
+    _selecionar(d, [0, 1], ["Comp.", "Larg."])
+    texto = d.barra_selecao.text()
+    for parte in ("Seleção", "Soma", "Média", "Contagem", "4 células"):
+        assert parte in texto
+    assert "4.376" in texto                     # 900 + 580 + 2307 + 589
+    assert d._numero_da_celula("1.298,35 €") == 1298.35
+    assert d._numero_da_celula("19.2") == 19.2 and d._numero_da_celula("RP_01") is None
+
+
+def test_lacagem_com_as_opcoes_do_excel_e_das_preferencias(janela):
+    d = janela
+    d._encher_lacagens()
+    combo = d.tabela_lacagens.cellWidget(0, 8)
+    opcoes = [combo.itemData(i) for i in range(combo.count())]
+    assert "A-1 Face + Topos" in opcoes and "E- Outro" in opcoes
+    d.prefs["tipos_lacagem"] = ["Só uma face"]
+    d._encher_lacagens()
+    combo = d.tabela_lacagens.cellWidget(0, 8)
+    assert [combo.itemData(i) for i in range(combo.count())] == ["", "Só uma face"]
+
+
+def test_ferragens_imagem_euro_perfis_por_artigo_e_tab(janela, monkeypatch):
+    from PySide6.QtCore import Qt
+
+    d = janela
+    spp = [{"ID": 7, "TEXT_SHORT": "Varao SILK", "ARTICLE_ID": "FF00888", "CNT": 2, "CLENG": 850,
+            "WIDTH": 15, "THK": 31, "ASSOCPART": "10", "BOM_FLAG": 1}]
+    d.lista["ferragens_imos"] = lmi.agrupar_ferragens(FERRAGENS_PURCH, spp, {"10": "RP_01"})
+    d.lista["ferragens_marcas"] = {d.lista["ferragens_imos"][0]["chave"]: {"preco": "1.5"}}
+    d._encher_ferragens()
+    col = {c: i for i, (c, _t) in enumerate(d.COLUNAS_FERRAGEM)}
+    assert d.COLUNAS_FERRAGEM[0][0] == "imagem" and col["ref_phc"] == 1
+    ferragem = d.arvore_ferragens.topLevelItem(0).child(0)
+    assert ferragem.text(col["preco"]).endswith("€") and ferragem.text(col["total"]).endswith("€")
+    perfil = d.arvore_ferragens.topLevelItem(1).child(0)
+    assert perfil.childCount() == 1                               # 2 cortes de 850 no RP_01
+    corte = perfil.child(0)
+    assert corte.text(col["qt"]) == "2" and corte.text(col["artigo"]) == "RP_01"
+    assert corte.text(col["cortes"]) == "850 x 15 x 31 mm"
+    # Tab: da Ref PHC passa à Descrição; da última editável passa à linha de baixo
+    arvore = d.arvore_ferragens
+    proxima = arvore.proxima_celula(ferragem, col["ref_phc"], 1)
+    assert proxima == (ferragem, col["descricao"])
+    fim = arvore.proxima_celula(ferragem, col["preco"], 1)
+    assert fim[0] is not ferragem and fim[1] == col["ref_phc"]
+    assert arvore.proxima_celula(ferragem, col["descricao"], -1) == (ferragem, col["ref_phc"])
+    assert not d._celula_ferragem_editavel(arvore.indexFromItem(ferragem, col["imagem"]))
+    assert d._celula_ferragem_editavel(arvore.indexFromItem(ferragem, col["artigo"]))
+    # mudar uma célula atualiza a linha sem refazer a árvore (o Tab continua)
+    ferragem.setText(col["cortes"], "4 x 900")
+    assert arvore.topLevelItem(0).child(0) is ferragem
+    chave = ferragem.data(0, Qt.ItemDataRole.UserRole)["chave"]
+    assert d.lista["ferragens_marcas"][chave]["cortes_texto"] == "4 x 900"
+    assert ferragem.text(col["cortes"]) == "4 x 900"
+
+
+def test_ferragens_copiar_inserir_eliminar_e_colar_imagem(janela, monkeypatch, tmp_path):
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QImage
+
+    d = janela
+    d.caminho = tmp_path / "Lista_Material_Integrada" / "LMI_OBRA.json"
+    d.lista["ferragens_imos"] = lmi.agrupar_ferragens(FERRAGENS_PURCH, [], {"10": "RP_01"})
+    d._encher_ferragens()
+    ferragem = d.arvore_ferragens.topLevelItem(0).child(0)
+    d.arvore_ferragens.setCurrentItem(ferragem)
+    ferragem.setSelected(True)
+    d._copiar_ferragens()
+    assert not QApplication.clipboard().text().startswith("Imagem")
+    d._inserir_ferragens_copiadas()
+    extras = d.lista["ferragens_extra"]
+    assert len(extras) == 1 and extras[0]["ref_phc"] == "FF00003"
+    imagem = QImage(20, 20, QImage.Format.Format_RGB32)
+    imagem.fill(0xFF8800)
+    QApplication.clipboard().setImage(imagem)
+    g = next(x for x in lmi.ferragens_da_lista(d.lista) if x["chave"] == extras[0]["chave"])
+    d._colar_imagem_ferragem(g)
+    assert extras[0]["imagem_lista"].startswith("_IMAGENS/")
+    assert (d.caminho.parent / extras[0]["imagem_lista"]).is_file()
+    d._eliminar_ferragens([g])
+    assert d.lista["ferragens_extra"] == []
+    assert d.arvore_ferragens.topLevelItem(0).child(0).data(0, Qt.ItemDataRole.UserRole)
+
+
+def test_etiqueta_de_palete_editavel(janela, tmp_path):
+    d = janela
+    d.caminho = tmp_path / "Lista_Material_Integrada" / "LMI_OBRA.json"
+    d._encher_palete()
+    assert d.campos_palete["processo"].text() == "OBRA"
+    assert d.campos_palete["ref_cliente"].text() == "1"
+    d.campos_palete["peso"].setText("85")
+    d._campo_palete_mudou("peso")
+    assert d.lista["palete"]["peso"] == "85" and d.alterada
+    d._exportar(["pdf_palete"])
+    assert (d.caminho.parent / "LMI_OBRA_ETIQUETA_PALETE.pdf").is_file()
+
+
+def test_ferramentas_rasgos_e_agrupar(janela, monkeypatch):
+    from app.ui.dialogs import lista_material_integrada_dialog as modulo
+
+    d = janela
+    _sem_janelas(monkeypatch)
+    d.lista["linhas"][0]["v"].update({"Descricao": "Gaveteiro Fundo Gaveta",
+                                      "Material": "MDF_CRU_10MM", "RP": "P1"})
+    d.lista["linhas"][1]["v"].update({"Descricao": "Gaveteiro Lateral Gaveta", "RP": "P1",
+                                      "Notas": "Rasgo__mm"})
+
+    class Rasgos(modulo.RasgosDialog):
+        def exec(self):
+            self._restantes(True)
+            return 1
+
+    monkeypatch.setattr(modulo, "RasgosDialog", Rasgos)
+    d._corrigir_rasgos()
+    assert d.lista["linhas"][1]["v"]["Notas"] == "Rasgo 11mm"
+    d.lista["linhas"][2]["v"].update({"Descricao": "Gaveteiro Vista", "Comp.": "500",
+                                      "Larg.": "200", "Material": "M", "Qt.": "1"})
+    d.lista["linhas"][3]["v"].update({"Descricao": "Gaveteiro Vista", "Comp.": "500",
+                                      "Larg.": "200", "Material": "M", "Qt.": "2"})
+
+    class Agrupar(modulo.AgruparGaveteiroDialog):
+        def exec(self):
+            assert self.estatisticas["Gaveteiro Vista"] == (2, 1)
+            self.caixas["Gaveteiro Vista"].setChecked(True)
+            return 1
+
+    monkeypatch.setattr(modulo, "AgruparGaveteiroDialog", Agrupar)
+    d._agrupar_gaveteiro()
+    vistas = [l for l in lmi.linhas_ativas(d.lista) if l["v"]["Descricao"] == "Gaveteiro Vista"]
+    assert len(vistas) == 1 and vistas[0]["v"]["Qt."] == "3"
+
+
+def test_previsualizacao_com_quebras_por_linha(janela):
+    from app.ui.widgets.lista_material_ferramentas import PreVisualizacaoArtigoDialog
+
+    d = janela
+    previa = PreVisualizacaoArtigoDialog(d.lista, None, [], d, colunas_ocultas=["Cliente"])
+    assert previa.linhas.rowCount() == len(previa.pares)
+    previa._alternar_quebra(2)
+    assert previa.quebras_linhas() == [previa.pares[2][1]["id"]]
+    assert 2 in previa.linhas.manuais
+    previa._mover_quebra(2, 3)
+    assert previa.quebras_linhas() == [previa.pares[3][1]["id"]]
+    previa._limpar()
+    assert previa.quebras_linhas() == [] and previa.quebras() == []
+    assert previa.isMaximized() or previa.windowState() & previa.windowState().WindowMaximized
+
+
+def test_catalogo_enter_procura_e_nao_acrescenta(janela):
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QKeyEvent
+
+    from app.ui.widgets.lista_material_ferragens import CatalogoFerragensDialog
+
+    procuras = []
+    janela_cat = CatalogoFerragensDialog(
+        lambda termo: procuras.append(termo) or [{"origem": "PHC", "ref_phc": "FF1",
+                                                 "descricao": "Corrediça 450", "un": "UN"}], janela)
+    janela_cat.show()
+    janela_cat.termo.setFocus()
+    janela_cat.termo.setText("corrediça")
+    QApplication.sendEvent(janela_cat, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Return,
+                                                 Qt.KeyboardModifier.NoModifier))
+    assert procuras == ["corrediça"] and janela_cat.result() == 0
+    assert janela_cat.tabela.rowCount() == 1
+    janela_cat.close()
+
+
+def test_as_minhas_listas_colunas_e_imagens(janela, tmp_path):
+    from PySide6.QtGui import QImage
+
+    from app.ui.widgets.lista_material_ferragens import ListasFerragensDialog
+
+    listas = {"Enviar sempre": [{"descricao": "Régua extra", "ref_phc": "", "qt": 2.0, "un": "UN",
+                                 "obs": "", "imagem": ""}]}
+    dialogo = ListasFerragensDialog(listas, janela, pasta_imagens=tmp_path, utilizador="paulo",
+                                    estado_colunas={"ocultas": ["obs"]})
+    assert dialogo.tabela.isColumnHidden(5) and dialogo.tabela.horizontalHeader().sectionsMovable()
+    imagem = QImage(16, 16, QImage.Format.Format_RGB32)
+    imagem.fill(0x3366CC)
+    QApplication.clipboard().setImage(imagem)
+    assert dialogo._colar_imagem(0)
+    caminho = dialogo.listas["Enviar sempre"][0]["imagem"]
+    assert caminho.startswith(str(tmp_path / "paulo" / "Enviar_sempre"))
+    dialogo.tabela.item(0, dialogo.COL_MARCA).setCheckState(
+        __import__("PySide6.QtCore", fromlist=["Qt"]).Qt.CheckState.Checked)
+    dialogo.accept()
+    assert dialogo.marcadas()[0]["descricao"] == "Régua extra"
+    assert dialogo.estado_colunas["ocultas"] == ["obs"]
+
+
+def test_preferencias_lacagem_gaveteiro_e_rasgos(janela):
+    from app.ui.widgets.lista_material_extras import PreferenciasDialog
+
+    prefs = PreferenciasDialog(dict(lmi.PREFERENCIAS_PADRAO), None, janela, ["Teto"])
+    prefs.tipos_lacagem._mais("F- Verniz")
+    prefs.rasgos_folga.setValue(2)
+    prefs.agrupar_quando.setChecked(False)
+    resultado = prefs.resultado()
+    assert resultado["tipos_lacagem"][-1] == "F- Verniz" and "A-1 Face + Topos" in resultado["tipos_lacagem"]
+    assert resultado["rasgos_folga"] == 2 and resultado["agrupar_quando"] == "nunca"
+    assert resultado["rasgos_fundos"][0] == "Gaveteiro Fundo Gaveta"

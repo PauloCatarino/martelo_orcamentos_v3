@@ -127,11 +127,6 @@ from app.services.producao_service import (
 )
 from app.services.producao_ocorrencias_service import contar_ocorrencias
 from app.services.sinonimos_service import carregar_sinonimos
-from app.services.producao_v2_sync_service import (
-    ProducaoV2ConfigError,
-    aplicar_selecao,
-    comparar_v2_com_v3,
-)
 from app.services.producao_atalho_orcamento_service import criar_atalho_orcamento
 from app.services.producao_pastas_service import (
     AVISO_PASTA_OBRA_EM_FALTA,
@@ -162,7 +157,6 @@ from app.ui.dialogs.producao_impressao_dialog import ProducaoImpressaoDialog
 from app.ui.dialogs.producao_preparacao_dialog import ProducaoPreparacaoDialog
 from app.ui.dialogs.producao_supervisao_dialog import SupervisaoProducaoDialog
 from app.ui.dialogs.pastas_processo_dialog import PastasProcessoDialog
-from app.ui.dialogs.producao_v2_sync_dialog import ProducaoV2SyncDialog
 from app.ui.icones import decorar_barra, icone, icone_ficheiro
 from app.ui.helpers.abrir_ix_cad import AbridorIxCad
 from app.ui.helpers.detalhe_obra_worker import (
@@ -664,16 +658,20 @@ class ProducaoPage(QWidget):
         )
         self.ia_martelo_button.clicked.connect(self._abrir_ia_martelo)
 
-        self.atualizar_v2_button = QPushButton("⟳ Atualizar dados V2")
-        self.atualizar_v2_button.setToolTip(
-            "TEMPORÁRIO (fase de transição): comparar as obras do Martelo V2 com as "
-            "do V3 e escolher o que trazer. O V2 nunca é alterado."
+        # Botão direto para a Lista Material Integrada (o Paulo, 30-11-2026): ficou no lugar do
+        # «Atualizar dados V2», que só servia para a fase de transição do V2 para o V3.
+        self.lista_integrada_button = QPushButton("Lista Material Integrada")
+        self.lista_integrada_button.setIcon(icone("lista_material_integrada"))
+        self.lista_integrada_button.setToolTip(
+            "Abrir a Lista Material Integrada da obra escolhida (a lista de peças lida do iMos e "
+            "trabalhada no Martelo: peças, colagens, orlas, ferragens, por artigo, Cut-Rite, "
+            "etiqueta de palete). O mesmo que Funções › Lista Material Integrada."
         )
-        self.atualizar_v2_button.setStyleSheet(
-            "QPushButton { border: 2px solid #1D6FA5; color: #1D6FA5; "
+        self.lista_integrada_button.setStyleSheet(
+            "QPushButton { border: 2px solid #2E7D4F; color: #1E5B39; "
             "font-weight: bold; }"
         )
-        self.atualizar_v2_button.clicked.connect(self._atualizar_dados_v2)
+        self.lista_integrada_button.clicked.connect(self._lista_material_integrada)
 
         actions_layout = QHBoxLayout()
         actions_layout.addWidget(self.convert_button)
@@ -686,7 +684,7 @@ class ProducaoPage(QWidget):
         actions_layout.addWidget(self.delete_button)
         actions_layout.addWidget(self.save_button)
         actions_layout.addWidget(self.refresh_button)
-        actions_layout.addWidget(self.atualizar_v2_button)
+        actions_layout.addWidget(self.lista_integrada_button)
         actions_layout.addWidget(self.ia_martelo_button)
         actions_layout.addStretch()
         # Os icones vem do TEXTO de cada botao (ver app/ui/icones.py): a
@@ -1648,89 +1646,6 @@ class ProducaoPage(QWidget):
         finally:
             self._aplicando_config_colunas = False
         self._vistas: list[VistaProducao] = []
-
-    def _atualizar_dados_v2(self) -> None:
-        """Compare V2 with V3 and let the user pick what to bring over.
-
-        Temporary transition feature: V2 is read-only and nothing is written
-        into V3 without an explicit selection.
-        """
-        if not self._resolver_alteracoes_pendentes():
-            return
-
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        self.status_label.setText("A comparar com o Martelo V2...")
-        try:
-            with SessionLocal() as session:
-                comparacao = comparar_v2_com_v3(session)
-        except ProducaoV2ConfigError as error:
-            QApplication.restoreOverrideCursor()
-            self.status_label.setText("Ligação ao V2 não configurada.")
-            QMessageBox.warning(self, "Atualizar dados V2", str(error))
-            return
-        except (SQLAlchemyError, OSError, PermissionError) as error:
-            QApplication.restoreOverrideCursor()
-            self.status_label.setText("Não foi possível ler o Martelo V2.")
-            QMessageBox.critical(
-                self,
-                "Atualizar dados V2",
-                f"Não foi possível ler o Martelo V2.\n\nDetalhe: {error}",
-            )
-            return
-        else:
-            QApplication.restoreOverrideCursor()
-
-        if comparacao.vazia:
-            self.status_label.setText(
-                f"V2 e V3 estão iguais ({comparacao.total_v2} obras verificadas)."
-            )
-            QMessageBox.information(
-                self,
-                "Atualizar dados V2",
-                f"Sem diferenças. Foram verificadas {comparacao.total_v2} obras do V2.",
-            )
-            return
-
-        dialog = ProducaoV2SyncDialog(comparacao, self)
-        if not dialog.exec():
-            self.status_label.setText("Atualização a partir do V2 cancelada.")
-            return
-
-        obras_novas = dialog.obras_novas_escolhidas
-        diferencas = dialog.diferencas_escolhidas
-        if not obras_novas and not diferencas:
-            self.status_label.setText("Nada selecionado — o V3 ficou como estava.")
-            return
-
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        try:
-            with SessionLocal() as session:
-                resultado = aplicar_selecao(
-                    session,
-                    obras_novas=obras_novas,
-                    diferencas=diferencas,
-                )
-        finally:
-            QApplication.restoreOverrideCursor()
-
-        resumo = (
-            f"Obras criadas: {resultado.criados}\n"
-            f"Obras atualizadas: {resultado.processos_atualizados}\n"
-            f"Campos atualizados: {resultado.campos_atualizados}"
-        )
-        if resultado.erros:
-            resumo += "\n\nErros:\n" + "\n".join(f"- {erro}" for erro in resultado.erros[:10])
-            if len(resultado.erros) > 10:
-                resumo += f"\n... e mais {len(resultado.erros) - 10}"
-            QMessageBox.warning(self, "Atualizar dados V2", resumo)
-        else:
-            QMessageBox.information(self, "Atualizar dados V2", resumo)
-
-        self.status_label.setText(
-            f"V2 → V3: {resultado.criados} criadas, "
-            f"{resultado.campos_atualizados} campos atualizados."
-        )
-        self.carregar_processos(selecionar_id=self._selected_processo_id)
 
     def _abrir_menu_colunas(self, posicao) -> None:
         """Right-click menu on the table header to toggle visible columns."""

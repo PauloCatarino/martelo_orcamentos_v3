@@ -148,7 +148,8 @@ def cabecalho_obra(lista: dict) -> str:
 
 
 def _pdf_documento(destino: Path, titulo: str, lista: dict, secoes: list[dict], *,
-                   a3: bool, nota: str = "", retrato: bool = False) -> Path:
+                   a3: bool, nota: str = "", retrato: bool = False,
+                   registo: list | None = None) -> Path:
     """PDF com secções; cada secção = {titulo, cabecalhos, linhas, larguras (mm), fundos,
     quebras (índices das linhas que começam página nova), antes (flowables), nova_pagina}.
     As células podem ser texto ou flowables (ex.: imagens)."""
@@ -179,6 +180,7 @@ def _pdf_documento(destino: Path, titulo: str, lista: dict, secoes: list[dict], 
         Spacer(1, 3 * mm),
     ]
     util = tamanho[0] - 20 * mm
+    linha_da_celula: dict[int, int] = {}  # id(1.ª célula) -> índice da linha (para o registo)
     for n, secao in enumerate(secoes):
         if secao.get("nova_pagina") and n:
             historia.append(PageBreak())
@@ -201,9 +203,10 @@ def _pdf_documento(destino: Path, titulo: str, lista: dict, secoes: list[dict], 
             if k:
                 historia.append(PageBreak())
             dados = [[_paragrafo(f"{c}", pequeno) for c in secao["cabecalhos"]]]
-            for linha in linhas[ini:fim]:
+            for k_linha, linha in enumerate(linhas[ini:fim]):
                 dados.append([c if isinstance(c, Flowable) else _paragrafo(c, pequeno)
                               for c in linha])
+                linha_da_celula[id(dados[-1][0])] = ini + k_linha
             tabela = LongTable(dados, repeatRows=1, colWidths=larguras)
             estilo = [
                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#8C6D4F")),
@@ -219,6 +222,21 @@ def _pdf_documento(destino: Path, titulo: str, lista: dict, secoes: list[dict], 
             tabela.setStyle(TableStyle(estilo))
             historia.append(tabela)
         historia.append(Spacer(1, 4 * mm))
+    if registo is not None:
+        # Que linha começa cada página (a 1.ª célula da 1.ª linha de dados de cada pedaço da
+        # tabela): a pré-visualização desenha as quebras automáticas com isto.
+        from reportlab.platypus import Table  # noqa: PLC0415
+
+        def depois(flowable):
+            if isinstance(flowable, Table) and len(flowable._cellvalues) > 1:
+                celula = flowable._cellvalues[1][0]
+                while isinstance(celula, (tuple, list)) and celula:  # o reportlab embrulha
+                    celula = celula[0]                                # as células ao partir
+                indice = linha_da_celula.get(id(celula))
+                if indice is not None:
+                    registo.append((doc.page, indice))
+
+        doc.afterFlowable = depois
     doc.build(historia, canvasmaker=canvas_numerado(
         f"{obra} · {titulo} · Martelo V3 · {datetime.now():%d-%m-%Y %H:%M}"))
     return destino
@@ -242,27 +260,39 @@ def pdf_pecas(destino: Path, lista: dict, colunas_ocultas=()) -> Path:
                        [lmi.TITULOS.get(c, c) for c in colunas], linhas, a3=True)
 
 
+LARGURAS_POR_ARTIGO = (9, 40, 36, 62, 9, 14, 13, 16, 13, 16, 42, 25, 25, 25, 25, 15, 15)
+
+
 def pdf_por_artigo(destino: Path, lista: dict, ocultar: list[str] | None = None,
-                   quebras: list[str] | None = None) -> Path:
-    """A3 horizontal, uma cor por artigo; ``quebras`` = artigos que começam página nova."""
+                   quebras: list[str] | None = None, *, colunas_ocultas=(),
+                   quebras_linhas=None, registo: list | None = None) -> Path:
+    """A3 horizontal, uma cor por artigo; ``quebras`` = artigos que começam página nova;
+    ``quebras_linhas`` = IDs de linhas que começam página nova (dentro de um artigo grande);
+    ``colunas_ocultas`` = títulos das colunas escondidas no separador (o PDF sai igual)."""
     pares = linhas_por_artigo(lista, ocultar)
     artigos = list(dict.fromkeys(a for a, _ in pares))
-    linhas = [[valor_celula(lista, l, c) for c, _ in POR_ARTIGO] for _, l in pares]
+    escondidas = set(colunas_ocultas or ())
+    visiveis = [k for k, (_c, titulo) in enumerate(POR_ARTIGO) if titulo not in escondidas] \
+        or list(range(len(POR_ARTIGO)))
+    colunas = [POR_ARTIGO[k] for k in visiveis]
+    linhas = [[valor_celula(lista, l, c) for c, _ in colunas] for _, l in pares]
     fundos = [cor_do_artigo(artigos, a) for a, _ in pares]
     quebras = set(quebras or ())
+    por_linha = {int(i) for i in quebras_linhas or () if str(i).isdigit()}
     indices, anterior = [], None
-    for i, (artigo, _l) in enumerate(pares):
-        if artigo != anterior and artigo in quebras:
+    for i, (artigo, linha) in enumerate(pares):
+        if (artigo != anterior and artigo in quebras) or linha["id"] in por_linha:
             indices.append(i)
         anterior = artigo
-    larguras = [9, 40, 36, 62, 9, 14, 13, 16, 13, 16, 42, 25, 25, 25, 25, 15, 15]
+    larguras = [LARGURAS_POR_ARTIGO[k] for k in visiveis]
+    com_cor = sum(1 for k in visiveis if k < COLUNAS_COM_COR_ARTIGO) or 1
     nota = f"{len(artigos)} artigos; cada artigo tem a sua cor."
     if ocultar:
         nota += " Sem as peças do gaveteiro."
     return _pdf_documento(destino, "Listagem por artigo", lista, [{
-        "cabecalhos": [t for _, t in POR_ARTIGO], "linhas": linhas, "fundos": fundos,
-        "fundo_ate_coluna": COLUNAS_COM_COR_ARTIGO - 1, "larguras": larguras, "quebras": indices,
-    }], a3=True, nota=nota)
+        "cabecalhos": [t for _, t in colunas], "linhas": linhas, "fundos": fundos,
+        "fundo_ate_coluna": com_cor - 1, "larguras": larguras, "quebras": indices,
+    }], a3=True, nota=nota, registo=registo)
 
 
 def encomenda_da_lista(lista: dict, resumo: list[dict], refs: dict | None = None,
@@ -278,30 +308,108 @@ def pdf_orlas(destino: Path, lista: dict, refs: dict | None = None, margem: floa
     resumo = lmi.resumo_orlas(lista, margem)
     encomenda = encomenda_da_lista(lista, resumo, refs, lembradas)
     return _pdf_documento(destino, "Orlas", lista, [
-        {"titulo": "Encomenda de orlas (por orla e largura de fita)",
-         "cabecalhos": ["Orla", "Larg x Esp", "ML (c/ margem, arred.)", "Ref PHC", "Stock / enc.",
-                        "Notas", "Materiais"],
-         "linhas": [[e["orla"], e["larg_x_esp"], str(e["ml_final"]), e["ref"] or ", ".join(e["refs"]),
-                     e["stock"], e["obs"], ", ".join(e["materiais"])] for e in encomenda],
-         "larguras": [30, 16, 18, 28, 18, 30, 80]},
+        {"titulo": "Encomenda de orlas (por orla e largura de fita; as das colagens à parte)",
+         "cabecalhos": ["Orla", "Larg x Esp", "ML (c/ margem, arred.)", "Origem", "Ref PHC",
+                        "Stock / enc.", "Notas", "Materiais"],
+         "linhas": [[e["orla"], e["larg_x_esp"], str(e["ml_final"]), lmi.texto_origem_orla(e),
+                     e["ref"] or ", ".join(e["refs"]), e["stock"], e["obs"],
+                     ", ".join(e["materiais"])] for e in encomenda],
+         "larguras": [30, 16, 18, 26, 28, 18, 30, 64]},
         {"titulo": f"Resumo por material (ML × Qt + {margem:.0%}, arredondado ao metro)",
-         "cabecalhos": ["Material", "Orla", "Lados", "Larg x Esp", "ML", "ML final"],
-         "linhas": [[g["material"], g["orla"], str(g["lados"]), g["larg_x_esp"],
-                     f"{g['ml']:.1f}", str(g["ml_final"])] for g in resumo],
-         "larguras": [70, 34, 12, 18, 14, 14]},
+         "cabecalhos": ["Material", "Orla", "Origem", "Lados", "Larg x Esp", "ML", "ML final"],
+         "linhas": [[g["material"], g["orla"], lmi.texto_origem_orla(g), str(g["lados"]),
+                     g["larg_x_esp"], f"{g['ml']:.1f}", str(g["ml_final"])] for g in resumo],
+         "larguras": [70, 34, 22, 12, 18, 14, 14]},
     ], a3=False)
+
+
+NOMES_FOLHAS_FERRAGENS = {
+    lmi.TIPO_FERRAGEM: "FERRAGENS", lmi.TIPO_SPP: "PERFIS & CALHAS (SPP)",
+    lmi.TIPO_COMPRADO: "OBJETOS COMPRADOS", lmi.TIPO_EXTRA: "EXTRAS (inseridos à mão)",
+}
+
+
+def _qt(g) -> str:
+    return f"{g['qt']:.2f}" if g.get("un") == "ml" else f"{g['qt']:g}"
+
+
+def _artigo_curto(g) -> str:
+    artigo = g.get("artigo_principal") or lmi.artigo_principal_ferragem(g)
+    n_artigos = len(g.get("artigos_qt") or g.get("artigos") or [])
+    return artigo + (f" (+{n_artigos - 1})" if n_artigos > 1 else "")
+
+
+def linhas_pdf_ferragens(ferragens: list[dict], imagem=lambda g: "") -> list[dict]:
+    """As folhas do PDF do armazém: FERRAGENS | PERFIS & CALHAS (SPP) | OBJETOS COMPRADOS |
+    EXTRAS, cada uma com as suas colunas (o Paulo, 30-11-2026). Os perfis saem um corte por
+    linha com o artigo, porque se cortam um a um e se marcam com o artigo (ex.: varões)."""
+    secoes = []
+    for tipo in (lmi.TIPO_FERRAGEM, lmi.TIPO_SPP, lmi.TIPO_COMPRADO, lmi.TIPO_EXTRA):
+        grupo = [g for g in ferragens if g["tipo"] == tipo]
+        if not grupo:
+            continue
+        linhas = []
+        if tipo == lmi.TIPO_FERRAGEM:
+            cabecalhos = ["Img", "Ref PHC", "Ref Fornecedor", "Descrição", "Cor", "Qt", "UN",
+                          "Artigo", "Notas", "Receb", "Envia"]
+            larguras = [14, 18, 22, 66, 16, 11, 9, 38, 32, 11, 11]
+            for g in grupo:
+                linhas.append([imagem(g), g["ref_phc"], g["ref_fornecedor"], g["descricao"],
+                               g.get("cor", ""), _qt(g), g["un"], _artigo_curto(g),
+                               g.get("obs", ""), "", ""])
+        elif tipo == lmi.TIPO_SPP:
+            cabecalhos = ["Img", "Ref PHC", "Ref Fornecedor", "Descrição", "Cor", "Qt",
+                          "Comp (mm)", "Larg x Esp", "Artigo", "Notas", "Receb", "Envia"]
+            larguras = [14, 17, 20, 54, 16, 9, 14, 16, 38, 24, 10, 10]
+            for g in grupo:
+                # Texto escrito à mão por cima dos cortes: sai numa linha só, como está.
+                cortes = [] if g.get("cortes_texto") else lmi.cortes_por_artigo(g)
+                if not cortes:
+                    linhas.append([imagem(g), g["ref_phc"], g["ref_fornecedor"], g["descricao"],
+                                   g.get("cor", ""), _qt(g) + " ml", g.get("cortes_texto", ""),
+                                   g.get("medidas", ""), _artigo_curto(g), g.get("obs", ""),
+                                   "", ""])
+                for k, corte in enumerate(cortes):
+                    secao_pf = " x ".join(f"{lmi._f(x):g}".replace(".", ",")
+                                         for x in (corte["larg"], corte["esp"]) if lmi._f(x))
+                    linhas.append([imagem(g) if k == 0 else "", g["ref_phc"], g["ref_fornecedor"],
+                                   g["descricao"], g.get("cor", ""), str(corte["qt"]),
+                                   f"{lmi._f(corte['comp']):g}", secao_pf or g.get("medidas", ""),
+                                   corte["artigo"] or "(sem artigo)",
+                                   # as Notas, ou o texto longo do iMos (ex.: «Cortar Para: 611,6»)
+                                   (g.get("obs") or g.get("texto_longo", "")) if k == 0 else "",
+                                   "", ""])
+        elif tipo == lmi.TIPO_COMPRADO:
+            cabecalhos = ["Img", "Ref PHC", "Ref Fornecedor / Acessório", "Descrição",
+                          "Dimensões (C x L x E)", "Qt", "Artigo", "Notas", "Receb", "Envia"]
+            larguras = [14, 18, 40, 46, 30, 9, 38, 30, 11, 11]
+            for g in grupo:
+                linhas.append([imagem(g), g["ref_phc"], g["ref_fornecedor"], g["descricao"],
+                               g.get("medidas", ""), _qt(g), _artigo_curto(g), g.get("obs", ""),
+                               "", ""])
+        else:
+            cabecalhos = ["Img", "Ref PHC", "Descrição", "Qt", "UN", "Artigo", "Notas",
+                          "Receb", "Envia"]
+            larguras = [14, 20, 80, 11, 9, 34, 50, 11, 11]
+            for g in grupo:
+                linhas.append([imagem(g), g["ref_phc"], g["descricao"], _qt(g), g["un"],
+                               g.get("artigo_principal", ""), g.get("obs", ""), "", ""])
+        secoes.append({"titulo": f"{NOMES_FOLHAS_FERRAGENS[tipo]} ({len(grupo)})",
+                       "cabecalhos": cabecalhos, "linhas": linhas, "larguras": larguras,
+                       "nova_pagina": True})
+    return secoes
 
 
 def pdf_ferragens(destino: Path, ferragens: list[dict], lista: dict,
                   imagens: dict[str, str] | None = None) -> Path:
-    """O PDF do armazém com as três listas de hoje (Ferragens, Perfis/SPP, Comprados) e as
-    extra; colunas Receb e Envia em branco para marcar no papel (X se já marcadas na lista).
-    ``imagens``: Ref PHC → caminho da imagem."""
+    """O PDF do armazém, uma folha por tipo (FERRAGENS | PERFIS & CALHAS (SPP) | OBJETOS
+    COMPRADOS | EXTRAS), sem preços; Receb e Envia em branco para marcar no papel.
+    ``imagens``: chave da linha (``g["chave"]``) → caminho da imagem."""
     from reportlab.lib.units import mm  # noqa: PLC0415
     from reportlab.platypus import Image  # noqa: PLC0415
 
     def imagem(g):
-        caminho = (imagens or {}).get(g.get("ref_phc", "")) or ""
+        caminho = (imagens or {}).get(g.get("chave", "")) or ""
         if caminho and Path(caminho).is_file():
             try:
                 return Image(caminho, width=12 * mm, height=12 * mm, kind="proportional")
@@ -309,29 +417,8 @@ def pdf_ferragens(destino: Path, ferragens: list[dict], lista: dict,
                 return ""
         return ""
 
-    secoes = []
-    for tipo in (lmi.TIPO_FERRAGEM, lmi.TIPO_SPP, lmi.TIPO_COMPRADO, lmi.TIPO_EXTRA):
-        grupo = [g for g in ferragens if g["tipo"] == tipo]
-        if not grupo:
-            continue
-        linhas = []
-        for g in grupo:
-            qt = f"{g['qt']:.2f}" if g["un"] == "ml" else f"{g['qt']:g}"
-            extra = (f"{len(g['cortes'])} cortes: " + ", ".join(str(c) for c in g["cortes"][:12])
-                     + ("…" if len(g["cortes"]) > 12 else "")) if g["cortes"] else g.get("medidas", "")
-            artigo = g.get("artigo_principal") or lmi.artigo_principal_ferragem(g)
-            n_artigos = len(g.get("artigos_qt") or g.get("artigos") or [])
-            if n_artigos > 1:
-                artigo += f" (+{n_artigos - 1})"
-            linhas.append([imagem(g), g["ref_phc"], g["ref_fornecedor"], g["descricao"],
-                           g.get("cor", ""), qt, g["un"], artigo,
-                           " ".join(x for x in (extra, g.get("obs", "")) if x), "", ""])
-        secoes.append({"titulo": f"{lmi.NOMES_TIPO[tipo]} ({len(grupo)})",
-                       "cabecalhos": ["Img", "Ref PHC", "Ref Fornecedor", "Descrição", "Cor", "Qt",
-                                      "UN", "Artigo", "Notas", "Receb", "Envia"],
-                       "linhas": linhas,
-                       "larguras": [14, 18, 22, 66, 14, 12, 9, 40, 34, 11, 11]})
-    return _pdf_documento(destino, "Ferragens (armazém)", lista, secoes, a3=False)
+    return _pdf_documento(destino, "Ferragens (armazém)", lista,
+                          linhas_pdf_ferragens(ferragens, imagem), a3=False)
 
 
 def pdf_ferragens_por_artigo(destino: Path, linhas: list[tuple[str, dict, float]],
@@ -471,10 +558,12 @@ def excel(destino: Path, lista: dict, *, margem: float = 0.08, desperdicio: floa
         folha.append([g["material"], g["orla"], round(g["ml"], 2), "", refs_g, g["larg_x_esp"],
                       g["ml_final"], ""])
     folha = livro.create_sheet("Encomenda_Orlas")
-    folha.append(["Orla", "Larg X Esp", "ML", "Ref PHC", "stock/enc", "Notas", "Materiais"])
+    folha.append(["Orla", "Larg X Esp", "ML", "Origem", "Ref PHC", "stock/enc", "Notas",
+                  "Materiais"])
     for e in encomenda_da_lista(lista, resumo, refs, lembradas):
-        folha.append([e["orla"], e["larg_x_esp"], e["ml_final"], e["ref"] or ", ".join(e["refs"]),
-                      e["stock"], e["obs"], ", ".join(e["materiais"])])
+        folha.append([e["orla"], e["larg_x_esp"], e["ml_final"], lmi.texto_origem_orla(e),
+                      e["ref"] or ", ".join(e["refs"]), e["stock"], e["obs"],
+                      ", ".join(e["materiais"])])
 
     folha = livro.create_sheet("MP_Placas")
     folha.append(["Material", "Código Woodstore", "Comprimento", "Largura", "Esp", "Peças", "M2",
@@ -501,14 +590,153 @@ def excel(destino: Path, lista: dict, *, margem: float = 0.08, desperdicio: floa
         if not grupo:
             continue
         folha = livro.create_sheet(nome)
-        folha.append(["Ref PHC", "Ref Fornecedor", "Descrição", "Cor", "Qt", "UN", "Artigos",
-                      "Cortes / medidas", "Notas", "Receb", "Envia"])
+        if tipo == lmi.TIPO_SPP:
+            folha.append(["Ref PHC", "Ref Fornecedor", "Descrição", "Cor", "Qt", "Comp (mm)",
+                          "Larg x Esp", "Artigo", "Notas", "Receb", "Envia"])
+            for g in grupo:
+                for corte in lmi.cortes_por_artigo(g):
+                    secao_pf = " x ".join(f"{lmi._f(x):g}" for x in (corte["larg"], corte["esp"])
+                                         if lmi._f(x))
+                    folha.append([g["ref_phc"], g["ref_fornecedor"], g["descricao"],
+                                  g.get("cor", ""), corte["qt"], _numero(str(corte["comp"])),
+                                  secao_pf or g.get("medidas", ""), corte["artigo"],
+                                  g.get("obs", ""), "", ""])
+            continue
+        folha.append(["Ref PHC", "Ref Fornecedor", "Descrição", "Cor",
+                      "Dimensões (C x L x E)" if tipo == lmi.TIPO_COMPRADO else "Medidas",
+                      "Qt", "UN", "Artigos", "Notas", "Receb", "Envia"])
         for g in grupo:
             folha.append([g["ref_phc"], g["ref_fornecedor"], g["descricao"], g.get("cor", ""),
-                          round(g["qt"], 3), g["un"], ", ".join(g["artigos"]),
-                          ", ".join(str(c) for c in g["cortes"]) or g.get("medidas", ""),
+                          g.get("medidas", ""), round(g["qt"], 3), g["un"],
+                          ", ".join(g.get("artigos") or []) or g.get("artigo_principal", ""),
                           g.get("obs", ""), "", ""])
     for folha in livro.worksheets:
         folha.cell(row=1, column=1).font = negrito
     livro.save(destino)
+    return destino
+
+
+def pdf_palete(destino: Path, lista: dict, imagem: Path | str | None = None,
+               copias: int = 1) -> Path:
+    """A etiqueta para pôr nas paletes (era a folha 5_ETIQUETA_PALETE do Excel): A4 ao alto,
+    título, texto em destaque, Nº Processo Interno, Ref_Cliente (a vermelho), a imagem da
+    obra, N.º Volumes, Peso e três linhas livres. ``copias``: páginas iguais (uma por palete)."""
+    from reportlab.lib import colors  # noqa: PLC0415
+    from reportlab.lib.pagesizes import A4  # noqa: PLC0415
+    from reportlab.lib.units import mm  # noqa: PLC0415
+    from reportlab.lib.utils import ImageReader  # noqa: PLC0415
+    from reportlab.pdfgen import canvas as rl_canvas  # noqa: PLC0415
+
+    destino = Path(destino)
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    guardar_antigo(destino)
+    d = lmi.dados_palete(lista)
+    largura, altura = A4
+    margem = 14 * mm
+    util = largura - 2 * margem
+    tela = rl_canvas.Canvas(str(destino), pagesize=A4)
+    tela.setTitle(f"Etiqueta palete — {lista.get('obra', '')}")
+    tela.setAuthor("Martelo V3")
+    vermelho = colors.HexColor("#E00000")
+    cinza = colors.HexColor("#7F8C8D")
+
+    def caixa(x, y, w, h):
+        tela.setStrokeColor(cinza)
+        tela.setLineWidth(0.6)
+        tela.rect(x, y, w, h)
+
+    def texto_cabido(texto, fonte, tamanho, w):
+        """Diminui a letra até o texto caber na largura."""
+        while tamanho > 8 and tela.stringWidth(texto, fonte, tamanho) > w:
+            tamanho -= 1
+        return tamanho
+
+    for _ in range(max(1, int(copias))):
+        y = altura - margem
+        tela.setFillColor(colors.black)
+        tela.setFont("Helvetica-Bold", 20)
+        tela.drawCentredString(largura / 2, y - 18, d["titulo"] or "Etiqueta Palete")
+        tela.setLineWidth(1)
+        tela.line(margem, y - 26, largura - margem, y - 26)
+        y -= 34
+        # Texto em destaque
+        caixa(margem, y - 26 * mm / 2.2, util, 26 * mm / 2.2)
+        if d["destaque"]:
+            tamanho = texto_cabido(d["destaque"], "Helvetica-Bold", 22, util - 10)
+            tela.setFont("Helvetica-Bold", tamanho)
+            tela.drawCentredString(largura / 2, y - 26 * mm / 2.2 + 8, d["destaque"])
+        y -= 26 * mm / 2.2 + 6
+        # Nº Processo Interno | Ref_Cliente
+        metade = (util - 6) / 2
+        alto = 24 * mm
+        for x, titulo, valor, cor, fonte in (
+            (margem, "Nº Processo Interno", d["processo"], colors.black, "Helvetica-BoldOblique"),
+            (margem + metade + 6, "Ref_Cliente:", d["ref_cliente"], vermelho, "Helvetica-Bold"),
+        ):
+            caixa(x, y - alto, metade, alto)
+            tela.setFillColor(colors.black)
+            tela.setFont("Helvetica", 9)
+            tela.drawString(x + 4, y - 11, titulo)
+            tela.setStrokeColor(cinza)
+            tela.line(x, y - 15, x + metade, y - 15)
+            tela.setFillColor(cor)
+            tamanho = texto_cabido(str(valor or ""), fonte, 26, metade - 10)
+            tela.setFont(fonte, tamanho)
+            if cor is vermelho:
+                tela.drawCentredString(x + metade / 2, y - alto + 10, str(valor or ""))
+            else:
+                tela.drawString(x + 6, y - alto + 10, str(valor or ""))
+        y -= alto + 6
+        # Imagem da obra
+        alto_img = 120 * mm
+        caixa_img = (margem, y - alto_img, util, alto_img)
+        caminho = Path(imagem) if imagem else None
+        if caminho and caminho.is_file():
+            try:
+                leitor = ImageReader(str(caminho))
+                iw, ih = leitor.getSize()
+                escala = min(util / iw, alto_img / ih)
+                w, h = iw * escala, ih * escala
+                tela.drawImage(leitor, margem + (util - w) / 2, y - alto_img + (alto_img - h) / 2,
+                               w, h, preserveAspectRatio=True, mask="auto")
+            except Exception:  # imagem estragada: fica o espaço em branco
+                pass
+        else:
+            caixa(*caixa_img)
+        y -= alto_img + 10
+        # N.º Volumes e Peso
+        tela.setFillColor(colors.black)
+        tela.setFont("Helvetica", 11)
+        tela.drawString(margem, y - 22, "N.º Volumes:")
+        tela.setStrokeColor(colors.black)
+        tela.line(margem + 75, y - 24, margem + 190, y - 24)
+        tela.drawString(margem + 196, y - 22, "/")
+        tela.line(margem + 206, y - 24, margem + 330, y - 24)
+        tela.setFont("Helvetica-Bold", 16)
+        tela.drawCentredString(margem + 132, y - 21, str(d["volumes"] or ""))
+        tela.drawCentredString(margem + 268, y - 21, str(d["total_volumes"] or ""))
+        px, pw, ph = largura - margem - 44 * mm, 44 * mm, 24 * mm
+        caixa(px, y - ph + 14, pw, ph)
+        tela.setFont("Helvetica", 9)
+        tela.setFillColor(colors.black)
+        tela.drawCentredString(px + pw / 2, y + 14 - 11, "Peso")
+        tela.setFillColor(vermelho)
+        tela.setFont("Helvetica-Bold", 20)
+        tela.drawRightString(px + pw - 6, y - ph + 22, f"{d['peso']} kg" if d["peso"] else "kg")
+        y -= ph + 8
+        # Linhas livres
+        tela.setFillColor(colors.black)
+        for chave in ("linha1", "linha2", "linha3"):
+            y -= 26
+            tela.setStrokeColor(colors.black)
+            tela.line(margem, y, largura - margem, y)
+            if d[chave]:
+                tela.setFont("Helvetica", 13)
+                tela.drawString(margem + 4, y + 5, d[chave])
+        tela.setFont("Helvetica", 7)
+        tela.setFillColor(cinza)
+        tela.drawString(margem, 10 * mm, f"{lista.get('obra', '')} · Etiqueta palete · Martelo V3 · "
+                                         f"{datetime.now():%d-%m-%Y %H:%M}")
+        tela.showPage()
+    tela.save()
     return destino
