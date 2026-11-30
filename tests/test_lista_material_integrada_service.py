@@ -557,7 +557,7 @@ def test_agrupar_ferragens_e_avisos():
         {"ARTICLE_ID": "", "TEXT_SHORT": "Cavilha", "CONTYPE": 15, "CNT": 1, "BOM_FLAG": 0},
         {"TEXT_SHORT": "Tanque", "CONTYPE": 11, "CNT": 1, "BOM_FLAG": 1, "LENGTH": 538},
     ]
-    spp = [{"TEXT_SHORT": "Varão", "ARTICLE_ID": "FF00412", "CNT": 2, "CLENG": 864, "BOM_FLAG": 1}]
+    spp = [{"TEXT_SHORT": "Varão", "ARTICLE_ID": "FF00412", "CNT": 1, "CLENG": 864, "BOM_FLAG": 1}] * 2
     grupos = lmi.agrupar_ferragens(purch, spp, {"1": "RP_A", "2": "RP_B"})
     calco = next(g for g in grupos if g["ref_phc"] == "FF00003")
     assert calco["qt"] == 2 and calco["artigos"] == ["RP_A", "RP_B"] and calco["jogos"] == ["Dob"]
@@ -848,7 +848,10 @@ SPP_R8 = [
     {"ID": 1, "CONID": "VARAO", "TEXT_SHORT": "Varao SILK", "ARTICLE_ID": "FF00888", "CNT": 1,
      "CLENG": 850.1, "LENGTH": 850.1, "WIDTH": 15, "THK": 31, "ASSOCPART": "10", "BOM_FLAG": 1,
      "RENDERP": "EG_U999", "COLOR": "Black", "PHOTO": "varao.jpg"},
-    {"ID": 2, "CONID": "VARAO", "TEXT_SHORT": "Varao SILK", "ARTICLE_ID": "FF00888", "CNT": 2,
+    {"ID": 2, "CONID": "VARAO", "TEXT_SHORT": "Varao SILK", "ARTICLE_ID": "FF00888", "CNT": 1,
+     "CLENG": 850.1, "LENGTH": 850.1, "WIDTH": 15, "THK": 31, "ASSOCPART": "11", "BOM_FLAG": 1,
+     "RENDERP": "EG_U999"},
+    {"ID": 22, "CONID": "VARAO", "TEXT_SHORT": "Varao SILK", "ARTICLE_ID": "FF00888", "CNT": 1,
      "CLENG": 850.1, "LENGTH": 850.1, "WIDTH": 15, "THK": 31, "ASSOCPART": "11", "BOM_FLAG": 1,
      "RENDERP": "EG_U999"},
     {"ID": 3, "CONID": "VARAO", "TEXT_SHORT": "Varao SILK", "ARTICLE_ID": "FF00888", "CNT": 1,
@@ -1008,3 +1011,78 @@ def test_perfil_sem_peca_tem_o_artigo_do_topo():
     com_topo = lmi.agrupar_ferragens([], spp, {"10": "RP_K_37", "11": "RP_K_37"},
                                      {"10": "T1", "11": "T1", "50": "T1"})
     assert lmi.cortes_por_artigo(com_topo[0])[0]["artigo"] == "RP_K_37"
+
+
+# ---------------------------------------------------------------------------
+# 9.ª ronda (30-11-2026)
+# ---------------------------------------------------------------------------
+
+def test_perfis_contam_as_linhas_e_nao_o_cnt():
+    """Calhas FLOW: 2 linhas SUP (CNT 1) + 2 linhas INF (CNT 2) são 4 calhas, como na lista
+    .rdl do iMos (COUNT das linhas), não 6."""
+    spp = [{"ID": i, "TEXT_SHORT": "Calha Flow", "ARTICLE_ID": "FF04260", "CNT": cnt,
+            "LENGTH": 1929, "CLENG": 0, "BOM_FLAG": 1} for i, cnt in ((1, 1), (2, 1), (3, 2), (4, 2))]
+    calha = lmi.agrupar_ferragens([], spp)[0]
+    assert calha["cortes"] == [1929] * 4 and calha["qt"] == pytest.approx(4 * 1.929)
+
+
+def _ferr(ref, desc, jogo, qt=1, assoc="10"):
+    return {"ARTICLE_ID": ref, "TEXT_SHORT": desc, "CONTYPE": 15, "CNT": qt, "ASSOCPART": assoc,
+            "BOM_FLAG": 1, "CONNECTORSETNAME": jogo}
+
+
+def test_ferragens_ordenadas_por_conjuntos_de_jogos():
+    purch = [
+        _ferr("FF00030", "PARAFUSO 3,5X18", "Dob_Recta_BL"),
+        _ferr("FF00003", "BLUM-Calco Euro H0", "Dob_Recta_BL"),
+        _ferr("FF00003", "BLUM-Calco Euro H0", "Dobr_Recta_BL_TIC"),
+        _ferr("FF00060", "BLUM-Dobradiça Copo Recta 75B1550", "Dob_Recta_BL"),
+        _ferr("FF00060", "BLUM-Dobradiça Copo Recta 75B1550", "Dobr_Recta_BL_TIC"),
+        _ferr("FF00132", "K-PUSH EXPULSADOR", "Dobr_Recta_BL_TIC"),
+        _ferr("FF00133", "K-PUSH BASE EXPULSADOR", "Dobr_Recta_BL_TIC"),
+        _ferr("FF00017", "Corrediça Ext. Total 450MM", "DTC_450"),
+        _ferr("FF00099", "Amortecedor", ""),
+        _ferr("FF00035", "PARAFUSO 3,5X50", "Parafuso_Estrela"),
+    ]
+    lista = {"ferragens_imos": lmi.agrupar_ferragens(purch, [])}
+    ordem = [(g["ref_phc"], g["conjunto"]) for g in lmi.ferragens_da_lista(lista)]
+    refs = [r for r, _c in ordem]
+    # Dobradiça primeiro (o nome parece-se com o do jogo), o calço logo a seguir e o tic-tac
+    # (expulsador + base) no mesmo conjunto; os parafusos todos seguidos no fim.
+    i = refs.index("FF00060")
+    assert refs[i:i + 4] == ["FF00060", "FF00003", "FF00133", "FF00132"]
+    assert refs[-2:] == ["FF00030", "FF00035"]
+    assert ordem[-1][1] == lmi.CONJUNTO_FIXACAO
+    assert dict(ordem)["FF00099"] == ""               # sem jogo: sozinha
+    ns = {g["ref_phc"]: g["conjunto_n"] for g in lmi.ferragens_da_lista(lista)}
+    assert ns["FF00060"] == ns["FF00003"] == ns["FF00132"] != ns["FF00017"]
+
+
+def test_ferragem_comum_a_muitos_jogos_nao_junta_conjuntos():
+    purch = [_ferr("C1", "Copo comum", j) for j in ("J1", "J1", "J2", "J3", "J4")]
+    purch += [_ferr("D1", "Dobradiça J1", "J1"), _ferr("D2", "Dobradiça J2", "J2")]
+    grupos = lmi.ordenar_ferragens_por_conjunto(lmi.agrupar_ferragens(purch, []))
+    n = {g["ref_phc"]: g["conjunto_n"] for g in grupos}
+    assert n["D1"] != n["D2"] and n["C1"] == n["D1"]  # o copo vai para o jogo de mais vezes
+
+
+def test_pdf_perfis_do_maior_para_o_menor_com_imagem_em_todas_as_linhas():
+    from app.services import lista_material_integrada_export as ex
+
+    lista = {"ferragens_imos": lmi.agrupar_ferragens([], SPP_R8, {"10": "RP_K_38", "11": "RP_K_10"})}
+    perfis = ex.linhas_pdf_ferragens(lmi.ferragens_da_lista(lista), lambda g: "IMG")
+    varoes = [l for l in perfis[0]["linhas"] if l[1] == "FF00888"]
+    comps = [int(l[perfis[0]["cabecalhos"].index("Comp (mm)")]) for l in varoes]
+    assert comps == sorted(comps, reverse=True) and comps[0] == 985
+    assert all(l[0] == "IMG" for l in varoes)
+
+
+def test_margens_minimas_nos_pdf(tmp_path):
+    from pypdf import PdfReader
+
+    from app.services import lista_material_integrada_export as ex
+
+    assert ex.MARGEM_LADO_MM <= 5 and ex.MARGEM_CIMA_MM <= 5
+    lista = {"obra": "X", "ferragens_imos": lmi.agrupar_ferragens([], SPP_R8)}
+    destino = ex.pdf_ferragens(tmp_path / "f.pdf", lmi.ferragens_da_lista(lista), lista)
+    assert len(PdfReader(str(destino)).pages) == 1

@@ -4532,3 +4532,22 @@ Doc 39, secção 10 (8.ª ronda).
 11. Ferramentas › Corretor de rasgos de gaveta: IDs 248/249 «Rasgo__mm» → «Rasgo 11mm» (fundo
     10 mm + 1). Ferramentas › Agrupar duplicados: Gaveteiro Vista (2 / 1), Gaveteiro Lateral
     Gaveta (20 / 6). Ctrl+Z desfaz.
+
+### Lista de Material Integrada: 9.ª ronda — calhas FLOW, perfis no PDF, ferragens por conjuntos, desenho da peça e margens (2026-11-30)
+
+Produção › obra 1885_02 › botão **Lista Material Integrada**. Doc 39, secção 10 (9.ª ronda).
+
+1. Carregar em **Atualizar do iMos**. Ferragens › Perfis e calhas: «Calha Superior e Inferior Flow»
+   com **4** cortes de 1929 (antes 6), 7,72 ml.
+2. Exportar… › PDF das ferragens (armazém) › folha PERFIS & CALHAS: em cada perfil os cortes do
+   maior para o menor (ex.: Varão SILK 985, 850, 845) e a imagem em todas as linhas; margens
+   pequenas (5 mm).
+3. Ferragens (agrupar por tipo): a Dobradiça BLUM 75B1550 seguida do Calço Euro H0, do Batente e do
+   K-PUSH base + expulsador; a TANDEMBOX com as suas 6 peças seguidas; os 6 parafusos todos juntos
+   no fim («Parafusos e fixação»). Os conjuntos têm fundo alternado; passar o rato na Descrição
+   mostra o jogo de uniões. O PDF sai pela mesma ordem e com o mesmo fundo.
+4. Avisos › escolher o Tampo 610 x 1800: os números 1 a 4 ficam fora da peça, o 3 a vermelho; ponto
+   vermelho no início do lado 1; 2 pinos cinzentos em baixo (XX) e 1 à esquerda (YY); por baixo
+   «O lado maior está em YY: rode a peça no iMos».
+5. Exportar qualquer PDF (peças, por artigo, orlas, lacagem, etiqueta palete, colagens): margens
+   de 5 mm, mais linhas por página.

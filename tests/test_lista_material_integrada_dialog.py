@@ -36,7 +36,10 @@ FERRAGENS_PURCH = [
      "LENGTH": 2425.9, "WIDTH": 671.5, "THK": 21},
 ]
 FERRAGENS_SPP = [
-    {"ID": 5, "TEXT_SHORT": "Calha LED", "ARTICLE_ID": "phc", "CNT": 2, "CLENG": 495,
+    # Uma linha da IDBSPP = um perfil (o CNT não conta, como na lista .rdl).
+    {"ID": 5, "TEXT_SHORT": "Calha LED", "ARTICLE_ID": "phc", "CNT": 1, "CLENG": 495,
+     "BOM_FLAG": 1},
+    {"ID": 51, "TEXT_SHORT": "Calha LED", "ARTICLE_ID": "phc", "CNT": 1, "CLENG": 495,
      "BOM_FLAG": 1},
     {"ID": 6, "TEXT_SHORT": "Calha LED", "ARTICLE_ID": "phc", "CNT": 1, "CLENG": 2245,
      "BOM_FLAG": 1},
@@ -635,8 +638,8 @@ def test_ferragens_imagem_euro_perfis_por_artigo_e_tab(janela, monkeypatch):
     from PySide6.QtCore import Qt
 
     d = janela
-    spp = [{"ID": 7, "TEXT_SHORT": "Varao SILK", "ARTICLE_ID": "FF00888", "CNT": 2, "CLENG": 850,
-            "WIDTH": 15, "THK": 31, "ASSOCPART": "10", "BOM_FLAG": 1}]
+    spp = [{"ID": i, "TEXT_SHORT": "Varao SILK", "ARTICLE_ID": "FF00888", "CNT": 1, "CLENG": 850,
+            "WIDTH": 15, "THK": 31, "ASSOCPART": "10", "BOM_FLAG": 1} for i in (7, 8)]
     d.lista["ferragens_imos"] = lmi.agrupar_ferragens(FERRAGENS_PURCH, spp, {"10": "RP_01"})
     d.lista["ferragens_marcas"] = {d.lista["ferragens_imos"][0]["chave"]: {"preco": "1.5"}}
     d._encher_ferragens()
@@ -790,8 +793,16 @@ def test_as_minhas_listas_colunas_e_imagens(janela, tmp_path):
     assert dialogo.tabela.isColumnHidden(5) and dialogo.tabela.horizontalHeader().sectionsMovable()
     imagem = QImage(16, 16, QImage.Format.Format_RGB32)
     imagem.fill(0x3366CC)
-    QApplication.clipboard().setImage(imagem)
-    assert dialogo._colar_imagem(0)
+    # A área de transferência do Windows é partilhada e às vezes está ocupada por outro
+    # programa: tenta-se algumas vezes antes de dar o teste como falhado.
+    colou = False
+    for _ in range(20):
+        QApplication.clipboard().setImage(imagem)
+        QApplication.processEvents()
+        if dialogo._colar_imagem(0):
+            colou = True
+            break
+    assert colou
     caminho = dialogo.listas["Enviar sempre"][0]["imagem"]
     assert caminho.startswith(str(tmp_path / "paulo" / "Enviar_sempre"))
     dialogo.tabela.item(0, dialogo.COL_MARCA).setCheckState(
@@ -812,3 +823,26 @@ def test_preferencias_lacagem_gaveteiro_e_rasgos(janela):
     assert resultado["tipos_lacagem"][-1] == "F- Verniz" and "A-1 Face + Topos" in resultado["tipos_lacagem"]
     assert resultado["rasgos_folga"] == 2 and resultado["agrupar_quando"] == "nunca"
     assert resultado["rasgos_fundos"][0] == "Gaveteiro Fundo Gaveta"
+
+
+def test_contorno_numero_da_aresta_fica_fora_da_peca():
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import QPolygonF
+
+    from app.ui.widgets.colagem_desenho import ContornoPeca, posicao_numero_aresta
+
+    quadrado = QPolygonF([QPointF(0, 0), QPointF(100, 0), QPointF(100, 100), QPointF(0, 100)])
+    for p0, p1 in ((QPointF(0, 0), QPointF(100, 0)), (QPointF(100, 0), QPointF(100, 100)),
+                   (QPointF(100, 100), QPointF(0, 100)), (QPointF(0, 100), QPointF(0, 0))):
+        ponto = posicao_numero_aresta(p0, p1, quadrado, 15)
+        assert not quadrado.containsPoint(ponto, Qt.FillRule.OddEvenFill)
+    # Peça em L: o número da aresta do canto de dentro também fica fora da peça.
+    em_l = QPolygonF([QPointF(0, 0), QPointF(100, 0), QPointF(100, 45), QPointF(50, 45),
+                      QPointF(50, 80), QPointF(0, 80)])
+    ponto = posicao_numero_aresta(QPointF(100, 45), QPointF(50, 45), em_l, 10)
+    assert not em_l.containsPoint(ponto, Qt.FillRule.OddEvenFill) and ponto.y() > 45
+    w = ContornoPeca()
+    w.resize(500, 500)
+    w.mostrar([(0, 0, 0, 0), (610, 0, 0, 1), (610, 1800, 0, 2), (0, 1800, 0, 3), (0, 0, 0, 4)],
+              {3}, "")
+    assert not w.grab().isNull()

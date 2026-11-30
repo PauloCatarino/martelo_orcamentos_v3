@@ -56,6 +56,7 @@ COR_AVISO = QColor("#C0392B")
 COR_CALCULADA = QColor("#ECEFF1")  # colunas calculadas (não se escreve nelas)
 COR_ESPESSURA = QColor("#F8C471")  # material com espessura diferente da Esp do iMos
 COR_COLAGEM = QColor("#FAD7A0")    # orla para pôr depois de colar (espessura final)
+COR_CONJUNTO = QColor("#F3EEE7")   # fundo alternado dos conjuntos de ferragens (jogos)
 CORES_GRAVIDADE = {"erro": "#C0392B", "aviso": "#B9770E", "info": "#2471A3"}
 # Cores de preenchimento à escolha (botão direito › Cor de preenchimento).
 CORES_PREENCHIMENTO: tuple[tuple[str, str], ...] = (
@@ -1179,6 +1180,15 @@ class ListaMaterialIntegradaDialog(QDialog):
             filho.setFont(c, QFont())
         filho.setData(0, Qt.ItemDataRole.UserRole, g)
         filho.setData(1, Qt.ItemDataRole.UserRole, modo)
+        if modo == "tipo" and g.get("conjunto_n") is not None:
+            # Conjuntos (jogos de uniões do iMos) com fundo alternado: a dobradiça e o calço,
+            # o tic-tac, a TANDEMBOX… ficam juntos e vê-se onde começa cada um.
+            if g["conjunto_n"] % 2:
+                for c in range(len(self.COLUNAS_FERRAGEM)):
+                    filho.setBackground(c, QBrush(COR_CONJUNTO))
+            if g.get("conjunto"):
+                filho.setToolTip(indice["descricao"], f"Conjunto: {g['conjunto']} "
+                                                      "(jogo de uniões do iMos)")
         if not self.so_ver and modo != "artigo":
             filho.setFlags(filho.flags() | Qt.ItemFlag.ItemIsEditable)
         for c in ("qt", "preco", "total"):

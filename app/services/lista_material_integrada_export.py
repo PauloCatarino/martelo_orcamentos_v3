@@ -102,6 +102,12 @@ def _paragrafo(texto, estilo):
     return Paragraph(str(texto).replace("&", "&amp;").replace("<", "&lt;"), estilo)
 
 
+# Margens das folhas (pontos; 1 mm = 2,835 pt): as mínimas que as impressoras aceitam, para
+# caber mais em cada página (o Paulo, 30-11-2026). O rodapé «pag: 1/3» fica dentro da de baixo.
+MARGEM_LADO_MM, MARGEM_CIMA_MM, MARGEM_BAIXO_MM = 5, 5, 8
+RODAPE_Y_PT = 3.2 * 2.835
+
+
 def canvas_numerado(texto_esquerda: str = ""):
     """Canvas do reportlab que escreve «pag: 1/3» no canto de baixo de cada página (só sabe
     o total no fim, por isso guarda as páginas e escreve-as todas no save)."""
@@ -123,9 +129,10 @@ def canvas_numerado(texto_esquerda: str = ""):
                 self.saveState()
                 self.setFont("Helvetica", 7)
                 largura = self._pagesize[0]
+                x = MARGEM_LADO_MM * 2.835
                 if texto_esquerda:
-                    self.drawString(28, 22, texto_esquerda)
-                self.drawRightString(largura - 28, 22, f"pag: {self._pageNumber}/{total}")
+                    self.drawString(x, RODAPE_Y_PT, texto_esquerda)
+                self.drawRightString(largura - x, RODAPE_Y_PT, f"pag: {self._pageNumber}/{total}")
                 self.restoreState()
                 super().showPage()
             super().save()
@@ -171,22 +178,27 @@ def _pdf_documento(destino: Path, titulo: str, lista: dict, secoes: list[dict], 
     cab = lista.get("cabecalho") or {}
     obra = lista.get("obra", "")
 
-    doc = SimpleDocTemplate(str(destino), pagesize=tamanho, leftMargin=10 * mm,
-                            rightMargin=10 * mm, topMargin=10 * mm, bottomMargin=14 * mm,
+    lado = MARGEM_LADO_MM * mm
+    doc = SimpleDocTemplate(str(destino), pagesize=tamanho, leftMargin=lado,
+                            rightMargin=lado, topMargin=MARGEM_CIMA_MM * mm,
+                            bottomMargin=MARGEM_BAIXO_MM * mm,
                             title=f"{titulo} — {obra}", author="Martelo V3")
+    # Títulos sem o espaço grande do estilo de origem (mais linhas por página).
+    titulo_estilo = estilos["Heading2"].clone("titulo_lmi", spaceBefore=0, spaceAfter=2)
+    secao_estilo = estilos["Heading4"].clone("secao_lmi", spaceBefore=3, spaceAfter=2)
     historia = [
-        Paragraph(f"<b>{titulo}</b> — {obra}", estilos["Heading2"]),
+        Paragraph(f"<b>{titulo}</b> — {obra}", titulo_estilo),
         Paragraph(cabecalho_obra(lista) + (f"<br/>{nota}" if nota else ""), pequeno),
-        Spacer(1, 3 * mm),
+        Spacer(1, 2 * mm),
     ]
-    util = tamanho[0] - 20 * mm
+    util = tamanho[0] - 2 * lado
     linha_da_celula: dict[int, int] = {}  # id(1.ª célula) -> índice da linha (para o registo)
     for n, secao in enumerate(secoes):
         if secao.get("nova_pagina") and n:
             historia.append(PageBreak())
         historia += list(secao.get("antes", []))
         if secao.get("titulo"):
-            historia.append(Paragraph(f"<b>{secao['titulo']}</b>", estilos["Heading4"]))
+            historia.append(Paragraph(f"<b>{secao['titulo']}</b>", secao_estilo))
         linhas = secao.get("linhas", [])
         if not linhas:
             historia.append(Paragraph("(nada)", pequeno))
@@ -221,7 +233,7 @@ def _pdf_documento(destino: Path, titulo: str, lista: dict, secoes: list[dict], 
                     estilo.append(("BACKGROUND", (0, i), (ate, i), colors.HexColor(fundo)))
             tabela.setStyle(TableStyle(estilo))
             historia.append(tabela)
-        historia.append(Spacer(1, 4 * mm))
+        historia.append(Spacer(1, 2 * mm))
     if registo is not None:
         # Que linha começa cada página (a 1.ª célula da 1.ª linha de dados de cada pedaço da
         # tabela): a pré-visualização desenha as quebras automáticas com isto.
@@ -329,6 +341,9 @@ NOMES_FOLHAS_FERRAGENS = {
 }
 
 
+COR_CONJUNTO_PDF = "#F3EEE7"  # fundo alternado dos conjuntos de ferragens (jogos de uniões)
+
+
 def _qt(g) -> str:
     return f"{g['qt']:.2f}" if g.get("un") == "ml" else f"{g['qt']:g}"
 
@@ -348,7 +363,7 @@ def linhas_pdf_ferragens(ferragens: list[dict], imagem=lambda g: "") -> list[dic
         grupo = [g for g in ferragens if g["tipo"] == tipo]
         if not grupo:
             continue
-        linhas = []
+        linhas, fundos = [], []
         if tipo == lmi.TIPO_FERRAGEM:
             cabecalhos = ["Img", "Ref PHC", "Ref Fornecedor", "Descrição", "Cor", "Qt", "UN",
                           "Artigo", "Notas", "Receb", "Envia"]
@@ -357,6 +372,8 @@ def linhas_pdf_ferragens(ferragens: list[dict], imagem=lambda g: "") -> list[dic
                 linhas.append([imagem(g), g["ref_phc"], g["ref_fornecedor"], g["descricao"],
                                g.get("cor", ""), _qt(g), g["un"], _artigo_curto(g),
                                g.get("obs", ""), "", ""])
+                # Os conjuntos (jogos de uniões) com fundo alternado, como no ecrã.
+                fundos.append(COR_CONJUNTO_PDF if (g.get("conjunto_n") or 0) % 2 else "")
         elif tipo == lmi.TIPO_SPP:
             cabecalhos = ["Img", "Ref PHC", "Ref Fornecedor", "Descrição", "Cor", "Qt",
                           "Comp (mm)", "Larg x Esp", "Artigo", "Notas", "Receb", "Envia"]
@@ -364,6 +381,8 @@ def linhas_pdf_ferragens(ferragens: list[dict], imagem=lambda g: "") -> list[dic
             for g in grupo:
                 # Texto escrito à mão por cima dos cortes: sai numa linha só, como está.
                 cortes = [] if g.get("cortes_texto") else lmi.cortes_por_artigo(g)
+                # Na folha de corte: do comprimento maior para o menor (o Paulo, 30-11-2026).
+                cortes.sort(key=lambda c: (-lmi._f(c["comp"]), lmi._chave_natural(c["artigo"])))
                 if not cortes:
                     linhas.append([imagem(g), g["ref_phc"], g["ref_fornecedor"], g["descricao"],
                                    g.get("cor", ""), _qt(g) + " ml", g.get("cortes_texto", ""),
@@ -372,7 +391,8 @@ def linhas_pdf_ferragens(ferragens: list[dict], imagem=lambda g: "") -> list[dic
                 for k, corte in enumerate(cortes):
                     secao_pf = " x ".join(f"{lmi._f(x):g}".replace(".", ",")
                                          for x in (corte["larg"], corte["esp"]) if lmi._f(x))
-                    linhas.append([imagem(g) if k == 0 else "", g["ref_phc"], g["ref_fornecedor"],
+                    # A imagem em todas as linhas: cada corte vai para um sítio diferente.
+                    linhas.append([imagem(g), g["ref_phc"], g["ref_fornecedor"],
                                    g["descricao"], g.get("cor", ""), str(corte["qt"]),
                                    f"{lmi._f(corte['comp']):g}", secao_pf or g.get("medidas", ""),
                                    corte["artigo"] or "(sem artigo)",
@@ -396,7 +416,7 @@ def linhas_pdf_ferragens(ferragens: list[dict], imagem=lambda g: "") -> list[dic
                                g.get("artigo_principal", ""), g.get("obs", ""), "", ""])
         secoes.append({"titulo": f"{NOMES_FOLHAS_FERRAGENS[tipo]} ({len(grupo)})",
                        "cabecalhos": cabecalhos, "linhas": linhas, "larguras": larguras,
-                       "nova_pagina": True})
+                       "fundos": fundos, "nova_pagina": True})
     return secoes
 
 
@@ -632,7 +652,7 @@ def pdf_palete(destino: Path, lista: dict, imagem: Path | str | None = None,
     guardar_antigo(destino)
     d = lmi.dados_palete(lista)
     largura, altura = A4
-    margem = 14 * mm
+    margem = 8 * mm  # margens mínimas: imagem maior (o Paulo, 30-11)
     util = largura - 2 * margem
     tela = rl_canvas.Canvas(str(destino), pagesize=A4)
     tela.setTitle(f"Etiqueta palete — {lista.get('obra', '')}")
@@ -688,7 +708,7 @@ def pdf_palete(destino: Path, lista: dict, imagem: Path | str | None = None,
                 tela.drawString(x + 6, y - alto + 10, str(valor or ""))
         y -= alto + 6
         # Imagem da obra
-        alto_img = 120 * mm
+        alto_img = 138 * mm
         caixa_img = (margem, y - alto_img, util, alto_img)
         caminho = Path(imagem) if imagem else None
         if caminho and caminho.is_file():
@@ -735,7 +755,7 @@ def pdf_palete(destino: Path, lista: dict, imagem: Path | str | None = None,
                 tela.drawString(margem + 4, y + 5, d[chave])
         tela.setFont("Helvetica", 7)
         tela.setFillColor(cinza)
-        tela.drawString(margem, 10 * mm, f"{lista.get('obra', '')} · Etiqueta palete · Martelo V3 · "
+        tela.drawString(margem, 4 * mm, f"{lista.get('obra', '')} · Etiqueta palete · Martelo V3 · "
                                          f"{datetime.now():%d-%m-%Y %H:%M}")
         tela.showPage()
     tela.save()

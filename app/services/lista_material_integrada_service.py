@@ -1815,6 +1815,10 @@ def agrupar_ferragens(purch: list[dict], spp: list[dict],
         jogo = _limpo(linha.get("CONNECTORSETNAME"))
         if jogo and jogo not in g["jogos"]:
             g["jogos"].append(jogo)
+        if jogo:
+            # Quantas vezes entra em cada jogo: o jogo principal é o de mais vezes (ordenar).
+            g.setdefault("jogos_qt", {})
+            g["jogos_qt"][jogo] = round(g["jogos_qt"].get(jogo, 0) + qt, 3)
         if comprimento:
             g["cortes"].append(round(comprimento))
             # Cada corte com o artigo onde vai (os perfis cortam-se um a um e marcam-se com o
@@ -1826,10 +1830,11 @@ def agrupar_ferragens(purch: list[dict], spp: list[dict],
         tipo = TIPO_COMPRADO if str(linha.get("CONTYPE")) == "11" else TIPO_FERRAGEM
         juntar(tipo, linha, _f(linha.get("CNT")) or 1)
     for linha in spp:
-        cnt = _f(linha.get("CNT")) or 1
+        # Cada linha da IDBSPP é UM perfil a cortar, como conta a lista .rdl do iMos
+        # (COUNT(IDBSPP.CONID)). O CNT não serve: a calha inferior FLOW vem com CNT 2 em cada
+        # uma das duas linhas e dava 6 calhas em vez de 4 (o Paulo, 30-11-2026).
         comprimento = _f(linha.get("CLENG")) or _f(linha.get("LENGTH"))
-        for _ in range(int(cnt)):
-            juntar(TIPO_SPP, linha, comprimento / 1000, comprimento)
+        juntar(TIPO_SPP, linha, comprimento / 1000, comprimento)
     ordem = {TIPO_FERRAGEM: 0, TIPO_SPP: 1, TIPO_COMPRADO: 2, TIPO_EXTRA: 3}
     return sorted(grupos.values(), key=lambda g: (ordem[g["tipo"]], g["fora_da_lista"],
                                                   g["ref_phc"] or "~", g["descricao"]))
@@ -1911,7 +1916,7 @@ def ferragens_da_lista(lista: dict, mostrar_fora: bool = False,
             or artigo_principal_ferragem(linha)
         linha["avisos"] = avisos_ferragem(linha)
         resultado.append(linha)
-    return resultado
+    return ordenar_ferragens_da_lista(resultado)
 
 
 def artigo_principal_ferragem(g: dict) -> str:
@@ -1921,6 +1926,111 @@ def artigo_principal_ferragem(g: dict) -> str:
         maior = max(contagem.values())
         return sorted((a for a, q in contagem.items() if q == maior), key=_chave_natural)[0]
     return (g.get("artigos") or [""])[0]
+
+
+# ---------------------------------------------------------------------------
+# Ordem das ferragens pelos jogos de uniões do iMos (o Paulo, 30-11-2026): a dobradiça ao
+# lado do calço, o tic-tac (expulsador + base) junto, a TANDEMBOX com as suas peças e os
+# parafusos todos seguidos. Sem IA: as regras vêm dos jogos de uniões de cada ferragem.
+# ---------------------------------------------------------------------------
+
+# Peças de fixação: entram em quase todos os jogos; ficam num bloco só, no fim.
+_RE_FIXACAO = re.compile(r"^\s*(parafuso|cavilha|bucha|anilha|porca|prego|rebite)", re.I)
+# Uma ferragem em mais jogos do que isto é «comum» (ex.: o copo de várias dobradiças): não
+# junta conjuntos, só se põe ao pé do jogo onde entra mais vezes.
+MAX_JOGOS_PARA_JUNTAR = 3
+CONJUNTO_FIXACAO = "Parafusos e fixação"
+
+
+def _palavras(texto: str) -> set[str]:
+    import unicodedata  # noqa: PLC0415
+
+    sem = unicodedata.normalize("NFKD", str(texto or "")).encode("ascii", "ignore").decode()
+    return {p for p in re.split(r"[^a-z0-9]+", sem.lower()) if len(p) > 1}
+
+
+def _jogo_principal(g: dict) -> str:
+    contagem = g.get("jogos_qt") or {}
+    jogos = list(g.get("jogos") or [])
+    if not jogos:
+        return ""
+    return max(jogos, key=lambda j: (contagem.get(j, 0), -jogos.index(j)))
+
+
+def ordenar_ferragens_por_conjunto(ferragens: list[dict]) -> list[dict]:
+    """As ferragens (do mesmo tipo) por conjuntos: as que partilham um jogo de uniões ficam
+    juntas (com o jogo que liga duas ferragens, ex.: a dobradiça que entra no jogo normal e
+    no do tic-tac, os dois jogos fazem um conjunto). Em cada conjunto, primeiro a peça cujo
+    nome mais se parece com o do jogo (a dobradiça, a corrediça), depois as outras. Os
+    conjuntos ficam pelo nome da peça principal; os parafusos e afins num bloco no fim.
+
+    Cada linha leva ``conjunto`` (o nome) e ``conjunto_n`` (0, 1, 2… pela ordem)."""
+    fixacao = [g for g in ferragens if _RE_FIXACAO.match(g.get("descricao", ""))]
+    resto = [g for g in ferragens if not _RE_FIXACAO.match(g.get("descricao", ""))]
+    # Juntar jogos que partilham ferragens (união de conjuntos, como num mapa de ligações).
+    pai: dict[str, str] = {}
+
+    def raiz(j):
+        while pai.setdefault(j, j) != j:
+            pai[j] = pai[pai[j]]
+            j = pai[j]
+        return j
+
+    for g in resto:
+        jogos = list(g.get("jogos") or [])
+        for j in jogos:
+            raiz(j)
+        if 1 < len(jogos) <= MAX_JOGOS_PARA_JUNTAR:
+            for j in jogos[1:]:
+                pai[raiz(j)] = raiz(jogos[0])
+    conjuntos: dict[str, list[dict]] = {}
+    for g in resto:
+        principal = _jogo_principal(g)
+        chave = raiz(principal) if principal else "\x00" + g.get("chave", g.get("descricao", ""))
+        conjuntos.setdefault(chave, []).append(g)
+
+    def parecenca(g, membros) -> int:
+        jogos = set()
+        for m in membros:
+            jogos.update(m.get("jogos") or [])
+        nomes = set()
+        for j in jogos:
+            nomes |= _palavras(j.replace("_", " "))
+        return len(_palavras(g.get("descricao", "")) & nomes)
+
+    blocos = []
+    for chave, membros in conjuntos.items():
+        ordenados = sorted(membros, key=lambda g: (-parecenca(g, membros), -_f(g.get("qt")),
+                                                   _chave_natural(g.get("descricao", ""))))
+        principal = ordenados[0]
+        nome = _jogo_principal(principal) if not chave.startswith("\x00") else ""
+        blocos.append((_chave_natural(principal.get("descricao", "")), nome, ordenados))
+    blocos.sort(key=lambda b: (b[0], b[1]))
+    if fixacao:
+        blocos.append(([], CONJUNTO_FIXACAO,
+                       sorted(fixacao, key=lambda g: _chave_natural(g.get("descricao", "")))))
+    resultado = []
+    for n, (_k, nome, membros) in enumerate(blocos):
+        for g in membros:
+            g["conjunto"] = nome
+            g["conjunto_n"] = n
+            resultado.append(g)
+    return resultado
+
+
+def ordenar_ferragens_da_lista(ferragens: list[dict]) -> list[dict]:
+    """A ordem do separador e do PDF: por tipo (ferragens, perfis, comprados, extras); nas
+    ferragens, por conjuntos de jogos de uniões; as «fora da lista» no fim de cada tipo."""
+    ordem = {TIPO_FERRAGEM: 0, TIPO_SPP: 1, TIPO_COMPRADO: 2, TIPO_EXTRA: 3}
+    resultado = []
+    for tipo in sorted({g.get("tipo") for g in ferragens}, key=lambda t: ordem.get(t, 9)):
+        do_tipo = [g for g in ferragens if g.get("tipo") == tipo]
+        for fora in (False, True):
+            grupo = [g for g in do_tipo if bool(g.get("fora_da_lista")) == fora]
+            if tipo == TIPO_FERRAGEM:
+                grupo = ordenar_ferragens_por_conjunto(grupo)
+            resultado += grupo
+    return resultado
 
 
 def ferragens_por_artigo(ferragens: list[dict]) -> list[tuple[str, dict, float]]:

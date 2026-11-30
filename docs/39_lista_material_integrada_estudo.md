@@ -757,6 +757,32 @@ envio para o Cut-Rite.
 
 Falta: o rodapé (SPP) não tem artigo na 1885_02 (o grupo dele não tem peças); confirmar.
 
+**9.ª ronda (30-11-2026) — pedidos do Paulo depois de testar a 8.ª.**
+
+- **Perfis (SPP): uma linha da `IDBSPP` = um perfil**, como conta a lista .rdl
+  (`COUNT(IDBSPP.CONID)`). O `CNT` deixou de multiplicar: a calha inferior FLOW (GUIA_INF) vem
+  com CNT 2 em cada uma das duas linhas e dava 6 calhas de 1929 em vez de 4. Só a 1885_02 tinha
+  um CNT > 1 nos SPP; nas ferragens (IDBPURCH) nenhum, por isso lá ficou como estava.
+- **PDF do armazém, folha dos perfis:** em cada perfil os cortes do comprimento maior para o
+  menor, e a imagem em todas as linhas (cada corte vai para um artigo diferente).
+- **Ordem das ferragens pelos jogos de uniões** (`ordenar_ferragens_por_conjunto`, sem IA): as
+  ferragens que partilham um jogo ficam juntas, e dois jogos ligados pela mesma ferragem fazem um
+  conjunto (a dobradiça entra no jogo normal e no do tic-tac → dobradiça, calço, batente, base e
+  expulsador seguidos). Primeiro a peça cujo nome mais se parece com o do jogo (a dobradiça, a
+  corrediça), depois as outras. Uma ferragem em mais de 3 jogos é «comum» (o copo de várias
+  dobradiças): não junta conjuntos, fica no jogo onde entra mais vezes (`jogos_qt`, novo na
+  leitura). Parafusos, cavilhas, buchas… num bloco «Parafusos e fixação» no fim. Os conjuntos
+  ficam pelo nome da peça principal e têm fundo alternado no ecrã e no PDF (dica: o jogo).
+- **Avisos › desenho da peça:** os números das arestas ficam FORA da peça (não em cima da
+  linha), maiores; ponto vermelho no início do contorno (lado 1 = referência); representação da
+  mesa da CNC: eixos XX/YY e os pinos de encosto (2 em XX por baixo, 1 em YY à esquerda); se o
+  lado maior está em YY, avisa para rodar a peça no iMos.
+- **Margens mínimas em todos os PDF da lista:** 5 mm (8 mm em baixo, onde está o «pag: 1/3»),
+  títulos mais compactos; etiqueta de palete com 8 mm e imagem maior; colagens 5 mm.
+
+Falta: confirmar no Excel/obra outras obras com CNT > 1 nos perfis; os PDF de outros menus
+(orçamentos, relatórios) mantêm as margens que tinham.
+
 Cada fase fecha com **teste na obra 1885_02_26_JF_VIVA**, guião passo a passo no doc 17 e **validação
 do Paulo** antes da seguinte. O Excel atual continua a ser o caminho oficial até à Fase 6 estar validada.
 

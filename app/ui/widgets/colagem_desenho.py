@@ -17,6 +17,7 @@ from pathlib import Path
 from PySide6.QtCore import QMarginsF, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import (
     QBrush, QColor, QFont, QPageLayout, QPageSize, QPainter, QPainterPath, QPdfWriter, QPen,
+    QPolygonF,
 )
 from PySide6.QtWidgets import QWidget
 
@@ -347,7 +348,7 @@ def exportar_pdf_colagens(caminho: Path, obra: str, conjuntos: list[Conjunto]) -
     pdf.setResolution(300)
     pdf.setPageLayout(QPageLayout(
         QPageSize(QPageSize.PageSizeId.A4), QPageLayout.Orientation.Portrait,
-        QMarginsF(10, 10, 10, 10), QPageLayout.Unit.Millimeter,
+        QMarginsF(5, 5, 5, 5), QPageLayout.Unit.Millimeter,  # margens mínimas (o Paulo, 30-11)
     ))
     pdf.setTitle(f"Colagens {obra}")
     painter = QPainter(pdf)
@@ -507,7 +508,9 @@ class ContornoPeca(QWidget):
         ys = [p[1] for p in self.percurso]
         largura = max(max(xs) - min(xs), 1.0)
         altura = max(max(ys) - min(ys), 1.0)
-        area = QRectF(self.rect()).adjusted(24, 24, -24, -40)
+        # Espaço à volta: números das arestas por fora, pinos de encosto e eixos (em baixo e à
+        # esquerda, como a peça fica na máquina) e duas linhas de texto.
+        area = QRectF(self.rect()).adjusted(58, 30, -34, -84)
         esc = min(area.width() / largura, area.height() / altura)
 
         def ecra(x, y) -> QPointF:
@@ -516,7 +519,24 @@ class ContornoPeca(QWidget):
             return QPointF(area.left() + (max(xs) - x) * esc,
                            area.bottom() - (y - min(ys)) * esc)
 
-        for anterior, ponto in zip(self.percurso, self.percurso[1:]):
+        poligono = QPolygonF([ecra(p[0], p[1]) for p in self.percurso])
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#FBF8F3"))
+        painter.drawPolygon(poligono)
+        canto = QPointF(area.left(), area.bottom())  # zero da máquina (em baixo à esquerda)
+        self._desenhar_maquina(painter, canto, largura * esc, altura * esc, esc)
+        # A aresta mais comprida de cada número leva o número (as arestas em arco vêm aos
+        # bocados com o mesmo número).
+        onde_numerar: dict[int, tuple[float, int]] = {}
+        for k, (anterior, ponto) in enumerate(zip(self.percurso, self.percurso[1:])):
+            cid = int(ponto[3])
+            if cid:
+                tamanho = math.hypot(ponto[0] - anterior[0], ponto[1] - anterior[1])
+                if tamanho > onde_numerar.get(cid, (-1, 0))[0]:
+                    onde_numerar[cid] = (tamanho, k)
+        numerar = {k for _t, k in onde_numerar.values()}
+
+        for k, (anterior, ponto) in enumerate(zip(self.percurso, self.percurso[1:])):
             x0, y0 = anterior[0], anterior[1]
             x1, y1, bulge, cid = ponto[0], ponto[1], ponto[2], int(ponto[3])
             mal = cid in self.arestas_mal
@@ -535,11 +555,66 @@ class ContornoPeca(QWidget):
                 caminho.lineTo(ecra(x1, y1))
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawPath(caminho)
-            if cid:
-                meio = ecra((x0 + x1) / 2, (y0 + y1) / 2)
-                painter.drawText(QRectF(meio.x() - 12, meio.y() - 16, 24, 14),
+            if cid and k in numerar:
+                # O número fica FORA da peça, afastado da aresta (não em cima da linha).
+                centro = posicao_numero_aresta(ecra(x0, y0), ecra(x1, y1), poligono, 15)
+                fonte = QFont(self.font())
+                fonte.setPointSizeF(11)
+                fonte.setBold(True)
+                painter.setFont(fonte)
+                painter.setPen(QColor("#E74C3C") if mal else QColor("#1F4E99"))
+                painter.drawText(QRectF(centro.x() - 14, centro.y() - 10, 28, 20),
                                  Qt.AlignmentFlag.AlignCenter, str(cid))
+                painter.setFont(self.font())
+        # Início do contorno (onde começa o lado 1), como o ponto vermelho das imagens do iMos.
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#E74C3C"))
+        painter.drawEllipse(ecra(self.percurso[0][0], self.percurso[0][1]), 4, 4)
         painter.setPen(QColor("#34495E"))
-        painter.drawText(QRectF(self.rect()).adjusted(6, self.height() - 34, -6, -4),
-                         Qt.AlignmentFlag.AlignLeft | Qt.TextFlag.TextWordWrap,
-                         f"{_n(largura)} x {_n(altura)} mm · a vermelho: arestas a corrigir no iMos")
+        texto = (f"{_n(largura)} x {_n(altura)} mm · a vermelho: arestas a corrigir no iMos.\n"
+                 "Na máquina: lado 1 = referência (ponto vermelho = início), 2 pinos de "
+                 "encosto em XX e 1 em YY (só representação).")
+        if altura > largura * 1.05:
+            texto += "\nO lado maior está em YY: rode a peça no iMos (lado maior em XX)."
+        painter.drawText(QRectF(self.rect()).adjusted(6, self.height() - 52, -6, -2),
+                         Qt.AlignmentFlag.AlignLeft | Qt.TextFlag.TextWordWrap, texto)
+
+    def _desenhar_maquina(self, painter: QPainter, canto: QPointF, w: float, h: float,
+                          esc: float) -> None:
+        """Só a representação gráfica da mesa da CNC: os eixos XX (vermelho) e YY (verde) a
+        partir do zero e os pinos de encosto — 2 no eixo XX (por baixo da peça) e 1 no eixo
+        YY (à esquerda), como nas imagens do iMos."""
+        raio = 7.0
+        painter.setPen(QPen(QColor("#7F8C8D"), 1))
+        painter.setBrush(QColor("#A6ACAF"))
+        for dist in (min(150 * esc, w * 0.15), min(450 * esc, w * 0.40)):
+            painter.drawEllipse(QPointF(canto.x() + max(dist, raio * 2), canto.y() + raio + 1),
+                                raio, raio)
+        painter.drawEllipse(QPointF(canto.x() - raio - 1,
+                                    canto.y() - max(min(150 * esc, h * 0.15), raio * 2)),
+                            raio, raio)
+        # Eixos
+        origem = QPointF(canto.x() - 34, canto.y() + 30)
+        for cor, fim, nome in ((QColor("#E74C3C"), QPointF(origem.x() + 30, origem.y()), "X"),
+                               (QColor("#27AE60"), QPointF(origem.x(), origem.y() - 30), "Y")):
+            painter.setPen(QPen(cor, 2))
+            painter.drawLine(origem, fim)
+            painter.setPen(cor)
+            painter.drawText(QRectF(fim.x() - 2, fim.y() - 14, 14, 14),
+                             Qt.AlignmentFlag.AlignCenter, nome)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+
+
+def posicao_numero_aresta(p0: QPointF, p1: QPointF, poligono, distancia: float) -> QPointF:
+    """O sítio do número de uma aresta: no meio dela, afastado ``distancia`` para FORA da
+    peça (das duas normais, a que cai fora do polígono), para não ficar em cima da linha."""
+    meio = QPointF((p0.x() + p1.x()) / 2, (p0.y() + p1.y()) / 2)
+    dx, dy = p1.x() - p0.x(), p1.y() - p0.y()
+    comprimento = math.hypot(dx, dy) or 1.0
+    nx, ny = -dy / comprimento, dx / comprimento
+    for sinal in (1, -1):
+        ponto = QPointF(meio.x() + sinal * nx * distancia, meio.y() + sinal * ny * distancia)
+        perto = QPointF(meio.x() + sinal * nx * 2, meio.y() + sinal * ny * 2)
+        if not poligono.containsPoint(perto, Qt.FillRule.OddEvenFill):
+            return ponto
+    return QPointF(meio.x() + nx * distancia, meio.y() + ny * distancia)
