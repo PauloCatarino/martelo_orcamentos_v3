@@ -797,6 +797,15 @@ dava nomes que as peças não têm, ex.: «RP_K_37_T3_DUPLEX_VARAO_RP_STD»). No
 RP_K_41_T3_DUPLEX ainda tem quantidade 1 (a qt 2 do CAD não estava gravada); com 2 as calhas FLOW
 passam a 8.
 
+**Pesquisa e filtro pelas cores (30-11-2026).** A pesquisa da barra («Pesquisar…») só filtrava as
+Peças; agora procura no separador que está à frente: Ferragens (esconde as linhas sem o texto,
+também procura nos cortes por baixo dos perfis, e os grupos vazios) e as tabelas dos outros
+separadores; o texto do campo diz onde procura. Nas Peças, a legenda das cores passou a botões:
+«editada na lista», «atualizada do iMos», «linha nova», «saiu do iMos / apagada» (liga «Mostrar
+apagadas») e «texto vermelho = aviso» mostram só as linhas com essa cor; várias ligadas = uma OU
+outra; junta-se à pesquisa e aos filtros das colunas; «Limpar filtros» desliga tudo. «Calculada»
+não filtra (todas as linhas a têm).
+
 Cada fase fecha com **teste na obra 1885_02_26_JF_VIVA**, guião passo a passo no doc 17 e **validação
 do Paulo** antes da seguinte. O Excel atual continua a ser o caminho oficial até à Fase 6 estar validada.
 

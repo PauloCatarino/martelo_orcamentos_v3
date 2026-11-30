@@ -846,3 +846,46 @@ def test_contorno_numero_da_aresta_fica_fora_da_peca():
     w.mostrar([(0, 0, 0, 0), (610, 0, 0, 1), (610, 1800, 0, 2), (0, 1800, 0, 3), (0, 0, 0, 4)],
               {3}, "")
     assert not w.grab().isNull()
+
+
+def test_pesquisa_filtra_o_separador_ferragens(janela):
+    d = janela
+    d.lista["ferragens_imos"] = lmi.agrupar_ferragens(FERRAGENS_PURCH, FERRAGENS_SPP, {"10": "RP_01"})
+    d._encher_ferragens()
+    d.separadores.setCurrentWidget(d.pagina_ferragens)
+    d.pesquisa.setText("calha")
+    arvore = d.arvore_ferragens
+    vistos = [arvore.topLevelItem(i).child(k).text(3) for i in range(arvore.topLevelItemCount())
+              if not arvore.topLevelItem(i).isHidden()
+              for k in range(arvore.topLevelItem(i).childCount())
+              if not arvore.topLevelItem(i).child(k).isHidden()]
+    assert vistos and all("calha" in " ".join(
+        arvore.topLevelItem(i).child(k).text(c) for c in range(arvore.columnCount())).casefold()
+        for i in range(arvore.topLevelItemCount()) for k in range(arvore.topLevelItem(i).childCount())
+        if not arvore.topLevelItem(i).child(k).isHidden())
+    assert arvore.topLevelItem(0).isHidden()          # o grupo Ferragens não tem calhas
+    assert "Pesquisar em ferragens" in d.pesquisa.placeholderText()
+    d._encher_ferragens()                             # refazer a árvore mantém a pesquisa
+    assert arvore.topLevelItem(0).isHidden()
+    d.pesquisa.clear()
+    assert not arvore.topLevelItem(0).isHidden()
+    # As Peças não ficaram filtradas pela pesquisa das ferragens
+    d.separadores.setCurrentIndex(0)
+    assert not any(d.tabela.isRowHidden(r) for r in range(d.tabela.rowCount()))
+
+
+def test_clicar_numa_cor_da_legenda_filtra_as_pecas(janela):
+    d = janela
+    d.tabela.item(0, lmi.COLUNAS.index("Comp.")).setText("950")    # editada na lista
+    QApplication.processEvents()
+    d._encher_pecas()
+    d.botoes_cor["editada"].setChecked(True)
+    visiveis = [r for r in range(d.tabela.rowCount()) if not d.tabela.isRowHidden(r)]
+    assert visiveis == [0]
+    d.botoes_cor["editada"].setChecked(False)
+    assert not any(d.tabela.isRowHidden(r) for r in range(d.tabela.rowCount()))
+    d.botoes_cor["nova"].setChecked(True)                           # nenhuma nova
+    assert all(d.tabela.isRowHidden(r) for r in range(d.tabela.rowCount()))
+    d._limpar_filtros()
+    assert not d.botoes_cor["nova"].isChecked()
+    assert not any(d.tabela.isRowHidden(r) for r in range(d.tabela.rowCount()))

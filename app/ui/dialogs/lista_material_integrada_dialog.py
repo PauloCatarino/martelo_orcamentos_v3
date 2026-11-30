@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
     QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
     QListWidget, QListWidgetItem, QMenu, QMessageBox, QPushButton, QSplitter, QTableWidget,
     QTableWidgetItem, QTabWidget, QTextEdit, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
-    QStyledItemDelegate, QWidget,
+    QStyledItemDelegate, QToolButton, QWidget,
 )
 
 from app.services import lista_corte_imos_base_service as base_imos
@@ -485,13 +485,42 @@ class ListaMaterialIntegradaDialog(QDialog):
     def _montar_pecas(self) -> None:
         pagina = QWidget()
         v = QVBoxLayout(pagina)
+        # A legenda das cores: cada cor é um botão que filtra as linhas com essa cor (o Paulo,
+        # 30-11-2026). Várias ligadas = linhas com uma OU outra; junta-se à pesquisa.
+        cores = QHBoxLayout()
+        cores.setSpacing(4)
+        self._filtro_cores: set[str] = set()
+        self.botoes_cor: dict[str, QToolButton] = {}
+        for chave, texto, estilo, dica in (
+            ("editada", "editada na lista", "background:#FFF2B3;",
+             "Mostrar só as linhas que alguém mudou na lista (amarelo)."),
+            ("do_imos", "atualizada do iMos", "background:#CDEFEA;",
+             "Mostrar só as linhas que mudaram sozinhas na última leitura do iMos (azul)."),
+            ("nova", "linha nova", "background:#DFF5D8;",
+             "Mostrar só as linhas que entraram na última leitura do iMos (verde)."),
+            ("saiu", "saiu do iMos / apagada", "color:#9AA0A6; text-decoration:line-through;",
+             "Mostrar só as linhas que saíram do iMos ou foram apagadas (liga «Mostrar apagadas»)."),
+            ("aviso", "texto vermelho = aviso", "color:#C0392B;",
+             "Mostrar só as linhas com avisos (texto vermelho; passe o rato na célula)."),
+        ):
+            botao = QToolButton()
+            botao.setText(texto)
+            botao.setCheckable(True)
+            botao.setToolTip(dica + " Clique outra vez para tirar o filtro.")
+            botao.setStyleSheet(
+                f"QToolButton{{{estilo} border:1px solid #D5CCC2; border-radius:3px; "
+                "padding:1px 6px;} QToolButton:checked{border:2px solid #6D4C41; "
+                "font-weight:bold;}")
+            botao.toggled.connect(lambda ligado, c=chave: self._filtrar_cor(c, ligado))
+            self.botoes_cor[chave] = botao
+            cores.addWidget(botao)
+        calculada = QLabel("<span style='background:#ECEFF1'>&nbsp;calculada&nbsp;</span>")
+        calculada.setToolTip("Colunas calculadas (todas as linhas as têm: não filtra).")
+        cores.addWidget(calculada)
+        cores.addWidget(QLabel("<i>clique numa cor para filtrar</i>"))
+        cores.addStretch(1)
+        v.addLayout(cores)
         legenda = QLabel(
-            "<span style='background:#FFF2B3'>&nbsp;editada na lista&nbsp;</span> "
-            "<span style='background:#CDEFEA'>&nbsp;atualizada do iMos&nbsp;</span> "
-            "<span style='background:#DFF5D8'>&nbsp;linha nova&nbsp;</span> "
-            "<span style='background:#ECEFF1'>&nbsp;calculada&nbsp;</span> "
-            "<span style='color:#9AA0A6'><s>&nbsp;saiu do iMos / apagada&nbsp;</s></span> "
-            "<span style='color:#C0392B'>&nbsp;texto vermelho = aviso (passe o rato)</span> · "
             "Clique no título de uma coluna para a filtrar. Ctrl+C / Ctrl+V / Ctrl+X, "
             "Ctrl+D (preencher para baixo), Ctrl+R (para a direita), Ctrl+Z / Ctrl+Y, "
             "Ctrl+H (substituir), Delete (limpar). Nas medidas pode escrever contas: "
@@ -1150,6 +1179,9 @@ class ListaMaterialIntegradaDialog(QDialog):
         self.arvore_ferragens.setColumnWidth(indice["ref_phc"],
                                              max(self.arvore_ferragens.columnWidth(indice["ref_phc"]), 90))
         self._aplicar_larguras("ferragens")
+        if getattr(self, "separadores", None) is not None \
+                and self.separadores.currentWidget() is self.pagina_ferragens:
+            self._filtrar_ferragens(self.pesquisa.text())  # a pesquisa continua aplicada
         if escolher is not None:
             self.arvore_ferragens.setCurrentItem(escolher)
         ativas = [g for g in ferragens if not g.get("removida")]
@@ -2444,9 +2476,16 @@ class ListaMaterialIntegradaDialog(QDialog):
         self.tabela.setRowCount(len(linhas))
         riscado = QFont()
         riscado.setStrikeOut(True)
+        ids_com_aviso = {chave[0] for chave in avisos}
+        self._estado_por_linha = {}
         for r, linha in enumerate(linhas):
             editadas = set(lmi.linhas_editadas(linha))
             saiu = linha.get("apagada") or linha.get("estado") == lmi.ESTADO_SAIU
+            # As cores da legenda que a linha tem (para filtrar clicando na legenda).
+            self._estado_por_linha[r] = {e for e, tem in (
+                ("editada", bool(editadas)), ("do_imos", bool(linha.get("do_imos"))),
+                ("nova", linha.get("estado") == lmi.ESTADO_NOVA), ("saiu", bool(saiu)),
+                ("aviso", linha["id"] in ids_com_aviso and not saiu)) if tem}
             for c, coluna in enumerate(lmi.COLUNAS):
                 item = QTableWidgetItem(lmi.valor(self.lista, linha, coluna))
                 item.setData(Qt.ItemDataRole.UserRole, linha["id"])
@@ -2517,7 +2556,7 @@ class ListaMaterialIntegradaDialog(QDialog):
             self._larguras_feitas = True
         self._a_encher = False
         self._aplicar_larguras("pecas")
-        self._filtrar(self.pesquisa.text())
+        self._filtrar_pecas(self.pesquisa.text())
         if 0 <= posicao[0] < self.tabela.rowCount() and posicao[1] >= 0:
             self.tabela.setCurrentCell(*posicao)
         self.tabela.verticalScrollBar().setValue(rolagem)
@@ -2975,7 +3014,7 @@ class ListaMaterialIntegradaDialog(QDialog):
         else:
             self._filtros[coluna] = escolhidos
         self._titulos_com_filtro()
-        self._filtrar(self.pesquisa.text())
+        self._filtrar_pecas(self.pesquisa.text())
 
     def _titulos_com_filtro(self) -> None:
         for c, coluna in enumerate(lmi.COLUNAS):
@@ -2985,7 +3024,13 @@ class ListaMaterialIntegradaDialog(QDialog):
     def _limpar_filtros(self) -> None:
         self._filtros.clear()
         self._titulos_com_filtro()
+        for botao in getattr(self, "botoes_cor", {}).values():
+            botao.blockSignals(True)
+            botao.setChecked(False)
+            botao.blockSignals(False)
+        getattr(self, "_filtro_cores", set()).clear()
         self.pesquisa.clear()
+        self._filtrar_pecas("")
         self._filtrar("")
 
     # ---- ordem das peças ---------------------------------------------------------
@@ -3300,7 +3345,7 @@ class ListaMaterialIntegradaDialog(QDialog):
             if item is not None:
                 self._filtros[lmi.COLUNAS[item.column()]] = {item.text()}
                 self._titulos_com_filtro()
-                self._filtrar(self.pesquisa.text())
+                self._filtrar_pecas(self.pesquisa.text())
             return
         self._guardar_desfazer()
         if escolha == repor:
@@ -3492,8 +3537,40 @@ class ListaMaterialIntegradaDialog(QDialog):
             self._perguntar_ordem(novas[0])
 
     def _filtrar(self, texto: str) -> None:
+        """A pesquisa da barra: filtra o separador que está à frente (Peças, Ferragens ou as
+        tabelas dos outros separadores). Nas Peças junta os filtros das colunas e das cores."""
+        pagina = self.separadores.currentWidget() if hasattr(self, "separadores") else None
+        if pagina is not None and pagina is getattr(self, "pagina_ferragens", None):
+            self._filtrar_ferragens(texto)
+            return
+        if pagina is not None and self.tabela not in pagina.findChildren(QTableWidget):
+            self._filtrar_tabelas(pagina, texto)
+            return
+        self._filtrar_pecas(texto)
+
+    def _pesquisa_do_separador(self) -> None:
+        pagina = self.separadores.currentWidget()
+        nome = self.separadores.tabText(self.separadores.currentIndex()).split(" (")[0]
+        self.pesquisa.setPlaceholderText(f"Pesquisar em {nome.lower()}…")
+        if pagina is not None and self.tabela in pagina.findChildren(QTableWidget):
+            self.pesquisa.setPlaceholderText("Pesquisar nas peças…")
+        self._filtrar(self.pesquisa.text())  # também mostra tudo se a pesquisa ficou vazia
+
+    def _filtrar_cor(self, chave: str, ligado: bool) -> None:
+        """Clicar numa cor da legenda mostra só as linhas com essa cor."""
+        if ligado:
+            self._filtro_cores.add(chave)
+            if chave == "saiu" and not self.ver_apagadas.isChecked():
+                self.ver_apagadas.setChecked(True)  # as apagadas estão escondidas
+        else:
+            self._filtro_cores.discard(chave)
+        self._filtrar_pecas(self.pesquisa.text())
+
+    def _filtrar_pecas(self, texto: str) -> None:
         texto = (texto or "").strip().casefold()
         colunas_filtro = [(lmi.COLUNAS.index(c), v) for c, v in self._filtros.items()]
+        cores = getattr(self, "_filtro_cores", set())
+        estados = getattr(self, "_estado_por_linha", {})
         escondidas = 0
         for r in range(self.tabela.rowCount()):
             def celula(c: int) -> str:
@@ -3502,14 +3579,53 @@ class ListaMaterialIntegradaDialog(QDialog):
 
             mostrar = (not texto or any(
                 texto in celula(c).casefold() for c in range(self.tabela.columnCount())
-            )) and all(celula(c) in valores for c, valores in colunas_filtro)
+            )) and all(celula(c) in valores for c, valores in colunas_filtro) \
+                and (not cores or bool(cores & estados.get(r, set())))
             self.tabela.setRowHidden(r, not mostrar)
             escondidas += 0 if mostrar else 1
-        if escondidas and (texto or self._filtros):
+        if escondidas and (texto or self._filtros or cores):
             self.status_label.setText(
                 f"Filtro: {self.tabela.rowCount() - escondidas} de {self.tabela.rowCount()} "
                 "linhas à vista («Limpar filtros» mostra todas)."
             )
+
+    def _filtrar_ferragens(self, texto: str) -> None:
+        """Mostra só as ferragens com o texto em qualquer coluna (ou num corte por baixo);
+        os grupos sem nenhuma à vista escondem-se."""
+        texto = (texto or "").strip().casefold()
+        arvore = self.arvore_ferragens
+        colunas = arvore.columnCount()
+
+        def tem(item) -> bool:
+            return any(texto in item.text(c).casefold() for c in range(colunas))
+
+        vistas = total = 0
+        for i in range(arvore.topLevelItemCount()):
+            pai = arvore.topLevelItem(i)
+            algum = False
+            for k in range(pai.childCount()):
+                filho = pai.child(k)
+                total += 1
+                cortes = [filho.child(j) for j in range(filho.childCount())]
+                mostrar = not texto or tem(filho) or any(tem(c) for c in cortes)
+                filho.setHidden(not mostrar)
+                for corte in cortes:
+                    corte.setHidden(False)
+                algum = algum or mostrar
+                vistas += 1 if mostrar else 0
+            pai.setHidden(not algum and bool(texto))
+        if texto:
+            self.status_label.setText(f"Pesquisa nas ferragens: {vistas} de {total} linhas à "
+                                      "vista (o X da pesquisa mostra todas).")
+
+    def _filtrar_tabelas(self, pagina: QWidget, texto: str) -> None:
+        texto = (texto or "").strip().casefold()
+        for tabela in pagina.findChildren(QTableWidget):
+            for r in range(tabela.rowCount()):
+                mostrar = not texto or any(
+                    texto in (tabela.item(r, c).text() if tabela.item(r, c) else "").casefold()
+                    for c in range(tabela.columnCount()))
+                tabela.setRowHidden(r, not mostrar)
 
     def _soma_selecao(self) -> None:
         self._estatistica(self.tabela)
@@ -3533,6 +3649,8 @@ class ListaMaterialIntegradaDialog(QDialog):
                 continue  # as Peças já estão ligadas (_soma_selecao)
             widget.itemSelectionChanged.connect(lambda w=widget: self._estatistica(w))
         self.separadores.currentChanged.connect(lambda _i: self.barra_selecao.setText(""))
+        # A pesquisa da barra procura no separador que está à frente.
+        self.separadores.currentChanged.connect(lambda _i: self._pesquisa_do_separador())
 
     def _estatistica(self, widget) -> None:
         """Seleção · Soma · Média · Contagem das células escolhidas, como o Excel, em

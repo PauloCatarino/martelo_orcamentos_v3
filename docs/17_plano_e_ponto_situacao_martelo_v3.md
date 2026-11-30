@@ -4561,3 +4561,14 @@ Produção › obra 1885_02 › botão **Lista Material Integrada**. Doc 39, sec
    195 cada (eram 111). Perfis: «Calha Superior e Inferior Flow» com 8 cortes de 1929 (4 × qt 2 do
    RP_K_41).
 5. Agrupar por artigo: as quantidades de cada artigo da MOB_BASE já vêm multiplicadas.
+
+### Lista de Material Integrada: pesquisa nas Ferragens e filtro pelas cores das Peças (2026-11-30)
+
+1. Separador Ferragens › escrever «dobradi» na pesquisa (em cima à direita, diz «Pesquisar em
+   ferragens…»): fica só a dobradiça BLUM; em baixo «1 de 62 linhas à vista». O X limpa.
+2. Escrever «calha»: ficam as calhas (grupo Perfis); o grupo Ferragens esconde-se.
+3. Separador Peças › clicar em «editada na lista» (amarelo): só as linhas mudadas na lista (na
+   1885_02: 13 de 325). Clicar outra vez tira o filtro.
+4. Clicar em «linha nova» e «atualizada do iMos» ao mesmo tempo: linhas de uma ou outra cor.
+5. «saiu do iMos / apagada»: liga «Mostrar apagadas» e mostra só as riscadas.
+6. «Limpar filtros»: desliga as cores, a pesquisa e os filtros das colunas.
