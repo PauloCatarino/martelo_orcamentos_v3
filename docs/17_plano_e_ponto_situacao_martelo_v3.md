@@ -4551,3 +4551,13 @@ Produção › obra 1885_02 › botão **Lista Material Integrada**. Doc 39, sec
    «O lado maior está em YY: rode a peça no iMos».
 5. Exportar qualquer PDF (peças, por artigo, orlas, lacagem, etiqueta palete, colagens): margens
    de 5 mm, mais linhas por página.
+
+### Lista de Material Integrada: quantidade dos artigos (Quantity in BOM) nas ferragens e perfis (2026-11-30)
+
+1. No iMos, gravar a obra 1885_02 (com a MOB_BASE qt 4 e o RP_K_41 qt 2).
+2. Produção › 1885_02 › Lista Material Integrada › **Atualizar do iMos**.
+3. Peças: as do COZ_04_LL com Qt 4, as do LAV_02 com 8, as do MOD_INF_TANQUE_1PORTA com 12.
+4. Ferragens › Tulha Menage 600: 8; TANQUE_COZINHA da MOB_BASE: 12; pés AXILO (base e regulável):
+   195 cada (eram 111). Perfis: «Calha Superior e Inferior Flow» com 8 cortes de 1929 (4 × qt 2 do
+   RP_K_41).
+5. Agrupar por artigo: as quantidades de cada artigo da MOB_BASE já vêm multiplicadas.

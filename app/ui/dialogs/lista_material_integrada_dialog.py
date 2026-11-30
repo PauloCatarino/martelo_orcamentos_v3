@@ -2265,7 +2265,9 @@ class ListaMaterialIntegradaDialog(QDialog):
                 topo = lmi.ler_artigo_de_topo(self.cfg_imos, self.obra)
             except Exception:  # sem o artigo de topo os perfis ficam sem artigo
                 topo = {}
-            self._ferragens_lidas = lmi.agrupar_ferragens(purch, spp, mapa, topo)
+            # Quantidade dos artigos (e dos artigos dentro de artigos): como nas peças.
+            self._ferragens_lidas = lmi.agrupar_ferragens(purch, spp, mapa, topo,
+                                                          lmi.fatores_de_quantidade(dados))
         except Exception:  # sem ferragens: o resto da lista abre na mesma
             self._ferragens_lidas = None
         return lmi.linhas_do_imos(linhas), gravacao, lmi.avisos_cam(linhas, dados.formas)

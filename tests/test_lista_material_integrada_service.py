@@ -1086,3 +1086,37 @@ def test_margens_minimas_nos_pdf(tmp_path):
     lista = {"obra": "X", "ferragens_imos": lmi.agrupar_ferragens([], SPP_R8)}
     destino = ex.pdf_ferragens(tmp_path / "f.pdf", lmi.ferragens_da_lista(lista), lista)
     assert len(PdfReader(str(destino)).pages) == 1
+
+
+def test_quantidade_dos_artigos_multiplica_ferragens_e_perfis():
+    """MOB_BASE (qt 4) com o LAV_02 (qt 2) dentro: as ferragens e os perfis do LAV_02 contam
+    2 x 4 = 8 vezes, como as peças (o Paulo, 30-11-2026). O iMos guarda-os uma vez só."""
+    from types import SimpleNamespace
+
+    grupos = [
+        {"ID": 100, "TYP": 2, "ARTID": 0, "ASSID": 0, "NAME": "MOB_BASE"},
+        {"ID": 110, "TYP": 2, "ARTID": 100, "ASSID": 0, "NAME": "LAV_02"},
+        {"ID": 111, "TYP": 3, "ARTID": 110, "ASSID": 0, "NAME": "Grupo"},
+        {"ID": 500, "TYP": 5, "ARTID": 0, "ASSID": 111, "NAME": "Dobradica"},
+        {"ID": 501, "TYP": 5, "ARTID": 0, "ASSID": 111, "NAME": "Perfil"},
+        {"ID": 200, "TYP": 2, "ARTID": 0, "ASSID": 0, "NAME": "RP_01"},
+        {"ID": 600, "TYP": 5, "ARTID": 0, "ASSID": 200, "NAME": "Dobradica"},
+    ]
+    artigos = [{"ID": 100, "BOMFACTOR": 4, "GROUPNAME": "MOB_BASE", "CPID": "."},
+               {"ID": 110, "BOMFACTOR": 2, "GROUPNAME": "LAV_02", "CPID": "."},
+               {"ID": 200, "BOMFACTOR": 1, "GROUPNAME": "RP_01", "CPID": "."}]
+    fatores = lmi.fatores_de_quantidade(SimpleNamespace(grupos=grupos, artigos=artigos))
+    assert fatores["500"] == 8 and fatores["111"] == 8 and "600" not in fatores
+    purch = [{"ID": 500, "ARTICLE_ID": "FF00060", "TEXT_SHORT": "Dobradiça", "CONTYPE": 15,
+              "CNT": 1, "BOM_FLAG": 1},
+             {"ID": 600, "ARTICLE_ID": "FF00060", "TEXT_SHORT": "Dobradiça", "CONTYPE": 15,
+              "CNT": 1, "BOM_FLAG": 1}]
+    spp = [{"ID": 501, "ARTICLE_ID": "FF00203", "TEXT_SHORT": "Perfil", "CNT": 1, "CLENG": 451,
+            "BOM_FLAG": 1}]
+    grupos_f = lmi.agrupar_ferragens(purch, spp, fator_de=fatores)
+    dobradica = next(g for g in grupos_f if g["ref_phc"] == "FF00060")
+    perfil = next(g for g in grupos_f if g["ref_phc"] == "FF00203")
+    assert dobradica["qt"] == 9                       # 1 x 8 (LAV_02 na MOB_BASE) + 1 (RP_01)
+    assert perfil["cortes"] == [451] * 8 and perfil["qt"] == pytest.approx(8 * 0.451)
+    # Artigo com quantidade 0: não entra
+    assert lmi.agrupar_ferragens(purch[:1], [], fator_de={"500": 0}) == []

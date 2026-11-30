@@ -783,6 +783,20 @@ Falta: o rodapé (SPP) não tem artigo na 1885_02 (o grupo dele não tem peças)
 Falta: confirmar no Excel/obra outras obras com CNT > 1 nos perfis; os PDF de outros menus
 (orçamentos, relatórios) mantêm as margens que tinham.
 
+**Quantidade dos artigos nas ferragens e nos perfis (30-11-2026).** O Paulo pôs na 1885_02 uma
+MOB_BASE (Quantity in BOM 4) com três artigos dentro: COZ_04_LL (1), LAV_02 (2) e
+MOD_INF_TANQUE_1PORTA (3). A quantidade é a `IDBINFO.BOMFACTOR` de cada artigo; o artigo de cima
+vem da `IDBGRPS` (`ARTID`, senão `ASSID`). As **peças já contavam** isto (`CNT` × as quantidades
+de todos os artigos acima, regra do `.cfg`): COZ_04_LL ×4, LAV_02 ×8, MOD_INF_TANQUE ×12. As
+**ferragens e os perfis não**: a `IDBPURCH`/`IDBSPP` trazem uma linha por ferragem de UM artigo.
+Agora `fatores_de_quantidade(dados)` dá a cada elemento o produto das quantidades acima e
+`agrupar_ferragens(..., fator_de=)` multiplica (perfis: os cortes repetem-se; artigo com
+quantidade 0 não entra). Na 1885_02: Tulha 1 → 8, Tanque 1 → 12, pés AXILO 111 → 195, dobradiças
+121 → 160. O artigo da ferragem continua a ser o da peça a que está presa (o do próprio elemento
+dava nomes que as peças não têm, ex.: «RP_K_37_T3_DUPLEX_VARAO_RP_STD»). Nota: na base o
+RP_K_41_T3_DUPLEX ainda tem quantidade 1 (a qt 2 do CAD não estava gravada); com 2 as calhas FLOW
+passam a 8.
+
 Cada fase fecha com **teste na obra 1885_02_26_JF_VIVA**, guião passo a passo no doc 17 e **validação
 do Paulo** antes da seguinte. O Excel atual continua a ser o caminho oficial até à Fase 6 estar validada.
 

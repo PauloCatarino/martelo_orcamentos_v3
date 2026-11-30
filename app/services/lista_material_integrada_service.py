@@ -1749,9 +1749,32 @@ def ler_artigo_de_topo(cfg, obra: str) -> dict[str, str]:
     return {str(l["ID"]): str(l["HIGHARTID"]) for l in linhas if l.get("HIGHARTID")}
 
 
+def fatores_de_quantidade(dados) -> dict[str, float]:
+    """ID de cada elemento da obra → quantas vezes conta: o produto das quantidades
+    («Quantity in BOM», ``IDBINFO.BOMFACTOR``) de todos os artigos acima dele. Ex.: o LAV_02
+    (qt 2) dentro da MOB_BASE (qt 4) conta 8 vezes. Só os diferentes de 1.
+
+    É a mesma regra das peças (``lista_corte_imos_base_service``, confirmada contra o .cfg).
+    As ferragens e os perfis da IDBPURCH/IDBSPP vêm uma vez por artigo, sem esta conta
+    (o Paulo, 30-11-2026: MOB_BASE ×4 com COZ_04_LL ×1, LAV_02 ×2, MOD_INF_TANQUE ×3)."""
+    from app.services import lista_corte_imos_base_service as base  # noqa: PLC0415
+
+    acima = base._cadeia_artigos(dados)  # noqa: SLF001
+    fatores: dict[str, float] = {}
+    for g in getattr(dados, "grupos", None) or []:
+        ident = g.get("ID")
+        fator = 1.0
+        for artigo in acima(base._inteiro(ident)):  # noqa: SLF001
+            fator *= artigo["quantidade"]
+        if fator != 1.0:
+            fatores[str(ident)] = fator
+    return fatores
+
+
 def agrupar_ferragens(purch: list[dict], spp: list[dict],
                       artigo_da_peca: dict[str, str] | None = None,
-                      topo_de: dict[str, str] | None = None) -> list[dict]:
+                      topo_de: dict[str, str] | None = None,
+                      fator_de: dict[str, float] | None = None) -> list[dict]:
     """Junta as linhas iguais (Ref PHC + descrição + ref fornecedor): quantidade, artigos,
     jogos de uniões. ``BOM_FLAG = 0`` (cavilhas…) fica marcado «fora da lista».
 
@@ -1826,15 +1849,24 @@ def agrupar_ferragens(purch: list[dict], spp: list[dict],
             g["cortes_det"].append({"artigo": artigo, "comp": round(comprimento),
                                     "larg": _f(linha.get("WIDTH")), "esp": esp})
 
+    fator_de = fator_de or {}
+
+    def fator(linha) -> float:
+        return fator_de.get(str(linha.get("ID") or ""), 1.0)
+
     for linha in purch:
         tipo = TIPO_COMPRADO if str(linha.get("CONTYPE")) == "11" else TIPO_FERRAGEM
-        juntar(tipo, linha, _f(linha.get("CNT")) or 1)
+        qt = (_f(linha.get("CNT")) or 1) * fator(linha)
+        if qt:
+            juntar(tipo, linha, qt)
     for linha in spp:
         # Cada linha da IDBSPP é UM perfil a cortar, como conta a lista .rdl do iMos
         # (COUNT(IDBSPP.CONID)). O CNT não serve: a calha inferior FLOW vem com CNT 2 em cada
-        # uma das duas linhas e dava 6 calhas em vez de 4 (o Paulo, 30-11-2026).
+        # uma das duas linhas e dava 6 calhas em vez de 4 (o Paulo, 30-11-2026). Conta sim a
+        # quantidade dos artigos acima (um artigo com qt 2 corta os perfis duas vezes).
         comprimento = _f(linha.get("CLENG")) or _f(linha.get("LENGTH"))
-        juntar(TIPO_SPP, linha, comprimento / 1000, comprimento)
+        for _ in range(max(0, int(round(fator(linha))))):
+            juntar(TIPO_SPP, linha, comprimento / 1000, comprimento)
     ordem = {TIPO_FERRAGEM: 0, TIPO_SPP: 1, TIPO_COMPRADO: 2, TIPO_EXTRA: 3}
     return sorted(grupos.values(), key=lambda g: (ordem[g["tipo"]], g["fora_da_lista"],
                                                   g["ref_phc"] or "~", g["descricao"]))
