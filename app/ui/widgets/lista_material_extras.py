@@ -568,7 +568,8 @@ EXPORTACOES: tuple[tuple[str, str, str], ...] = (
     ("pdf_artigo", "PDF — Listagem por artigo (A3 horizontal)",
      "As peças por artigo, com uma cor por artigo (como o Excel)."),
     ("pdf_colagens", "PDF — Colagens (A4 ao alto)", "Os conjuntos a colar, com desenho."),
-    ("pdf_orlas", "PDF — Resumo de orlas", "Metros lineares por material + orla."),
+    ("pdf_orlas", "PDF — Encomenda de orlas", "Metros lineares a encomendar por orla e largura "
+     "de fita, com a Ref PHC (o resumo por material fica só no ecrã)."),
     ("pdf_placas", "PDF — Resumo de placas", "m² e nº de placas por material."),
     ("pdf_lacagens", "PDF — Lacagem para o fornecedor",
      "Cabeçalho do fornecedor e as peças com Tipo_Lacagem (cópia fornecedor e cliente)."),

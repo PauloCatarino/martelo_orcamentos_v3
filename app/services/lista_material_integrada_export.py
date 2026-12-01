@@ -316,7 +316,8 @@ def encomenda_da_lista(lista: dict, resumo: list[dict], refs: dict | None = None
 
 def pdf_orlas(destino: Path, lista: dict, refs: dict | None = None, margem: float = 0.08,
               lembradas: dict | None = None) -> Path:
-    """Duas listas: o resumo por material (como o ResumoOrlas) e a encomenda por orla."""
+    """Só a encomenda por orla (o Paulo, 01-12-2026: o resumo por material fica no ecrã,
+    não vai para o PDF)."""
     resumo = lmi.resumo_orlas(lista, margem)
     encomenda = encomenda_da_lista(lista, resumo, refs, lembradas)
     return _pdf_documento(destino, "Orlas", lista, [
@@ -327,11 +328,6 @@ def pdf_orlas(destino: Path, lista: dict, refs: dict | None = None, margem: floa
                      e["ref"] or ", ".join(e["refs"]), e["stock"], e["obs"],
                      ", ".join(e["materiais"])] for e in encomenda],
          "larguras": [30, 16, 18, 26, 28, 18, 30, 64]},
-        {"titulo": f"Resumo por material (ML × Qt + {margem:.0%}, arredondado ao metro)",
-         "cabecalhos": ["Material", "Orla", "Origem", "Lados", "Larg x Esp", "ML", "ML final"],
-         "linhas": [[g["material"], g["orla"], lmi.texto_origem_orla(g), str(g["lados"]),
-                     g["larg_x_esp"], f"{g['ml']:.1f}", str(g["ml_final"])] for g in resumo],
-         "larguras": [70, 34, 22, 12, 18, 14, 14]},
     ], a3=False)
 
 

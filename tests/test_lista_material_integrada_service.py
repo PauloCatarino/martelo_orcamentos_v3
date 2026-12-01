@@ -103,7 +103,59 @@ def test_linha_editada_que_saiu_do_imos_e_conflito():
     r = lmi.fundir(lista, novo)
     assert [(c.id_linha, c.coluna) for c in r.conflitos] == [(4, "")]
     nova = lmi.aplicar_escolhas(r, {(4, ""): "imos"})
-    assert nova["linhas"][3]["apagada"] is True
+    # 01-12-2026: sai mesmo da lista; como saiu do iMos, não fica no registo (pode voltar)
+    assert [l["id"] for l in nova["linhas"]] == [1, 2, 3]
+    assert nova.get("eliminadas", []) == []
+
+
+# ---- eliminar linhas a sério e histórico (o Paulo, 01-12-2026) ----------------
+
+def test_eliminar_tira_a_linha_e_nao_volta_do_imos():
+    lista = lmi.nova_lista("OBRA", _imos())
+    lista["cores"] = {"2|Notas": "#FFF2CC", "3|Notas": "#FFF2CC"}
+    assert lmi.eliminar_linhas(lista, [2]) == 1
+    lmi.renumerar_ids(lista)
+    assert [(l["id"], l["v"]["Descricao"]) for l in lista["linhas"]] == [
+        (1, "Lateral"), (2, "Fundo"), (3, "Prateleira")]
+    assert lista["cores"] == {"2|Notas": "#FFF2CC"}       # a cor do Fundo seguiu-o
+    assert "eliminada" in lista["historico"][-1]["o_que"]
+    r = lmi.fundir(lista, _imos())
+    assert r.novas == [] and r.ignoradas == 1 and r.sem_mudancas
+    # a linha nova seguinte tem o ID logo a seguir (sem buracos)
+    assert lmi.nova_linha(lista)["id"] == 4
+
+
+def test_eliminar_depois_do_cutrite_nao_repete_ids():
+    lista = lmi.nova_lista("OBRA", _imos())
+    lmi.bloquear_ids(lista)
+    lmi.eliminar_linhas(lista, [4])
+    assert lmi.renumerar_ids(lista) == {}
+    assert lmi.nova_linha(lista)["id"] == 5
+
+
+def test_listas_antigas_com_linhas_riscadas_passam_a_eliminadas():
+    lista = lmi.nova_lista("OBRA", _imos())
+    lista["versao"] = 2
+    lista["linhas"][3]["apagada"] = True
+    lista = lmi.migrar(json.loads(json.dumps(lista)))
+    assert lista["versao"] == lmi.VERSAO_FICHEIRO
+    assert [l["id"] for l in lista["linhas"]] == [1, 2, 3]
+    assert lmi.fundir(lista, _imos()).novas == []
+
+
+def test_historico_regista_quem_alterou():
+    lista = lmi.nova_lista("OBRA", _imos())
+    assert lista["historico"][0]["o_que"].startswith("Lista criada")
+    antes = json.loads(json.dumps(lista))
+    assert lmi.registar_alteracoes(lista, antes) == ""      # nada mudou: nada se escreve
+    lista["linhas"][0]["v"]["Notas"] = "x"
+    lmi.eliminar_linhas(lista, [4], registar=False)
+    lista.setdefault("ferragens_extra", []).append({"descricao": "Transformador"})
+    texto = lmi.registar_alteracoes(lista, antes)
+    assert texto == "1 célula(s) nas Peças, 1 linha(s) eliminada(s), ferragens"
+    assert lista["historico"][-1]["o_que"] == f"Alterações gravadas: {texto}"
+    quem = lmi.autores(lista)
+    assert quem["criada_por"] == lista["historico"][0]["quem"] and quem["todos"]
 
 
 def test_pecas_reagrupadas_ligam_pelo_ncno():
@@ -289,7 +341,7 @@ def test_migrar_veio_da_versao_1():
         linha["v"]["Veio"] = linha["base"]["Veio"] = "0"
     lista["linhas"][0]["base"]["Veio"] = "0"
     lmi.migrar(lista)
-    assert lista["versao"] == 2
+    assert lista["versao"] == lmi.VERSAO_FICHEIRO
     assert lista["linhas"][0]["v"]["Veio"] == "S" and lista["linhas"][0]["base"]["Veio"] == "N"
     assert all(l["v"]["Veio"] == "N" == l["base"]["Veio"] for l in lista["linhas"][1:])
 
@@ -937,8 +989,9 @@ def test_agrupar_duplicados_do_gaveteiro():
     assert len(feitas) == 1
     vistas = [l for l in lmi.linhas_ativas(lista) if l["v"]["Descricao"] == "Gaveteiro Vista"]
     assert sorted(l["v"]["Qt."] for l in vistas) == ["1", "3"]
-    apagada = next(l for l in lista["linhas"] if l.get("apagada"))
-    assert apagada["agrupada_em"] in [l["id"] for l in vistas]
+    # 01-12-2026: a linha junta sai da lista e fica no registo (não volta do iMos)
+    assert len(lista["linhas"]) == 4
+    assert lista["eliminadas"][0]["motivo"].startswith("agrupada na linha")
 
 
 def test_etiqueta_de_palete(tmp_path):

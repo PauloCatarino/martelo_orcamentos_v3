@@ -790,7 +790,9 @@ def test_as_minhas_listas_colunas_e_imagens(janela, tmp_path):
                                  "obs": "", "imagem": ""}]}
     dialogo = ListasFerragensDialog(listas, janela, pasta_imagens=tmp_path, utilizador="paulo",
                                     estado_colunas={"ocultas": ["obs"]})
-    assert dialogo.tabela.isColumnHidden(5) and dialogo.tabela.horizontalHeader().sectionsMovable()
+    col_obs = [c for c, _t in dialogo.COLUNAS].index("obs")
+    assert dialogo.tabela.isColumnHidden(col_obs)
+    assert dialogo.tabela.horizontalHeader().sectionsMovable()
     imagem = QImage(16, 16, QImage.Format.Format_RGB32)
     imagem.fill(0x3366CC)
     # A área de transferência do Windows é partilhada e às vezes está ocupada por outro
@@ -889,3 +891,89 @@ def test_clicar_numa_cor_da_legenda_filtra_as_pecas(janela):
     d._limpar_filtros()
     assert not d.botoes_cor["nova"].isChecked()
     assert not any(d.tabela.isRowHidden(r) for r in range(d.tabela.rowCount()))
+
+
+# ---- melhorias depois dos testes do Pedro (01-12-2026) --------------------------------
+
+def test_atualizar_do_imos_pede_confirmacao(janela, monkeypatch):
+    d = janela
+    _sem_janelas(monkeypatch, resposta="No")
+    lidas = []
+    monkeypatch.setattr(d, "_ler_imos", lambda: lidas.append(1))
+    d._atualizar_do_imos()
+    assert lidas == [] and "cancelado" in d.status_label.text()
+    _sem_janelas(monkeypatch, resposta="Yes")
+    d._atualizar_do_imos()
+    assert lidas == [1]
+
+
+def test_gravar_regista_quem_alterou_e_sem_caixa_das_apagadas(janela, tmp_path):
+    d = janela
+    assert not hasattr(d, "ver_apagadas")
+    d.caminho = tmp_path / "Lista_Material_Integrada" / "LMI_OBRA.json"
+    d._marcar_gravada()
+    d.lista["linhas"][0]["v"]["Notas"] = "nota nova"
+    d.alterada = True
+    d._gravar()
+    assert d.lista["historico"][-1]["o_que"] == "Alterações gravadas: 1 célula(s) nas Peças"
+    assert d.historico.toPlainText().startswith("Criada por")
+    d._gravar()                                    # sem mudanças: não escreve outra linha
+    assert sum("Alterações gravadas" in h["o_que"] for h in d.lista["historico"]) == 1
+
+
+def test_ferragens_inserir_vazia_acima_e_copiadas_abaixo(janela):
+    d = janela
+    d.lista["ferragens_imos"] = lmi.agrupar_ferragens(FERRAGENS_PURCH, [], {"10": "RP_01"})
+    d._encher_ferragens()
+    primeira = lmi.ferragens_da_lista(d.lista)[0]
+    d._ferragem_livre(primeira, "acima")
+    lista = lmi.ferragens_da_lista(d.lista)
+    assert lmi.e_extra(lista[0]) and lista[1]["chave"] == primeira["chave"]
+    assert lista[0]["tipo"] == primeira["tipo"]    # no mesmo grupo, não no Extra
+    d._ferragens_copiadas = [primeira, primeira]
+    d._inserir_ferragens_copiadas(primeira)
+    chaves = [g["chave"] for g in lmi.ferragens_da_lista(d.lista)]
+    i = chaves.index(primeira["chave"])
+    assert chaves[i + 1] == "extra:2" and chaves[i + 2] == "extra:3"
+
+
+def test_minhas_listas_phc_ref_fixa_e_listas_dos_colegas(janela, monkeypatch):
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QDialog
+
+    from app.ui.widgets import lista_material_ferragens as lf
+
+    resultado = {"origem": "PHC", "ref_phc": "FF01295", "descricao": "TRANSF LED 60W 24V",
+                 "un": "UN", "preco": 12.5, "fornecedor": "HAFELE", "comp": "150"}
+    colegas = {"Pedro": {"Iluminacao": [{"descricao": "Conector", "ref_phc": "", "qt": 4,
+                                         "un": "UN"}]}}
+    dialogo = lf.ListasFerragensDialog({"Iluminacao": []}, janela,
+                                       procurar=lambda termo: [resultado],
+                                       listas_colegas=lambda: colegas)
+    monkeypatch.setattr(lf.CatalogoFerragensDialog, "exec",
+                        lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(lf.CatalogoFerragensDialog, "escolhidos", lambda self: [resultado])
+    dialogo._do_catalogo()
+    linha = dialogo.listas["Iluminacao"][0]
+    assert linha["ref_phc"] == "FF01295" and linha["origem"] == "PHC" and linha["preco"] == 12.5
+    campos = [c for c, _t in dialogo.COLUNAS]
+    ref = dialogo.tabela.item(0, campos.index("ref_phc"))
+    assert not ref.flags() & Qt.ItemFlag.ItemIsEditable            # a Ref do PHC não muda
+    dialogo.tabela.item(0, campos.index("descricao")).setText("Transformador LED 60 W")
+    assert linha["descricao"] == "Transformador LED 60 W"            # a descrição muda
+
+    def escolher_tudo(self):
+        for item, _l, _o in self._linhas:
+            item.setCheckState(0, Qt.CheckState.Checked)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(lf.ListasColegasDialog, "exec", escolher_tudo)
+    dialogo._dos_colegas()
+    copiada = dialogo.listas["Iluminacao"][1]
+    assert copiada["descricao"] == "Conector" and copiada["origem"].startswith("Lista de Pedro")
+    assert colegas["Pedro"]["Iluminacao"][0].get("origem") is None   # a do colega não muda
+
+    # Na obra só entram as colunas que a lista de ferragens tem.
+    nova = lmi.extra_da_minha_lista(janela.lista, linha)
+    assert nova["ref_phc"] == "FF01295" and nova["medidas"] == "150"
+    assert nova["fornecedor"] == "HAFELE" and "link" not in nova and "material" not in nova

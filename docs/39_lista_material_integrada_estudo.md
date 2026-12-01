@@ -806,6 +806,40 @@ apagadas») e «texto vermelho = aviso» mostram só as linhas com essa cor; vá
 outra; junta-se à pesquisa e aos filtros das colunas; «Limpar filtros» desliga tudo. «Calculada»
 não filtra (todas as linhas a têm).
 
+**10.ª ronda (01-12-2026) — pedidos do Paulo depois de o Pedro testar.**
+
+- **Histórico de quem altera:** a 1.ª linha passa a «Lista criada (1.ª importação…)». Ao gravar,
+  `registar_alteracoes` compara com a lista como estava gravada (ao abrir / última gravação) e
+  escreve «Alterações gravadas: N célula(s) nas Peças, linhas novas/eliminadas, ferragens, orlas…»
+  com o nome de quem gravou (nada mudou = nada escrito; o que o Martelo escreve sozinho ao abrir,
+  como a leitura das ferragens do iMos, não conta). No topo do separador: quem criou, a última
+  gravação e todos os que mexeram (`autores`).
+- **Atualizar do iMos** pede confirmação (havia quem carregasse a pensar que refrescava o ecrã).
+- **Eliminar linhas a sério** (`eliminar_linhas`): saem da lista e os IDs voltam a 1..n (depois do
+  Cut-Rite não renumera e o ID seguinte nunca repete um que já foi para lá, `proximo_id`). As que
+  vieram do iMos ficam no registo `eliminadas` (chave/NCNO/assinatura) e **não voltam** na
+  próxima leitura (`foi_eliminada`; contadas em `ResultadoFusao.ignoradas`); as que saíram do
+  iMos e as feitas à mão não ficam no registo. O Agrupar duplicados do gaveteiro também elimina.
+  Ficheiro versão 3: as linhas riscadas das listas antigas passam ao registo ao abrir. Saíram a
+  caixa «Mostrar apagadas» e «Recuperar linha(s)» das Peças (Ctrl+Z continua a desfazer).
+- **«Ordem das peças…»** só nas Preferências › Geral. **PDF das orlas** só com a encomenda.
+- **Ferragens, botão direito:** «Copiar linha(s) inteira(s)», «Inserir linha vazia acima/abaixo»,
+  «Inserir a(s) linha(s) copiada(s) abaixo». A linha acrescentada guarda `junto_de` (a chave da
+  linha) e `lado`; `encostar_extras` mostra-a encostada a essa linha e no grupo dela (ecrã, PDF e
+  Excel); sem linha de referência fica no grupo Extra. As copiadas encadeiam (cada uma abaixo da
+  anterior) para manterem a ordem. `e_extra` (chave `extra:`) passou a dizer o que é acrescentado.
+- **As minhas listas de ferragens:** colunas Cor, Comp, Larg, Esp, Material, Fornecedor, Ref
+  Fornecedor, Preço, Endereço web, Origem (`CAMPOS_MINHA_LISTA`). «Procurar no PHC…» usa o
+  catálogo (Matérias-Primas + ST do PHC, agora com forref, fornecedor e u_altura/u_largura/
+  u_espess, os mesmos campos das Matérias-Primas); a Ref que vem do PHC/MP fica fixa
+  (`ref_fixa`), a descrição muda. «Das listas dos colegas…» lê as `user_prefs` de todos (só
+  leitura, `listas_ferragens_dos_colegas`) e copia as linhas marcadas. Para a obra só passam as
+  colunas que a lista de ferragens tem (`extra_da_minha_lista`: medidas = Comp x Larg x Esp).
+
+Próximo grande passo (decisão do Paulo, 01-12): **custeio da obra** (placas, orlas, ferragens,
+tempos do Streamlit, preparação/CAD, margens por categoria, mini dashboard) — estudo novo com
+mockup HTML, perguntas e pesquisa, numa conversa própria dentro deste tema.
+
 Cada fase fecha com **teste na obra 1885_02_26_JF_VIVA**, guião passo a passo no doc 17 e **validação
 do Paulo** antes da seguinte. O Excel atual continua a ser o caminho oficial até à Fase 6 estar validada.
 

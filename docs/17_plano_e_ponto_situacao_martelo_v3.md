@@ -4572,3 +4572,46 @@ Produção › obra 1885_02 › botão **Lista Material Integrada**. Doc 39, sec
 4. Clicar em «linha nova» e «atualizada do iMos» ao mesmo tempo: linhas de uma ou outra cor.
 5. «saiu do iMos / apagada»: liga «Mostrar apagadas» e mostra só as riscadas.
 6. «Limpar filtros»: desliga as cores, a pesquisa e os filtros das colunas.
+
+### Lista de Material Integrada: 10.ª ronda — histórico de quem altera, aviso do iMos, eliminar linhas, PDF das orlas, ferragens e as minhas listas (2026-12-01)
+
+Pedidos do Paulo depois de o Pedro testar. Produção › obra 1885_02 › botão **Lista Material
+Integrada**. Doc 39, secção 10 (10.ª ronda).
+
+1. **Histórico (quem criou e quem alterou).** Mudar uma Nota numa peça e carregar em **Gravar**.
+   Separador Histórico: em cima «Criada por … em …», «Última gravação: <você> em …» e «Mexeram
+   nesta lista: …»; na lista, a linha nova «Alterações gravadas: 1 célula(s) nas Peças». Fechar,
+   entrar no Martelo com outro utilizador (ex.: Pedro), abrir a mesma lista, mudar uma ferragem e
+   gravar: aparece a linha com o nome dele («…: ferragens»). Gravar sem mudar nada não escreve linha.
+2. **Atualizar do iMos pede confirmação.** Carregar em **Atualizar do iMos**: aparece «Quer mesmo
+   ler outra vez a obra na base do iMos? Isto NÃO é refrescar o ecrã…». **Não** → nada muda e a
+   linha de baixo diz «Atualizar do iMos cancelado». **Sim** → atualiza como antes.
+3. **Eliminar linhas a sério.** Peças › escolher 2 linhas (ex.: IDs 10 e 11) › botão direito ›
+   **Eliminar linha(s)**. As linhas desaparecem e os IDs ficam seguidos (o 12 passa a 10). Já não
+   há a caixa «Mostrar apagadas» nem «Recuperar linha(s)»; Ctrl+Z desfaz. Inserir uma linha vazia
+   a seguir: fica com o ID seguinte, sem buracos. **Atualizar do iMos** (Sim): as peças eliminadas
+   NÃO voltam (a linha de baixo diz «2 peça(s) do iMos eliminada(s) na lista ficaram de fora»).
+   Listas antigas com linhas riscadas: ao abrir, essas linhas já não aparecem.
+4. **Botão «Ordem das peças…»** saiu da barra de cima; está em **Preferências… › Geral › Ordem das
+   peças**.
+5. **PDF das orlas.** Exportar… › «PDF — Encomenda de orlas»: o PDF só tem a tabela da encomenda
+   (Orla, Larg x Esp, ML, Ref PHC…), sem o «Resumo por material».
+6. **Ferragens: botão direito.** Na Dobradiça BLUM: **Inserir linha vazia acima** → aparece uma
+   linha verde logo acima, no grupo Ferragens (não no Extra). **Copiar linha(s) inteira(s)** (2
+   linhas) e, noutra linha, **Inserir a(s) linha(s) copiada(s) abaixo (2)** → as 2 ficam logo
+   abaixo, pela ordem copiada. **Inserir linha vazia abaixo** idem. **Eliminar linha(s)
+   acrescentada(s)** tira-as. O PDF das ferragens mostra-as no mesmo sítio.
+7. **As minhas listas de ferragens** (Ferragens › botão direito › «Inserir das minhas listas…»):
+   - Colunas novas: Cor, Comp, Larg, Esp, Material, Fornecedor, Ref Fornecedor, Preço €, Endereço
+     web, Origem (botão direito no título esconde/mostra).
+   - Lista «Iluminação» › **Procurar no PHC…** › escrever «transf» › Enter › escolher um
+     transformador › Acrescentar: a linha entra com a Ref PHC a cinzento (não se edita), Origem
+     PHC, fornecedor e medidas do PHC. Duplo clique na Descrição e escrever «Transformador LED
+     60 W»: fica.
+   - **Das listas dos colegas…**: aparecem os utilizadores com listas (ex.: Pedro › Iluminação ›
+     linhas); marcar 2 linhas (ou a lista toda) › Copiar as marcadas: entram na sua lista com
+     Origem «Lista de Pedro › …». A lista do colega não muda.
+   - Marcar as linhas e **Pôr as marcadas na obra**: na obra entram Ref, descrição, Qt, UN, cor,
+     fornecedor, ref fornecedor, preço e medidas (Comp x Larg x Esp); Material e Endereço web
+     ficam só na sua lista.
+   - Botão direito numa linha com endereço web › **Abrir o endereço web**.

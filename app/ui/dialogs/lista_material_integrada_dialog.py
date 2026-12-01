@@ -417,9 +417,7 @@ class ListaMaterialIntegradaDialog(QDialog):
         self.pesquisa.setToolTip("Mostra só as linhas com este texto em qualquer coluna. "
                                  "O X à direita limpa a pesquisa.")
         self.pesquisa.setClearButtonEnabled(True)
-        self.ver_apagadas = QCheckBox("Mostrar apagadas")
-        self.ver_apagadas.setToolTip("Mostrar também as linhas apagadas (riscadas).")
-        for w in (self.atualizar_btn, self.gravar_btn, self.ordenar_btn, self.ordem_btn,
+        for w in (self.atualizar_btn, self.gravar_btn, self.ordenar_btn,
                   self.ferramentas_btn, self.exportar_btn, self.cutrite_btn,
                   self.preferencias_btn, self.pasta_btn):
             barra.addWidget(w)
@@ -430,7 +428,6 @@ class ListaMaterialIntegradaDialog(QDialog):
         barra.addStretch(1)
         barra.addWidget(self.pesquisa, 1)
         barra.addWidget(self.filtros_btn)
-        barra.addWidget(self.ver_apagadas)
         layout.addLayout(barra)
 
         self.separadores = QTabWidget()
@@ -472,7 +469,6 @@ class ListaMaterialIntegradaDialog(QDialog):
             lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.caminho.parent)))
         )
         self.pesquisa.textChanged.connect(self._filtrar)
-        self.ver_apagadas.toggled.connect(lambda _x: self._encher_pecas())
         self.ordenar_btn.clicked.connect(self._ordenar)
         self.ordem_btn.clicked.connect(self._editar_ordem)
         self.filtros_btn.clicked.connect(self._limpar_filtros)
@@ -498,8 +494,9 @@ class ListaMaterialIntegradaDialog(QDialog):
              "Mostrar só as linhas que mudaram sozinhas na última leitura do iMos (azul)."),
             ("nova", "linha nova", "background:#DFF5D8;",
              "Mostrar só as linhas que entraram na última leitura do iMos (verde)."),
-            ("saiu", "saiu do iMos / apagada", "color:#9AA0A6; text-decoration:line-through;",
-             "Mostrar só as linhas que saíram do iMos ou foram apagadas (liga «Mostrar apagadas»)."),
+            ("saiu", "saiu do iMos", "color:#9AA0A6; text-decoration:line-through;",
+             "Mostrar só as linhas que saíram do iMos (riscadas). Para as tirar: botão "
+             "direito › Eliminar linha(s)."),
             ("aviso", "texto vermelho = aviso", "color:#C0392B;",
              "Mostrar só as linhas com avisos (texto vermelho; passe o rato na célula)."),
         ):
@@ -552,7 +549,7 @@ class ListaMaterialIntegradaDialog(QDialog):
         self.tabela.setToolTip(
             "Clique e arraste (ou Shift/Ctrl+clique) para selecionar células; Ctrl+C copia "
             "para o Excel. Duplo clique ou começar a escrever edita. Botão direito: colar, "
-            "preencher, inserir linhas, cor, repor o valor do iMos, apagar ou recuperar."
+            "preencher, inserir linhas, cor, repor o valor do iMos, eliminar linhas."
         )
         self.tabela.acoes = {
             "copiar": lambda: copiar_selecao(self.tabela),
@@ -942,7 +939,7 @@ class ListaMaterialIntegradaDialog(QDialog):
                                "(escreve tudo e põe a imagem), do catálogo (Matérias-Primas / PHC) ou "
                                "das suas listas («enviar 2 réguas extra», «tampas autocolantes»…).")
         menu = QMenu(acrescentar)
-        menu.addAction(icone("acao_adicionar"), "Linha livre", self._ferragem_livre)
+        menu.addAction(icone("acao_adicionar"), "Linha livre", lambda: self._ferragem_livre())
         menu.addAction(icone_simbolo("🔎"), "Do catálogo (Matérias-Primas / PHC)…",
                        self._ferragem_do_catalogo)
         menu.addAction(icone_simbolo("☰"), "Das minhas listas…", self._ferragens_das_listas)
@@ -1240,7 +1237,7 @@ class ListaMaterialIntegradaDialog(QDialog):
                                               "dentro: não sai nos PDF nem no Excel.")
             if valores["_origem"].startswith("iMos"):
                 filho.setForeground(indice["origem_preco"], QBrush(QColor("#B9770E")))
-        if g["tipo"] == lmi.TIPO_EXTRA:
+        if lmi.e_extra(g):
             for c in (indice["ref_phc"], indice["descricao"]):
                 filho.setBackground(c, QBrush(COR_NOVA))
             filho.setToolTip(indice["descricao"], "Acrescentada à mão (não está desenhada no iMos).")
@@ -1414,22 +1411,28 @@ class ListaMaterialIntegradaDialog(QDialog):
         self.status_label.setText(f"{len(itens)} linha(s) de ferragens copiada(s). Botão direito › "
                                   "«Inserir a(s) linha(s) copiada(s)» para as repetir.")
 
-    def _nova_extra_de(self, g: dict) -> dict:
+    def _nova_extra_de(self, g: dict, junto_de: str = "", lado: str = "abaixo") -> dict:
         nova = lmi.acrescentar_extra(self.lista, g.get("ref_phc", ""), g.get("descricao", ""),
                                      g.get("qt") or 1, g.get("un", "UN"), obs=g.get("obs", ""),
-                                     imagem=g.get("imagem", ""), fornecedor=g.get("fornecedor", ""))
+                                     imagem=g.get("imagem", ""), fornecedor=g.get("fornecedor", ""),
+                                     junto_de=junto_de, lado=lado)
         nova.update({k: g.get(k, "") for k in ("cor", "ref_fornecedor", "imagem_lista",
                                                "medidas", "cortes_texto", "preco")})
         if g.get("artigo_principal"):
             nova["artigo"] = g["artigo_principal"]
         return nova
 
-    def _inserir_ferragens_copiadas(self) -> None:
+    def _inserir_ferragens_copiadas(self, abaixo_de: dict | None = None) -> None:
         copiadas = getattr(self, "_ferragens_copiadas", []) or []
         if self.lista is None or self.so_ver or not copiadas:
             return
         self._guardar_desfazer()
-        chaves = [self._nova_extra_de(g)["chave"] for g in copiadas]
+        # Em cadeia (cada uma abaixo da anterior), para ficarem pela ordem em que se copiaram.
+        chaves: list[str] = []
+        anterior = (abaixo_de or {}).get("chave", "")
+        for g in copiadas:
+            anterior = self._nova_extra_de(g, anterior)["chave"]
+            chaves.append(anterior)
         self._marcar_alterada()
         self._depois_de_acrescentar(chaves)
 
@@ -1508,20 +1511,27 @@ class ListaMaterialIntegradaDialog(QDialog):
         editar = bool(g) and not self.so_ver and self._modo_ferragens() != "artigo"
         livres = not self.so_ver
         copiadas = getattr(self, "_ferragens_copiadas", []) or []
-        acao(icone_simbolo("⧉"), "Copiar\tCtrl+C", self._copiar_ferragens, bool(escolhidas),
+        acao(icone_simbolo("⧉"), "Copiar linha(s) inteira(s)\tCtrl+C", self._copiar_ferragens,
+             bool(escolhidas),
              "Copia as linhas escolhidas com os títulos (para colar no Excel) e guarda-as para "
-             "«Inserir a(s) linha(s) copiada(s)».")
+             "«Inserir a(s) linha(s) copiada(s) abaixo».")
         acao(icone_simbolo("📋"), "Colar nesta célula\tCtrl+V",
              lambda: self._colar_ferragem(item, coluna), editar and campo in self.EDITAVEIS_FERRAGEM)
         acao(icone("acao_limpar"), "Limpar esta célula",
              lambda: self._escrever_ferragem(g, campo_lista, ""),
              editar and campo in self.EDITAVEIS_FERRAGEM - {"descricao"})
         menu.addSeparator()
-        acao(icone("acao_adicionar"), "Inserir linha livre", self._ferragem_livre, livres,
-             "Uma linha nova para escrever à mão (descrição, Ref, Qt, imagem…).")
-        acao(icone_simbolo("⤓"), f"Inserir a(s) linha(s) copiada(s) ({len(copiadas)})",
-             self._inserir_ferragens_copiadas, livres and bool(copiadas),
-             "Acrescenta uma cópia das linhas copiadas (Copiar) como linhas extra.")
+        acao(icone_simbolo("⤒"), "Inserir linha vazia acima",
+             lambda: self._ferragem_livre(g, "acima"), livres and bool(g),
+             "Uma linha nova para escrever à mão, logo acima desta (no mesmo grupo).")
+        acao(icone_simbolo("⤓"), "Inserir linha vazia abaixo",
+             lambda: self._ferragem_livre(g, "abaixo"), livres,
+             "Uma linha nova para escrever à mão (descrição, Ref, Qt, imagem…), logo abaixo "
+             "desta; sem linha escolhida vai para o grupo Extra.")
+        acao(icone_simbolo("⧉"), f"Inserir a(s) linha(s) copiada(s) abaixo ({len(copiadas)})",
+             lambda: self._inserir_ferragens_copiadas(g), livres and bool(copiadas),
+             "Acrescenta, logo abaixo desta linha, uma cópia das linhas copiadas (Copiar linha(s) "
+             "inteira(s)). Ficam como linhas acrescentadas (a verde).")
         acao(icone_simbolo("🔎"), "Inserir do catálogo (Matérias-Primas / PHC)…",
              self._ferragem_do_catalogo, livres)
         acao(icone_simbolo("☰"), "Inserir das minhas listas…", self._ferragens_das_listas, livres)
@@ -1541,7 +1551,7 @@ class ListaMaterialIntegradaDialog(QDialog):
         acao(icone_simbolo("▤"), "Em que artigos entra…", lambda: self._ver_artigos_ferragem(g),
              bool(g))
         menu.addSeparator()
-        extras = [x for x in escolhidas if x.get("tipo") == lmi.TIPO_EXTRA]
+        extras = [x for x in escolhidas if lmi.e_extra(x)]
         acao(icone("orcamento_eliminar"), "Eliminar linha(s) acrescentada(s)",
              lambda: self._eliminar_ferragens(extras), livres and bool(extras),
              "Tira de vez as linhas acrescentadas à mão (Ctrl+Z desfaz). As do iMos riscam-se.")
@@ -1579,11 +1589,12 @@ class ListaMaterialIntegradaDialog(QDialog):
         if g and texto:
             self._escrever_ferragem(g, self._campo_ferragem(coluna), texto)
 
-    def _ferragem_livre(self) -> None:
+    def _ferragem_livre(self, junto: dict | None = None, lado: str = "abaixo") -> None:
         if self.lista is None or self.so_ver:
             return
         self._guardar_desfazer()
-        nova = lmi.acrescentar_extra(self.lista, "", "Linha nova (escreva a descrição)", 1)
+        nova = lmi.acrescentar_extra(self.lista, "", "Linha nova (escreva a descrição)", 1,
+                                     junto_de=(junto or {}).get("chave", ""), lado=lado)
         self._marcar_alterada()
         self._depois_de_acrescentar([nova["chave"]])
 
@@ -1659,10 +1670,8 @@ class ListaMaterialIntegradaDialog(QDialog):
         self._guardar_desfazer()
         chaves = []
         for m in marcadas:
-            nova = lmi.acrescentar_extra(self.lista, m.get("ref_phc", ""),
-                                         m.get("descricao") or "(sem descrição)",
-                                         lmi._f(m.get("qt")) or 1, m.get("un") or "UN",
-                                         obs=m.get("obs", ""))
+            # Só passam as colunas que a lista de ferragens da obra tem (o Paulo, 01-12-2026).
+            nova = lmi.extra_da_minha_lista(self.lista, m)
             imagem = m.get("imagem", "")
             if imagem and Path(imagem).is_file():
                 try:
@@ -1674,9 +1683,13 @@ class ListaMaterialIntegradaDialog(QDialog):
         self._depois_de_acrescentar(chaves)
 
     def _guardar_nas_listas(self, ferragens: list[dict]) -> None:
-        linhas = [{"descricao": g.get("descricao", ""), "ref_phc": g.get("ref_phc", ""),
-                   "qt": float(g.get("qt") or 1), "un": g.get("un", "UN"), "obs": g.get("obs", ""),
-                   "imagem": self._imagem_ferragem(g)} for g in ferragens]
+        linhas = [lmi.linha_minha_lista({
+            "descricao": g.get("descricao", ""), "ref_phc": g.get("ref_phc", ""),
+            "qt": float(g.get("qt") or 1), "un": g.get("un", "UN"), "obs": g.get("obs", ""),
+            "cor": g.get("cor", ""), "fornecedor": g.get("fornecedor", ""),
+            "ref_fornecedor": g.get("ref_fornecedor", ""), "preco": g.get("preco", ""),
+            "imagem": self._imagem_ferragem(g), "origem": f"Obra {self.obra}",
+        }) for g in ferragens]
         janela = ListasFerragensDialog(self.prefs.get("listas_ferragens") or {}, self,
                                        novas_linhas=linhas, **self._opcoes_listas())
         if janela.exec() == QDialog.DialogCode.Accepted:
@@ -1688,13 +1701,22 @@ class ListaMaterialIntegradaDialog(QDialog):
     def _opcoes_listas(self) -> dict:
         return {"pasta_imagens": self._pasta_imagens_ferragens(),
                 "utilizador": self._utilizador_pasta(),
-                "estado_colunas": self.prefs.get("listas_ferragens_colunas") or {}}
+                "estado_colunas": self.prefs.get("listas_ferragens_colunas") or {},
+                "procurar": self._procurar_catalogo,
+                "listas_colegas": self._listas_dos_colegas}
+
+    @staticmethod
+    def _listas_dos_colegas() -> dict:
+        from app.db.session import SessionLocal  # noqa: PLC0415
+
+        with SessionLocal() as session:
+            return lmi.listas_ferragens_dos_colegas(session)
 
     def _duplicar_ferragem(self, g: dict | None) -> None:
         if self.lista is None or self.so_ver or not g:
             return
         self._guardar_desfazer()
-        nova = self._nova_extra_de(g)
+        nova = self._nova_extra_de(g, g.get("chave", ""))
         self._marcar_alterada()
         self._depois_de_acrescentar([nova["chave"]])
 
@@ -1983,6 +2005,7 @@ class ListaMaterialIntegradaDialog(QDialog):
             )
         self._guardar_ferragens_lidas()
         self._carregar_materiais()
+        self._marcar_gravada()
         self._encher_tudo()
         if self.so_ver:
             self._modo_so_ver()
@@ -2334,14 +2357,30 @@ class ListaMaterialIntegradaDialog(QDialog):
             lmi.renumerar_ids(self.lista)
         lmi.limpar_formulas(self.lista)
         lmi.gravar_lista(self.caminho, self.lista, copia_anterior=True)
+        self._marcar_gravada()
         self.alterada = False
         self.status_label.setText(
             f"Lista atualizada do iMos e gravada: {len(resultado.atualizadas)} célula(s), "
             f"{len(resultado.novas)} linha(s) nova(s), {len(resultado.saidas)} saída(s), "
             f"{len(resultado.conflitos)} conflito(s). A versão anterior ficou em _ARQUIVO."
+            + (f" {resultado.ignoradas} peça(s) do iMos eliminada(s) na lista ficaram de fora."
+               if resultado.ignoradas else "")
         )
 
     def _atualizar_do_imos(self) -> None:
+        # O Paulo, 01-12-2026: houve quem carregasse a pensar que só refrescava o ecrã.
+        resposta = QMessageBox.question(
+            self, "Atualizar do iMos",
+            "Quer mesmo ler outra vez a obra na base do iMos?\n\n"
+            "Isto NÃO é refrescar o ecrã: as peças, medidas e ferragens que mudaram no iMos "
+            "entram na lista (o que editou fica, e os conflitos são-lhe mostrados). A versão "
+            "atual fica guardada em _ARQUIVO.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if resposta != QMessageBox.StandardButton.Yes:
+            self.status_label.setText("Atualizar do iMos cancelado: a lista ficou como estava.")
+            return
         if self.alterada:
             self._gravar()
         leitura = self._ler_imos()
@@ -2399,8 +2438,8 @@ class ListaMaterialIntegradaDialog(QDialog):
         if feitas and not lmi.ids_bloqueados(self.lista):
             lmi.renumerar_ids(self.lista)
         self._depois_de_mudar()
-        self.status_label.setText(f"Agrupar duplicados: {len(feitas)} linha(s) juntas noutras (ficam "
-                                  "riscadas em «Mostrar apagadas»). Ctrl+Z desfaz.")
+        self.status_label.setText(f"Agrupar duplicados: {len(feitas)} linha(s) juntas noutras "
+                                  "(saíram da lista). Ctrl+Z desfaz.")
 
     def _modo_so_ver(self) -> None:
         self.tabela.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -2468,8 +2507,7 @@ class ListaMaterialIntegradaDialog(QDialog):
             return
         self._a_encher = True
         avisos = self._avisos_por_celula()
-        mostrar_apagadas = self.ver_apagadas.isChecked()
-        linhas = [l for l in self.lista["linhas"] if mostrar_apagadas or not l.get("apagada")]
+        linhas = list(self.lista["linhas"])
         cores = self.lista.get("cores", {})
         posicao = (self.tabela.currentRow(), self.tabela.currentColumn())
         rolagem = self.tabela.verticalScrollBar().value()
@@ -2664,13 +2702,24 @@ class ListaMaterialIntegradaDialog(QDialog):
         total = len(cam) + len(pares)
         self.separadores.setTabText(self.indice_avisos, f"Avisos ({total})" if total else "Avisos")
 
+    def _marcar_gravada(self) -> None:
+        """A lista tal como está gravada: ao gravar outra vez, o Histórico diz o que mudou."""
+        if self.lista is not None:
+            self._gravada = json.dumps(self.lista, default=str)
+
     def _encher_historico(self) -> None:
         if self.lista is None:
             return
-        self.historico.setPlainText("\n".join(
+        quem = lmi.autores(self.lista)
+        topo = [f"Criada por {quem['criada_por'] or '?'} em {quem['criada_em'] or '?'}."]
+        if quem["gravada_por"]:
+            topo.append(f"Última gravação: {quem['gravada_por']} em {quem['gravada_em']}.")
+        if quem["todos"]:
+            topo.append("Mexeram nesta lista: " + ", ".join(quem["todos"]) + ".")
+        self.historico.setPlainText("\n".join(topo + [""] + [
             f"{h['quando']} · {h['quem']} · {h['o_que']}"
             for h in reversed(self.lista.get("historico", []))
-        ))
+        ]))
 
     # ---- peças: edição ---------------------------------------------------------
 
@@ -3307,8 +3356,9 @@ class ListaMaterialIntegradaDialog(QDialog):
         substituir = menu.addAction(icone_simbolo("⇄"), "Pesquisar e substituir…\tCtrl+H")
         menu.addSeparator()
         repor = menu.addAction(icone("atualizar"), "Repor o valor do iMos nas células escolhidas")
-        apagar = menu.addAction(icone("orcamento_eliminar"), "Apagar linha(s) (fica riscada)")
-        recuperar = menu.addAction(icone_simbolo("↶"), "Recuperar linha(s)")
+        apagar = menu.addAction(icone("orcamento_eliminar"), "Eliminar linha(s)")
+        apagar.setToolTip("Tira as linhas da lista de vez e os IDs voltam a ficar seguidos "
+                          "(Ctrl+Z desfaz). As do iMos não voltam na próxima «Atualizar do iMos».")
         desbloquear = None
         if lmi.ids_bloqueados(self.lista):
             desbloquear = menu.addAction(icone_simbolo("🔓"), "Desbloquear a ordem dos IDs…")
@@ -3360,20 +3410,18 @@ class ListaMaterialIntegradaDialog(QDialog):
             self._inserir_linha(origem, acima=escolha == i_vazia_cima,
                                 copia=escolha == i_copia)
             return
-        elif escolha in (apagar, recuperar):
-            for ident in self._ids_selecionados():
-                linha = self._linha(ident)
-                if linha:
-                    linha["apagada"] = escolha == apagar
-                    if escolha == recuperar and linha.get("estado") == lmi.ESTADO_SAIU:
-                        linha["estado"] = ""
+        elif escolha == apagar:
+            n = lmi.eliminar_linhas(self.lista, self._ids_selecionados())
             if lmi.ids_bloqueados(self.lista):
                 self._depois_de_mudar()
                 self.status_label.setText(
-                    "A lista já foi para o Cut-Rite: os IDs das outras peças não mudaram "
-                    "(a linha apagada fica riscada). Ctrl+Z desfaz.")
+                    f"{n} linha(s) eliminada(s). A lista já foi para o Cut-Rite: os IDs das "
+                    "outras peças não mudaram. Ctrl+Z desfaz.")
                 return
             lmi.renumerar_ids(self.lista)
+            self._depois_de_mudar()
+            self.status_label.setText(f"{n} linha(s) eliminada(s); IDs renumerados. Ctrl+Z desfaz.")
+            return
         elif escolha == aceitar and itens:
             for item in itens:
                 coluna = lmi.COLUNAS[item.column()]
@@ -3560,8 +3608,6 @@ class ListaMaterialIntegradaDialog(QDialog):
         """Clicar numa cor da legenda mostra só as linhas com essa cor."""
         if ligado:
             self._filtro_cores.add(chave)
-            if chave == "saiu" and not self.ver_apagadas.isChecked():
-                self.ver_apagadas.setChecked(True)  # as apagadas estão escondidas
         else:
             self._filtro_cores.discard(chave)
         self._filtrar_pecas(self.pesquisa.text())
@@ -4591,11 +4637,17 @@ class ListaMaterialIntegradaDialog(QDialog):
     def _gravar(self) -> None:
         if self.lista is None or self.so_ver:
             return
+        antes = json.loads(self._gravada) if getattr(self, "_gravada", None) else None
+        tamanho = len(self.lista.get("historico", []))
+        lmi.registar_alteracoes(self.lista, antes)
         try:
             lmi.gravar_lista(self.caminho, self.lista)
         except OSError as erro:
+            del self.lista.setdefault("historico", [])[tamanho:]
             QMessageBox.warning(self, "Gravar", f"Não foi possível gravar a lista:\n{erro}")
             return
+        self._marcar_gravada()
+        self._encher_historico()
         self.alterada = False
         self._encher_cabecalho()
         self.status_label.setText(f"Lista gravada em {self.caminho}.")

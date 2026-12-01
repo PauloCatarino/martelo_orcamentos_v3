@@ -13,6 +13,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import (
     QAbstractItemView, QDialog, QDialogButtonBox, QFileDialog, QHBoxLayout, QHeaderView,
     QInputDialog, QLabel, QLineEdit, QListWidget, QMessageBox, QPushButton, QSplitter,
@@ -164,18 +165,29 @@ class ListasFerragensDialog(QDialog):
     do Martelo, «pasta_imagens_lista_ferragens»); pode escolher imagens de outros
     utilizadores, que ficam onde estão."""
 
+    # 01-12-2026 (o Paulo): mais colunas. Só as que a lista de ferragens da obra tem é que
+    # passam para a obra (material e endereço web ficam só aqui).
     COLUNAS = (("imagem", "Imagem"), ("descricao", "Descrição"), ("ref_phc", "Ref PHC"),
-               ("qt", "Qt"), ("un", "UN"), ("obs", "Notas"))
+               ("qt", "Qt"), ("un", "UN"), ("cor", "Cor"), ("comp", "Comp"), ("larg", "Larg"),
+               ("esp", "Esp"), ("material", "Material"), ("fornecedor", "Fornecedor"),
+               ("ref_fornecedor", "Ref Fornecedor"), ("preco", "Preço €"),
+               ("link", "Endereço web"), ("obs", "Notas"), ("origem", "Origem"))
     COL_IMAGEM, COL_MARCA = 0, 1
+    NUMEROS = {"qt", "comp", "larg", "esp", "preco"}
+    SO_LEITURA = {"imagem", "origem"}
 
     def __init__(self, listas: dict, parent=None, novas_linhas: list[dict] | None = None, *,
                  pasta_imagens: str | Path | None = None, utilizador: str = "",
-                 estado_colunas: dict | None = None) -> None:
+                 estado_colunas: dict | None = None,
+                 procurar: Callable[[str], list[dict]] | None = None,
+                 listas_colegas: Callable[[], dict] | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("As minhas listas de ferragens (só para si)")
         self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
         self.resize(1450, 820)
         self.listas: dict[str, list[dict]] = copy.deepcopy(listas or {})
+        self._procurar = procurar
+        self._listas_colegas = listas_colegas
         self.pasta_imagens = Path(pasta_imagens) if pasta_imagens else None
         self.utilizador = _nome_pasta(utilizador or "utilizador")
         self.estado_colunas = dict(estado_colunas or {})
@@ -187,7 +199,9 @@ class ListasFerragensDialog(QDialog):
             "iMos (réguas extra, ripa de apoio, tampas autocolantes…). Cada lista é como uma pasta "
             "com os acessórios dentro. Marque as linhas (caixa na Descrição) e carregue em «Pôr as "
             "marcadas na obra». Imagem: duplo clique na célula (abre a sua pasta) ou Ctrl+V para "
-            "colar uma imagem copiada. Botão direito na tabela ou no título das colunas: mais opções."
+            "colar uma imagem copiada. «Procurar no PHC…» traz a Ref do PHC (fica fixa; a "
+            "descrição pode mudar) e «Das listas dos colegas…» copia linhas de outros. "
+            "Botão direito na tabela ou no título das colunas: mais opções."
         )
         explica.setWordWrap(True)
         layout.addWidget(explica)
@@ -237,7 +251,13 @@ class ListasFerragensDialog(QDialog):
         vd.addWidget(self.tabela, 1)
         linhas = QHBoxLayout()
         for texto, dica, funcao in (
-            ("+ Linha", "Acrescentar uma linha vazia a esta lista.", self._mais_linha),
+            ("+ Linha", "Acrescentar uma linha vazia a esta lista (escreve tudo à mão).",
+             lambda: self._mais_linha()),
+            ("Procurar no PHC…", "Procurar a ferragem no PHC (e nas Matérias-Primas do Martelo) e "
+             "acrescentá-la a esta lista. A Ref PHC fica fixa; a descrição pode mudar.",
+             lambda: self._do_catalogo()),
+            ("Das listas dos colegas…", "Ver as listas dos outros utilizadores e copiar linhas "
+             "para esta lista (as deles não mudam).", lambda: self._dos_colegas()),
             ("Imagem…", "Escolher a imagem da linha escolhida (abre a sua pasta de imagens).",
              self._imagem),
             ("Colar imagem", "Colar a imagem copiada (ex.: recortada da Internet) na linha "
@@ -399,6 +419,17 @@ class ListasFerragensDialog(QDialog):
                 else:
                     texto = f"{valor:g}" if isinstance(valor, float) else str(valor or "")
                     item = QTableWidgetItem(texto)
+                    if campo in self.SO_LEITURA or (campo == "ref_phc" and lmi.ref_fixa(linha)):
+                        item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                        item.setBackground(QBrush(QColor("#ECEFF1")))
+                        item.setToolTip(
+                            "Ref do PHC: não se muda (é ela que conta para o PHC). A descrição "
+                            "pode mudar." if campo == "ref_phc" else
+                            "De onde veio a linha (PHC, Matérias-Primas, lista de um colega).")
+                    elif campo == "link" and texto:
+                        item.setToolTip(f"{texto}\n(botão direito › Abrir o endereço web)")
+                    elif texto:
+                        item.setToolTip(texto)
                 if c == self.COL_MARCA:
                     item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
                     item.setCheckState(Qt.CheckState.Checked if r in marcadas
@@ -419,17 +450,23 @@ class ListasFerragensDialog(QDialog):
         if item.row() >= len(linhas):
             return
         campo = self.COLUNAS[item.column()][0]
-        if campo == "imagem":
+        if campo in self.SO_LEITURA or (campo == "ref_phc" and lmi.ref_fixa(linhas[item.row()])):
             return
         texto = item.text().strip()
-        linhas[item.row()][campo] = (lmi._f(lmi.avaliar(texto)) or 1.0) if campo == "qt" else texto
+        if campo == "qt":
+            linhas[item.row()][campo] = lmi._f(lmi.avaliar(texto)) or 1.0
+        elif campo in self.NUMEROS:
+            valor = lmi.avaliar(texto)
+            linhas[item.row()][campo] = (lmi._f(valor) if campo == "preco" else valor) \
+                if texto else ""
+        else:
+            linhas[item.row()][campo] = texto
 
     def _mais_linha(self, depois: int | None = None, copia: dict | None = None) -> None:
         if not self._atual:
             self.status_label.setText("Crie ou escolha primeiro uma lista.")
             return
-        nova = dict(copia) if copia else {"descricao": "", "ref_phc": "", "qt": 1.0, "un": "UN",
-                                          "obs": "", "imagem": ""}
+        nova = dict(copia) if copia else lmi.linha_minha_lista()
         linhas = self.listas[self._atual]
         posicao = len(linhas) if depois is None else depois + 1
         linhas.insert(posicao, nova)
@@ -522,8 +559,74 @@ class ListasFerragensDialog(QDialog):
 
         texto = QGuiApplication.clipboard().text().split("\n")[0].split("\t")[0].strip()
         item = self.tabela.item(r, c)
-        if item is not None and texto:
+        if item is not None and texto and item.flags() & Qt.ItemFlag.ItemIsEditable:
             item.setText(texto)
+
+    # ---- PHC e listas dos colegas (o Paulo, 01-12-2026) ----
+    def _acrescentar(self, linhas: list[dict], depois: int | None = None) -> None:
+        if not self._atual:
+            self.status_label.setText("Crie ou escolha primeiro uma lista.")
+            return
+        destino = self.listas[self._atual]
+        posicao = len(destino) if depois is None else depois + 1
+        destino[posicao:posicao] = linhas
+        self._mostrar(self._atual)
+        if linhas:
+            self.tabela.setCurrentCell(posicao, self.COL_MARCA)
+
+    def _do_catalogo(self, depois: int | None = None) -> None:
+        if not self._atual:
+            self.status_label.setText("Crie ou escolha primeiro uma lista.")
+            return
+        if self._procurar is None:
+            self.status_label.setText("A pesquisa no PHC não está disponível aqui.")
+            return
+        janela = CatalogoFerragensDialog(self._procurar, self)
+        janela.setWindowTitle(f"Procurar no PHC e acrescentar à lista «{self._atual}»")
+        if janela.exec() != QDialog.DialogCode.Accepted:
+            return
+        qt = janela.quantidade()
+        novas = []
+        for resultado in janela.escolhidos():
+            linha = lmi.linha_do_catalogo(resultado)
+            linha["qt"] = qt
+            novas.append(linha)
+        self._acrescentar(novas, depois)
+        self.status_label.setText(
+            f"{len(novas)} linha(s) do catálogo acrescentada(s). A Ref PHC fica fixa (cinzento); "
+            "a descrição pode mudar com duplo clique.")
+
+    def _dos_colegas(self, depois: int | None = None) -> None:
+        if not self._atual:
+            self.status_label.setText("Crie ou escolha primeiro uma lista.")
+            return
+        if self._listas_colegas is None:
+            self.status_label.setText("As listas dos colegas não estão disponíveis aqui.")
+            return
+        try:
+            colegas = self._listas_colegas()
+        except Exception as erro:  # base de dados
+            self.status_label.setText(f"Não foi possível ler as listas dos colegas: {erro}")
+            return
+        if not colegas:
+            self.status_label.setText("Os colegas ainda não têm listas de ferragens.")
+            return
+        janela = ListasColegasDialog(colegas, self._atual, self)
+        if janela.exec() != QDialog.DialogCode.Accepted:
+            return
+        novas = janela.escolhidas()
+        self._acrescentar(novas, depois)
+        self.status_label.setText(f"{len(novas)} linha(s) copiada(s) das listas dos colegas.")
+
+    def _abrir_link(self, linha: dict | None) -> None:
+        from PySide6.QtCore import QUrl  # noqa: PLC0415
+        from PySide6.QtGui import QDesktopServices  # noqa: PLC0415
+
+        endereco = str((linha or {}).get("link") or "").strip()
+        if endereco:
+            if "://" not in endereco:
+                endereco = "https://" + endereco
+            QDesktopServices.openUrl(QUrl(endereco))
 
     def _tirar_linha(self) -> None:
         if not self._atual:
@@ -554,7 +657,14 @@ class ListasFerragensDialog(QDialog):
         menu.setToolTipsVisible(True)
         menu.addAction("Inserir linha abaixo", lambda: self._mais_linha(r if tem else None)) \
             .setEnabled(bool(self._atual))
-        menu.addAction("Duplicar linha", lambda: self._mais_linha(r, linha)).setEnabled(tem)
+        menu.addAction("Duplicar linha", lambda: self._mais_linha(r, dict(linha or {}))) \
+            .setEnabled(tem)
+        menu.addAction("Procurar no PHC e inserir abaixo…",
+                       lambda: self._do_catalogo(r if tem else None)).setEnabled(bool(self._atual))
+        menu.addAction("Inserir das listas dos colegas…",
+                       lambda: self._dos_colegas(r if tem else None)).setEnabled(bool(self._atual))
+        menu.addAction("Abrir o endereço web", lambda: self._abrir_link(linha)).setEnabled(
+            tem and bool((linha or {}).get("link")))
         menu.addAction("Tirar linha(s)", self._tirar_linha).setEnabled(tem)
         menu.addSeparator()
         menu.addAction("Escolher imagem…", lambda: self._imagem(r)).setEnabled(tem)
@@ -592,6 +702,94 @@ class ListasFerragensDialog(QDialog):
             return []
         linhas = self.listas.get(self._atual, [])
         return [dict(linhas[r]) for r in sorted(self._linhas_marcadas()) if r < len(linhas)]
+
+
+class ListasColegasDialog(QDialog):
+    """As listas de ferragens dos outros utilizadores (só leitura): marcar linhas (ou uma
+    lista inteira) e copiá-las para a minha lista."""
+
+    def __init__(self, colegas: dict[str, dict[str, list]], destino: str, parent=None) -> None:
+        from PySide6.QtWidgets import QTreeWidget, QTreeWidgetItem  # noqa: PLC0415
+
+        super().__init__(parent)
+        self.setWindowTitle(f"Listas dos colegas → copiar para «{destino}»")
+        self.resize(1000, 640)
+        layout = QVBoxLayout(self)
+        explica = QLabel("Marque as linhas a copiar (marcar uma lista marca as linhas todas). As "
+                         "listas dos colegas não mudam; as linhas copiadas ficam na sua lista e "
+                         "pode mudá-las à vontade.")
+        explica.setWordWrap(True)
+        layout.addWidget(explica)
+        self.pesquisa = QLineEdit()
+        self.pesquisa.setClearButtonEnabled(True)
+        self.pesquisa.setPlaceholderText("Pesquisar (descrição, Ref PHC, notas)…")
+        self.pesquisa.setToolTip("Mostra só as linhas com este texto.")
+        layout.addWidget(self.pesquisa)
+        self.arvore = QTreeWidget()
+        self.arvore.setHeaderLabels(["Colega / lista / descrição", "Ref PHC", "Qt", "UN", "Cor",
+                                     "Notas"])
+        self.arvore.setToolTip("Marque as linhas a copiar para a sua lista.")
+        self.arvore.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        _estilo_listas(self.arvore)
+        self._linhas: list[tuple[QTreeWidgetItem, dict, str]] = []
+        for colega in sorted(colegas, key=str.casefold):
+            pai = QTreeWidgetItem([colega])
+            pai.setFlags(pai.flags() | Qt.ItemFlag.ItemIsAutoTristate
+                         | Qt.ItemFlag.ItemIsUserCheckable)
+            pai.setCheckState(0, Qt.CheckState.Unchecked)
+            self.arvore.addTopLevelItem(pai)
+            for nome in sorted(colegas[colega], key=str.casefold):
+                lista = QTreeWidgetItem([nome])
+                lista.setFlags(lista.flags() | Qt.ItemFlag.ItemIsAutoTristate
+                               | Qt.ItemFlag.ItemIsUserCheckable)
+                lista.setCheckState(0, Qt.CheckState.Unchecked)
+                pai.addChild(lista)
+                for linha in colegas[colega][nome]:
+                    if not isinstance(linha, dict):
+                        continue
+                    qt = lmi._f(linha.get("qt")) or 1
+                    filho = QTreeWidgetItem([str(linha.get("descricao") or ""),
+                                             str(linha.get("ref_phc") or ""), f"{qt:g}",
+                                             str(linha.get("un") or "UN"),
+                                             str(linha.get("cor") or ""),
+                                             str(linha.get("obs") or "")])
+                    filho.setFlags(filho.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                    filho.setCheckState(0, Qt.CheckState.Unchecked)
+                    lista.addChild(filho)
+                    self._linhas.append((filho, linha, f"{colega} › {nome}"))
+            pai.setExpanded(True)
+        layout.addWidget(self.arvore, 1)
+        caixa = QDialogButtonBox()
+        ok = caixa.addButton("Copiar as marcadas", QDialogButtonBox.ButtonRole.AcceptRole)
+        ok.setToolTip(f"Copiar as linhas marcadas para a sua lista «{destino}».")
+        cancelar = caixa.addButton("Cancelar", QDialogButtonBox.ButtonRole.RejectRole)
+        cancelar.setToolTip("Fechar sem copiar.")
+        for b in (ok, cancelar):
+            b.setAutoDefault(False)
+        caixa.accepted.connect(self.accept)
+        caixa.rejected.connect(self.reject)
+        layout.addWidget(caixa)
+        self.status_label = QLabel(f"{len(self._linhas)} linha(s) nas listas dos colegas.")
+        layout.addWidget(self.status_label)
+        self.pesquisa.textChanged.connect(self._filtrar)
+
+    def _filtrar(self, texto: str) -> None:
+        texto = (texto or "").strip().casefold()
+        for item, linha, _origem in self._linhas:
+            alvo = " ".join(str(linha.get(c) or "") for c in ("descricao", "ref_phc", "obs",
+                                                               "cor")).casefold()
+            item.setHidden(bool(texto) and texto not in alvo)
+
+    def escolhidas(self) -> list[dict]:
+        """As linhas marcadas, como linhas novas da minha lista (com a origem escrita)."""
+        resultado = []
+        for item, linha, origem in self._linhas:
+            if item.checkState(0) == Qt.CheckState.Checked:
+                nova = lmi.linha_minha_lista(linha)
+                if not lmi.ref_fixa(nova):
+                    nova["origem"] = f"Lista de {origem}"
+                resultado.append(nova)
+        return resultado
 
 
 # ---------------------------------------------------------------------------

@@ -42,7 +42,8 @@ from app.domain import codigo_colar
 
 PASTA_LISTA = "Lista_Material_Integrada"
 # 2 (29-11-2026): Veio passou a S/N, como na LISTAGEM_CUT_RITE do Excel.
-VERSAO_FICHEIRO = 2
+# 3 (01-12-2026): as linhas apagadas saem da lista (registo «eliminadas»).
+VERSAO_FICHEIRO = 3
 
 # Colunas da lista, pela ordem da LISTAGEM_CUT_RITE do Excel (pedido do Paulo, 29-11:
 # a mesma ordem, com o ID em 1.º). «ID» é o número da linha (fixo depois de criado: o
@@ -100,7 +101,7 @@ ORDEM_PADRAO: tuple[str, ...] = (
 CHAVE_ORDEM = "lista_material_integrada_ordem_pecas"
 
 ESTADO_NOVA = "nova"     # entrou na última importação
-ESTADO_SAIU = "saiu"     # já não está no iMos: fica riscada até alguém a apagar
+ESTADO_SAIU = "saiu"     # já não está no iMos: fica riscada até alguém a eliminar
 ESTADO_MANUAL = "manual"  # acrescentada à mão na lista
 
 # Se o «trinco» de edição tiver mais do que isto, considera-se esquecido.
@@ -198,7 +199,7 @@ def nova_lista(
         "colagens": {}, "avisos_cam": [], "cores": {}, "cabecalho": dict(cabecalho or {}),
         "historico": [
             {"quando": _agora(), "quem": utilizador_atual(),
-             "o_que": f"1.ª importação do iMos: {len(linhas)} linhas"}
+             "o_que": f"Lista criada (1.ª importação do iMos: {len(linhas)} linhas)"}
         ],
     }
 
@@ -223,6 +224,14 @@ def migrar(lista: dict) -> dict:
             elif "Veio" in v:
                 v["Veio"] = veio_sn(v["Veio"], desc, mat)
         lista["versao"] = 2
+    if int(lista.get("versao", 1)) < 3:
+        # Versão 2 → 3 (o Paulo, 01-12-2026): as linhas apagadas deixam de ficar escondidas
+        # (riscadas) na lista; passam para o registo das eliminadas.
+        apagadas = [l["id"] for l in lista.get("linhas", []) if l.get("apagada")]
+        if apagadas:
+            eliminar_linhas(lista, apagadas, motivo="apagada numa versão anterior",
+                            registar=False)
+        lista["versao"] = 3
     lista.setdefault("cores", {})
     lista.setdefault("cabecalho", {})
     return lista
@@ -507,6 +516,7 @@ class ResultadoFusao:
     novas: list[int] = field(default_factory=list)
     saidas: list[int] = field(default_factory=list)
     conflitos: list[Conflito] = field(default_factory=list)
+    ignoradas: int = 0         # linhas do iMos que alguém eliminou da lista (não voltam)
 
     @property
     def sem_mudancas(self) -> bool:
@@ -551,9 +561,12 @@ def fundir(lista: dict, linhas_imos: list[dict], gravacao_imos: str = "") -> Res
             return alvo
         return None
 
-    proximo = max((l["id"] for l in nova["linhas"]), default=0) + 1
+    proximo = proximo_id(nova)
     for linha_imos in linhas_imos:
         alvo = procurar(linha_imos)
+        if alvo is None and foi_eliminada(nova, linha_imos):
+            resultado.ignoradas += 1
+            continue
         novo_v = linha_imos["v"]
         if alvo is None:
             v = dict(novo_v)
@@ -606,7 +619,7 @@ def fundir(lista: dict, linhas_imos: list[dict], gravacao_imos: str = "") -> Res
 def aplicar_escolhas(resultado: ResultadoFusao, escolhas: dict[tuple[int, str], str]) -> dict:
     """Aplica a escolha de cada conflito: ``"meu"`` (defeito) ou ``"imos"``.
 
-    Uma linha que saiu do iMos e tinha edições: «imos» marca-a como apagada.
+    Uma linha que saiu do iMos e tinha edições: «imos» elimina-a da lista.
     """
     lista = resultado.lista
     por_id = {l["id"]: l for l in lista["linhas"]}
@@ -619,7 +632,7 @@ def aplicar_escolhas(resultado: ResultadoFusao, escolhas: dict[tuple[int, str], 
             linha["v"][conflito.coluna] = conflito.imos
             linha["do_imos"].append(conflito.coluna)
         else:
-            linha["apagada"] = True
+            eliminar_linhas(lista, [linha["id"]], motivo="saiu do iMos")
     partes = [
         f"{len(resultado.atualizadas)} célula(s) atualizada(s) do iMos",
         f"{len(resultado.novas)} linha(s) nova(s)",
@@ -822,7 +835,7 @@ def linha_fora_de_ordem(lista: dict, ident: int, ordem) -> bool:
 def nova_linha(lista: dict, *, depois_de: int | None = None, antes_de: int | None = None,
                copia_de: dict | None = None) -> dict:
     """Linha acrescentada à mão. Com a lista enviada ao Cut-Rite vai sempre para o fim."""
-    novo_id = max((l["id"] for l in lista["linhas"]), default=0) + 1
+    novo_id = proximo_id(lista)
     v = dict(copia_de["v"]) if copia_de else {c: "" for c in COLUNAS if c not in CALCULADAS}
     v["ID"], v["NCNO"] = str(novo_id), ""
     if copia_de:
@@ -838,6 +851,155 @@ def nova_linha(lista: dict, *, depois_de: int | None = None, antes_de: int | Non
                 break
     lista["linhas"].insert(indice, linha)
     return linha
+
+
+def proximo_id(lista: dict) -> int:
+    """O ID de uma linha nova. Depois do Cut-Rite nunca repete um ID que já foi para lá
+    (mesmo que essa linha tenha sido eliminada entretanto)."""
+    ids = [l["id"] for l in lista.get("linhas", [])]
+    bloqueio = ids_bloqueados(lista)
+    if bloqueio:
+        ids.append(int(bloqueio.get("ultimo_id", 0) or 0))
+    return max(ids, default=0) + 1
+
+
+def eliminar_linhas(lista: dict, ids, *, motivo: str = "", registar: bool = True) -> int:
+    """Tira as linhas da lista de vez (o Paulo, 01-12-2026: nada de linhas riscadas e
+    escondidas; os IDs ficam seguidos). Ctrl+Z desfaz enquanto a janela está aberta.
+
+    As linhas que vieram do iMos ficam no registo ``eliminadas`` (chave e NCNO), para não
+    voltarem a entrar na próxima «Atualizar do iMos». As que saíram do iMos e as feitas à
+    mão não precisam desse registo. ``registar``: escreve a linha no Histórico.
+    Devolve quantas saíram. Não renumera (quem chama decide, por causa do Cut-Rite)."""
+    alvo = {int(i) for i in ids}
+    fora = [l for l in lista.get("linhas", []) if l["id"] in alvo]
+    if not fora:
+        return 0
+    lista["linhas"] = [l for l in lista["linhas"] if l["id"] not in alvo]
+    registo = lista.setdefault("eliminadas", [])
+    for linha in fora:
+        if linha.get("estado") in (ESTADO_MANUAL, ESTADO_SAIU):
+            continue
+        registo.append({
+            "chave": linha.get("chave", ""), "id": linha["id"],
+            "assinatura": assinatura(linha.get("base") or linha["v"]),
+            "descricao": linha["v"].get("Descricao", ""), "motivo": motivo,
+            "quando": _agora(), "quem": utilizador_atual(),
+        })
+    for nome in ("cores", "formulas"):
+        dados = lista.get(nome) or {}
+        for chave in list(dados):
+            ident = chave.partition("|")[0]
+            if ident.isdigit() and int(ident) in alvo:
+                dados.pop(chave)
+    if registar:
+        lista.setdefault("historico", []).append({
+            "quando": _agora(), "quem": utilizador_atual(),
+            "o_que": f"{len(fora)} linha(s) eliminada(s)" + (f" ({motivo})" if motivo else ""),
+        })
+    return len(fora)
+
+
+def foi_eliminada(lista: dict, linha_imos: dict) -> bool:
+    """Esta linha lida do iMos foi eliminada da lista por alguém (não volta a entrar)."""
+    registo = lista.get("eliminadas") or []
+    if not registo:
+        return False
+    chave = linha_imos["chave"]
+    meus = _ncnos(chave)
+    ass = assinatura(linha_imos["v"])
+    for e in registo:
+        if e.get("chave") == chave or (meus and meus & _ncnos(e.get("chave", ""))):
+            return True
+        if not meus and e.get("assinatura") == ass:
+            return True
+    return False
+
+
+# ---------------------------------------------------------------------------
+# Histórico: quem criou e quem alterou (o Paulo, 01-12-2026)
+# ---------------------------------------------------------------------------
+
+_PARTES_HISTORICO = {
+    "cores": "cores", "formulas": "contas", "colagens": "colagens",
+    "orlas_aceites": "orlas", "orlas_encomenda": "orlas", "orlas_manuais": "orlas",
+    "ferragens_marcas": "ferragens", "ferragens_extra": "ferragens",
+    "cabecalho": "cabeçalho", "fases": "fases", "palete": "etiqueta palete",
+    "cutrite_enviado": "Cut-Rite", "lacagem": "lacagens", "quebras_artigo": "por artigo",
+    "quebras_linhas": "por artigo", "refs_orla_escolhidas": "orlas",
+    "imagens_material": "placas",
+}
+# O que o Martelo escreve sozinho ao abrir (leitura do iMos), não é uma alteração de alguém.
+_FORA_DO_HISTORICO = {"linhas", "historico", "gravada_em", "gravada_por", "importada_em",
+                      "versao", "eliminadas", "avisos_cam", "gravacao_imos", "ferragens_imos"}
+
+
+def _por_chave(linhas: list[dict]) -> dict[str, dict]:
+    vistos: dict[str, int] = {}
+    resultado = {}
+    for linha in linhas:
+        chave = linha.get("chave", "")
+        n = vistos.get(chave, 0)
+        vistos[chave] = n + 1
+        resultado[f"{chave}#{n}"] = linha.get("v", {})
+    return resultado
+
+
+def resumo_alteracoes(antes: dict | None, depois: dict) -> str:
+    """Uma frase curta com o que mudou entre duas gravações ("" = nada mudou)."""
+    if not antes:
+        return ""
+    partes = []
+    a, d = _por_chave(antes.get("linhas", [])), _por_chave(depois.get("linhas", []))
+    celulas = sum(
+        1 for k in a.keys() & d.keys()
+        for c in set(a[k]) | set(d[k])
+        if c != "ID" and str(a[k].get(c, "")) != str(d[k].get(c, ""))
+    )
+    novas, fora = len(d.keys() - a.keys()), len(a.keys() - d.keys())
+    if celulas:
+        partes.append(f"{celulas} célula(s) nas Peças")
+    if novas:
+        partes.append(f"{novas} linha(s) nova(s)")
+    if fora:
+        partes.append(f"{fora} linha(s) eliminada(s)")
+    if not (novas or fora) and [k for k in a if k in d] != [k for k in d if k in a]:
+        partes.append("ordem das peças")
+    outras: list[str] = []
+    for chave in sorted((set(antes) | set(depois)) - _FORA_DO_HISTORICO):
+        if json.dumps(antes.get(chave), sort_keys=True, default=str) != \
+                json.dumps(depois.get(chave), sort_keys=True, default=str):
+            nome = _PARTES_HISTORICO.get(chave, "outros dados")
+            if nome not in outras:
+                outras.append(nome)
+    partes.extend(outras)
+    return ", ".join(partes)
+
+
+def registar_alteracoes(lista: dict, antes: dict | None) -> str:
+    """Ao gravar: escreve no Histórico quem gravou e um resumo do que mudou."""
+    texto = resumo_alteracoes(antes, lista)
+    if texto:
+        lista.setdefault("historico", []).append({
+            "quando": _agora(), "quem": utilizador_atual(),
+            "o_que": f"Alterações gravadas: {texto}",
+        })
+    return texto
+
+
+def autores(lista: dict) -> dict:
+    """Quem criou a lista, quem gravou por último e todos os que lhe mexeram."""
+    historico = lista.get("historico") or []
+    primeiro = historico[0] if historico else {}
+    todos: list[str] = []
+    for h in historico:
+        if h.get("quem") and h["quem"] not in todos:
+            todos.append(h["quem"])
+    return {
+        "criada_por": primeiro.get("quem", ""), "criada_em": primeiro.get("quando", ""),
+        "gravada_por": lista.get("gravada_por", ""), "gravada_em": lista.get("gravada_em", ""),
+        "todos": todos,
+    }
 
 
 def artigos_longos(lista: dict) -> list[tuple[int, str]]:
@@ -1937,7 +2099,7 @@ def ferragens_da_lista(lista: dict, mostrar_fora: bool = False,
         marca = marcas.get(g["chave"], {})
         linha["original"] = {c: g.get(c, "") for c in CAMPOS_FERRAGEM}
         linha["editadas"] = [c for c in CAMPOS_FERRAGEM if c in marca and c != "obs"
-                             and g.get("tipo") != TIPO_EXTRA
+                             and not e_extra(g)
                              and str(marca[c]) != str(g.get(c, ""))]
         linha.update(marca)
         linha["qt"] = _f(linha.get("qt"))
@@ -1948,7 +2110,36 @@ def ferragens_da_lista(lista: dict, mostrar_fora: bool = False,
             or artigo_principal_ferragem(linha)
         linha["avisos"] = avisos_ferragem(linha)
         resultado.append(linha)
-    return ordenar_ferragens_da_lista(resultado)
+    return encostar_extras(ordenar_ferragens_da_lista(resultado))
+
+
+def e_extra(g: dict) -> bool:
+    """Linha acrescentada à mão (não veio do iMos), mesmo quando aparece junto das ferragens."""
+    return str(g.get("chave", "")).startswith("extra:")
+
+
+def encostar_extras(ferragens: list[dict]) -> list[dict]:
+    """As linhas inseridas «acima/abaixo» de outra (o Paulo, 01-12-2026) aparecem junto dela,
+    no mesmo grupo (Ferragens, Perfis…), no ecrã, no PDF e no Excel. As outras acrescentadas
+    ficam no grupo Extra, e também as que perderam a linha de referência."""
+    soltas = [g for g in ferragens if not (e_extra(g) and g.get("junto_de"))]
+    pendentes = [g for g in ferragens if e_extra(g) and g.get("junto_de")]
+    mexeu = True
+    while pendentes and mexeu:
+        mexeu = False
+        for g in list(pendentes):
+            pos = next((i for i, x in enumerate(soltas) if x["chave"] == g["junto_de"]), None)
+            if pos is None:
+                continue
+            ancora = soltas[pos]
+            g["tipo"] = ancora["tipo"]
+            g["fora_da_lista"] = ancora.get("fora_da_lista", False)
+            if ancora.get("conjunto_n") is not None:
+                g["conjunto_n"] = ancora["conjunto_n"]
+            soltas.insert(pos if g.get("lado") == "acima" else pos + 1, g)
+            pendentes.remove(g)
+            mexeu = True
+    return soltas + pendentes
 
 
 def artigo_principal_ferragem(g: dict) -> str:
@@ -2135,7 +2326,10 @@ def preco_ferragem(g: dict, mp_refs: dict | None = None,
 
 
 def acrescentar_extra(lista: dict, ref_phc: str, descricao: str, qt: float, un: str = "UN",
-                      obs: str = "", imagem: str = "", fornecedor: str = "") -> dict:
+                      obs: str = "", imagem: str = "", fornecedor: str = "",
+                      junto_de: str = "", lado: str = "abaixo") -> dict:
+    """Linha de ferragens acrescentada à mão. ``junto_de`` (a chave de outra linha) e
+    ``lado`` («acima»/«abaixo»): aparece encostada a essa linha (:func:`encostar_extras`)."""
     extra = lista.setdefault("ferragens_extra", [])
     numero = max((int(e["chave"].split(":")[1]) for e in extra), default=0) + 1
     linha = {"chave": f"extra:{numero}", "tipo": TIPO_EXTRA, "ref_phc": ref_phc.strip(),
@@ -2143,6 +2337,8 @@ def acrescentar_extra(lista: dict, ref_phc: str, descricao: str, qt: float, un: 
              "imagem": imagem, "cor": "", "qt": float(qt), "un": un, "artigos": [],
              "jogos": [], "cortes": [], "fora_da_lista": False, "medidas": "", "obs": obs,
              "artigos_qt": {}, "preco_imos": 0.0, "preco": ""}
+    if junto_de:
+        linha["junto_de"], linha["lado"] = junto_de, ("acima" if lado == "acima" else "abaixo")
     extra.append(linha)
     return linha
 
@@ -2214,7 +2410,12 @@ def procurar_catalogo(session, termo: str, limite: int = 60) -> list[dict]:
     for mp in session.execute(consulta).scalars():
         resultado.append({"origem": "Matérias-Primas", "ref_phc": mp.ref_phc or "",
                           "descricao": mp.descricao or "", "un": mp.unidade or "UN",
-                          "preco": float(mp.preco_liquido or mp.preco_tabela or 0)})
+                          "preco": float(mp.preco_liquido or mp.preco_tabela or 0),
+                          "cor": mp.cor or "", "comp": _medida(mp.comprimento),
+                          "larg": _medida(mp.largura), "esp": _medida(mp.espessura),
+                          "fornecedor": mp.fornecedor or "",
+                          "ref_fornecedor": mp.referencia_fornecedor or "",
+                          "link": mp.link or ""})
         vistas.add((mp.ref_phc or "").upper())
     try:
         from app.services.phc_sql import (  # noqa: PLC0415
@@ -2222,8 +2423,11 @@ def procurar_catalogo(session, termo: str, limite: int = 60) -> list[dict]:
         )
 
         texto = termo.replace("'", "''").replace("[", "[[]").replace("%", "[%]").replace("_", "[_]")
+        # Os mesmos campos que as Matérias-Primas já leem do PHC (phc_materiais_service).
         sql = (f"SELECT TOP {int(limite)} ref AS Ref, design AS Descricao, unidade AS Unidade, "
-               "epcusto AS Preco FROM ST WITH (NOLOCK) WHERE inactivo = 0 AND "
+               "epcusto AS Preco, forref AS Ref_Fornecedor, fornecedor AS Fornecedor, "
+               "u_altura AS Altura, u_largura AS Largura, u_espess AS Espessura "
+               "FROM ST WITH (NOLOCK) WHERE inactivo = 0 AND "
                f"(ref LIKE '{texto}%' OR design LIKE '%{texto}%') ORDER BY ref")
         assert_select_only(sql)
         for linha in run_select(build_connection_string(load_phc_config(session)), sql):
@@ -2233,9 +2437,106 @@ def procurar_catalogo(session, termo: str, limite: int = 60) -> list[dict]:
             resultado.append({"origem": "PHC", "ref_phc": ref,
                               "descricao": str(linha.get("Descricao") or "").strip(),
                               "un": str(linha.get("Unidade") or "").strip() or "UN",
-                              "preco": _f(linha.get("Preco"))})
+                              "preco": _f(linha.get("Preco")),
+                              "ref_fornecedor": str(linha.get("Ref_Fornecedor") or "").strip(),
+                              "fornecedor": str(linha.get("Fornecedor") or "").strip(),
+                              "comp": _medida(linha.get("Altura")),
+                              "larg": _medida(linha.get("Largura")),
+                              "esp": _medida(linha.get("Espessura"))})
     except Exception:  # sem PHC: só as Matérias-Primas
         pass
+    return resultado
+
+
+def _medida(valor) -> str:
+    numero = _f(valor)
+    return _num(str(numero)) if numero else ""
+
+
+# ---------------------------------------------------------------------------
+# As minhas listas de ferragens (o Paulo, 01-12-2026): mais colunas, PHC, listas dos colegas
+# ---------------------------------------------------------------------------
+
+# Campos de uma linha das minhas listas. Só os que a lista de ferragens da obra tem é que
+# passam para a obra (ver :func:`extra_da_minha_lista`).
+CAMPOS_MINHA_LISTA: tuple[str, ...] = (
+    "imagem", "descricao", "ref_phc", "qt", "un", "cor", "comp", "larg", "esp", "material",
+    "fornecedor", "ref_fornecedor", "preco", "link", "obs", "origem",
+)
+# De onde vem uma linha cuja Ref PHC não se pode mudar (a descrição pode).
+ORIGENS_COM_REF_FIXA = ("PHC", "Matérias-Primas")
+
+
+def linha_minha_lista(dados: dict | None = None) -> dict:
+    """Uma linha das minhas listas com todos os campos (os que faltam ficam vazios)."""
+    dados = dict(dados or {})
+    linha = {c: dados.get(c, "") for c in CAMPOS_MINHA_LISTA}
+    linha["qt"] = _f(dados.get("qt")) or 1.0
+    linha["un"] = str(dados.get("un") or "UN")
+    preco = _f(dados.get("preco"))
+    linha["preco"] = preco if preco else ""
+    if dados.get("origem_lista"):
+        linha["origem_lista"] = dados["origem_lista"]
+    return linha
+
+
+def linha_do_catalogo(resultado: dict) -> dict:
+    """Um resultado do catálogo (PHC / Matérias-Primas) como linha das minhas listas."""
+    linha = linha_minha_lista(resultado)
+    if not linha["ref_phc"]:
+        linha["origem"] = ""  # sem Ref, nada a proteger
+    return linha
+
+
+def ref_fixa(linha: dict) -> bool:
+    """A Ref PHC veio do PHC (ou das Matérias-Primas): não se edita (é ela que conta para o
+    PHC); a descrição pode mudar, porque as do PHC nem sempre são claras."""
+    return bool(str(linha.get("ref_phc") or "").strip()) \
+        and linha.get("origem") in ORIGENS_COM_REF_FIXA
+
+
+def texto_medidas(linha: dict) -> str:
+    partes = [str(linha.get(c) or "").strip() for c in ("comp", "larg", "esp")]
+    return " x ".join(p for p in partes if p) if any(partes) else ""
+
+
+def extra_da_minha_lista(lista: dict, m: dict, junto_de: str = "") -> dict:
+    """Põe uma linha das minhas listas na obra. Só passam as colunas que a lista de ferragens
+    da obra tem (Ref, descrição, Qt, UN, cor, fornecedor, ref fornecedor, preço, medidas,
+    notas); material e endereço web ficam só na minha lista."""
+    nova = acrescentar_extra(lista, m.get("ref_phc", ""), m.get("descricao") or "(sem descrição)",
+                             _f(m.get("qt")) or 1, m.get("un") or "UN", obs=m.get("obs", ""),
+                             fornecedor=m.get("fornecedor", ""), junto_de=junto_de)
+    nova["cor"] = m.get("cor", "")
+    nova["ref_fornecedor"] = m.get("ref_fornecedor", "")
+    nova["medidas"] = texto_medidas(m)
+    if _f(m.get("preco")):
+        nova["preco"] = _f(m.get("preco"))
+    return nova
+
+
+def listas_ferragens_dos_colegas(session, excepto_user_id=None) -> dict[str, dict[str, list]]:
+    """As listas de ferragens de cada utilizador ({nome: {lista: [linhas]}}), para importar
+    linhas para as minhas. Só leitura; o próprio fica de fora."""
+    from sqlalchemy import select  # noqa: PLC0415
+
+    from app.models.user import User  # noqa: PLC0415
+    from app.models.user_pref import UserPref  # noqa: PLC0415
+
+    excepto = excepto_user_id if excepto_user_id is not None else _id_utilizador()
+    nomes = {u.id: (u.nome or u.username) for u in session.execute(select(User)).scalars()}
+    resultado: dict[str, dict[str, list]] = {}
+    for user_id, valor in session.execute(
+            select(UserPref.user_id, UserPref.valor).where(UserPref.chave == CHAVE_PREFERENCIAS)):
+        if excepto is not None and user_id == excepto:
+            continue
+        try:
+            listas = (json.loads(valor or "{}") or {}).get("listas_ferragens") or {}
+        except (ValueError, AttributeError):
+            continue
+        listas = {n: l for n, l in listas.items() if isinstance(l, list) and l}
+        if listas:
+            resultado[nomes.get(user_id, f"utilizador {user_id}")] = listas
     return resultado
 
 
@@ -2759,7 +3060,8 @@ def estatisticas_duplicados(lista: dict, descricoes) -> dict[str, tuple[int, int
 
 def agrupar_duplicados(lista: dict, descricoes) -> list[tuple[int, int]]:
     """Agrupa as linhas iguais das descrições escolhidas. Devolve [(id apagado, id que
-    ficou)]. Nada se perde: a linha apagada fica riscada (pode recuperar-se)."""
+    ficou)]. As linhas juntas saem da lista (Ctrl+Z desfaz) e ficam no registo das
+    eliminadas, para não voltarem na próxima leitura do iMos."""
     feitas = []
     mantidas: dict[str, dict] = {}
     for linha in linhas_ativas(lista):
@@ -2773,9 +3075,9 @@ def agrupar_duplicados(lista: dict, descricoes) -> list[tuple[int, int]]:
             continue
         soma = _f(fica["v"].get("Qt.")) + _f(v.get("Qt."))
         fica["v"]["Qt."] = _num(f"{soma:g}")
-        linha["apagada"] = True
-        linha["agrupada_em"] = fica["id"]
         feitas.append((linha["id"], fica["id"]))
+    for ident, fica_id in feitas:
+        eliminar_linhas(lista, [ident], motivo=f"agrupada na linha {fica_id}", registar=False)
     if feitas:
         lista.setdefault("historico", []).append({
             "quando": _agora(), "quem": utilizador_atual(),
