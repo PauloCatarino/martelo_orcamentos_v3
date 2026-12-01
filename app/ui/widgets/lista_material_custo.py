@@ -8,9 +8,7 @@ categoria, onde se mudam descrições, quantidades e preços (só nesta obra). A
 
 from __future__ import annotations
 
-import ast
 import copy
-import operator
 from pathlib import Path
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QThread, QTimer, Signal
@@ -42,38 +40,17 @@ COR_CATEGORIA = QColor(tema.BEGE_AREIA)
 
 PASTA_CUTRITE_PADRAO = r"I:\Cutrite\V12-Data\Data"
 
-_OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
-        ast.Div: operator.truediv, ast.USub: operator.neg, ast.UAdd: operator.pos}
-
-
-def ler_numero(texto) -> float | None:
-    """«12,5», «20+20», «(400-20)/3», «8,90 €» → número; None se não for número."""
-    bruto = str(texto or "").replace("€", "").replace(" ", "").strip().lstrip("=")
-    if "," in bruto and "." in bruto:
-        bruto = bruto.replace(".", "")
-    bruto = bruto.replace(",", ".")
-    if not bruto:
-        return None
-
-    def calc(no):
-        if isinstance(no, ast.Expression):
-            return calc(no.body)
-        if isinstance(no, ast.Constant) and isinstance(no.value, (int, float)):
-            return float(no.value)
-        if isinstance(no, ast.BinOp) and type(no.op) in _OPS:
-            return _OPS[type(no.op)](calc(no.left), calc(no.right))
-        if isinstance(no, ast.UnaryOp) and type(no.op) in _OPS:
-            return _OPS[type(no.op)](calc(no.operand))
-        raise ValueError(texto)
-
-    try:
-        return calc(ast.parse(bruto, mode="eval"))
-    except (SyntaxError, ValueError, ZeroDivisionError, TypeError):
-        return None
+#: «12,5», «20+20», «8,62 €» → número (a mesma leitura das ferragens da lista).
+ler_numero = lmi.ler_numero
 
 
 def _num(valor: float, casas: int = 2) -> str:
     return c._num(valor, casas)
+
+
+def _euros(valor: float) -> str:
+    """Preço unitário com o símbolo: «8,01 €», «0,143 €» (abaixo de 1 € com 3 casas)."""
+    return f"{_num(valor, 3 if 0 < abs(valor) < 1 else 2)} €"
 
 
 class _TemposWorker(QThread):
@@ -297,7 +274,8 @@ class SeparadorCustoObra(QWidget):
 
     COLUNAS = (("incluir", "Incluir"), ("descricao", "Descrição"), ("conta", "Conta / de onde vem"),
                ("estimadas", "Estimadas"), ("qt", "Qt"), ("un", "Un"), ("preco", "Preço"),
-               ("origem", "Origem do preço"), ("ref", "Ref"), ("custo", "Custo"))
+               ("origem", "Origem do preço"), ("ref", "Ref"), ("descricao_phc", "Descrição PHC"),
+               ("custo", "Custo"))
     EDITAVEIS = {"descricao", "qt", "preco"}
 
     def __init__(self, dialogo) -> None:
@@ -617,6 +595,7 @@ class SeparadorCustoObra(QWidget):
     def _encher_resumo(self) -> None:
         r = self._resumo
         cats = [k for k, *_ in c.CATEGORIAS]
+        self.tabela_resumo.setRowCount(0)          # tira as caixas das margens antigas
         self.tabela_resumo.setRowCount(len(cats) + 3)
         negrito = QFont()
         negrito.setBold(True)
@@ -741,9 +720,10 @@ class SeparadorCustoObra(QWidget):
                     "incluir": "", "descricao": l.descricao, "conta": l.conta,
                     "estimadas": _num(l.estimadas, 1) if l.estimadas else "",
                     "qt": _num(l.qt, casas_qt), "un": l.un,
-                    "preco": _num(l.preco, 3 if 0 < l.preco < 1 else 2) if l.preco else "—",
+                    "preco": _euros(l.preco) if l.preco else "—",
                     "origem": l.origem + (f" · fixado {l.fixado}" if l.fixado and "preco" not in l.editadas else ""),
-                    "ref": l.ref, "custo": c.eur(l.custo),
+                    "ref": l.ref, "descricao_phc": self._descricao_phc(l.ref),
+                    "custo": c.eur(l.custo),
                 }
                 for col, (campo, _t) in enumerate(self.COLUNAS):
                     filho.setText(col, valores[campo])
@@ -753,6 +733,10 @@ class SeparadorCustoObra(QWidget):
                                if not so_ver else filho.flags() & ~Qt.ItemFlag.ItemIsUserCheckable)
                 filho.setCheckState(0, Qt.CheckState.Checked if l.incluir else Qt.CheckState.Unchecked)
                 filho.setToolTip(indice["conta"], l.conta)
+                if valores["descricao_phc"]:
+                    filho.setToolTip(indice["descricao_phc"], valores["descricao_phc"]
+                                     + " (Descrição no PHC: só para ver, não se muda aqui.)")
+                    filho.setForeground(indice["descricao_phc"], QBrush(QColor(tema.CINZA_ESCURO)))
                 fundo, texto_cor = CORES_ORIGEM.get(l.origem, ("#FFFFFF", "#000000"))
                 filho.setBackground(indice["origem"], QBrush(QColor(fundo)))
                 filho.setForeground(indice["origem"], QBrush(QColor(texto_cor)))
@@ -790,8 +774,20 @@ class SeparadorCustoObra(QWidget):
         self.arvore.setColumnWidth(indice["descricao"], min(self.arvore.columnWidth(indice["descricao"]), 380))
         self.arvore.setColumnWidth(indice["conta"], min(self.arvore.columnWidth(indice["conta"]), 330))
         self.arvore.setColumnWidth(indice["origem"], min(self.arvore.columnWidth(indice["origem"]), 230))
+        self.arvore.setColumnWidth(indice["descricao_phc"], 280)
+        self.arvore.setColumnWidth(indice["ref"], min(self.arvore.columnWidth(indice["ref"]), 200))
         self.arvore.verticalScrollBar().setValue(barra)
         self._a_encher = False
+
+    def _descricao_phc(self, ref: str) -> str:
+        """A descrição do artigo no PHC (ou nas Matérias-Primas) da Ref: só para ver."""
+        ref = str(ref or "").strip()
+        if not ref or " — " in ref or not hasattr(self.d, "_descricao_ref"):
+            return ""
+        try:
+            return str(self.d._descricao_ref(ref) or "")
+        except Exception:  # noqa: BLE001
+            return ""
 
     def _encher_supervisor(self) -> None:
         r = self._resumo

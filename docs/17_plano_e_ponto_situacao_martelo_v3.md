@@ -4669,3 +4669,15 @@ secção 10 (11.ª ronda). Produção › obra **1885_02** › botão **Lista Ma
     no Excel acerta o Preço sugerido). Exportar de novo: o anterior vai para `_ARQUIVO`.
 12. **Só ver.** Abrir a lista noutro PC enquanto está aberta (ou «abrir só para ver»): o separador
     mostra tudo mas não deixa editar nem fixar.
+
+#### Acertos depois do 1.º teste do Paulo (2026-12-01)
+
+1. **Custo da obra › Ferragens:** coluna nova **Descrição PHC** a cinzento ao lado da Ref (ex.:
+   FF00060 → «DOBRADICA BLUM RETA 107º…»); duplo clique não a deixa mudar. A coluna **Preço** mostra
+   «2,59 €», «0,630 €» (abaixo de 1 € com 3 casas).
+2. **Ferragens (separador):** a Cavilha/Batente a 0,012 € aparece «0,012 €» (antes «0,01 €»).
+   Duplo clique no Preço de uma ferragem › escrever `9,5 €` › Enter: fica 9,50 € (antes ficava sem
+   preço por causa do «€»). Escrever `0,143`: fica 0,143 € (antes arredondava a 0,1).
+3. **Painel de detalhe da ferragem** (à direita): «Preço un.» e «Total» com um só «€».
+4. **As minhas listas de ferragens:** a coluna «Preço €» mostra «12,50 €»; escrever `12,5 €` ou
+   `12,5` fica 12,50 €. **Procurar no PHC…**: preços com «€» e 3 casas abaixo de 1 €.

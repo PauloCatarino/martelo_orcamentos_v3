@@ -681,6 +681,44 @@ def avaliar(texto: str) -> str:
     return f"{valor:.0f}" if valor == int(valor) else f"{valor:g}"
 
 
+def ler_numero(texto) -> float | None:
+    """Um número escrito numa célula, SEM arredondar: «12,5», «8,62 €», «1.234,50 €», «20+20»,
+    «(400-20)/3». None se não for número. Para os preços (o ``avaliar`` arredonda a 1 casa e
+    não aceita o «€»: «9,5 €» numa ferragem ficava a 0 — visto a 01-12-2026)."""
+    bruto = str(texto or "").replace("€", "").replace(" ", "").replace(" ", "").strip().lstrip("=")
+    if "," in bruto and "." in bruto:
+        bruto = bruto.replace(".", "")
+    bruto = bruto.replace(",", ".")
+    if not bruto or not re.fullmatch(r"[\d.+\-*/()]+", bruto):
+        return None
+
+    def calc(no):
+        if isinstance(no, ast.Expression):
+            return calc(no.body)
+        if isinstance(no, ast.Constant) and isinstance(no.value, (int, float)):
+            return float(no.value)
+        if isinstance(no, ast.BinOp) and type(no.op) in _OPERADORES:
+            return _OPERADORES[type(no.op)](calc(no.left), calc(no.right))
+        if isinstance(no, ast.UnaryOp) and type(no.op) in _OPERADORES:
+            return _OPERADORES[type(no.op)](calc(no.operand))
+        raise ValueError(texto)
+
+    try:
+        return calc(ast.parse(bruto, mode="eval"))
+    except (SyntaxError, ValueError, ZeroDivisionError):
+        return None
+
+
+def texto_euros(valor, casas: int | None = None) -> str:
+    """«8,62 €» / «0,143 €» (abaixo de 1 € com 3 casas); "" sem valor."""
+    numero = _f(valor)
+    if not numero:
+        return ""
+    casas = casas if casas is not None else (3 if abs(numero) < 1 else 2)
+    texto = f"{numero:,.{casas}f}".replace(",", " ").replace(".", ",").replace(" ", ".")
+    return f"{texto} €"
+
+
 def e_formula(texto) -> bool:
     """«20+20», «=(1000-20)/2», «2*2» são contas; «600», «-5» ou «18,5» não."""
     bruto = str(texto or "").strip().lstrip("=").replace(",", ".")
@@ -2273,8 +2311,11 @@ def ferragens_por_artigo(ferragens: list[dict]) -> list[tuple[str, dict, float]]
 def mudar_ferragem(lista: dict, chave: str, campo: str, valor) -> None:
     """Escreve um valor numa ferragem: nas do iMos fica por cima (``ferragens_marcas``);
     nas acrescentadas à mão muda a própria linha."""
-    if campo in ("qt", "preco"):
+    if campo == "qt":
         valor = _f(avaliar(str(valor))) if str(valor).strip() else ""
+    elif campo == "preco":
+        numero = ler_numero(valor)
+        valor = numero if numero is not None and str(valor).strip() else ""
     for extra in lista.get("ferragens_extra", []):
         if extra["chave"] == chave:
             extra[campo] = valor

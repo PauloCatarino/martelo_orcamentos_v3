@@ -108,7 +108,7 @@ class CatalogoFerragensDialog(QDialog):
             preco = linha.get("preco") or 0
             for c, texto in enumerate((linha.get("origem", ""), linha.get("ref_phc", ""),
                                        linha.get("descricao", ""), linha.get("un", ""),
-                                       f"{preco:.2f} €" if preco else "")):
+                                       lmi.texto_euros(preco))):
                 item = QTableWidgetItem(str(texto))
                 item.setToolTip(str(texto))
                 self.tabela.setItem(r, c, item)
@@ -469,7 +469,10 @@ class ListasFerragensDialog(QDialog):
                         item.setText("(duplo clique)" if not valor else "(não encontrada)")
                         item.setToolTip(str(valor) or "Duplo clique escolhe a imagem; Ctrl+V cola.")
                 else:
-                    texto = f"{valor:g}" if isinstance(valor, float) else str(valor or "")
+                    if campo == "preco":
+                        texto = lmi.texto_euros(valor)   # «12,50 €» (o Paulo, 01-12-2026)
+                    else:
+                        texto = f"{valor:g}" if isinstance(valor, float) else str(valor or "")
                     item = QTableWidgetItem(texto)
                     if campo in self.SO_LEITURA or (campo == "ref_phc" and lmi.ref_fixa(linha)):
                         item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
@@ -507,10 +510,15 @@ class ListasFerragensDialog(QDialog):
         texto = item.text().strip()
         if campo == "qt":
             linhas[item.row()][campo] = lmi._f(lmi.avaliar(texto)) or 1.0
+        elif campo == "preco":
+            # Aceita «12,50 €» e não arredonda (o avaliar dava 0 com o «€»).
+            numero = lmi.ler_numero(texto)
+            linhas[item.row()][campo] = numero if texto and numero is not None else ""
+            self._a_encher = True
+            item.setText(lmi.texto_euros(linhas[item.row()][campo]))
+            self._a_encher = False
         elif campo in self.NUMEROS:
-            valor = lmi.avaliar(texto)
-            linhas[item.row()][campo] = (lmi._f(valor) if campo == "preco" else valor) \
-                if texto else ""
+            linhas[item.row()][campo] = lmi.avaliar(texto) if texto else ""
         else:
             linhas[item.row()][campo] = texto
 

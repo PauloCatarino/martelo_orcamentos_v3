@@ -885,6 +885,12 @@ mockup e respondeu; o separador replica-o. Motor puro em `lista_material_custo_s
 - **Gravação** (resposta 14, deixada a mim): no JSON da lista (`lista["custo"]`), como o resto. As
   tabelas `lm_custo_*` entram quando a lista inteira passar para a base (Fase 1 do plano), para não
   ter metade da lista na base e metade no ficheiro.
+- **Acertos depois do 1.º teste do Paulo (01-12):** coluna «Descrição PHC» (só leitura) no custo;
+  preços com «€» no custo, nas Ferragens e nas minhas listas (`lmi.texto_euros`: 3 casas abaixo de
+  1 €). Corrigido: escrever «9,5 €» no preço de uma ferragem deixava-a sem preço, e as contas
+  arredondavam o preço a 1 casa — os preços passam por `lmi.ler_numero` (aceita «€», não arredonda).
+  O Paulo deixa o separador como está até o testar em obras com dados completos (a 1885_02 ainda
+  tem dados por preencher).
 - 1885_02 com a base real (01-12, só leitura): custo 8.352,77 €, sugerido 9.845,08 €, 21 linhas sem
   preço (4 placas sem MP, ferragens sem preço) e 26 a confirmar (orlas por família, lacagens, iMos).
 

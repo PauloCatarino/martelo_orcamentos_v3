@@ -1115,8 +1115,8 @@ class ListaMaterialIntegradaDialog(QDialog):
             "cor": g.get("cor", ""), "qt": f"{qt:.2f}" if g.get("un") == "ml" else f"{qt:g}",
             "un": g.get("un", ""), "fornecedor": g.get("fornecedor", ""),
             "ref_fornecedor": g.get("ref_fornecedor", ""), "artigo": artigo, "cortes": cortes,
-            "obs": g.get("obs", ""), "preco": f"{self._num(preco, 2)} €" if preco else "",
-            "total": f"{self._num(preco * qt, 2)} €" if preco else "", "origem_preco": origem,
+            "obs": g.get("obs", ""), "preco": lmi.texto_euros(preco),
+            "total": lmi.texto_euros(preco * qt, 2), "origem_preco": origem,
             "_preco": preco, "_origem": origem,
         }
 
@@ -1357,7 +1357,7 @@ class ListaMaterialIntegradaDialog(QDialog):
                                          "Botão direito › Escolher imagem…")
         valores = self._valores_ferragem(g)
         cor_origem = "#B9770E" if valores["_origem"].startswith("iMos") else "#2E7D4F"
-        preco = (f"{valores['preco']} € <span style='color:{cor_origem}'>({valores['_origem']})</span>"
+        preco = (f"{valores['preco']} <span style='color:{cor_origem}'>({valores['_origem']})</span>"
                  if valores["_preco"] else "— sem preço")
         linhas = [
             ("Tipo", lmi.NOMES_TIPO.get(g["tipo"], g["tipo"])), ("Ref PHC", g.get("ref_phc") or "—"),
@@ -1366,7 +1366,7 @@ class ListaMaterialIntegradaDialog(QDialog):
             ("Jogo de uniões", ", ".join(g.get("jogos", [])) or "—"),
             ("Quantidade", f"{valores['qt']} {g.get('un', '')}"),
             ("Preço un.", preco + " · <i>interno</i>"),
-            ("Total", f"{valores['total']} €" if valores["_preco"] else "—"),
+            ("Total", valores["total"] if valores["_preco"] else "—"),
             ("Notas", g.get("obs") or "—"),
         ]
         if g.get("cortes"):

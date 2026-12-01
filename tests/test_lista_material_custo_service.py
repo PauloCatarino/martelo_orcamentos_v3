@@ -247,3 +247,20 @@ def test_pdf_a3_e_excel_do_custo(tmp_path):
     assert livro["Resumo"]["C5"].value == pytest.approx(0.05)
     exp.excel_custo(tmp_path / "Custo.xlsx", lista, linhas, custo, orc)   # o anterior vai para _ARQUIVO
     assert list((tmp_path / "_ARQUIVO").glob("Custo_*.xlsx"))
+
+
+def test_precos_com_euro_na_lista_integrada():
+    from app.services import lista_material_integrada_service as lmi
+
+    assert lmi.ler_numero("8,62 €") == 8.62
+    assert lmi.ler_numero("0,143") == 0.143            # sem arredondar a 1 casa
+    assert lmi.ler_numero("abc €") is None
+    assert lmi.texto_euros(8.62) == "8,62 €"
+    assert lmi.texto_euros(0.012) == "0,012 €"
+    assert lmi.texto_euros(2484.5, 2) == "2.484,50 €"
+    assert lmi.texto_euros("") == ""
+    lista = {"ferragens_extra": [{"chave": "extra:1", "preco": ""}]}
+    lmi.mudar_ferragem(lista, "extra:1", "preco", "9,5 €")   # antes ficava a 0
+    assert lista["ferragens_extra"][0]["preco"] == 9.5
+    lmi.mudar_ferragem(lista, "extra:1", "preco", "")
+    assert lista["ferragens_extra"][0]["preco"] == ""
