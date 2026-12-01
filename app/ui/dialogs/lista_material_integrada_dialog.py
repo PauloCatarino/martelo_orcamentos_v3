@@ -47,6 +47,7 @@ from app.ui.widgets.lista_material_ferragens import (
 from app.ui.widgets.tabela_lista_material import (
     FiltroColunaDialog, OrdemPecasDialog, PesquisarSubstituirDialog, TabelaPecas,
 )
+from app.ui.widgets.lista_material_custo import SeparadorCustoObra
 
 COR_EDITADA = QColor("#FFF2B3")    # mudada por quem faz a lista
 COR_DO_IMOS = QColor("#CDEFEA")    # atualizada sozinha na última leitura do iMos
@@ -442,6 +443,11 @@ class ListaMaterialIntegradaDialog(QDialog):
         self._montar_ferragens()
         self._montar_palete()
         self._montar_avisos()
+        # Custo da obra (o Paulo, 01-12-2026): placas pelo Cut-Rite, orlas, ferragens, lacagens,
+        # horas do Streamlit e do desenho, margens só desta obra e mini painel.
+        self.pagina_custo = SeparadorCustoObra(self)
+        self.separadores.addTab(self.pagina_custo, "Custo da obra")
+        self.separadores.currentChanged.connect(self._custo_a_vista)
         self.historico = QTextEdit()
         self.historico.setReadOnly(True)
         self.separadores.addTab(self.historico, "Histórico")
@@ -2770,6 +2776,11 @@ class ListaMaterialIntegradaDialog(QDialog):
             self._encher_avisos()
         self._encher_revisor()
 
+    def _custo_a_vista(self, _indice: int = -1) -> None:
+        """O custo só se calcula quando o separador está à vista (lê o Cut-Rite e a base)."""
+        if self.separadores.currentWidget() is self.pagina_custo:
+            self.pagina_custo.mostrar()
+
     def _marcar_alterada(self) -> None:
         self.alterada = True
         self.status_label.setText(
@@ -4388,7 +4399,8 @@ class ListaMaterialIntegradaDialog(QDialog):
             "lacagens": self.tabela_lacagens.parentWidget(),
             "orlas": self.pagina_orlas, "ferragens": self.pagina_ferragens,
             "artigo": self.tabela_artigos.parentWidget(),
-            "cutrite": None, "exportar": None, "fechar": self.historico,
+            "cutrite": None, "exportar": None, "custo": self.pagina_custo,
+            "fechar": self.historico,
         }.get(fase)
         self.separadores.setCurrentWidget(separador or self.separadores.widget(0))
 

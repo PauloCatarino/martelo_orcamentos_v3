@@ -927,7 +927,7 @@ _PARTES_HISTORICO = {
     "cabecalho": "cabeçalho", "fases": "fases", "palete": "etiqueta palete",
     "cutrite_enviado": "Cut-Rite", "lacagem": "lacagens", "quebras_artigo": "por artigo",
     "quebras_linhas": "por artigo", "refs_orla_escolhidas": "orlas",
-    "imagens_material": "placas",
+    "imagens_material": "placas", "custo": "custo da obra",
 }
 # O que o Martelo escreve sozinho ao abrir (leitura do iMos), não é uma alteração de alguém.
 _FORA_DO_HISTORICO = {"linhas", "historico", "gravada_em", "gravada_por", "importada_em",
@@ -2575,7 +2575,7 @@ FASES: tuple[tuple[str, str], ...] = (
     ("importar", "Importar do iMos"), ("verificar", "Verificar"),
     ("preparar", "Preparar peças"), ("colagens", "Colagens"), ("lacagens", "Lacagens"),
     ("orlas", "Orlas"), ("ferragens", "Ferragens"), ("artigo", "Por artigo"),
-    ("cutrite", "Enviar Cut-Rite"), ("exportar", "Exportar"), ("custo", "Custo (futuro)"),
+    ("cutrite", "Enviar Cut-Rite"), ("exportar", "Exportar"), ("custo", "Custo da obra"),
     ("fechar", "Fechar a lista"),
 )
 ESTADOS_FASE = {"por": "por fazer", "curso": "em curso", "feita": "feita",

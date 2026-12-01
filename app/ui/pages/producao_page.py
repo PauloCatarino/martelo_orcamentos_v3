@@ -2703,6 +2703,10 @@ class ProducaoPage(QWidget):
                 processo.num_enc_phc, processo.versao_obra, processo.versao_plano,
                 processo.ano,
             ),
+            # Para o Custo da obra: o orçamento e o tempo medido (pela obra da Produção) e
+            # o consumo de placas (pelo Nome Plano CUT-RITE).
+            "producao_id": processo.id,
+            "plano_cutrite": self.nome_plano_corte_input.text().strip(),
         }
         janela = ListaMaterialIntegradaDialog(
             obra=nome_enc, pasta_obra=Path(pasta_obra), cfg_imos=cfg,

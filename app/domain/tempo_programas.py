@@ -32,6 +32,11 @@ _NOME_ENCOMENDA = re.compile(r"^_?\d{3,4}_\d{2}_\d{2}_\S.*$")
 _DESENHO_IMOS = re.compile(r"\[([^\]]*?)\.dwg\b", re.IGNORECASE)
 _LISTA_MATERIAL = re.compile(r"Lista_Material_(.+?)\.xls[a-z]?\b", re.IGNORECASE)
 
+#: A Lista Material Integrada (janela do próprio Martelo) conta como tempo da lista, tal como
+#: o Excel (o Paulo, 01-12-2026: «adicionar o consumo de tempo por utilização e preparação da
+#: lista material»). Título: «Lista Material Integrada (ensaio) — 1885_02_26_JF_VIVA».
+_LISTA_INTEGRADA = re.compile(r"^Lista Material Integrada\b.*?—\s*(\S+)\s*$")
+
 #: Tamanho da coluna na base; os nomes do iMos têm no máximo 30.
 TAMANHO_NOME = 80
 
@@ -57,6 +62,10 @@ def identificar_janela(processo: str, titulo: str) -> JanelaIdentificada | None:
         if encontrado:
             return _so_se_for_encomenda(PROGRAMA_IMOS, encontrado.group(1))
         return None
+
+    integrada = _LISTA_INTEGRADA.match(texto)
+    if integrada:
+        return _so_se_for_encomenda(PROGRAMA_EXCEL, integrada.group(1))
 
     if exe == "excel.exe" or (not exe and texto.lower().endswith("- excel")):
         encontrado = _LISTA_MATERIAL.search(texto)

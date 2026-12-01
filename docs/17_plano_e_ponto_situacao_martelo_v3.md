@@ -4620,3 +4620,52 @@ Integrada**. Doc 39, secção 10 (10.ª ronda).
    **Inserir linha**, **Remover linha**; passar o rato por cima de cada um mostra o que faz.
    Arrastar a divisória à direita do título **Descrição** para a alargar; fechar com «Só gravar
    as listas» e voltar a abrir: a largura fica como a deixou (o mesmo para as outras colunas).
+
+### Lista de Material Integrada: 11.ª ronda — separador «Custo da obra» (2026-12-01)
+
+Estudo e mockup aprovados pelo Paulo (LE_CLAUDE › 03 › 01, `CUSTEIO_OBRA_*_20261201`). Doc 39,
+secção 10 (11.ª ronda). Produção › obra **1885_02** › botão **Lista Material Integrada** › separador
+**Custo da obra** (o último antes do Histórico). Na linha das fases, «Custo da obra» abre-o.
+
+1. **Abrir.** Em cima 5 cartões: Custo materiais, Mão de obra e extras, Custo total («21 sem preço ·
+   26 a confirmar»), Preço sugerido (castanho claro) e **Preço do orçamento 35.449,99 €** com
+   «⚠ Orçamento partilhado com 26.1885_01_01_JF_VIVA…» (o 261023 v01 é das duas obras). À esquerda o
+   **Resumo por categoria** (9 categorias, Total, Coeficiente 10 %, PREÇO SUGERIDO); à direita o
+   **Mini painel** com 4 gráficos. Em baixo, as linhas por categoria (Placas aberta).
+2. **Placas.** A 1885_02 ainda não tem plano no Cut-Rite: «Sem plano no Cut-Rite: 177,82 m² das
+   peças + 20 %». Linho Cancun 19 mm a 8,01 €/m² (Matérias-Primas, PLC0035); 4 materiais a rosa
+   «Sem preço» (B3822 10/16 mm, L166, Tampo PostForming).
+   **Obra com plano** (ex.: 1958_01, depois de abrir a Lista Integrada dela): a Conta diz «Cut-Rite:
+   4 placas 14,92 m² + 2 restos 1,64 m²» e a Qt é 16,56 m² (igual ao «Resumo painéis» do Cut-Rite).
+3. **Orlas.** Abrir Orlas: todas a ocre «Família (sugerido)»; passar o rato no Preço: «Sem Ref PHC
+   com preço: ORL0003 «ORLA PVC 1.0 BRANCO/CINZA/LINHO» (11,50 €/m² × fita 22 mm)…». PVC_1.0_H1714 22
+   = 0,440 €/ml (madeiras, 20 €/m²).
+4. **Editar.** Placas › duplo clique na Qt do Linho Cancun 19 mm › escrever `100+20` › Enter: Qt 120,
+   célula azul; o custo, o resumo, os cartões e os gráficos mudam logo. Rato na Qt: «Calculado:
+   213,385». Botão direito › **Repor o calculado nesta linha**: volta a 213,39. Duplo clique no Preço
+   de uma placa rosa › `9,5` › Enter: deixa de ser rosa, Origem «À mão». Desmarcar «Incluir» numa
+   linha: fica riscada e sai do custo.
+5. **Margens.** No Resumo, Placas › escrever 5 › Tab: «Com margem» das placas sobe 5 % e o Preço
+   sugerido também. Coeficiente 10 → 15: idem. A roda do rato por cima não muda nada.
+6. **Linha extra.** Botão **Linha extra**: aparece em Extras «Linha nova (escreva a descrição)» já
+   em edição; escrever «Transporte», Qt 1, Preço 120 → Extras 120 € + 10 %. Botão direito › Remover
+   esta linha extra.
+7. **Tempos.** **Consultar tempos Streamlit**: em baixo «Tempos do Streamlit lidos: … h registadas».
+   Produção: setores com horas registadas por máquina (€/h da máquina V3), setores sem registo com
+   as horas estimadas a ocre; o gráfico «Horas por setor» mostra contadas vs estimadas. Preparação:
+   «Desenho no iMos (CAD)» com o tempo medido pelo Martelo (ex.: 4,7 h) e o Caderno de Encargos na
+   Conta, a 35 €/h (DESENHO).
+8. **Tempo da lista.** Trabalhar 5 minutos na Lista Material Integrada (ex.: mudar notas) e carregar
+   em **Reler Cut-Rite e fontes**: «Lista Material (Excel e Lista Integrada)» passa a ter esse tempo
+   (o Martelo grava o tempo de minuto a minuto; com o rato parado mais de 5 minutos deixa de contar).
+9. **Fixar e atualizar preços.** **Fixar preços**: em cima à direita «📌 Preços fixados a … por …».
+   Mudar o preço de uma placa nas Matérias-Primas (base de testes) › voltar › **Atualizar preços…**:
+   lista com Fixado/Hoje; Aplicar → passa a ser o de hoje.
+10. **Gravar** a lista, fechar e abrir: margens, edições, extras, preços fixados e tempos ficam. O
+    Histórico diz «Alterações gravadas: custo da obra».
+11. **PDF A3** e **Excel**: na pasta Lista_Material_Integrada da obra, `Custo_Obra_<obra>.pdf` (A3
+    deitado: cartões, resumo e mini painel lado a lado; depois todas as linhas) e `.xlsx` (folha
+    Linhas com Custo = Incluir × Qt × Preço; folha Resumo com as margens a amarelo: mudar uma margem
+    no Excel acerta o Preço sugerido). Exportar de novo: o anterior vai para `_ARQUIVO`.
+12. **Só ver.** Abrir a lista noutro PC enquanto está aberta (ou «abrir só para ver»): o separador
+    mostra tudo mas não deixa editar nem fixar.

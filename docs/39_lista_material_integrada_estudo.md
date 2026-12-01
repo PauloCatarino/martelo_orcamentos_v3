@@ -836,9 +836,57 @@ não filtra (todas as linhas a têm).
   leitura, `listas_ferragens_dos_colegas`) e copia as linhas marcadas. Para a obra só passam as
   colunas que a lista de ferragens tem (`extra_da_minha_lista`: medidas = Comp x Larg x Esp).
 
-Próximo grande passo (decisão do Paulo, 01-12): **custeio da obra** (placas, orlas, ferragens,
-tempos do Streamlit, preparação/CAD, margens por categoria, mini dashboard) — estudo novo com
-mockup HTML, perguntas e pesquisa, numa conversa própria dentro deste tema.
+**11.ª ronda (01-12-2026) — separador «Custo da obra» (Fase 7).** Estudo, pesquisa, mockup e
+15 perguntas em `LE_CLAUDE\01_MARTELO\TEMAS\03_Lista_Material_Relatorios_PDF\01_Lista_Material_Integrada\`
+(`CUSTEIO_OBRA_estudo_v1_20261201.md`, `CUSTEIO_OBRA_mockup_v1_20261201.html`). O Paulo gostou do
+mockup e respondeu; o separador replica-o. Motor puro em `lista_material_custo_service.py`
+(testes em `tests/test_lista_material_custo_service.py`), ecrã em
+`app/ui/widgets/lista_material_custo.py`, PDF/Excel em `lista_material_custo_export.py`.
+
+- **Placas = consumo do Cut-Rite** (resposta 2): o `.ptn` de cada plano da versão
+  (`<enc>_<versão>_*_<ano>_<cliente>.ptn`, pasta `pasta_dados_cut_rite`) — MAT1 campo 11 = os m² do
+  «Resumo painéis» (placas usadas, com os restos que saem da obra). A divisão placas inteiras (`FM…`) /
+  restos (`X…`, do Woodstore) vem do `.brd` (BRD1, pela ordem do ficheiro) e do PTN1 (nº da placa no
+  `.brd` + quantas). Visto na 1958_01: 10 mm 9,61 m² (4 restos X00148161), 19 mm 16,56 m²
+  (FM01536 ×3 + FM00043 ×1 + 2 restos), B3002 11,55, Valchromat 2,60 = 40,32, igual ao ecrã do
+  Cut-Rite. Os restos contam (resposta 3). Sem plano: m² das peças + desperdício (Preferências,
+  20 %). Preço €/m² pela regra da Análise (`resolve_price`: associação guardada, Ref/nome iMos, EGGER).
+- **Orlas** (resposta 4): Ref PHC → Matérias-Primas/PHC; sem preço → **família** das
+  Matérias-Primas (`ORL0001` ABS 2,0 37 €/m², `ORL0002/3` PVC 0,4/1,0 lisas 6,50/11,50, `ORL0004/5`
+  madeiras 17/20) × largura da fita; 1.º a orla indicada para a placa (`coresp_orla_0_4/1_0`), depois
+  pela espessura e pela cor. Fica a ocre com o aviso; o utilizador muda se quiser.
+- **Ferragens** (resposta 5): o preço do separador Ferragens (`preco_ferragem`: lista → MP → PHC →
+  iMos); o do iMos entra, a ocre «a confirmar». Tipo → categoria: ferragem/extra → Ferragens, SPP →
+  Perfis e calhas, comprado → Comprados.
+- **Lacagens** (resposta 6): m² por Tipo_Lacagem × `LACAGEM BRANCO|RAL MATE (1 FACE|2 FACES)` das
+  Matérias-Primas (B-2 Face = 2 faces; cor com «RAL» e sem «branco» = RAL). A ocre, com aviso.
+- **Produção** (resposta 7): «Consultar tempos Streamlit» (só SELECT, o mesmo `fetch` da Análise),
+  gravado na lista (`custo.tempos`). Por setor: horas registadas por máquina; sem registo → as
+  estimadas do Streamlit (a ocre); sem nada → 0 h para escrever. €/h = máquina V3 (nome no Streamlit,
+  depois o setor). **Por fazer:** sugestão a partir de obras passadas (minutos por operação de
+  `bd_operacoes_*_quantidade` vs histórico) — falta ver o que essas quantidades medem.
+- **Preparação** (resposta 8): Desenho = tempo medido pelo Martelo no iMos (o Caderno de Encargos
+  ao lado); Lista Material = tempo medido no Excel **e agora também na janela da Lista Material
+  Integrada** (`tempo_programas._LISTA_INTEGRADA`); Plano de corte = `bd_corte_minutos`. €/h da
+  máquina `DESENHO` «Desenho e plano de corte» (35 €/h, a dos orçamentos).
+- **Margens** (resposta 9): as da Análise (0/10/15/15/10/10/12/12/10 % + coeficiente 10 %),
+  mudam-se só na obra (`custo.margens`, `custo.coeficiente`). Todos veem (resposta 11).
+- **Orçamento** (resposta 10): `OrcamentoVersao.preco_total` da versão ligada à Produção (senão
+  `Producao.preco_total`); margem real = (preço − custo)/preço. Se o mesmo orçamento estiver noutra
+  obra (1885_01 e 1885_02 → 261023), avisa que o preço é de todas juntas.
+- **Edição só nesta obra:** duplo clique em Descrição/Qt/Preço (aceita contas), «Incluir», botão
+  direito › Repor o calculado; linhas extra em texto livre (resposta 12). Gravado em `custo.edicoes`
+  e `custo.extras`; o Histórico regista «custo da obra».
+- **Fixar preços / Atualizar preços…:** fotografia em `custo.precos_fixados`; o atualizar mostra o
+  fixado e o de hoje, e aplica os marcados. Sem fixar, os preços são sempre os de hoje.
+- **Saídas** (resposta 13): PDF **A3 deitado** (indicadores, resumo e mini painel lado a lado, depois
+  todas as linhas) e Excel (folha Linhas com Custo = Incluir × Qt × Preço; Resumo com SUMIF, margens
+  e coeficiente editáveis). Na pasta da lista; o anterior vai para `_ARQUIVO`.
+- **Gravação** (resposta 14, deixada a mim): no JSON da lista (`lista["custo"]`), como o resto. As
+  tabelas `lm_custo_*` entram quando a lista inteira passar para a base (Fase 1 do plano), para não
+  ter metade da lista na base e metade no ficheiro.
+- 1885_02 com a base real (01-12, só leitura): custo 8.352,77 €, sugerido 9.845,08 €, 21 linhas sem
+  preço (4 placas sem MP, ferragens sem preço) e 26 a confirmar (orlas por família, lacagens, iMos).
 
 Cada fase fecha com **teste na obra 1885_02_26_JF_VIVA**, guião passo a passo no doc 17 e **validação
 do Paulo** antes da seguinte. O Excel atual continua a ser o caminho oficial até à Fase 6 estar validada.

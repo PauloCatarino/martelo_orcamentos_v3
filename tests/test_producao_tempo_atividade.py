@@ -412,3 +412,13 @@ def test_o_contador_arranca_com_a_janela_principal_e_grava_ao_fechar() -> None:
     assert "TempoProgramasTracker(" in fonte
     fecho = inspect.getsource(MainWindow.closeEvent)
     assert "_tempo_programas_tracker" in fecho
+
+
+def test_lista_material_integrada_conta_como_tempo_da_lista():
+    """A janela da Lista Material Integrada (no próprio Martelo) soma ao tempo da lista."""
+    from app.domain.tempo_programas import PROGRAMA_EXCEL, identificar_janela
+
+    achada = identificar_janela("martelo.exe", "Lista Material Integrada (ensaio) — 1885_02_26_JF_VIVA")
+    assert achada is not None
+    assert (achada.programa, achada.nome_encomenda) == (PROGRAMA_EXCEL, "1885_02_26_JF_VIVA")
+    assert identificar_janela("python.exe", "Lista Material Integrada (ensaio) — Drawing1") is None
