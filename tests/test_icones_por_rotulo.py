@@ -41,6 +41,7 @@ def app():
         ("Abrir Modelo", "orcamento_abrir"),
         ("Eliminar Orçamento", "orcamento_eliminar"),
         ("Remover Item", "orcamento_eliminar"),
+        ("Renomear…", "orcamento_editar"),
         ("Atualizar", "atualizar"),
         ("Sincronizar PHC", "atualizar"),
         ("Ativar/Desativar", "acao_ativar_desativar"),

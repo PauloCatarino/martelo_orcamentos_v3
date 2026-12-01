@@ -94,7 +94,7 @@ _ICONE_POR_PREFIXO: tuple[tuple[tuple[str, ...], str], ...] = (
     (("abrir / editar", "abrir/editar"), "orcamento_editar"),
     (("nova", "novo"), "orcamento_novo"),
     (("adicionar", "inserir", "criar"), "acao_adicionar"),
-    (("editar", "alterar"), "orcamento_editar"),
+    (("editar", "alterar", "renomear"), "orcamento_editar"),
     (("eliminar", "remover", "apagar"), "orcamento_eliminar"),
     (("ativar/desativar", "ativar / desativar", "desativar", "ativar"), "acao_ativar_desativar"),
     (("atualizar", "recarregar", "verificar", "sincronizar", "carregar", "ligar /"), "atualizar"),

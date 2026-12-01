@@ -977,3 +977,27 @@ def test_minhas_listas_phc_ref_fixa_e_listas_dos_colegas(janela, monkeypatch):
     nova = lmi.extra_da_minha_lista(janela.lista, linha)
     assert nova["ref_phc"] == "FF01295" and nova["medidas"] == "150"
     assert nova["fornecedor"] == "HAFELE" and "link" not in nova and "material" not in nova
+
+
+def test_minhas_listas_botoes_icones_e_coluna_descricao_ajustavel(janela):
+    from PySide6.QtWidgets import QHeaderView, QPushButton
+
+    from app.ui.widgets import lista_material_ferragens as lf
+
+    dialogo = lf.ListasFerragensDialog({"Iluminacao": []}, janela,
+                                       estado_colunas={"larguras": {"descricao": 410}})
+    botoes = {b.text(): b for b in dialogo.findChildren(QPushButton)}
+    for nome in ("Renomear…", "Remover", "Inserir linha", "Remover linha", "Marcar todas",
+                 "Desmarcar", "Imagem…", "Colar imagem", "Das listas dos colegas…"):
+        assert nome in botoes, nome
+        assert botoes[nome].toolTip() and not botoes[nome].icon().isNull(), nome
+    for antigo in ("Nome…", "Tirar", "+ Linha", "Tirar linha"):
+        assert antigo not in botoes
+    campos = [c for c, _t in dialogo.COLUNAS]
+    col = campos.index("descricao")
+    cabecalho = dialogo.tabela.horizontalHeader()
+    assert cabecalho.sectionResizeMode(col) == QHeaderView.ResizeMode.Interactive
+    assert dialogo.tabela.columnWidth(col) == 410                    # largura guardada volta
+    dialogo.tabela.setColumnWidth(col, 300)
+    dialogo._guardar_estado_colunas()
+    assert dialogo.estado_colunas["larguras"]["descricao"] == 300

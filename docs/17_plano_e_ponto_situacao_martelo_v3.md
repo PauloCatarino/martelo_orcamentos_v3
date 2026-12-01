@@ -4615,3 +4615,8 @@ Integrada**. Doc 39, secção 10 (10.ª ronda).
      fornecedor, ref fornecedor, preço e medidas (Comp x Larg x Esp); Material e Endereço web
      ficam só na sua lista.
    - Botão direito numa linha com endereço web › **Abrir o endereço web**.
+8. **As minhas listas: acertos (01-12, depois do 1.º teste do Paulo).** A janela abre quase do
+   tamanho do ecrã. Botões com ícone e nomes novos: **Renomear…**, **Remover** (lista),
+   **Inserir linha**, **Remover linha**; passar o rato por cima de cada um mostra o que faz.
+   Arrastar a divisória à direita do título **Descrição** para a alargar; fechar com «Só gravar
+   as listas» e voltar a abrir: a largura fica como a deixou (o mesmo para as outras colunas).

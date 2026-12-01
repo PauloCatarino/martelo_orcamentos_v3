@@ -185,6 +185,7 @@ class ListasFerragensDialog(QDialog):
         self.setWindowTitle("As minhas listas de ferragens (só para si)")
         self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
         self.resize(1450, 820)
+        self._tamanho_do_ecra()
         self.listas: dict[str, list[dict]] = copy.deepcopy(listas or {})
         self._procurar = procurar
         self._listas_colegas = listas_colegas
@@ -214,15 +215,15 @@ class ListasFerragensDialog(QDialog):
         self.nomes.setToolTip("Escolha a lista para ver os acessórios dela.")
         ve.addWidget(self.nomes, 1)
         botoes = QHBoxLayout()
-        for texto, dica, funcao in (
-            ("Nova…", "Criar uma lista nova.", self._nova),
-            ("Nome…", "Mudar o nome da lista escolhida.", self._renomear),
-            ("Tirar", "Tirar a lista escolhida (pede confirmação).", self._tirar),
+        for texto, dica, funcao, icone in (
+            ("Nova…", "Criar uma lista nova (pede o nome). As linhas escrevem-se à direita.",
+             self._nova, ""),
+            ("Renomear…", "Mudar o nome da lista escolhida (as linhas ficam iguais).",
+             self._renomear, ""),
+            ("Remover", "Remover a lista escolhida das suas listas, com todas as linhas dela "
+             "(pede confirmação; as imagens ficam na pasta).", self._tirar, ""),
         ):
-            b = QPushButton(texto)
-            b.setToolTip(dica)
-            b.clicked.connect(funcao)
-            botoes.addWidget(b)
+            botoes.addWidget(self._botao(texto, dica, funcao, icone))
         ve.addLayout(botoes)
         divisao.addWidget(esquerda)
         direita = QWidget()
@@ -235,12 +236,15 @@ class ListasFerragensDialog(QDialog):
         self.tabela.verticalHeader().setDefaultSectionSize(54)
         cabecalho = self.tabela.horizontalHeader()
         cabecalho.setSectionsMovable(True)
-        cabecalho.setSectionResizeMode(self.COL_MARCA, QHeaderView.ResizeMode.Stretch)
+        cabecalho.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        cabecalho.setStretchLastSection(False)
         cabecalho.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         cabecalho.customContextMenuRequested.connect(self._menu_titulos)
-        cabecalho.setToolTip("Arraste o título para mudar a coluna de sítio; botão direito para "
+        cabecalho.setToolTip("Arraste o título para mudar a coluna de sítio; arraste a divisória "
+                             "entre títulos para a alargar ou estreitar; botão direito para "
                              "mostrar ou esconder colunas.")
-        self.tabela.setColumnWidth(self.COL_IMAGEM, 80)
+        for campo, largura in self.LARGURAS.items():
+            self.tabela.setColumnWidth(self._col(campo), largura)
         self.tabela.setToolTip("Duplo clique para escrever (na Imagem: escolher o ficheiro). Ctrl+V "
                                "numa célula da Imagem cola a imagem copiada. A caixa da Descrição "
                                "marca a linha para pôr na obra. Botão direito: mais opções.")
@@ -250,26 +254,27 @@ class ListasFerragensDialog(QDialog):
         self.tabela.cellDoubleClicked.connect(self._duplo_clique)
         vd.addWidget(self.tabela, 1)
         linhas = QHBoxLayout()
-        for texto, dica, funcao in (
-            ("+ Linha", "Acrescentar uma linha vazia a esta lista (escreve tudo à mão).",
-             lambda: self._mais_linha()),
+        for texto, dica, funcao, icone in (
+            ("Inserir linha", "Inserir uma linha vazia no fim desta lista (escreve tudo à mão; "
+             "para inserir no meio, botão direito numa linha).", lambda: self._mais_linha(), ""),
             ("Procurar no PHC…", "Procurar a ferragem no PHC (e nas Matérias-Primas do Martelo) e "
              "acrescentá-la a esta lista. A Ref PHC fica fixa; a descrição pode mudar.",
-             lambda: self._do_catalogo()),
+             lambda: self._do_catalogo(), ""),
             ("Das listas dos colegas…", "Ver as listas dos outros utilizadores e copiar linhas "
-             "para esta lista (as deles não mudam).", lambda: self._dos_colegas()),
-            ("Imagem…", "Escolher a imagem da linha escolhida (abre a sua pasta de imagens).",
-             self._imagem),
+             "para esta lista (as deles não mudam).", lambda: self._dos_colegas(), "nav_clientes"),
+            ("Imagem…", "Escolher o ficheiro da imagem da linha escolhida (abre a sua pasta de "
+             "imagens).", self._imagem, "pasta_abrir"),
             ("Colar imagem", "Colar a imagem copiada (ex.: recortada da Internet) na linha "
-                             "escolhida; fica gravada na sua pasta de imagens.", self._colar_imagem),
-            ("Tirar linha", "Tirar as linhas escolhidas desta lista.", self._tirar_linha),
-            ("Marcar todas", "Marcar todas as linhas para pôr na obra.", lambda: self._marcar(True)),
-            ("Desmarcar", "Desmarcar todas as linhas.", lambda: self._marcar(False)),
+             "escolhida; fica gravada na sua pasta de imagens.", self._colar_imagem,
+             "acao_importar"),
+            ("Remover linha", "Remover desta lista as linhas escolhidas (a obra não muda).",
+             self._tirar_linha, ""),
+            ("Marcar todas", "Marcar todas as linhas desta lista para pôr na obra.",
+             lambda: self._marcar(True), "check_indicator_checked"),
+            ("Desmarcar", "Desmarcar todas as linhas desta lista.", lambda: self._marcar(False),
+             "acao_limpar"),
         ):
-            b = QPushButton(texto)
-            b.setToolTip(dica)
-            b.clicked.connect(funcao)
-            linhas.addWidget(b)
+            linhas.addWidget(self._botao(texto, dica, funcao, icone))
         linhas.addStretch(1)
         vd.addLayout(linhas)
         divisao.addWidget(direita)
@@ -277,13 +282,16 @@ class ListasFerragensDialog(QDialog):
         layout.addWidget(divisao, 1)
         caixa = QDialogButtonBox()
         por = caixa.addButton("Pôr as marcadas na obra", QDialogButtonBox.ButtonRole.AcceptRole)
-        por.setToolTip("Gravar as listas e acrescentar as linhas marcadas às ferragens desta obra.")
+        por.setToolTip("Gravar as listas e acrescentar as linhas marcadas às ferragens desta obra "
+                       "(só passam as colunas que a lista de ferragens tem).")
         gravar = caixa.addButton("Só gravar as listas", QDialogButtonBox.ButtonRole.ApplyRole)
         gravar.setToolTip("Gravar as listas sem pôr nada na obra.")
         cancelar = caixa.addButton("Cancelar", QDialogButtonBox.ButtonRole.RejectRole)
-        cancelar.setToolTip("Fechar sem gravar nada.")
-        for b in (por, gravar, cancelar):
+        cancelar.setToolTip("Fechar sem gravar nada (o que mudou nas listas perde-se).")
+        for b, icone in ((por, "lista_material_integrada"), (gravar, "acao_guardar"),
+                         (cancelar, "acao_voltar")):
             b.setAutoDefault(False)
+            self._por_icone(b, icone)
         caixa.accepted.connect(self.accept)
         caixa.rejected.connect(self.reject)
         self.so_gravar = False
@@ -305,6 +313,45 @@ class ListasFerragensDialog(QDialog):
             self._nova(novas_linhas)
         self._encher_nomes()
 
+    #: Larguras iniciais (pixels); todas se ajustam arrastando a divisória do título.
+    LARGURAS = {"imagem": 80, "descricao": 340, "ref_phc": 110, "qt": 50, "un": 50,
+                "cor": 100, "comp": 70, "larg": 70, "esp": 60, "material": 120,
+                "fornecedor": 160, "ref_fornecedor": 120, "preco": 80, "link": 160,
+                "obs": 200, "origem": 160}
+
+    def _col(self, campo: str) -> int:
+        return [c for c, _t in self.COLUNAS].index(campo)
+
+    def _tamanho_do_ecra(self) -> None:
+        """Abre grande (92% do ecrã), para se ver mais conteúdo."""
+        ecra = self.screen() if hasattr(self, "screen") else None
+        if ecra is None:
+            return
+        area = ecra.availableGeometry()
+        largura = max(self.width(), int(area.width() * 0.92))
+        altura = max(self.height(), int(area.height() * 0.92))
+        self.resize(min(largura, area.width()), min(altura, area.height()))
+
+    @staticmethod
+    def _por_icone(botao, nome: str = "") -> None:
+        try:
+            from app.ui import icones  # noqa: PLC0415
+
+            if nome:
+                botao.setIcon(icones.icone(nome))
+            else:
+                icones.decorar_botoes(botao)
+        except Exception:  # pragma: no cover - sem ícones
+            pass
+
+    def _botao(self, texto: str, dica: str, funcao, icone: str = "") -> QPushButton:
+        b = QPushButton(texto)
+        b.setToolTip(dica)
+        b.setAutoDefault(False)
+        b.clicked.connect(funcao)
+        self._por_icone(b, icone)
+        return b
+
     # ---- pastas das imagens ----
     def _pasta_do_utilizador(self, lista: str = "") -> Path | None:
         if self.pasta_imagens is None:
@@ -323,6 +370,9 @@ class ListasFerragensDialog(QDialog):
         for campo in self.estado_colunas.get("ocultas") or []:
             if campo in campos and campos.index(campo) != self.COL_MARCA:
                 self.tabela.setColumnHidden(campos.index(campo), True)
+        for campo, largura in (self.estado_colunas.get("larguras") or {}).items():
+            if campo in campos and isinstance(largura, int) and 20 <= largura <= 2000:
+                self.tabela.setColumnWidth(campos.index(campo), largura)
 
     def _guardar_estado_colunas(self) -> None:
         cabecalho = self.tabela.horizontalHeader()
@@ -330,6 +380,8 @@ class ListasFerragensDialog(QDialog):
         self.estado_colunas = {
             "ordem": [campos[cabecalho.logicalIndex(v)] for v in range(len(campos))],
             "ocultas": [c for k, c in enumerate(campos) if self.tabela.isColumnHidden(k)],
+            "larguras": {c: self.tabela.columnWidth(k) for k, c in enumerate(campos)
+                         if not self.tabela.isColumnHidden(k)},
         }
 
     def _menu_titulos(self, posicao) -> None:
@@ -378,7 +430,7 @@ class ListasFerragensDialog(QDialog):
     def _renomear(self) -> None:
         if not self._atual:
             return
-        nome, ok = QInputDialog.getText(self, "Mudar o nome", "Nome novo:", text=self._atual)
+        nome, ok = QInputDialog.getText(self, "Renomear lista", "Nome novo:", text=self._atual)
         nome = nome.strip()
         if ok and nome and nome != self._atual:
             self.listas[nome] = self.listas.pop(self._atual)
@@ -388,7 +440,7 @@ class ListasFerragensDialog(QDialog):
     def _tirar(self) -> None:
         if not self._atual:
             return
-        if QMessageBox.question(self, "Tirar lista", f"Tirar a lista «{self._atual}» das suas "
+        if QMessageBox.question(self, "Remover lista", f"Remover a lista «{self._atual}» das suas "
                                 "listas? (As imagens ficam na pasta.)") != QMessageBox.StandardButton.Yes:
             return
         self.listas.pop(self._atual, None)
@@ -665,7 +717,7 @@ class ListasFerragensDialog(QDialog):
                        lambda: self._dos_colegas(r if tem else None)).setEnabled(bool(self._atual))
         menu.addAction("Abrir o endereço web", lambda: self._abrir_link(linha)).setEnabled(
             tem and bool((linha or {}).get("link")))
-        menu.addAction("Tirar linha(s)", self._tirar_linha).setEnabled(tem)
+        menu.addAction("Remover linha(s)", self._tirar_linha).setEnabled(tem)
         menu.addSeparator()
         menu.addAction("Escolher imagem…", lambda: self._imagem(r)).setEnabled(tem)
         menu.addAction("Colar imagem\tCtrl+V", lambda: self._colar_imagem(r)).setEnabled(tem)
@@ -674,7 +726,7 @@ class ListasFerragensDialog(QDialog):
             linha["imagem"] = ""
             self._mostrar(self._atual)
 
-        menu.addAction("Tirar a imagem", tirar_imagem).setEnabled(tem and bool((linha or {}).get("imagem")))
+        menu.addAction("Remover a imagem", tirar_imagem).setEnabled(tem and bool((linha or {}).get("imagem")))
         menu.addSeparator()
         menu.addAction("Subir", lambda: self._mover(-1)).setEnabled(tem and r > 0)
         menu.addAction("Descer", lambda: self._mover(1)).setEnabled(
