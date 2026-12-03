@@ -1,0 +1,350 @@
+"""Janela «Montar por passos»: o preço vem do custeio e nada fica gravado sem querer."""
+
+from __future__ import annotations
+
+import json
+from decimal import Decimal
+from types import SimpleNamespace
+
+import pytest
+from sqlalchemy import create_engine, event, func, select
+from sqlalchemy.orm import Session
+
+from app.db.base import Base
+from app.models import (
+    Cliente,
+    DefMateriaPrima,
+    Orcamento,
+    OrcamentoItem,
+    OrcamentoItemCusteioLinha,
+    OrcamentoValuesetLinha,
+    OrcamentoVersao,
+)
+from app.repositories.def_peca_repository import DefPecaRepository
+from app.services import orcamento_passos_dados_service as dados
+from app.services.def_modulo_service import (
+    CriarDefModuloData,
+    CriarDefModuloLinhaData,
+    DefModuloService,
+)
+from app.services.orcamento_passos_service import OrcamentoPassosService
+
+
+@pytest.fixture()
+def base(tmp_path):
+    """Budget with one ValueSet board and a one-piece module (file database)."""
+    engine = create_engine(f"sqlite:///{tmp_path / 'b.sqlite'}")
+
+    # O pysqlite só respeita savepoints se o BEGIN for nosso.
+    @event.listens_for(engine, "connect")
+    def _sem_begin(ligacao, _registo):
+        ligacao.isolation_level = None
+
+    @event.listens_for(engine, "begin")
+    def _begin(ligacao):
+        ligacao.exec_driver_sql("BEGIN")
+
+    Base.metadata.create_all(engine)
+    with Session(engine) as s:
+        cliente = Cliente(nome="Cliente de teste")
+        s.add(cliente)
+        s.flush()
+        orcamento = Orcamento(ano=2026, num_orcamento="269999", cliente_id=cliente.id)
+        s.add(orcamento)
+        s.flush()
+        versao = OrcamentoVersao(
+            orcamento_id=orcamento.id,
+            numero_versao=1,
+            codigo_versao="269999_01",
+            estado="Falta Orçamentar",
+        )
+        s.add(versao)
+        s.flush()
+        for ref, nome, preco, un in (
+            ("PLC1", "AGL BRANCO 19MM", "6", "M2"),
+            ("PLC2", "AGL CARVALHO 19MM", "12", "M2"),
+            ("FER1", "PORTA CALCAS PRETO", "20", "UND"),
+        ):
+            s.add(
+                DefMateriaPrima(
+                    ref_le=ref,
+                    descricao=nome,
+                    preco_tabela=Decimal(preco),
+                    preco_liquido=Decimal(preco),
+                    unidade=un,
+                    comprimento=Decimal("2750"),
+                    largura=Decimal("1830"),
+                    espessura=Decimal("19"),
+                )
+            )
+        s.add(
+            OrcamentoValuesetLinha(
+                orcamento_versao_id=versao.id,
+                chave="MATERIAL_LATERAIS",
+                codigo_opcao="BRANCO",
+                nome_opcao="Branco",
+                padrao=True,
+                prioridade=1,
+                ordem=1,
+                ref_le="PLC1",
+                descricao_no_orcamento="AGL BRANCO 19MM",
+                preco_liquido=Decimal("6"),
+                unidade="M2",
+                comp_mp=Decimal("2750"),
+                larg_mp=Decimal("1830"),
+                esp_mp=Decimal("19"),
+                ativo=True,
+            )
+        )
+        lateral = DefPecaRepository(s).create_def_peca(
+            codigo="LATERAL",
+            nome="Lateral",
+            descricao=None,
+            grupo="LATERAIS",
+            tipo_peca="SIMPLES",
+            chave_valueset_material="MATERIAL_LATERAIS",
+        )
+        s.flush()
+        modulo = DefModuloService(s).criar(
+            CriarDefModuloData(
+                codigo="ROUP",
+                nome="Roupeiro",
+                user_id=7,
+                categoria="ROUPEIROS",
+                linhas=[
+                    CriarDefModuloLinhaData(
+                        ordem=1,
+                        tipo_linha="DIVISAO_INDEPENDENTE",
+                        qt_mod="1",
+                        comp="H",
+                        larg="L",
+                        esp="P",
+                    ),
+                    CriarDefModuloLinhaData(
+                        ordem=2,
+                        tipo_linha="PECA",
+                        def_peca_id=lateral.id,
+                        def_peca_codigo="LATERAL",
+                        comp="HM",
+                        larg="PM",
+                        chave_valueset="MATERIAL_LATERAIS",
+                        qt_und="2",
+                    ),
+                ],
+            )
+        )
+        s.commit()
+        ids = SimpleNamespace(
+            engine=engine, versao=versao.id, modulo=modulo.modulo.id, peca=lateral.id
+        )
+    yield ids
+    engine.dispose()
+
+
+def _artigo(base, **extra) -> dict:
+    modulo = {"u": "m1", "modulo_id": base.modulo, "comp": "H", "larg": "L", "esp": "P"}
+    return {
+        "codigo": "R1", "nome": "R1", "qt": 1, "H": 2500, "L": 1000, "P": 600,
+        "mods": [modulo], **extra,
+    }  # fmt: skip
+
+
+def _contar(base, modelo) -> int:
+    with Session(base.engine) as s:
+        return s.scalar(select(func.count()).select_from(modelo))
+
+
+def _linha(montado, codigo):
+    return next(linha for linha in montado.linhas if linha["cod"] == codigo)
+
+
+def test_simular_calcula_e_nao_grava_nada(base) -> None:
+    montado = OrcamentoPassosService(base.engine).simular(base.versao, _artigo(base))
+
+    lateral = _linha(montado, "LATERAL")
+    assert (lateral["c"], lateral["l"], lateral["qt"]) == (2500, 600, 2)
+    assert lateral["custo"] > 0
+    assert montado.preco_unitario > 0
+    for modelo in (OrcamentoItem, OrcamentoItemCusteioLinha):
+        assert _contar(base, modelo) == 0
+
+
+def test_criar_grava_o_item_com_o_preco_simulado(base) -> None:
+    servico = OrcamentoPassosService(base.engine)
+    simulado = servico.simular(base.versao, _artigo(base))
+
+    criado = servico.criar(base.versao, _artigo(base, descricao="ROUPEIRO"))
+
+    assert criado.preco_unitario == simulado.preco_unitario
+    with Session(base.engine) as s:
+        item = s.get(OrcamentoItem, criado.item_id)
+        assert (item.codigo, item.descricao) == ("R1", "ROUPEIRO")
+        assert item.preco_unitario == criado.preco_unitario
+
+
+def test_criar_que_falha_a_meio_nao_deixa_item(base) -> None:
+    artigo = _artigo(base, pecas=[{"u": "p1", "mod": "m1", "ref": "PLC2"}])
+
+    with pytest.raises(ValueError, match="placa"):
+        OrcamentoPassosService(base.engine).criar(base.versao, artigo)
+
+    assert _contar(base, OrcamentoItem) == 0
+
+
+def test_material_no_artigo_e_so_numa_linha(base) -> None:
+    servico = OrcamentoPassosService(base.engine)
+    normal = servico.simular(base.versao, _artigo(base))
+    chave = _linha(normal, "LATERAL")["k"]
+
+    no_artigo = servico.simular(
+        base.versao, _artigo(base, vs={"MATERIAL_LATERAIS": {"ref": "PLC2"}})
+    )
+    na_linha = servico.simular(
+        base.versao, _artigo(base, aj={chave: {"ref": "PLC2", "qt": 1}})
+    )
+
+    assert _linha(no_artigo, "LATERAL")["ref"] == "PLC2"
+    assert no_artigo.preco_unitario > normal.preco_unitario
+    assert _linha(na_linha, "LATERAL")["ref"] == "PLC2"
+    assert _linha(na_linha, "LATERAL")["qt"] == 1
+
+
+def test_juntar_ferragem_peca_e_tirar_linha(base) -> None:
+    servico = OrcamentoPassosService(base.engine)
+    chave = _linha(servico.simular(base.versao, _artigo(base)), "LATERAL")["k"]
+
+    montado = servico.simular(
+        base.versao,
+        _artigo(
+            base,
+            pecas=[
+                {"u": "p1", "mod": "m1", "ref": "FER1", "qt": 2},
+                {"u": "p2", "mod": "m1", "peca_id": base.peca, "qt": 1},
+            ],
+            aj={chave: {"fora": True}, "m9:1:ANTIGA": {"qt": 1}},
+        ),
+    )
+
+    assert _linha(montado, "FER1")["qt"] == 2
+    assert _linha(montado, "FER1")["custo"] >= 40
+    assert chave not in [linha["k"] for linha in montado.linhas]
+    assert any(linha["u"] == "p2" for linha in montado.linhas)
+    assert any("ANTIGA" in aviso for aviso in montado.avisos)
+
+
+def test_material_do_orcamento_passa_a_primeira_opcao(base) -> None:
+    servico = OrcamentoPassosService(base.engine)
+
+    servico.gravar_valueset_orcamento(
+        base.versao, {"MATERIAL_LATERAIS": {"ref": "PLC2"}}
+    )
+
+    with Session(base.engine) as s:
+        linhas = s.scalars(
+            select(OrcamentoValuesetLinha).order_by(OrcamentoValuesetLinha.prioridade)
+        ).all()
+        assert [(l.ref_le, l.prioridade, l.padrao) for l in linhas] == [
+            ("PLC2", 1, True),
+            ("PLC1", 2, False),
+        ]
+    montado = servico.simular(base.versao, _artigo(base))
+    assert _linha(montado, "LATERAL")["ref"] == "PLC2"
+
+
+def test_artigo_com_preco_a_mao(base) -> None:
+    artigo = {"nome": "Porta WC", "tipo": "OUTRO", "qt": 1, "preco_manual": 350}
+
+    criado = OrcamentoPassosService(base.engine).criar(base.versao, artigo)
+
+    assert criado.preco_unitario == Decimal("350")
+
+
+def test_dados_iniciais_e_pesquisa(base) -> None:
+    with Session(base.engine) as s:
+        inicio = dados.dados_iniciais(s, base.versao, 7)
+        achados = dados.procurar_materias(s, "preto calcas", placas=False)
+
+    assert inicio["orcamento"]["codigo"] == "269999_01"
+    assert inicio["vs"]["MATERIAL_LATERAIS"]["ops"][0]["ref"] == "PLC1"
+    assert inicio["modulos"][0]["roupeiro"]
+    assert [m["ref"] for m in achados] == ["FER1"]
+    json.dumps(inicio)  # vai para a página: tem de passar a JSON
+
+
+def test_resumo_do_modulo_multiplica_pelos_pais() -> None:
+    def linha(ordem, tipo, codigo, qt, pai=None):
+        return SimpleNamespace(
+            ordem=ordem, tipo_linha=tipo, codigo=codigo, qt_mod="1", qt_und=qt,
+            linha_pai_ordem=pai,
+        )  # fmt: skip
+
+    resumo = dados.resumo_modulo(
+        [
+            linha(1, "PECA_COMPOSTA", "PORTA_DUPLA+DOBRADICA", "1"),
+            linha(2, "PECA", "PORTA_ABRIR", "2", pai=1),
+            linha(3, "PECA_COMPOSTA", "GAVETA", "3"),
+            linha(4, "PECA", "FRENTE_GAVETA", "1", pai=3),
+            linha(5, "FERRAGEM", "VARAO", "1"),
+        ]
+    )
+
+    assert resumo == {"portas": 2, "gavetas": 3, "prateleiras": 0, "varoes": 1}
+
+
+def test_desenhos_deixa_de_fora_o_que_o_martelo_escreve(tmp_path, monkeypatch) -> None:
+    (tmp_path / "01").mkdir()
+    for nome in ("01/Roup.jpg", "ORC_1.png", "261168_01_JF.pdf", "Resumo_Custos_1.pdf", "x.txt"):
+        (tmp_path / nome).write_bytes(b"x")
+    monkeypatch.setattr(
+        dados,
+        "OrcamentoExportService",
+        lambda _s: SimpleNamespace(pasta_orcamento_atual=lambda _v: tmp_path),
+    )
+
+    assert [f["nome"] for f in dados.desenhos(None, 1)] == ["Roup.jpg", "ORC_1.png"]
+
+
+def test_rascunho_fica_no_computador(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    caminho = dados.caminho_rascunho("martelo_v3", 5)
+
+    assert dados.ler_rascunho(caminho) is None
+    dados.guardar_rascunho(caminho, {"a": ["ç"]})
+    assert dados.ler_rascunho(caminho) == {"a": ["ç"]}
+
+
+def test_botao_na_pagina_de_items_abre_e_atualiza(monkeypatch) -> None:
+    from PySide6.QtWidgets import QApplication
+
+    from app.ui.dialogs import orcamento_passos_dialog as janela
+    from app.ui.pages import orcamento_items_page as pagina_mod
+
+    QApplication.instance() or QApplication([])
+    chamadas = []
+    monkeypatch.setattr(
+        pagina_mod.OrcamentoItemsPage,
+        "carregar_items",
+        lambda self: chamadas.append("carregar"),
+    )
+    monkeypatch.setattr(
+        janela, "abrir_orcamento_passos", lambda v, c, p: chamadas.append((v, c)) or True
+    )
+    pagina = pagina_mod.OrcamentoItemsPage(
+        7, "269999_01", on_items_changed=lambda: chamadas.append("mudou")
+    )
+    assert pagina.passos_button.toolTip()
+    chamadas.clear()
+
+    pagina.passos_button.click()
+
+    assert chamadas == [(7, "269999_01"), "carregar", "mudou"]
+    pagina.close()
+
+
+def test_pedidos_da_pagina_so_abrem_desenhos_listados(base, monkeypatch) -> None:
+    from app.ui.dialogs.orcamento_passos_dialog import PAGINA, PedidosPassos
+
+    pedidos = PedidosPassos(base.engine, base.versao, 7)
+
+    assert pedidos.responder("pagina", {"caminho": "C:/outro.pdf", "pagina": 0}) is None
+    assert PAGINA.exists()

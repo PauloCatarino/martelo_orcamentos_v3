@@ -4698,3 +4698,41 @@ instalador. Guardam-se 14 dias. Como repor:
 4. `Instalador` tem só o instalador da última versão.
 5. Trocar a password da conta das cópias: correr `scripts\trocar_password_copias.py` e escrever a password do
    root do MySQL. Resultado: «Feito: a password antiga deixou de servir e a nova está no .env».
+
+### Orçamentos: janela «Montar por passos», primeira versão (2026-12-03, POR TESTAR)
+
+Botão novo na lista de itens do orçamento. Monta roupeiros de abrir a partir do desenho do cliente, com 3D e
+o preço do custeio a cada passo, e cria itens normais. O método atual não mudou.
+
+- O preço é o do custeio do Martelo: o item é montado numa transação que se desfaz sempre. Só «Criar no
+  Martelo» grava.
+- O que está a meio fica guardado neste PC (`%LOCALAPPDATA%\Martelo_Orcamentos_V3\passos`). A pasta do
+  orçamento é só lida.
+- Código: `orcamento_passos_service.py` (monta), `orcamento_passos_dados_service.py` (lê),
+  `orcamento_passos_dialog.py` (janela), `app/ui/assets/passos` (ecrã).
+- **Instalador:** a janela usa o navegador interno do Qt, que o instalador ainda não levava (cerca de 300 MB
+  antes de comprimir). Confirmar na próxima versão que a janela abre no programa instalado.
+- **Fica para depois:** módulos empilhados e com nicho, cantos, portas de correr, imagem 3D na lista de itens,
+  leitura do desenho por IA.
+
+**Guião de teste** (base de desenvolvimento, orçamento 260002, versão 05)
+
+1. Orçamentos › abrir `260002_05` › Itens › **Montar por passos**. Abre uma janela com o desenho à esquerda.
+   As setas `‹ ›` mudam de página; a roda do rato aproxima.
+2. **Juntar roupeiro** › Altura `2580`, Largura `1900`, Prof. `600`, Qt. `1` › **Começar a montar**. Aparece o
+   roupeiro em 3D e, passado cerca de um segundo, o preço.
+3. **Está certo, seguinte** › em «Direita» escolher **Lateral à vista**. O preço sobe e aparece a diferença.
+4. **Está certo, seguinte** › Módulo 1: Largura LM `800`. O módulo 2 passa a 1100 no 3D.
+5. **Está certo, seguinte** (Interior) › carregar em `+` numa prateleira; **Juntar da biblioteca** › FERRAGENS ›
+   ROUPEIROS › escolher uma peça; **Juntar das Matérias-Primas** › escrever `calcas` › escolher. Cada uma aparece
+   na lista, com `×` para a tirar, e o preço muda.
+6. **Está certo, seguinte** (Portas) › Puxador › **Mudar** › escolher outro com «todo este artigo». Muda no 3D.
+   **Abrir portas** mostra dobradiças e interior.
+7. Separador **Linhas de custeio** › clicar numa linha: a peça acende no 3D. Mudar a Qt. e tirar uma linha com
+   `×`; **Repor 1 tirada** volta a pô-la.
+8. Voltar a **Montar por passos** › **Está certo, seguinte** › ler o texto da folha › **Está pronto**.
+9. No Resumo, **Criar 1 item no Martelo** › **Ver os itens**. O item novo está na lista com a mesma medida,
+   descrição e preço. Abrir **Custeio do Item**: tem as linhas todas e pode ser alterado.
+10. Fechar a janela a meio de outro roupeiro e voltar a abrir: está tudo como ficou.
+
+O módulo de iluminação LED e os módulos mais recentes só existem na base real.

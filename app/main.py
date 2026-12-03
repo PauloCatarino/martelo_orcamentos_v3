@@ -16,7 +16,7 @@ try:
 except Exception:
     pass
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QCoreApplication, Qt, QTimer
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import (
     QApplication,
@@ -87,6 +87,9 @@ def main() -> int:
         except Exception:  # noqa: BLE001 -- cosmético; nunca deve impedir o arranque
             pass
 
+    # O Qt exige isto ANTES da QApplication para o navegador interno (janela
+    # «Montar por passos») poder ser carregado só quando é preciso.
+    QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     qt_app = QApplication(sys.argv)
     # Tudo o que o Martelo mostrar ao utilizador passa a ficar no diário.
     instalar_registo_de_avisos(qt_app)

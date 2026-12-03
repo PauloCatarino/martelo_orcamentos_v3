@@ -172,6 +172,13 @@ class OrcamentoItemsPage(QWidget):
         self.item_custeio_button = QPushButton("Custeio do Item")
         self.item_custeio_button.clicked.connect(self.abrir_custeio_item_selecionado)
 
+        self.passos_button = QPushButton("Montar por passos")
+        self.passos_button.setToolTip(
+            "Montar roupeiros a partir do desenho do cliente, passo a passo, com "
+            "3D e o preço do custeio à vista. Cria items normais neste orçamento."
+        )
+        self.passos_button.clicked.connect(self.abrir_passos)
+
         self.remove_button = QPushButton("Remover Item")
         self.remove_button.clicked.connect(self.remover_item_selecionado)
 
@@ -242,6 +249,7 @@ class OrcamentoItemsPage(QWidget):
 
         actions_layout = QHBoxLayout()
         actions_layout.addWidget(self.new_button)
+        actions_layout.addWidget(self.passos_button)
         actions_layout.addWidget(self.edit_button)
         actions_layout.addWidget(self.item_custeio_button)
         actions_layout.addWidget(self.remove_button)
@@ -760,6 +768,17 @@ class OrcamentoItemsPage(QWidget):
             self.producao_std_button.setChecked(not serie)
         finally:
             self._carregando_producao = False
+
+    def abrir_passos(self) -> None:
+        """Open the step-by-step window and show what it created."""
+        from app.ui.dialogs.orcamento_passos_dialog import abrir_orcamento_passos
+
+        if not abrir_orcamento_passos(
+            self.orcamento_versao_id, self.orcamento_codigo, self
+        ):
+            return
+        self.carregar_items()
+        self._notify_items_changed()
 
     def abrir_novo_item(self) -> None:
         """Open the new item dialog and create the item."""

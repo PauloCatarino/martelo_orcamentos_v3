@@ -1,0 +1,300 @@
+"""Janela «Montar por passos»: o orçamento montado com desenho 3D e preço à vista.
+
+O ecrã é uma página local (``app/ui/assets/passos``) e só guarda escolhas. Tudo o
+que tem a ver com dados passa por aqui: cada pedido da página corre fora da
+thread da janela e a resposta volta por sinal.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+from collections.abc import Callable
+from pathlib import Path
+
+from PySide6.QtCore import (
+    QBuffer,
+    QEventLoop,
+    QIODevice,
+    QObject,
+    QRunnable,
+    Qt,
+    QThreadPool,
+    QTimer,
+    QUrl,
+    Signal,
+    Slot,
+)
+from PySide6.QtGui import QImage, QPainter
+from PySide6.QtWidgets import QDialog, QLabel, QMessageBox, QVBoxLayout
+
+from app.core import diario_bordo
+from app.core.session import app_session
+from app.db.session import SessionLocal
+from app.repositories.def_modulo_repository import DefModuloRepository
+from app.services import orcamento_passos_dados_service as dados_passos
+from app.services.orcamento_passos_service import OrcamentoPassosService
+from app.services.orcamento_valueset_linha_service import OrcamentoValuesetLinhaService
+
+PAGINA = Path(__file__).resolve().parents[1] / "assets" / "passos" / "passos.html"
+
+
+class PedidosPassos:
+    """Answers each request of the page (no widgets here: runs in a worker)."""
+
+    def __init__(self, engine, orcamento_versao_id: int, user_id: int | None) -> None:
+        self.engine = engine
+        self.versao_id = orcamento_versao_id
+        self.user_id = user_id
+        self.servico = OrcamentoPassosService(engine)
+        self.rascunho = dados_passos.caminho_rascunho(
+            engine.url.database or "", orcamento_versao_id
+        )
+        #: Só se abrem ficheiros que a própria listagem mostrou.
+        self._desenhos: set[str] = set()
+
+    def responder(self, acao: str, dados: dict):
+        acoes: dict[str, Callable[[dict], object]] = {
+            "inicio": self._inicio,
+            "simular": self._simular,
+            "criar": self._criar,
+            "valueset": self._valueset,
+            "modelo": self._modelo,
+            "materias": self._materias,
+            "imagem_modulo": self._imagem_modulo,
+            "desenhos": self._listar_desenhos,
+            "pagina": self._pagina,
+            "guardar": self._guardar,
+        }
+        return acoes[acao](dados)
+
+    def _inicio(self, _dados: dict) -> dict:
+        with SessionLocal() as session:
+            saida = dados_passos.dados_iniciais(session, self.versao_id, self.user_id)
+        saida["rascunho"] = dados_passos.ler_rascunho(self.rascunho)
+        return saida
+
+    def _simular(self, dados: dict) -> dict:
+        return _resposta(
+            self.servico.simular(self.versao_id, dados["artigo"], dados.get("vs"))
+        )
+
+    def _criar(self, dados: dict) -> dict:
+        montado = self.servico.criar(self.versao_id, dados)
+        diario_bordo.registar_acao(
+            "Montar por passos: item criado",
+            f"versão {self.versao_id}, {dados.get('nome')}",
+        )
+        return _resposta(montado)
+
+    def _valueset(self, dados: dict) -> dict:
+        self.servico.gravar_valueset_orcamento(self.versao_id, dados)
+        return self._inicio({})["vs"]
+
+    def _modelo(self, dados: dict) -> dict:
+        with SessionLocal() as session:
+            OrcamentoValuesetLinhaService(session).importar_modelo_para_orcamento(
+                self.versao_id, int(dados["id"])
+            )
+        return {"vs": self._inicio({})["vs"]}
+
+    def _materias(self, dados: dict) -> list:
+        with SessionLocal() as session:
+            return dados_passos.procurar_materias(
+                session, dados["termo"], dados.get("placas")
+            )
+
+    def _imagem_modulo(self, dados: dict) -> str | None:
+        with SessionLocal() as session:
+            modulo = DefModuloRepository(session).get_by_id(int(dados["id"]))
+            caminho = modulo.imagem_path if modulo else None
+        imagem = QImage(caminho) if caminho else QImage()
+        if imagem.isNull():
+            return None
+        return _data_url(
+            imagem.scaledToHeight(150, Qt.TransformationMode.SmoothTransformation)
+        )
+
+    def _listar_desenhos(self, _dados: dict) -> list:
+        with SessionLocal() as session:
+            lista = dados_passos.desenhos(session, self.versao_id)
+        self._desenhos = {ficheiro["caminho"] for ficheiro in lista}
+        return lista
+
+    def _pagina(self, dados: dict) -> str | None:
+        if dados["caminho"] not in self._desenhos:
+            return None
+        imagem = dados_passos.imagem_desenho(dados["caminho"], int(dados["pagina"]))
+        return None if imagem is None else _data_url(imagem)
+
+    def _guardar(self, dados: dict) -> bool:
+        dados_passos.guardar_rascunho(self.rascunho, dados)
+        return True
+
+
+def _resposta(montado) -> dict:
+    return {
+        "item_id": montado.item_id,
+        "preco": float(montado.preco_unitario),
+        "custo": float(montado.custo_produzido),
+        "linhas": montado.linhas,
+        "avisos": montado.avisos,
+    }
+
+
+def _data_url(imagem: QImage) -> str:
+    # JPEG não tem transparência: sem fundo branco, as zonas vazias saíam pretas.
+    if imagem.hasAlphaChannel():
+        fundo = QImage(imagem.size(), QImage.Format.Format_RGB32)
+        fundo.fill(Qt.GlobalColor.white)
+        pintor = QPainter(fundo)
+        pintor.drawImage(0, 0, imagem)
+        pintor.end()
+        imagem = fundo
+    memoria = QBuffer()
+    memoria.open(QIODevice.OpenModeFlag.WriteOnly)
+    imagem.save(memoria, "JPG", 85)
+    return "data:image/jpeg;base64," + base64.b64encode(bytes(memoria.data())).decode()
+
+
+class _Tarefa(QRunnable):
+    def __init__(self, ponte: "PontePassos", pedido: int, acao: str, dados: str):
+        super().__init__()
+        self._args = (ponte, pedido, acao, dados)
+
+    def run(self) -> None:
+        ponte, pedido, acao, dados = self._args
+        try:
+            saida = {"ok": ponte.pedidos.responder(acao, json.loads(dados))}
+        except Exception as erro:  # noqa: BLE001 -- a página mostra o motivo
+            diario_bordo.registar_erro("Montar por passos", f"{acao}: {erro}", erro=erro)
+            saida = {"erro": _mensagem(erro)}
+        ponte.resposta.emit(pedido, json.dumps(saida, ensure_ascii=False, default=str))
+
+
+def _mensagem(erro: Exception) -> str:
+    if isinstance(erro, ValueError):
+        return str(erro)
+    return "não foi possível ler ou gravar no Martelo. Tente outra vez."
+
+
+class PontePassos(QObject):
+    """What the page can call; each answer comes back by signal."""
+
+    resposta = Signal(int, str)
+    texto = Signal(str)
+    pedir_fecho = Signal()
+
+    def __init__(self, pedidos: PedidosPassos, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self.pedidos = pedidos
+        self._fila = QThreadPool(self)
+        self._fila.setMaxThreadCount(3)
+
+    @Slot(int, str, str)
+    def pedir(self, pedido: int, acao: str, dados: str) -> None:
+        self._fila.start(_Tarefa(self, pedido, acao, dados))
+
+    @Slot(str)
+    def dizer(self, texto: str) -> None:
+        self.texto.emit(texto)
+
+    @Slot()
+    def fechar(self) -> None:
+        self.pedir_fecho.emit()
+
+    def esperar(self) -> None:
+        self._fila.waitForDone()
+
+
+class OrcamentoPassosDialog(QDialog):
+    """Full-size window with the steps, the 3D view and the real cost."""
+
+    AJUDA = (
+        "Valide ou altere cada passo. Nada entra no orçamento até carregar em "
+        "«Criar no Martelo», no Resumo."
+    )
+
+    def __init__(
+        self, orcamento_versao_id: int, orcamento_codigo: str | None = None, parent=None
+    ) -> None:
+        super().__init__(parent)
+        # O navegador interno só é carregado aqui: quem não abrir esta janela
+        # não fica com o Martelo mais lento a arrancar.
+        from PySide6.QtWebChannel import QWebChannel
+        from PySide6.QtWebEngineWidgets import QWebEngineView
+
+        self.setWindowTitle(f"Montar por passos — {orcamento_codigo or ''}".rstrip(" —"))
+        self.setWindowFlags(
+            self.windowFlags()
+            | Qt.WindowType.WindowMaximizeButtonHint
+            | Qt.WindowType.WindowMinimizeButtonHint
+        )
+        self.resize(1500, 900)
+
+        utilizador = app_session.current_user
+        self.ponte = PontePassos(
+            PedidosPassos(
+                SessionLocal.kw["bind"],
+                orcamento_versao_id,
+                utilizador.id if utilizador else None,
+            ),
+            self,
+        )
+        self.vista = QWebEngineView(self)
+        self.vista.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
+        canal = QWebChannel(self.vista.page())
+        canal.registerObject("martelo", self.ponte)
+        self.vista.page().setWebChannel(canal)
+
+        self.status_label = QLabel(self.AJUDA)
+        self.status_label.setObjectName("orcamentoPassosStatus")
+        self.ponte.texto.connect(lambda t: self.status_label.setText(t or self.AJUDA))
+        self.ponte.pedir_fecho.connect(self.close)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 6)
+        layout.setSpacing(4)
+        layout.addWidget(self.vista, stretch=1)
+        self.status_label.setContentsMargins(12, 0, 12, 0)
+        layout.addWidget(self.status_label)
+
+        self.vista.load(QUrl.fromLocalFile(str(PAGINA)))
+
+    def keyPressEvent(self, evento) -> None:  # noqa: N802 -- nome do Qt
+        """Esc fecha as escolhas dentro da página, não a janela inteira."""
+        if evento.key() != Qt.Key.Key_Escape:
+            super().keyPressEvent(evento)
+
+    def done(self, resultado: int) -> None:
+        """Save what was being typed and wait for the running work."""
+        espera = QEventLoop()
+        self.vista.page().runJavaScript(
+            "window.guardaJa ? guardaJa() : 0", lambda _: espera.quit()
+        )
+        QTimer.singleShot(1500, espera.quit)
+        espera.exec(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
+        self.ponte.esperar()
+        super().done(resultado)
+
+
+def abrir_orcamento_passos(
+    orcamento_versao_id: int, orcamento_codigo: str | None, parent=None
+) -> bool:
+    """Open the window; False when this computer cannot show it."""
+    try:
+        dialogo = OrcamentoPassosDialog(orcamento_versao_id, orcamento_codigo, parent)
+    except ImportError as erro:
+        diario_bordo.registar_erro("Montar por passos", str(erro), erro=erro)
+        QMessageBox.warning(
+            parent,
+            "Montar por passos",
+            "Esta janela não abre neste computador porque falta um componente do "
+            "Martelo. O resto do orçamento funciona como sempre.",
+        )
+        return False
+    diario_bordo.registar_acao("Montar por passos", orcamento_codigo or "")
+    dialogo.setWindowState(Qt.WindowState.WindowMaximized)
+    dialogo.exec()
+    dialogo.deleteLater()
+    return True

@@ -1,0 +1,353 @@
+"""Dados que a janela «Montar por passos» mostra (tudo leitura).
+
+Catálogos do Martelo prontos a passar ao ecrã, páginas do desenho do cliente e o
+rascunho do que ainda não foi criado. O rascunho fica só neste computador: as
+pastas dos orçamentos são apenas lidas.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import distinct, func, select
+from sqlalchemy.orm import Session
+
+from app.domain.custeio_linha_types import DIVISAO_INDEPENDENTE, FERRAGEM, PECA
+from app.domain.modulo_categorias import ROUPEIROS
+from app.domain.peca_biblioteca import texto_biblioteca_peca
+from app.domain.valueset_types import normalize_valueset_key
+from app.models import Orcamento, OrcamentoValuesetLinha, OrcamentoVersao
+from app.repositories.def_materia_prima_repository import DefMateriaPrimaRepository
+from app.repositories.def_modulo_repository import DefModuloRepository
+from app.repositories.def_valueset_chave_repository import DefValuesetChaveRepository
+from app.repositories.orcamento_valueset_linha_repository import (
+    OrcamentoValuesetLinhaRepository,
+)
+from app.services.def_modulo_service import DefModuloService
+from app.services.def_peca_service import DefPecaService
+from app.services.def_valueset_modelo_service import DefValuesetModeloService
+from app.services.orcamento_export_service import OrcamentoExportService
+from app.services.orcamento_service import OrcamentoService
+
+EXTENSOES_IMAGEM = {".jpg", ".jpeg", ".png", ".bmp"}
+EXTENSOES_DESENHO = EXTENSOES_IMAGEM | {".pdf"}
+
+#: Ficheiros que o próprio Martelo escreve na pasta do orçamento.
+_FICHEIRO_DO_MARTELO = re.compile(
+    r"^(\d{6}_\d{2}|Dashboard_|Plano_Corte_|Resumo_Custos_|Email_Enviado_)", re.I
+)
+
+
+def dados_iniciais(
+    session: Session, orcamento_versao_id: int, user_id: int | None
+) -> dict[str, Any]:
+    """Everything the steps need to start, in one go."""
+    orcamento = OrcamentoService(session).get_orcamento_by_versao_id(
+        orcamento_versao_id
+    )
+    modulos = _modulos(session, user_id)
+    return {
+        "orcamento": {
+            "codigo": orcamento.codigo_versao if orcamento else "",
+            "cliente": orcamento.cliente_nome if orcamento else "",
+            "ref": (orcamento.ref_cliente if orcamento else None) or "",
+        },
+        "vs": _valueset(session, orcamento_versao_id),
+        "modulos": modulos,
+        "pecas": _pecas(session),
+        "remates": next((m["id"] for m in modulos if m["remates"]), None),
+        "led": next((m["id"] for m in modulos if m["led"]), None),
+        "modelos": _modelos_valueset(session, orcamento_versao_id, user_id),
+    }
+
+
+def _modelos_valueset(
+    session: Session, versao_id: int, user_id: int | None
+) -> list[dict[str, Any]]:
+    """ValueSet models to start from; first the one this customer uses the most."""
+    proprios, globais = DefValuesetModeloService(
+        session
+    ).listar_modelos_para_separadores(user_id)
+    cliente = (
+        select(Orcamento.cliente_id)
+        .join(OrcamentoVersao, OrcamentoVersao.orcamento_id == Orcamento.id)
+        .where(OrcamentoVersao.id == versao_id)
+        .scalar_subquery()
+    )
+    preferido = session.execute(
+        select(OrcamentoValuesetLinha.origem_modelo_id)
+        .join(
+            OrcamentoVersao,
+            OrcamentoVersao.id == OrcamentoValuesetLinha.orcamento_versao_id,
+        )
+        .join(Orcamento, Orcamento.id == OrcamentoVersao.orcamento_id)
+        .where(
+            Orcamento.cliente_id == cliente,
+            OrcamentoValuesetLinha.origem_modelo_id.in_(
+                [modelo.id for modelo in [*proprios, *globais]]
+            ),
+        )
+        .group_by(OrcamentoValuesetLinha.origem_modelo_id)
+        .order_by(func.count(distinct(OrcamentoVersao.id)).desc())
+        .limit(1)
+    ).scalar()
+    return sorted(
+        (
+            {
+                "id": modelo.id,
+                "nome": f"{modelo.codigo} · {modelo.nome}",
+                "preferido": modelo.id == preferido,
+            }
+            for modelo in [*proprios, *globais]
+        ),
+        key=lambda m: not m["preferido"],
+    )
+
+
+def _valueset(session: Session, versao_id: int) -> dict[str, Any]:
+    nomes = {
+        normalize_valueset_key(chave.codigo): chave
+        for chave in DefValuesetChaveRepository(session).list_all()
+    }
+    chaves: dict[str, Any] = {}
+    linhas = sorted(
+        (
+            linha
+            for linha in OrcamentoValuesetLinhaRepository(
+                session
+            ).list_by_orcamento_versao(versao_id)
+            if linha.ativo
+        ),
+        key=lambda l: (l.prioridade is None, l.prioridade or 0, l.id),
+    )
+    for linha in linhas:
+        codigo = normalize_valueset_key(linha.chave)
+        definicao = nomes.get(codigo)
+        entrada = chaves.setdefault(
+            codigo,
+            {
+                "nome": definicao.nome if definicao else codigo,
+                "tipo": (definicao.tipo if definicao else None) or "",
+                "ops": [],
+            },
+        )
+        entrada["ops"].append(
+            {
+                "op": linha.codigo_opcao,
+                "ref": linha.ref_le,
+                "nome": linha.descricao_no_orcamento
+                or linha.nome_opcao
+                or linha.codigo_opcao,
+                "preco": _float(linha.preco_liquido),
+                "un": linha.unidade,
+                "esp": _float(linha.esp_mp),
+            }
+        )
+    return chaves
+
+
+def _modulos(session: Session, user_id: int | None) -> list[dict[str, Any]]:
+    repositorio = DefModuloRepository(session)
+    proprios, globais = DefModuloService(session).listar_modulos_para_dialogo(user_id)
+    saida = []
+    nomes = {item.modulo.nome for item in proprios}
+    for item in [*proprios, *globais]:
+        modulo = item.modulo
+        # O mesmo módulo costuma existir nos próprios e nos globais.
+        repetido = item in globais and modulo.nome in nomes
+        linhas = repositorio.list_linhas(modulo.id)
+        codigos = [linha.codigo or "" for linha in linhas]
+        saida.append(
+            {
+                "id": modulo.id,
+                "codigo": modulo.codigo,
+                "nome": f"{modulo.nome} (global)" if repetido else modulo.nome,
+                "grupo": modulo.subcategoria or modulo.categoria,
+                "roupeiro": modulo.categoria == ROUPEIROS,
+                # Módulos com vários corpos (empilhados, com nicho) têm medidas
+                # próprias em cada um: os passos ainda não os sabem montar.
+                "corpos": sum(l.tipo_linha == DIVISAO_INDEPENDENTE for l in linhas),
+                "imagem": bool(modulo.imagem_path),
+                "remates": any(c.startswith("REMATE_VERTICAL") for c in codigos)
+                and any(c.startswith("RODAPE") for c in codigos)
+                and not any(c.startswith("PORTA_") for c in codigos),
+                "led": any(c.startswith("CALHA_LED") for c in codigos),
+                **resumo_modulo(linhas),
+            }
+        )
+    return saida
+
+
+def resumo_modulo(linhas) -> dict[str, int]:
+    """How many doors, drawers, shelves and rails one module brings."""
+    por_ordem = {linha.ordem: linha for linha in linhas}
+    totais = {"portas": 0, "gavetas": 0, "prateleiras": 0, "varoes": 0}
+    for linha in linhas:
+        if linha.tipo_linha not in (PECA, FERRAGEM):
+            continue
+        codigo = linha.codigo or ""
+        campo = (
+            "portas"
+            if codigo.startswith("PORTA_")
+            else "gavetas"
+            if codigo.startswith("FRENTE_GAVETA")
+            else "prateleiras"
+            if codigo.startswith("PRAT_")
+            else "varoes"
+            if codigo == "VARAO"
+            else None
+        )
+        if campo is None:
+            continue
+        quantidade, atual = 1.0, linha
+        while atual is not None:
+            quantidade *= _numero(atual.qt_und) * _numero(atual.qt_mod)
+            atual = por_ordem.get(atual.linha_pai_ordem)
+        totais[campo] += round(quantidade)
+    return totais
+
+
+def _pecas(session: Session) -> list[dict[str, Any]]:
+    return [
+        {
+            "id": peca.id,
+            "grupo": peca.grupo or "OUTROS",
+            "sub": peca.subgrupo or "",
+            "codigo": peca.codigo,
+            "nome": texto_biblioteca_peca(peca),
+        }
+        for peca in DefPecaService(session).listar_ativas_para_biblioteca()
+    ]
+
+
+def procurar_materias(
+    session: Session, termo: str, placas: bool | None = None, limite: int = 40
+) -> list[dict[str, Any]]:
+    """Raw materials with every word of the search, boards or hardware."""
+    palavras = termo.split()
+    if not palavras:
+        return []
+    saida = []
+    # A pesquisa do repositório procura o texto seguido; aqui as palavras podem
+    # vir por qualquer ordem («blum preto»), por isso filtram-se as outras à mão.
+    for materia in DefMateriaPrimaRepository(session).pesquisar(
+        max(palavras, key=len), limite=2000
+    ):
+        texto = f"{materia.ref_le} {materia.descricao}".lower()
+        if not all(palavra.lower() in texto for palavra in palavras):
+            continue
+        if (materia.ref_le or "").startswith("ORL"):
+            continue
+        em_area = (materia.unidade or "").upper().startswith("M2")
+        if placas is not None and em_area != placas:
+            continue
+        saida.append(
+            {
+                "ref": materia.ref_le,
+                "nome": materia.descricao,
+                "preco": _float(materia.preco_liquido),
+                "un": materia.unidade,
+                "esp": _float(materia.espessura),
+            }
+        )
+        if len(saida) >= limite:
+            break
+    return saida
+
+
+# ---- desenho do cliente ---------------------------------------------------
+def desenhos(session: Session, orcamento_versao_id: int) -> list[dict[str, Any]]:
+    """Client drawings in the budget folder (read only), with page counts."""
+    pasta = OrcamentoExportService(session).pasta_orcamento_atual(orcamento_versao_id)
+    if pasta is None:
+        return []
+    ficheiros = []
+    for ficheiro in sorted([*pasta.glob("*"), *pasta.glob("*/*")]):
+        if ficheiro.suffix.lower() not in EXTENSOES_DESENHO or not ficheiro.is_file():
+            continue
+        if _FICHEIRO_DO_MARTELO.match(ficheiro.name):
+            continue
+        try:
+            paginas = _paginas(ficheiro)
+        except OSError:
+            continue
+        ficheiros.append(
+            {"caminho": str(ficheiro), "nome": ficheiro.name, "paginas": paginas}
+        )
+    # Os desenhos do iMos (ORC_…) vêm depois do que o cliente enviou.
+    ficheiros.sort(key=lambda f: f["nome"].upper().startswith("ORC_"))
+    return ficheiros
+
+
+def _paginas(ficheiro: Path) -> int:
+    if ficheiro.suffix.lower() != ".pdf":
+        return 1
+    from app.services.pdf_imagem_service import documento_pdf
+
+    with documento_pdf(ficheiro) as documento:
+        return max(1, documento.pageCount())
+
+
+def imagem_desenho(caminho: str, pagina: int, largura: int = 1800):
+    """One page of a drawing as a QImage (None when it cannot be read)."""
+    from PySide6.QtCore import QSize
+    from PySide6.QtGui import QImage
+
+    from app.services.pdf_imagem_service import documento_pdf
+
+    ficheiro = Path(caminho)
+    if ficheiro.suffix.lower() != ".pdf":
+        imagem = QImage(str(ficheiro))
+        return None if imagem.isNull() else imagem
+    with documento_pdf(ficheiro) as documento:
+        tamanho = documento.pagePointSize(pagina)
+        if tamanho.width() <= 0:
+            return None
+        imagem = documento.render(
+            pagina,
+            QSize(largura, round(largura * tamanho.height() / tamanho.width())),
+        )
+        return None if imagem.isNull() else imagem
+
+
+# ---- rascunho -------------------------------------------------------------
+def caminho_rascunho(base: str, orcamento_versao_id: int) -> Path:
+    """Local draft file (the database name keeps dev and real apart)."""
+    raiz = Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir())
+    nome = re.sub(r"[^A-Za-z0-9_]+", "_", base or "base")
+    return (
+        raiz
+        / "Martelo_Orcamentos_V3"
+        / "passos"
+        / f"{nome}_{int(orcamento_versao_id)}.json"
+    )
+
+
+def ler_rascunho(caminho: Path) -> dict | None:
+    try:
+        return json.loads(caminho.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def guardar_rascunho(caminho: Path, estado: dict) -> None:
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    temporario = caminho.with_suffix(".tmp")
+    temporario.write_text(json.dumps(estado, ensure_ascii=False), encoding="utf-8")
+    temporario.replace(caminho)
+
+
+def _numero(valor) -> float:
+    try:
+        return float(str(valor).replace(",", "."))
+    except (TypeError, ValueError):
+        return 1.0
+
+
+def _float(valor) -> float | None:
+    return None if valor is None else float(valor)
