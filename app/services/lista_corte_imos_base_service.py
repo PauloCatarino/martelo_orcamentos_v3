@@ -1,4 +1,4 @@
-"""Lista de corte das peças lida diretamente da base do iMos (ENSAIO, 29-10-2026).
+"""Lista de corte das peças lida diretamente da base do iMos (29-10-2026).
 
 Hoje as peças chegam à Lista Material por um CSV que o próprio iMos escreve com o
 princípio «Processar transferência de dados» (``EXPORT_CSV_CUT_RITE_LE.cfg``), na pasta
@@ -19,11 +19,12 @@ consegue dar:
 - ``Posicao``: a posição do artigo no iMos (por agora igual ao RP; ainda não se usa).
 
 Desde 19-11-2026 (pedido do Paulo) saem as colunas Notas_1, Cliente_Final, CNC, ABD e
-BHT: nenhuma fórmula, macro ou função do Martelo as usava. A macro do ensaio
+BHT: nenhuma fórmula, macro ou função do Martelo as usava. A macro
 (``Import_Base_Imos_1``) passou a copiar para a LISTA_ORDENADA pelo NOME da coluna.
 
-É um caminho EM PARALELO, pedido pelo Paulo a 29-10-2026 para ensaio: o CSV do ``.cfg``
-e a macro ``Import_CSV_Imos_1`` continuam a ser o caminho normal.
+Nasceu como ensaio em paralelo (29-10-2026). Desde 03-12-2026, por decisão do Paulo, é o
+caminho normal do botão «Lista Material_IMOS»; o CSV do ``.cfg`` e a macro
+``Import_CSV_Imos_1`` ficam só para quando a base do iMos não der a lista.
 
 Regras do motor do iMos que a lista reproduz (confirmadas a 29-10-2026 contra os CSV do
 ``.cfg`` de 8 obras, ~2100 linhas, todas as colunas iguais):
@@ -56,7 +57,6 @@ from __future__ import annotations
 
 import csv
 import math
-import shutil
 import xml.etree.ElementTree as ET
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
@@ -111,13 +111,6 @@ FOLGA_LADO_RETO_MM = 1.0
 # No XML a sequência vem em texto: «before cnc», «on cnc» ou «after cnc».
 SEQUENCIA_XML_DEPOIS_CNC = "after cnc"
 PASTA_IMORDER_DEFEITO = Path(r"I:\Factory\Imorder")
-# As listas de ferragens que a macro ImportarListasFerragensIMOS_14 procura na pasta
-# do Excel (e o custo, que o Martelo importa a seguir).
-LISTAS_FERRAGENS: tuple[str, ...] = (
-    "2_List_Ferragens", "3_Resumo_Precos", "4_Etiqueta_Palete",
-    "5_List_Ferragens_Integrador", "5_Custo_Obra_Ferragens",
-)
-
 # A frente de gaveta em U (multipeça): descrição da linha da mãe na lista.
 DESCRICAO_FRENTE_U = "Frente Gaveta |U|"
 # O que significa o ISPEC (forma da peça na IDBGPL).
@@ -127,9 +120,9 @@ FORMAS_ISPEC = {
     3: "com arcos",
 }
 
-# Onde ficam os ficheiros do ensaio: numa subpasta da obra, para nenhuma função
-# do Martelo (Enviar CUT-RITE, Analisar, PDFs) os confundir com a Lista Material.
-PASTA_ENSAIO = "Ensaio_Lista_Base_iMos"
+# Onde ficam os ficheiros de apoio (o CSV que a macro lê e a comparação): numa subpasta,
+# para na pasta principal da obra ficar só o Excel da Lista Material.
+PASTA_LISTA_BASE = "Lista_Base_iMos"
 # Onde o .cfg escreve o CSV (a mesma pasta da macro Import_CSV_Imos_1).
 PASTAS_CSV_IMOS: tuple[Path, ...] = (
     Path(r"I:\Cutrite\Work\Cutrite_Import_CSV"),
@@ -621,29 +614,6 @@ def _falhas_forma_xml(forma: FormaPeca) -> list[str]:
     return falhas
 
 
-def copiar_listas_ferragens(pasta_obra: Path, pasta_ensaio: Path) -> list[Path]:
-    """Copia as listas de ferragens da pasta da obra para a pasta do Excel de ensaio.
-
-    A macro ImportarListasFerragensIMOS_14 só procura na pasta do próprio Excel, e o
-    de ensaio está na subpasta ``PASTA_ENSAIO``. Copia (não move) a mais recente de
-    cada lista; as da pasta da obra ficam onde estavam.
-    """
-    pasta_obra, pasta_ensaio = Path(pasta_obra), Path(pasta_ensaio)
-    copiadas: list[Path] = []
-    for nome in LISTAS_FERRAGENS:
-        candidatas = [
-            p for p in pasta_obra.glob(f"{nome}*.xls*")
-            if p.is_file() and not p.name.startswith("~$")
-        ]
-        if not candidatas:
-            continue
-        origem = max(candidatas, key=lambda p: p.stat().st_mtime)
-        destino = pasta_ensaio / origem.name
-        shutil.copy2(origem, destino)
-        copiadas.append(destino)
-    return copiadas
-
-
 def _e_frente_u(peca: dict, maes_com_filhas: set[int]) -> bool:
     """A peça-mãe da frente de gaveta em U, que vai à lista sem material."""
     return (
@@ -917,17 +887,16 @@ def comparar_com_csv_imos(
 
 
 # ---------------------------------------------------------------------------
-# Ensaio: ficheiros na subpasta da obra
+# Ficheiros de apoio na subpasta da obra
 # ---------------------------------------------------------------------------
 
 @dataclass(frozen=True)
-class EnsaioListaBase:
-    """Os ficheiros do ensaio de uma obra e o resultado da comparação."""
+class FicheirosListaBase:
+    """Os ficheiros de apoio da lista de uma obra e o resultado da comparação."""
 
     pasta: Path
     csv: Path
     relatorio: Path
-    excel: Path
     csv_imos: Path | None
     comparacao: ComparacaoLista | None
     resumo: str
@@ -963,22 +932,22 @@ def _hora(valor: datetime | None) -> str:
     return valor.strftime("%d-%m-%Y %H:%M") if valor else "(sem data)"
 
 
-def gravar_ensaio(
+def gravar_lista_base(
     pasta_obra: Path,
     dados: DadosObraImos,
     linhas: list[LinhaCorte],
     *,
     csv_imos: Path | None = None,
     agora: datetime | None = None,
-) -> EnsaioListaBase:
-    """Escreve o CSV e o relatório da comparação na subpasta de ensaio da obra."""
-    pasta = Path(pasta_obra) / PASTA_ENSAIO
+) -> FicheirosListaBase:
+    """Escreve o CSV e o relatório da comparação na subpasta de apoio da obra."""
+    pasta = Path(pasta_obra) / PASTA_LISTA_BASE
     nome = dados.nome
     csv_base = escrever_csv(linhas, pasta / f"{nome}_Lista_Corte_Base.csv")
     pecas = sum(l.qt for l in linhas)
 
     texto = [
-        "Lista de corte lida pelo Martelo da base do iMos — ENSAIO",
+        "Lista de corte lida pelo Martelo da base do iMos",
         f"Obra: {nome}",
         f"Lida em: {_hora(agora or datetime.now())}",
         f"Desenho gravado no iMos: {_hora(dados.ultima_gravacao)}",
@@ -1038,11 +1007,10 @@ def gravar_ensaio(
     resumo = "\r\n".join(texto)
     relatorio = pasta / f"{nome}_Comparacao_com_CSV_iMos.txt"
     relatorio.write_text(resumo + "\r\n", encoding="utf-8-sig", newline="")
-    return EnsaioListaBase(
+    return FicheirosListaBase(
         pasta=pasta,
         csv=csv_base,
         relatorio=relatorio,
-        excel=pasta / f"Lista_Material_{nome}_BASE.xlsm",
         csv_imos=csv_imos,
         comparacao=comparacao,
         resumo=resumo.replace("\r\n", "\n"),

@@ -4769,3 +4769,28 @@ Depois do primeiro teste do Paulo:
 7. **Pedido** › **Rodar** vira a página do desenho.
 8. **Pedido** › **Ler o desenho com IA**. Sem o componente ou sem a chave, diz o que falta e o resto da janela
    continua a funcionar.
+
+### Produção: «Lista Material_IMOS» passa a ler as peças do iMos; saem os ensaios das Funções (2026-12-03, POR TESTAR)
+
+Pedido do Paulo, para a fase de transição: a lista faz-se por um de dois botões da barra, o Excel
+(**Lista Material_IMOS**) ou a **Lista Material Integrada**.
+
+- Em **Funções** já não há «Lista Material da base iMos (ensaio)» nem «Lista Material Integrada (ensaio)».
+- **Lista Material_IMOS** faz o que fazia a primeira: lê as peças na base do iMos, sem o CSV exportado.
+- O Excel fica na pasta principal da obra, `Lista_Material_<obra>.xlsm`: é o que o CUT-RITE e a Análise usam. Na
+  subpasta `Lista_Base_iMos` ficam só o CSV que a macro lê e a comparação com o CSV do iMos.
+- Se a base do iMos não der as peças, o Martelo pergunta se se cria o Excel pelo método antigo (CSV do iMos).
+- Os ficheiros das subpastas antigas `Ensaio_Lista_Base_iMos` ficam onde estão.
+
+**Guião de teste** (fechar e reabrir o Martelo antes)
+
+1. Produção › escolher a obra `1885_02_26_JF_VIVA` › **Funções**. As duas opções «(ensaio)» já não aparecem.
+2. **Lista Material_IMOS**. Se a obra já tiver lista, pergunta se abre a existente ou cria nova; a anterior fica
+   guardada na mesma pasta, com a data no nome.
+3. Passo 1 de 4: aparece o número de linhas e peças › **Sim**. O Excel abre e importa as peças.
+4. Passo 2 › **Sim** (AUTOMATION). Passo 3 › **Sim** (listas de ferragens). Passo 4: aviso, e o Excel abre.
+5. Abrir a pasta da obra: `Lista_Material_1885_02_26_JF_VIVA.xlsm` está na pasta principal. Fazer um PDF pelos
+   botões do Excel e confirmar que fica na mesma pasta.
+6. **CUT-RITE** › **Enviar CUT-RITE**: usa este Excel. Numa obra com frente de gaveta em U, a linha
+   `Frente Gaveta |U|` vai sem material: confirmar que o Cut-Rite a aceita e não a corta.
+7. **Lista Material Integrada** (botão verde): abre como antes.

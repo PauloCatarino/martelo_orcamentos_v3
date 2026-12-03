@@ -1,4 +1,4 @@
-"""Produção › Funções › «Lista Material Integrada (ensaio)…» (F0, 2.ª parte, 28-11-2026).
+"""Produção › botão «Lista Material Integrada» (F0, 2.ª parte, 28-11-2026).
 
 A lista de peças da obra lida da base do iMos e trabalhada dentro do Martelo, sem Excel.
 Nesta fase de ensaio grava num ficheiro na subpasta ``Lista_Material_Integrada`` da obra
@@ -314,7 +314,7 @@ class ListaMaterialIntegradaDialog(QDialog):
         self._mp_refs: dict[str, dict] = {}
         self._phc: dict[str, dict] = {}
         self._encomenda: list[dict] = []
-        self.setWindowTitle(f"Lista Material Integrada (ensaio) — {obra}")
+        self.setWindowTitle(f"Lista Material Integrada — {obra}")
         self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
         self.resize(1500, 860)
         self._montar()
@@ -2489,7 +2489,7 @@ class ListaMaterialIntegradaDialog(QDialog):
                f"{lmi.ids_bloqueados(l)['quando']} por {lmi.ids_bloqueados(l)['quem']}: a ordem "
                "dos IDs está presa (linhas novas vão para o fim; as apagadas não renumeram).</span>"
                if lmi.ids_bloqueados(l) else "")
-            + "<br><span style='color:#7F8C8D'>ENSAIO: a Lista Material Excel da obra não é "
+            + "<br><span style='color:#7F8C8D'>A Lista Material Excel da obra não é "
             "tocada.</span>"
         )
 

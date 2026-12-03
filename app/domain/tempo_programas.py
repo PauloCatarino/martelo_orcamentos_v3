@@ -34,7 +34,7 @@ _LISTA_MATERIAL = re.compile(r"Lista_Material_(.+?)\.xls[a-z]?\b", re.IGNORECASE
 
 #: A Lista Material Integrada (janela do próprio Martelo) conta como tempo da lista, tal como
 #: o Excel (o Paulo, 01-12-2026: «adicionar o consumo de tempo por utilização e preparação da
-#: lista material»). Título: «Lista Material Integrada (ensaio) — 1885_02_26_JF_VIVA».
+#: lista material»). Título: «Lista Material Integrada — 1885_02_26_JF_VIVA».
 _LISTA_INTEGRADA = re.compile(r"^Lista Material Integrada\b.*?—\s*(\S+)\s*$")
 
 #: Tamanho da coluna na base; os nomes do iMos têm no máximo 30.

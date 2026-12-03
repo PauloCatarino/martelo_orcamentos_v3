@@ -290,24 +290,6 @@ def test_peca_retangular_nao_e_vista():
     assert svc.pecas_forma_sem_cam(svc.montar_lista(dados)) == []
 
 
-def test_copiar_listas_ferragens_para_o_ensaio(tmp_path):
-    import os
-    obra, ensaio = tmp_path / "obra", tmp_path / "obra" / svc.PASTA_ENSAIO
-    ensaio.mkdir(parents=True)
-    (obra / "2_List_Ferragens.xlsx").write_bytes(b"a")
-    antiga = obra / "5_Custo_Obra_Ferragens_antiga.xlsx"
-    antiga.write_bytes(b"velha")
-    os.utime(antiga, (1, 1))
-    (obra / "5_Custo_Obra_Ferragens.xlsx").write_bytes(b"nova")
-    (obra / "~$2_List_Ferragens.xlsx").write_bytes(b"lock")
-    (obra / "Lista_Material_X.xlsm").write_bytes(b"x")
-    copiadas = svc.copiar_listas_ferragens(obra, ensaio)
-    assert sorted(p.name for p in copiadas) == ["2_List_Ferragens.xlsx", "5_Custo_Obra_Ferragens.xlsx"]
-    assert (ensaio / "5_Custo_Obra_Ferragens.xlsx").read_bytes() == b"nova"
-    # Copia, não move.
-    assert (obra / "2_List_Ferragens.xlsx").exists()
-
-
 def test_programas_cnc_sem_dummy_nem_espelhados():
     def prog(pid, seq, maq, nc, espelho="no"):
         return [
@@ -444,38 +426,38 @@ def test_procurar_csv_imos_prefere_o_nome_exato(tmp_path):
     assert svc.procurar_csv_imos("APAGAR_14", (tmp_path / "nao_existe",)) is None
 
 
-def test_gravar_ensaio_escreve_csv_e_relatorio_na_subpasta(tmp_path):
+def test_gravar_lista_base_escreve_csv_e_relatorio_na_subpasta(tmp_path):
     dados = _dados(nome="APAGAR_14")
     linhas = svc.montar_lista(dados)
     csv_imos = svc.escrever_csv(linhas, tmp_path / "cutrite" / "APAGAR_14_Lista_Corte.csv")
 
-    ensaio = svc.gravar_ensaio(tmp_path / "obra", dados, linhas, csv_imos=csv_imos)
+    ficheiros = svc.gravar_lista_base(tmp_path / "obra", dados, linhas, csv_imos=csv_imos)
 
-    assert ensaio.pasta == tmp_path / "obra" / svc.PASTA_ENSAIO
-    assert ensaio.csv.name == "APAGAR_14_Lista_Corte_Base.csv" and ensaio.csv.is_file()
-    assert ensaio.excel == ensaio.pasta / "Lista_Material_APAGAR_14_BASE.xlsm"
-    assert not ensaio.excel.exists()  # o Excel é criado depois, se o utilizador quiser
-    assert ensaio.comparacao is not None and ensaio.comparacao.iguais
-    texto = ensaio.relatorio.read_text(encoding="utf-8-sig")
+    assert ficheiros.pasta == tmp_path / "obra" / svc.PASTA_LISTA_BASE
+    assert ficheiros.csv.name == "APAGAR_14_Lista_Corte_Base.csv" and ficheiros.csv.is_file()
+    # Na pasta principal só fica o Excel, criado depois se o utilizador quiser.
+    assert [p.name for p in (tmp_path / "obra").iterdir()] == [svc.PASTA_LISTA_BASE]
+    assert ficheiros.comparacao is not None and ficheiros.comparacao.iguais
+    texto = ficheiros.relatorio.read_text(encoding="utf-8-sig")
     assert "IGUAIS" in texto and "APAGAR_14" in texto
-    assert "IGUAIS" in ensaio.resumo
+    assert "IGUAIS" in ficheiros.resumo
 
 
-def test_gravar_ensaio_avisa_quando_o_desenho_e_mais_recente_que_o_csv(tmp_path):
+def test_gravar_lista_base_avisa_quando_o_desenho_e_mais_recente_que_o_csv(tmp_path):
     from datetime import datetime, timedelta
 
     linhas = svc.montar_lista(_dados())
     csv_imos = svc.escrever_csv(linhas, tmp_path / "x.csv")
     dados = _dados(ultima_gravacao=datetime.now() + timedelta(hours=1))
-    ensaio = svc.gravar_ensaio(tmp_path / "obra", dados, linhas, csv_imos=csv_imos)
-    assert "DEPOIS de o CSV ser exportado" in ensaio.resumo
+    ficheiros = svc.gravar_lista_base(tmp_path / "obra", dados, linhas, csv_imos=csv_imos)
+    assert "DEPOIS de o CSV ser exportado" in ficheiros.resumo
 
 
-def test_gravar_ensaio_sem_csv_do_imos(tmp_path):
+def test_gravar_lista_base_sem_csv_do_imos(tmp_path):
     dados = _dados()
-    ensaio = svc.gravar_ensaio(tmp_path, dados, svc.montar_lista(dados))
-    assert ensaio.comparacao is None
-    assert "não houve comparação" in ensaio.resumo
+    ficheiros = svc.gravar_lista_base(tmp_path, dados, svc.montar_lista(dados))
+    assert ficheiros.comparacao is None
+    assert "não houve comparação" in ficheiros.resumo
 
 
 # --- Contorno das peças pelo XML do iMos (PXM_<obra>_*CADOUTPUT.xml) ---------------

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-from dataclasses import replace
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -436,11 +435,12 @@ class ProducaoPage(QWidget):
         self.lista_material_button = QPushButton("Lista Material_IMOS")
         self.lista_material_button.setIcon(icone_ficheiro("icon_excel.ico"))
         # Desde 16-11-2026 o botão usa o modelo COLAR (coluna «Colar» a seguir à
-        # CNC_2 e o menu de colagens), depois dos testes do ensaio: passou a ser a
-        # Lista Material de todos. O modelo de sempre fica no servidor, sem uso aqui.
+        # CNC_2 e o menu de colagens). Desde 03-12-2026 (pedido do Paulo) as peças
+        # vêm da base do iMos, o que era o ensaio das Funções.
         self.lista_material_button.setToolTip(
-            "Gerar o Excel 'Lista Material_IMOS' na pasta do processo, com a coluna "
-            "Colar (colagens de peças: duplo clique na coluna Colar ou botão «Colar»). "
+            "Gerar o Excel 'Lista Material_IMOS' na pasta da obra, com as peças lidas "
+            "diretamente do iMos (não é preciso exportar o CSV) e a coluna Colar "
+            "(colagens de peças: duplo clique na coluna Colar ou botão «Colar»). "
             f"Modelo: «{TEMPLATE_FILENAME_COLAR}». O Cut-Rite recebe a coluna Colar: "
             "tem de a ter na lista de peças."
         )
@@ -471,32 +471,6 @@ class ProducaoPage(QWidget):
             "que lá estão já saíram da última gravação."
         )
         self.gerar_listas_imos_action.triggered.connect(self._abrir_gerar_listas_imos)
-
-        # ENSAIO (29-10-2026), em paralelo com o CSV do .cfg: a lista de peças
-        # lida pelo Martelo da base do iMos, num Excel à parte numa subpasta.
-        self.lista_base_imos_action = QAction(
-            "Lista Material da base iMos (ensaio)…", self
-        )
-        self.lista_base_imos_action.setIcon(icone_ficheiro("icon_excel.ico"))
-        self.lista_base_imos_action.setToolTip(
-            "ENSAIO: ler as peças da obra diretamente da base do iMos (sem o CSV "
-            "exportado pelo iMos), comparar com esse CSV e criar um Excel de ensaio "
-            f"na subpasta «{lista_base_imos.PASTA_ENSAIO}» da obra, com o modelo "
-            "COLAR, a linha da frente em U, o Artigo composto e o aviso das peças "
-            "não retangulares sem CAM. A Lista Material da obra não é tocada."
-        )
-        self.lista_base_imos_action.triggered.connect(self._lista_material_base_imos)
-
-        # ENSAIO (28-11-2026): a Lista Material Integrada, sem Excel (doc 39).
-        self.lista_integrada_action = QAction("Lista Material Integrada (ensaio)…", self)
-        self.lista_integrada_action.setIcon(icone_ficheiro("icon_excel.ico"))
-        self.lista_integrada_action.setToolTip(
-            "ENSAIO: a lista de peças da obra lida do iMos e trabalhada no Martelo, sem "
-            "Excel. Atualizar do iMos sem perder o que já foi editado, avisos de CAM e de "
-            "orlas, colagens com desenho à escala e PDF para a fábrica. Grava na subpasta "
-            "«Lista_Material_Integrada» da obra; a Lista Material Excel não é tocada."
-        )
-        self.lista_integrada_action.triggered.connect(self._lista_material_integrada)
 
         self.enviar_cutrite_action = QAction(
             icone_ficheiro("icon_cut_rite.ico"), "Enviar CUT-RITE", self
@@ -612,8 +586,6 @@ class ProducaoPage(QWidget):
         self.funcoes_menu.addAction(self.abrir_ix_cad_action)
         self.funcoes_menu.addAction(self.gerar_listas_imos_action)
         self.funcoes_menu.addAction(self.analisar_lista_material_action)
-        self.funcoes_menu.addAction(self.lista_base_imos_action)
-        self.funcoes_menu.addAction(self.lista_integrada_action)
         self.funcoes_menu.addSeparator()
         self.funcoes_menu.addAction(self.preparacao_action)
         self.funcoes_menu.addAction(self.imprimir_action)
@@ -665,7 +637,7 @@ class ProducaoPage(QWidget):
         self.lista_integrada_button.setToolTip(
             "Abrir a Lista Material Integrada da obra escolhida (a lista de peças lida do iMos e "
             "trabalhada no Martelo: peças, colagens, orlas, ferragens, por artigo, Cut-Rite, "
-            "etiqueta de palete). O mesmo que Funções › Lista Material Integrada."
+            "etiqueta de palete)."
         )
         self.lista_integrada_button.setStyleSheet(
             "QPushButton { border: 2px solid #2E7D4F; color: #1E5B39; "
@@ -2459,10 +2431,11 @@ class ProducaoPage(QWidget):
         return caminho
 
     def _lista_material_imos(self, *_sinal, modelo: str = TEMPLATE_FILENAME_COLAR) -> None:
-        """Criar a Lista Material da obra a partir do modelo do Excel.
+        """Criar a Lista Material da obra (Excel), com as peças lidas da base do iMos.
 
-        ``modelo`` = o ficheiro .xltm; desde 16-11-2026 o botão «Lista Material_IMOS»
-        usa o modelo COLAR (o ensaio das Funções passou a ser o de todos).
+        O Excel fica na pasta principal da obra. Se a base do iMos não der a lista,
+        oferece-se o caminho antigo (CSV do iMos), para ninguém ficar parado.
+        ``modelo`` = o ficheiro .xltm; desde 16-11-2026 o modelo COLAR.
         ``*_sinal`` apanha o ``checked`` que o ``clicked`` do botão manda.
         """
         processo = self._processo_selecionado()
@@ -2511,6 +2484,11 @@ class ProducaoPage(QWidget):
                 self.status_label.setText("Lista Material — nada foi alterado.")
                 return
             substituir = True
+
+        # A lista que existe só sai da frente depois de a nova estar lida e aceite.
+        continuar, lista_base = self._ler_lista_base_imos(processo, nome_enc)
+        if not continuar:
+            return
 
         assistant_config = self._juntar_config_assistente(values)
         if assistant_config is None:
@@ -2586,13 +2564,15 @@ class ProducaoPage(QWidget):
             )
         else:
             self.status_label.setText(f"Lista Material criada{com_colar}.")
-        self._oferecer_fluxo_inicial_lista_material(processo, output_path)
+        if lista_base is None:
+            self._oferecer_fluxo_inicial_lista_material(processo, output_path)
+        else:
+            self._importar_lista_base_imos(processo, output_path, *lista_base)
 
     def _juntar_config_assistente(self, values: dict):
         """Junta aos ``values`` do Excel as preferências do assistente; devolve-as.
 
-        Devolve None (e avisa) quando não se conseguem ler. Usado pela Lista
-        Material_IMOS e pela lista de ensaio da base iMos (as mesmas DEFENICOES).
+        Devolve None (e avisa) quando não se conseguem ler.
         """
         user_id = int(getattr(app_session.current_user, "id", 0) or 0)
         try:
@@ -2663,15 +2643,15 @@ class ProducaoPage(QWidget):
             "ENC_PHC": self.num_enc_phc_input.text().strip(),
         }
 
-    # ---- Lista Material Integrada (ENSAIO, 28-11-2026) -----------------------
+    # ---- Lista Material Integrada (28-11-2026) -------------------------------
 
     def _lista_material_integrada(self) -> None:
-        """Funções > Lista Material Integrada (ensaio): a lista sem Excel (doc 39)."""
+        """Botão «Lista Material Integrada»: a lista sem Excel (doc 39)."""
         from app.ui.dialogs.lista_material_integrada_dialog import (  # noqa: PLC0415
             ListaMaterialIntegradaDialog,
         )
 
-        titulo = "Lista Material Integrada (ensaio)"
+        titulo = "Lista Material Integrada"
         processo = self._processo_selecionado()
         if processo is None:
             self.status_label.setText("Selecione uma obra para a Lista Material Integrada.")
@@ -2719,32 +2699,22 @@ class ProducaoPage(QWidget):
         self.status_label.setText(f"Lista Material Integrada aberta: {nome_enc}.")
         janela.exec()
 
-    # ---- Lista Material da base do iMos (ENSAIO) ---------------------------
+    # ---- Lista Material_IMOS: peças lidas da base do iMos --------------------
 
-    def _lista_material_base_imos(self) -> None:
-        """Funções > Lista Material da base iMos (ensaio).
+    def _ler_lista_base_imos(self, processo: Producao, nome_enc: str):
+        """Lê as peças da obra na base do iMos e pergunta se se cria o Excel.
 
-        Em paralelo com o caminho normal (CSV do .cfg + Import_CSV_Imos_1), que
-        não muda: lê as peças na base do iMos, compara com o CSV do .cfg e cria
-        um Excel de ensaio na subpasta da obra, sem tocar na Lista Material.
+        Devolve ``(continuar, (ficheiros, linhas))``. Com ``(True, None)`` a base não
+        deu a lista e o utilizador escolheu o caminho antigo (CSV do iMos).
         """
-        titulo = "Lista Material da base iMos (ensaio)"
-        processo = self._processo_selecionado()
-        if processo is None:
-            self.status_label.setText("Selecione uma obra para o ensaio da lista da base iMos.")
-            return
-        nome_enc = self.nome_enc_imos_ix_input.text().strip()
-        if not nome_enc:
-            QMessageBox.warning(self, titulo, "Nome Enc IMOS IX em falta.")
-            return
+        titulo = "Lista Material IMOS"
         pasta_obra = self._pasta_servidor_da_obra(processo)
-        if not pasta_obra:
-            QMessageBox.warning(self, titulo, AVISO_PASTA_OBRA_EM_FALTA)
-            return
-
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         self.status_label.setText(f"A ler a obra {nome_enc} na base do iMos...")
         QApplication.processEvents()
+        problema = ""
+        ficheiros = None
+        linhas: list = []
         try:
             with SessionLocal() as session:
                 cfg = load_imos_config(session)
@@ -2758,119 +2728,69 @@ class ProducaoPage(QWidget):
             )
             linhas = lista_base_imos.montar_lista(dados)
             if linhas:
-                ensaio = lista_base_imos.gravar_ensaio(
+                ficheiros = lista_base_imos.gravar_lista_base(
                     Path(pasta_obra),
                     dados,
                     linhas,
                     csv_imos=lista_base_imos.procurar_csv_imos(nome_enc),
                 )
+            else:
+                problema = (
+                    f"A obra «{nome_enc}» não tem peças para cortar na base do iMos.\n\n"
+                    "Confirme que o desenho foi gravado no iMos."
+                )
         except ValueError as error:
-            QApplication.restoreOverrideCursor()
-            self.status_label.setText("Ensaio da lista da base iMos: nada foi feito.")
-            QMessageBox.warning(self, titulo, str(error))
-            return
+            problema = str(error)
         except Exception as error:  # SQL do iMos, rede, pasta da obra
+            problema = f"Não foi possível ler a obra na base do iMos.\n\nDetalhe: {error}"
+        finally:
             QApplication.restoreOverrideCursor()
-            self.status_label.setText("Ensaio da lista da base iMos: falhou a leitura.")
-            QMessageBox.critical(
-                self, titulo,
-                f"Não foi possível ler a obra na base do iMos.\n\nDetalhe: {error}",
-            )
-            return
-        QApplication.restoreOverrideCursor()
-        if not linhas:
-            self.status_label.setText("Ensaio da lista da base iMos: a obra não tem peças.")
-            QMessageBox.warning(
-                self, titulo,
-                f"A obra «{nome_enc}» não tem peças para cortar na base do iMos.\n\n"
-                "Confirme que o desenho foi gravado no iMos.",
-            )
-            return
 
-        comparacao = ensaio.comparacao
-        if comparacao is None:
-            estado = "sem CSV do iMos para comparar"
-        elif comparacao.iguais:
-            estado = "igual ao CSV do iMos"
-        else:
-            estado = f"{len(comparacao.diferencas)} diferença(s) para o CSV do iMos"
-        self.status_label.setText(f"Lista da base iMos lida: {estado}.")
+        if problema:
+            self.status_label.setText("Lista Material: o iMos não deu as peças da obra.")
+            antigo = QMessageBox.question(
+                self,
+                titulo,
+                f"{problema}\n\n"
+                "Quer criar o Excel na mesma, pelo método antigo (importar depois o CSV "
+                "exportado pelo iMos)?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if antigo != QMessageBox.StandardButton.Yes:
+                self.status_label.setText("Lista Material — nada foi alterado.")
+                return False, None
+            return True, None
 
         criar = QMessageBox.question(
             self,
-            f"{titulo} — passo 1 de 4",
-            f"{ensaio.resumo}\n\nFicheiros na pasta:\n{ensaio.pasta}\n\n"
-            "Criar agora o Excel de ensaio com esta lista e importá-la?\n\n"
-            f"Fica em «{ensaio.excel.name}», na mesma subpasta. A Lista Material "
-            "da obra não é tocada. O Excel fica visível para responder às "
-            "perguntas da macro, como na importação normal.",
+            "Lista Material IMOS — passo 1 de 4",
+            f"{ficheiros.resumo}\n\n"
+            "Criar agora o Excel da Lista Material com estas peças?\n\n"
+            f"Fica na pasta da obra:\n{pasta_obra}\n\n"
+            "O Excel fica visível para responder às perguntas da macro.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.Yes,
         )
         if criar != QMessageBox.StandardButton.Yes:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(ensaio.pasta)))
-            self.status_label.setText(
-                "Lista da base iMos e comparação gravadas; o Excel de ensaio não foi criado."
-            )
-            return
+            self.status_label.setText("Lista Material — o Excel não foi criado.")
+            return False, None
+        return True, (ficheiros, linhas)
 
-        values = self._valores_definicoes_lista_material(nome_enc)
-        # As mesmas DEFENICOES da Lista Material_IMOS, com as preferências do assistente.
-        if self._juntar_config_assistente(values) is None:
-            return
-        try:
-            with SessionLocal() as session:
-                # 19-11-2026: o modelo COLAR (o da Lista Material_IMOS), para a
-                # lista de ensaio ter a coluna Colar como a de todos.
-                context = prepare_lista_material_imos(
-                    session,
-                    processo_id=processo.id,
-                    nome_enc_imos=nome_enc,
-                    values=values,
-                    template_filename=TEMPLATE_FILENAME_COLAR,
-                )
-        except ValueError as error:
-            QMessageBox.warning(self, titulo, str(error))
-            return
-        context = replace(context, output_path=ensaio.excel)
-
-        guardado = None
-        if ensaio.excel.exists():
-            try:
-                guardado = self._por_a_lista_de_lado(ensaio.excel)
-            except OSError as error:
-                QMessageBox.critical(
-                    self, titulo,
-                    f"O Excel de ensaio anterior está em uso:\n{ensaio.excel}\n\n"
-                    f"Feche-o e tente outra vez.\n\nDetalhe: {error}",
-                )
-                return
-
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        self.status_label.setText("A criar o Excel de ensaio a partir do modelo...")
+    def _importar_lista_base_imos(
+        self, processo: Producao, workbook_path: Path, ficheiros, linhas
+    ) -> None:
+        """Passos 1 e 2 da Lista Material: importar as peças do iMos e AUTOMATION."""
+        titulo = "Lista Material IMOS"
+        self.status_label.setText("A importar as peças do iMos para o Excel...")
         QApplication.processEvents()
         try:
-            # A Import_Base_Imos_1 (cópia pelo nome das colunas) já vem no modelo
-            # COLAR desde 19-11-2026: nada se escreve no projeto VBA do livro.
-            execute_lista_material_imos(context)
-        except Exception as error:  # Excel COM / PowerShell
-            QApplication.restoreOverrideCursor()
-            self._repor_lista_guardada(guardado, ensaio.excel)
-            QMessageBox.critical(
-                self, titulo, f"Não foi possível criar o Excel de ensaio.\n\nDetalhe: {error}"
-            )
-            return
-        QApplication.restoreOverrideCursor()
-
-        self.status_label.setText("A importar a lista da base iMos no Excel de ensaio...")
-        QApplication.processEvents()
-        try:
-            execute_import_base_imos_macro(ensaio.excel, ensaio.csv)
+            execute_import_base_imos_macro(workbook_path, ficheiros.csv)
         except Exception as error:  # Excel COM / macro VBA
-            self.status_label.setText("A importação da lista da base iMos não foi concluída.")
+            self.status_label.setText("A importação das peças do iMos não foi concluída.")
             QMessageBox.warning(
                 self, titulo,
-                "Não foi possível importar a lista no Excel de ensaio.\n\n"
+                "O Excel foi criado, mas não foi possível importar as peças.\n\n"
                 f"Se o erro disser que a macro {MACRO_IMPORT_BASE_IMOS} não existe, "
                 "o modelo do Excel ainda não a tem.\n\n"
                 f"Detalhe: {error}",
@@ -2878,55 +2798,20 @@ class ProducaoPage(QWidget):
             return
 
         self._avisar_pecas_forma_sem_cam(titulo, linhas)
-        # Daqui em diante, os mesmos passos da Lista Material_IMOS (19-11-2026).
         preencher = QMessageBox.question(
             self,
-            "Lista da base iMos importada — passo 2 de 4",
-            "A LISTA_ORDENADA do Excel de ensaio foi preenchida.\n\nPretende "
-            "executar agora a transformação AUTOMATION para preencher a "
-            "LISTAGEM_CUT_RITE (a mesma macro do botão AUTOMATION)?",
+            "Peças do iMos importadas — passo 2 de 4",
+            "A LISTA_ORDENADA foi preenchida.\n\nPretende executar agora "
+            "a transformação AUTOMATION para preencher a LISTAGEM_CUT_RITE "
+            "(a mesma macro do botão AUTOMATION)?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.Yes,
         )
         if preencher != QMessageBox.StandardButton.Yes:
-            self.status_label.setText(
-                f"Excel de ensaio com a lista importada; AUTOMATION pendente ({estado})."
-            )
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(ensaio.excel)))
+            self.status_label.setText("Peças do iMos importadas; AUTOMATION pendente.")
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(workbook_path)))
             return
-        self.status_label.setText("A preencher a LISTAGEM_CUT_RITE do Excel de ensaio...")
-        QApplication.processEvents()
-        try:
-            execute_automation_cutrite_macro(ensaio.excel)
-        except Exception as error:  # Excel COM / macro VBA
-            self.status_label.setText("A transformação AUTOMATION não foi concluída.")
-            QMessageBox.warning(
-                self, titulo,
-                f"Não foi possível concluir a transformação.\n\nDetalhe: {error}",
-            )
-            return
-
-        def copiar_listas() -> None:
-            # A macro procura as listas na pasta do Excel; o de ensaio está numa
-            # subpasta, e o Martelo gera-as na pasta da obra.
-            try:
-                copiadas = lista_base_imos.copiar_listas_ferragens(
-                    Path(pasta_obra), ensaio.pasta
-                )
-            except OSError as error:
-                QMessageBox.warning(
-                    self, titulo,
-                    "Não foi possível copiar as listas de ferragens da pasta da obra "
-                    f"para a pasta do ensaio.\n\nDetalhe: {error}",
-                )
-                return
-            self.status_label.setText(
-                f"{len(copiadas)} lista(s) de ferragens copiada(s) para a pasta do ensaio."
-            )
-
-        self._passos_3_e_4_lista_material(
-            processo, ensaio.excel, antes_de_importar=copiar_listas, ensaio=True
-        )
+        self._automation_e_passos_finais(processo, workbook_path)
 
     def _avisar_pecas_forma_sem_cam(self, titulo: str, linhas) -> None:
         """Peças não retangulares (ISPEC <> 0) que a CNC não vai recortar: avisar antes do AUTOMATION."""
@@ -3091,7 +2976,10 @@ class ProducaoPage(QWidget):
         if preencher != QMessageBox.StandardButton.Yes:
             self.status_label.setText("CSV IMOS importado; AUTOMATION pendente.")
             return
+        self._automation_e_passos_finais(processo, workbook_path)
 
+    def _automation_e_passos_finais(self, processo: Producao, workbook_path: Path) -> None:
+        """Passo 2 (AUTOMATION) e, se correr bem, os passos 3 e 4."""
         self.status_label.setText("A preencher a LISTAGEM_CUT_RITE...")
         QApplication.processEvents()
         try:
@@ -3111,17 +2999,8 @@ class ProducaoPage(QWidget):
         self,
         processo: Producao,
         workbook_path: Path,
-        *,
-        antes_de_importar=None,
-        ensaio: bool = False,
     ) -> None:
-        """Passo 3 (listas de ferragens) e passo 4 (análise) da Lista Material.
-
-        Os mesmos para a Lista Material_IMOS e para a lista de ensaio da base iMos
-        (pedido do Paulo, 19-11-2026: o ensaio tem de seguir os passos todos).
-        ``antes_de_importar`` corre depois de gerar as listas e antes da macro (o
-        ensaio copia as listas da pasta da obra para a subpasta do Excel dele).
-        """
+        """Passo 3 (listas de ferragens) e passo 4 (análise) da Lista Material."""
         importar_listas = QMessageBox.question(
             self,
             "Listas de ferragens IMOS — passo 3 de 4",
@@ -3138,8 +3017,6 @@ class ProducaoPage(QWidget):
         )
         if importar_listas == QMessageBox.StandardButton.Yes:
             self._gerar_listas_imos(processo, depois_importa=True)
-            if antes_de_importar is not None:
-                antes_de_importar()
             if self._importar_listas_ferragens(workbook_path):
                 self.status_label.setText(
                     "Listas de ferragens processadas; falta o passo 4."
@@ -3149,8 +3026,7 @@ class ProducaoPage(QWidget):
                 "Importação das listas de ferragens ignorada; falta o passo 4."
             )
 
-        if PASSO_4_ANALISE_LISTA_MATERIAL_ATIVO and not ensaio:
-            # No ensaio não: a Análise abre a Lista Material da obra, não a de ensaio.
+        if PASSO_4_ANALISE_LISTA_MATERIAL_ATIVO:
             analisar = QMessageBox.question(
                 self,
                 "LISTAGEM_CUT_RITE preenchida — passo 4 de 4",
