@@ -13,12 +13,25 @@ O QUE FAZ, POR ESTA ORDEM
   2. comprime para .sql.gz
   3. VERIFICA a copia: tem o carimbo de fim, tem as tabelas todas, abre
   4. copia para o segundo sitio: o servidor, em \\\\SERVER_LE\\Backup\\Backup_Martelo_V3
-  5. deita fora as antigas pela regra: 14 diarias, 8 semanais, 12 mensais
+  5. deita fora as copias com mais de 14 dias (decisao do Paulo, 03-12-2026)
   6. guarda tambem a MEMORIA DO CLAUDE (um .zip na subpasta Memoria_Claude dos
      dois sitios, com a mesma regra de rotacao)
+  7. guarda as OUTRAS BASES: catalogos de fornecedores e Martelo V2
+  8. guarda o CODIGO todo (subpasta Codigo): um ficheiro .bundle do git com o
+     historico inteiro, e um .zip com o que ainda nao foi gravado no git
+  9. guarda os FICHEIROS do Martelo (subpasta Ficheiros): listas de material das
+     obras, imagens, modelos Excel, listas do iMos, notas e regras do Claude;
+     e, noutro .zip, a pasta da configuracao das ferragens do iMos
+ 10. guarda o INSTALADOR da ultima versao (subpasta Instalador do servidor); a
+     versao anterior sai quando a nova la' estiver e conferida
 
-Se qualquer um dos passos 1-3 falhar, nao apaga nada e devolve erro. O passo 6
-nunca deita a copia abaixo: se falhar, fica um AVISO no registo.
+Como repor tudo num PC novo: docs\\40_repor_o_martelo_num_pc_novo.md (vai uma
+copia para o servidor, ao lado das copias).
+
+Se qualquer um dos passos 1-3 falhar, nao apaga nada e devolve erro. Os passos 6
+a 10 nunca deitam a copia abaixo: se falharem, fica um AVISO no registo e no
+ultima_copia.txt. O .env do Martelo vai (decisao do Paulo, 03-12-2026); outros
+ficheiros com passwords nunca entram.
 
 A memoria do Claude e' o que o Claude Code aprendeu a trabalhar neste projeto
 (regras do Paulo, armadilhas, decisoes). Vive so' neste PC, fora do
@@ -32,6 +45,7 @@ COMO SE USA
     .venv\\Scripts\\python.exe scripts\\backup_martelo.py --copia "\\\\outro\\sitio"
     .venv\\Scripts\\python.exe scripts\\backup_martelo.py --sem-copia
     .venv\\Scripts\\python.exe scripts\\backup_martelo.py --sem-memoria
+    .venv\\Scripts\\python.exe scripts\\backup_martelo.py --sem-extras
     .venv\\Scripts\\python.exe scripts\\backup_martelo.py --listar
     .venv\\Scripts\\python.exe scripts\\backup_martelo.py --testar-restauro
 
@@ -47,6 +61,7 @@ from __future__ import annotations
 
 import argparse
 import gzip
+import hashlib
 import os
 import re
 import shutil
@@ -75,10 +90,8 @@ MYSQLDUMP_CANDIDATOS = (
 #: onde vive a base. (Ate' 04-10-2026 era dentro de Base_Dados_Orcamento.)
 PASTA_SERVIDOR = Path(r"\\SERVER_LE\Backup\Backup_Martelo_V3")
 
-#: Quantas copias guardar de cada escalao.
-DIARIAS = 14
-SEMANAIS = 8
-MENSAIS = 12
+#: Quantos dias de copias se guardam; as mais antigas saem sozinhas.
+DIAS_A_GUARDAR = 14
 
 #: Rede de seguranca: nunca deixar a pasta com menos do que isto.
 MINIMO_A_GUARDAR = 3
@@ -178,17 +191,20 @@ def credenciais_de_manutencao() -> tuple[str, str]:
 
 
 def _ficheiro_de_opcoes(
-    pasta: Path, credenciais: tuple[str, str] | None = None
+    pasta: Path,
+    credenciais: tuple[str, str] | None = None,
+    servidor: tuple[str, int] | None = None,
 ) -> Path:
     """Ficheiro temporario com a password, para ela nao ir na linha de comandos."""
     utilizador, password = credenciais or credenciais_da_copia()[:2]
+    host, porta = servidor or (settings.DB_HOST, settings.DB_PORT)
     caminho = pasta / "my.cnf"
     caminho.write_text(
         "[client]\n"
         f"user={utilizador}\n"
         f"password={password}\n"
-        f"host={settings.DB_HOST}\n"
-        f"port={settings.DB_PORT}\n",
+        f"host={host}\n"
+        f"port={porta}\n",
         encoding="utf-8",
     )
     return caminho
@@ -217,13 +233,19 @@ AVISO_SHOW_ROUTINE = """
 
 
 def fazer_dump(
-    base: str, destino: Path, mysqldump: Path, *, procedimentos: bool = True
+    base: str,
+    destino: Path,
+    mysqldump: Path,
+    *,
+    procedimentos: bool = True,
+    credenciais: tuple[str, str] | None = None,
+    servidor: tuple[str, int] | None = None,
 ) -> None:
     """Corre o mysqldump da base para ``destino`` (.sql.gz)."""
     destino.parent.mkdir(parents=True, exist_ok=True)
 
     with tempfile.TemporaryDirectory(prefix="martelo_bk_") as temporaria:
-        opcoes = _ficheiro_de_opcoes(Path(temporaria))
+        opcoes = _ficheiro_de_opcoes(Path(temporaria), credenciais, servidor)
         comando = [
             str(mysqldump),
             f"--defaults-file={opcoes}",
@@ -319,15 +341,20 @@ def verificar(
     return tabelas, rotinas
 
 
-def contar_na_base(base: str) -> tuple[int, int]:
+def contar_na_base(
+    base: str,
+    credenciais: tuple[str, str] | None = None,
+    servidor: tuple[str, int] | None = None,
+) -> tuple[int, int]:
     """Quantas tabelas e procedimentos a base tem agora (para conferir a copia)."""
-    utilizador, password, _ = credenciais_da_copia()
+    utilizador, password = credenciais or credenciais_da_copia()[:2]
+    host, porta = servidor or (settings.DB_HOST, settings.DB_PORT)
     try:
         import pymysql
 
         ligacao = pymysql.connect(
-            host=settings.DB_HOST,
-            port=int(settings.DB_PORT),
+            host=host,
+            port=int(porta),
             user=utilizador,
             password=password,
             connect_timeout=6,
@@ -355,11 +382,24 @@ def contar_na_base(base: str) -> tuple[int, int]:
 # Segunda copia e limpeza
 # ---------------------------------------------------------------------------
 
+def _impressao(caminho: Path) -> str:
+    """SHA-256 do ficheiro: se for igual nos dois lados, a copia e' igual."""
+    soma = hashlib.sha256()
+    with caminho.open("rb") as ficheiro:
+        for bloco in iter(lambda: ficheiro.read(1 << 20), b""):
+            soma.update(bloco)
+    return soma.hexdigest()
+
+
 def copiar_para(copia: Path, pasta: Path) -> bool:
-    """Leva a copia para o segundo sitio. Devolve se conseguiu."""
+    """Leva a copia para o segundo sitio e confere-a la'. Devolve se conseguiu."""
     try:
         pasta.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(copia, pasta / copia.name)
+        destino = pasta / copia.name
+        shutil.copy2(copia, destino)
+        if _impressao(destino) != _impressao(copia):
+            print(f"      AVISO: a copia chegou diferente a {pasta}")
+            return False
         return True
     except OSError as erro:
         print(f"      AVISO: nao consegui copiar para {pasta}: {erro}")
@@ -399,38 +439,9 @@ def copias_da_base(pasta: Path, base: str) -> list[tuple[datetime, Path]]:
 
 
 def escolher_a_guardar(copias: list[tuple[datetime, Path]], agora: datetime) -> set[Path]:
-    """Decide quais ficam: 14 diarias, depois 1 por semana, depois 1 por mes."""
-    guardar: set[Path] = set()
-
-    # Todas as dos ultimos 14 dias.
-    limite_diario = agora - timedelta(days=DIARIAS)
-    for data, caminho in copias:
-        if data >= limite_diario:
-            guardar.add(caminho)
-
-    # A mais recente de cada semana, nas ultimas 8 semanas.
-    limite_semanal = agora - timedelta(weeks=SEMANAIS)
-    por_semana: dict[tuple[int, int], tuple[datetime, Path]] = {}
-    for data, caminho in copias:
-        if data < limite_semanal:
-            continue
-        chave = data.isocalendar()[:2]
-        if chave not in por_semana or data > por_semana[chave][0]:
-            por_semana[chave] = (data, caminho)
-    guardar.update(caminho for _, caminho in por_semana.values())
-
-    # A mais recente de cada mes, nos ultimos 12 meses.
-    limite_mensal = agora - timedelta(days=31 * MENSAIS)
-    por_mes: dict[tuple[int, int], tuple[datetime, Path]] = {}
-    for data, caminho in copias:
-        if data < limite_mensal:
-            continue
-        chave = (data.year, data.month)
-        if chave not in por_mes or data > por_mes[chave][0]:
-            por_mes[chave] = (data, caminho)
-    guardar.update(caminho for _, caminho in por_mes.values())
-
-    return guardar
+    """Decide quais ficam: as dos ultimos 14 dias."""
+    limite = agora - timedelta(days=DIAS_A_GUARDAR)
+    return {caminho for data, caminho in copias if data >= limite}
 
 
 def limpar_antigas(pasta: Path, base: str, agora: datetime) -> list[Path]:
@@ -541,7 +552,7 @@ def guardar_memoria(
     recebem uma copia dele. Devolve se correu tudo bem. NUNCA levanta erro: a
     copia da base e' o que importa, e uma falha aqui fica so' como AVISO.
     """
-    log("[5/5] memoria do Claude")
+    log("[5/10] memoria do Claude")
     if origem is None:
         log("      saltado (--sem-memoria)")
         return True
@@ -580,6 +591,458 @@ def guardar_memoria(
                     log(f"        - {caminho.name}")
 
     return tudo_bem
+
+
+# ---------------------------------------------------------------------------
+# O resto do Martelo: outras bases, codigo, ficheiros e instalador
+# ---------------------------------------------------------------------------
+#
+# Serve para o dia em que o disco deste PC avarie: com o que aqui se guarda
+# volta-se a ter o Martelo a funcionar e o codigo para continuar a desenvolver.
+
+SUBPASTA_CODIGO = "Codigo"
+SUBPASTA_FICHEIROS = "Ficheiros"
+SUBPASTA_INSTALADOR = "Instalador"
+
+#: O guia de reposicao vai para o servidor: e' la' que se vai a' procura dele.
+GUIA_REPOR = Path("docs") / "40_repor_o_martelo_num_pc_novo.md"
+
+PADRAO_INSTALADOR = re.compile(r"^Setup_Martelo_V3_(\d+)\.(\d+)\.(\d+)\.exe$")
+
+#: Ficheiros com passwords: nunca entram nas copias...
+NOMES_PROIBIDOS = re.compile(
+    r"^\.env($|\.)|^\.?credentials|password|^settings\.local\.json$", re.IGNORECASE
+)
+
+#: ...menos estes (nome dentro do zip), sem os quais o Martelo nao arranca num PC
+#: novo. Decisao do Paulo a 03-12-2026.
+AUTORIZADOS = {"Projeto/.env", "Projeto/deploy/.env.producao"}
+
+#: Pastas que se saltam: o que se volta a gerar, o que e' lixo e o que e' pessoal.
+PASTAS_FORA = {
+    "__pycache__", ".git", ".venv", "node_modules", "build", "dist", "worktrees",
+    "_A_ELIMINAR", "_ARQUIVO", "_OBSOLETO", "09_PESSOAL_DIVERSOS",
+}
+
+
+def copias_datadas(pasta: Path, nome: str, extensao: str) -> list[tuple[datetime, Path]]:
+    """Os ``<nome>_AAAA-MM-DD_HHMM.<extensao>`` desta pasta, do mais recente para tras.
+
+    So' conta o nome EXATO que este script gera; o resto da pasta nao e' com ele.
+    """
+    padrao = re.compile(
+        rf"^{re.escape(nome)}_(\d{{4}}-\d{{2}}-\d{{2}}_\d{{4}})\.{re.escape(extensao)}$"
+    )
+    encontradas = []
+    for caminho in pasta.glob(f"{nome}_*.{extensao}"):
+        encontrado = padrao.match(caminho.name)
+        if not encontrado:
+            continue
+        try:
+            data = datetime.strptime(encontrado.group(1), "%Y-%m-%d_%H%M")
+        except ValueError:
+            continue
+        encontradas.append((data, caminho))
+    encontradas.sort(key=lambda par: par[0], reverse=True)
+    return encontradas
+
+
+def _levar_e_arrumar(
+    copia: Path, pasta_servidor: Path | None, listar_copias, agora: datetime, log,
+    *, limpar: bool,
+) -> bool:
+    """Leva ``copia`` ao servidor (conferida) e tira as antigas dos dois sitios.
+
+    ``listar_copias(pasta)`` diz quais sao as copias deste tipo. Se a copia nao
+    chegou ao servidor, la' nao se tira nada.
+    """
+    log(f"      OK -> {copia}  ({copia.stat().st_size / 1024 / 1024:.1f} MB)")
+    chegou = True
+    if pasta_servidor is not None:
+        chegou = copiar_para(copia, pasta_servidor)
+        if chegou:
+            log(f"      OK -> {pasta_servidor / copia.name}  (conferida)")
+        else:
+            log(f"      AVISO: nao consegui copiar para {pasta_servidor}")
+    if limpar:
+        sitios = [copia.parent] + ([pasta_servidor] if pasta_servidor and chegou else [])
+        for sitio in sitios:
+            retiradas = _retirar_as_que_sobram(listar_copias(sitio), agora)
+            if retiradas:
+                log(f"      {sitio}: tirei {len(retiradas)} com mais de {DIAS_A_GUARDAR} dias")
+    return chegou
+
+
+# --- outras bases ------------------------------------------------------------
+
+def outras_bases() -> list[tuple[str, tuple[str, str], tuple[str, int]]]:
+    """As outras bases a copiar: ``(base, (conta, password), (host, porta))``.
+
+    A conta das copias so' ve a base dos orcamentos. Nestas duas usa-se a conta
+    com que o Martelo ja' as le, e so' para LER (mysqldump). Nenhuma delas tem
+    procedimentos.
+    """
+    bases = [(
+        settings.DB_CATALOGOS_NAME,
+        credenciais_de_manutencao(),
+        (settings.DB_HOST, int(settings.DB_PORT)),
+    )]
+    v2 = (os.getenv("V2_DB_NAME") or "").strip()
+    if v2:
+        bases.append((
+            v2,
+            (os.getenv("V2_DB_USER") or "", os.getenv("V2_DB_PASSWORD") or ""),
+            (os.getenv("V2_DB_HOST") or "127.0.0.1", int(os.getenv("V2_DB_PORT") or 3306)),
+        ))
+    return bases
+
+
+def guardar_outras_bases(pasta, servidor, mysqldump, agora, log, *, limpar) -> bool:
+    tudo_bem = True
+    for base, credenciais, ligacao in outras_bases():
+        destino = pasta / f"{base}_{agora:%Y-%m-%d_%H%M}.sql.gz"
+        try:
+            tabelas, _ = contar_na_base(base, credenciais, ligacao)
+            fazer_dump(
+                base, destino, mysqldump, procedimentos=False,
+                credenciais=credenciais, servidor=ligacao,
+            )
+            encontradas, _ = verificar(destino, tabelas)
+        except SystemExit as erro:
+            log(f"      AVISO: a copia de {base} falhou: {erro}")
+            tudo_bem = False
+            continue
+        log(f"      {base}: {encontradas} tabelas, com o carimbo de fim")
+        tudo_bem &= _levar_e_arrumar(
+            destino, servidor, lambda sitio, b=base: copias_da_base(sitio, b),
+            agora, log, limpar=limpar,
+        )
+    return tudo_bem
+
+
+# --- codigo ------------------------------------------------------------------
+
+def encontrar_git() -> str:
+    for candidato in (shutil.which("git"), r"C:\Program Files\Git\cmd\git.exe"):
+        if candidato and Path(candidato).exists():
+            return candidato
+    raise OSError("nao encontrei o git.exe")
+
+
+def _git(raiz: Path, *argumentos: str) -> str:
+    processo = subprocess.run(
+        [encontrar_git(), "-C", str(raiz), *argumentos],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+    )
+    if processo.returncode != 0:
+        raise OSError(f"git {argumentos[0]}: {processo.stderr.strip()[:300]}")
+    return processo.stdout
+
+
+def por_gravar_no_git(raiz: Path) -> list[tuple[Path, str]]:
+    """Ficheiros alterados ou novos, ainda sem commit, em todas as copias de trabalho."""
+    encontrados = []
+    for linha in _git(raiz, "worktree", "list", "--porcelain").splitlines():
+        if not linha.startswith("worktree "):
+            continue
+        arvore = Path(linha[len("worktree "):])
+        if not arvore.is_dir():
+            continue
+        nomes = _git(arvore, "ls-files", "-z", "--modified", "--others", "--exclude-standard")
+        for nome in sorted(set(filter(None, nomes.split("\0")))):
+            caminho = arvore / nome
+            if caminho.is_file():
+                encontrados.append((caminho, f"{arvore.name}/{nome}"))
+    return encontrados
+
+
+def guardar_codigo(pasta, servidor, agora, log, *, limpar, raiz: Path | None = None) -> bool:
+    raiz = raiz or raiz_principal(PROJECT_ROOT)
+    pasta.mkdir(parents=True, exist_ok=True)
+    destino = pasta / f"martelo_codigo_{agora:%Y-%m-%d_%H%M}.bundle"
+    _git(raiz, "bundle", "create", str(destino), "--all")
+    _git(raiz, "bundle", "verify", str(destino))
+    tudo_bem = _levar_e_arrumar(
+        destino, servidor, lambda s: copias_datadas(s, "martelo_codigo", "bundle"),
+        agora, log, limpar=limpar,
+    )
+
+    soltos = por_gravar_no_git(raiz)
+    if soltos:
+        destino = pasta / f"martelo_por_gravar_{agora:%Y-%m-%d_%H%M}.zip"
+        quantos, falhados = comprimir(soltos, destino)
+        log(f"      {quantos} ficheiros ainda sem commit")
+        tudo_bem &= not falhados
+        tudo_bem &= _levar_e_arrumar(
+            destino, servidor, lambda s: copias_datadas(s, "martelo_por_gravar", "zip"),
+            agora, log, limpar=limpar,
+        )
+    return tudo_bem
+
+
+# --- ficheiros ---------------------------------------------------------------
+
+def comprimir(ficheiros: list[tuple[Path, str]], destino: Path) -> tuple[int, list[str]]:
+    """Mete ``(caminho, nome no zip)`` num .zip conferido. Devolve (quantos, falhados).
+
+    Um ficheiro aberto por alguem no servidor nao estraga a copia dos outros:
+    fica na lista dos falhados.
+    """
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    falhados: list[str] = []
+    dentro: set[str] = set()
+    try:
+        with zipfile.ZipFile(
+            destino, "w", compression=zipfile.ZIP_DEFLATED, strict_timestamps=False
+        ) as saida:
+            for caminho, nome in ficheiros:
+                if nome in dentro:
+                    continue
+                if NOMES_PROIBIDOS.search(caminho.name) and nome not in AUTORIZADOS:
+                    continue
+                try:
+                    conteudo = caminho.read_bytes()
+                except OSError as erro:
+                    falhados.append(f"{caminho}: {erro.strerror or erro}")
+                    continue
+                saida.writestr(nome, conteudo)
+                dentro.add(nome)
+        with zipfile.ZipFile(destino) as entrada:
+            estragado = entrada.testzip()
+            if estragado is not None or len(entrada.namelist()) != len(dentro):
+                raise OSError(f"o zip nao se confere: {destino.name}")
+    except (OSError, zipfile.BadZipFile):
+        destino.unlink(missing_ok=True)
+        raise
+    return len(dentro), falhados
+
+
+def ficheiros_da_pasta(
+    origem: Path, prefixo: str, *, so: tuple[str, ...] = (), fora: frozenset[str] = frozenset()
+) -> list[tuple[Path, str]]:
+    """Os ficheiros de ``origem`` (com subpastas), prontos a meter no zip."""
+    encontrados = []
+    for atual, subpastas, nomes in os.walk(origem):
+        subpastas[:] = [s for s in subpastas if s not in PASTAS_FORA and s not in fora]
+        for nome in nomes:
+            if so and not nome.lower().endswith(so):
+                continue
+            caminho = Path(atual) / nome
+            encontrados.append((caminho, f"{prefixo}/{caminho.relative_to(origem).as_posix()}"))
+    return encontrados
+
+
+def _ler_do_martelo(consulta: str) -> list[tuple]:
+    """Uma consulta so' de leitura a' base dos orcamentos de producao."""
+    import pymysql
+
+    utilizador, password, _ = credenciais_da_copia()
+    ligacao = pymysql.connect(
+        host=settings.DB_HOST, port=int(settings.DB_PORT), user=utilizador,
+        password=password, database="martelo_v3", charset="utf8mb4", connect_timeout=6,
+    )
+    try:
+        with ligacao.cursor() as cursor:
+            cursor.execute(consulta)
+            return list(cursor.fetchall())
+    finally:
+        ligacao.close()
+
+
+def listas_das_obras(pastas_obras: list[str]) -> list[tuple[Path, str]]:
+    """As Listas de Material Integradas e as analises que vivem na pasta de cada obra."""
+    encontrados = []
+    for texto in pastas_obras:
+        obra = Path(texto)
+        # Sem a letra/servidor: o caminho dentro do zip diz de que obra e'.
+        nome_obra = "/".join(obra.parts[1:])
+        for subpasta, so in (
+            ("Lista_Material_Integrada", ()),
+            ("Analise_Lista_Material", (".json",)),
+        ):
+            origem = obra / subpasta
+            if not origem.is_dir():
+                continue
+            # Aqui o _ARQUIVO interessa: sao as versoes anteriores da lista.
+            for atual, _, nomes in os.walk(origem):
+                for nome in nomes:
+                    if so and not nome.lower().endswith(so):
+                        continue
+                    caminho = Path(atual) / nome
+                    encontrados.append((
+                        caminho,
+                        f"Listas_Obras/{nome_obra}/{subpasta}/"
+                        f"{caminho.relative_to(origem).as_posix()}",
+                    ))
+    return encontrados
+
+
+def juntar_ficheiros(log) -> tuple[list[tuple[Path, str]], bool]:
+    """Tudo o que vai no .zip dos ficheiros. Devolve ``(ficheiros, encontrou tudo)``."""
+    caminhos = dict(_ler_do_martelo("SELECT chave, valor FROM system_settings"))
+    obras = [r[0] for r in _ler_do_martelo(
+        "SELECT DISTINCT pasta_servidor FROM producao "
+        "WHERE pasta_servidor IS NOT NULL AND pasta_servidor <> ''"
+    )]
+    raiz = raiz_principal(PROJECT_ROOT)
+    claude = Path.home() / ".claude"
+    dados = Path(caminhos.get("pasta_base_dados_orcamento") or "")
+
+    origens = [
+        # O indice da Pesquisa IA (500 MB) volta a gerar-se.
+        (dados, "Base_Dados_Orcamento", (), frozenset({"Pesquisa_IA_Martelo"})),
+        (Path(caminhos.get("pasta_listas_imos_rdl") or ""), "Listas_iMos_rdl", (), frozenset()),
+        (raiz / "Excel_Listas", "Projeto/Excel_Listas", (), frozenset()),
+        (raiz / "docs" / "guias", "Projeto/docs/guias", (), frozenset()),
+        (Path.home() / "Documents" / "LE_CLAUDE", "LE_CLAUDE", (".md",), frozenset()),
+        # "synced" vem da Anthropic; "data" tem os titulos das conversas pessoais.
+        (claude / "skills", "Claude/skills", (), frozenset({"synced"})),
+        (claude / "mods", "Claude/mods", (), frozenset({"data"})),
+        (claude / "hooks", "Claude/hooks", (), frozenset()),
+        (claude / "scheduled-tasks", "Claude/scheduled-tasks", (), frozenset()),
+    ]
+    ficheiros: list[tuple[Path, str]] = []
+    encontrou_tudo = True
+    for origem, prefixo, so, fora in origens:
+        # Path("") e' a pasta atual: um caminho por preencher nunca pode la' ir parar.
+        if not origem.is_absolute() or not origem.is_dir():
+            log(f"      AVISO: nao encontrei {prefixo} ({origem})")
+            encontrou_tudo = False
+            continue
+        ficheiros += ficheiros_da_pasta(origem, prefixo, so=so, fora=fora)
+    for solto in (*raiz.glob("*.xls*"), claude / "CLAUDE.md"):
+        if solto.is_file():
+            ficheiros.append((solto, f"Projeto/{solto.name}"))
+    for nome in (".env", "deploy/.env.producao"):
+        if (raiz / nome).is_file():
+            ficheiros.append((raiz / nome, f"Projeto/{nome}"))
+    listas = listas_das_obras(obras)
+    log(f"      {len(listas)} ficheiros de listas de material das obras")
+    return ficheiros + listas, encontrou_tudo
+
+
+def guardar_ficheiros(pasta, servidor, agora, log, *, limpar) -> bool:
+    ficheiros, tudo_bem = juntar_ficheiros(log)
+    destino = pasta / f"martelo_ficheiros_{agora:%Y-%m-%d_%H%M}.zip"
+    quantos, falhados = comprimir(ficheiros, destino)
+    log(f"      {quantos} ficheiros no zip, conferido")
+    for falha in falhados[:20]:
+        log(f"      AVISO: ficou de fora {falha}")
+    return _levar_e_arrumar(
+        destino, servidor, lambda s: copias_datadas(s, "martelo_ficheiros", "zip"),
+        agora, log, limpar=limpar,
+    ) and tudo_bem and not falhados
+
+
+def guardar_ferragens_imos(
+    pasta, servidor, agora, log, *, limpar, origem: Path | None = None
+) -> bool:
+    """A pasta da configuracao das ferragens do iMos, inteira, num .zip so' dela."""
+    origem = origem or Path.home() / "Documents" / "CONFIGURACAO_FERRAGENS_IMOX_IX"
+    ficheiros = [
+        (p, p.relative_to(origem).as_posix())
+        for p in sorted(origem.rglob("*"))
+        if p.is_file() and "__pycache__" not in p.parts
+    ]
+    if not ficheiros:
+        log(f"      AVISO: nao encontrei ficheiros em {origem}")
+        return False
+    destino = pasta / f"imos_ferragens_{agora:%Y-%m-%d_%H%M}.zip"
+    quantos, falhados = comprimir(ficheiros, destino)
+    log(f"      ferragens do iMos: {quantos} ficheiros no zip, conferido")
+    for falha in falhados[:20]:
+        log(f"      AVISO: ficou de fora {falha}")
+    return _levar_e_arrumar(
+        destino, servidor, lambda s: copias_datadas(s, "imos_ferragens", "zip"),
+        agora, log, limpar=limpar,
+    ) and not falhados
+
+
+# --- instalador --------------------------------------------------------------
+
+def instaladores(pasta: Path) -> list[tuple[tuple[int, ...], Path]]:
+    """Os instaladores do V3 desta pasta, da versao mais nova para a mais velha."""
+    encontrados = []
+    for caminho in pasta.glob("Setup_Martelo_V3_*.exe"):
+        encontrado = PADRAO_INSTALADOR.match(caminho.name)
+        if encontrado:
+            encontrados.append((tuple(int(n) for n in encontrado.groups()), caminho))
+    return sorted(encontrados, reverse=True)
+
+
+def guardar_instalador(origem: Path, destino: Path | None, log, *, limpar: bool) -> bool:
+    """Leva o instalador da ultima versao e tira de ``destino`` os anteriores.
+
+    Regra do Paulo (03-12-2026): no backup fica so' o da ultima versao. O antigo
+    so' sai depois de o novo la' estar e conferido. A pasta de origem e a pasta
+    dos instaladores dos colegas nunca sao tocadas.
+    """
+    if destino is None:
+        log("      saltado (sem segunda copia)")
+        return True
+    disponiveis = instaladores(origem)
+    if not disponiveis:
+        log(f"      AVISO: nao ha' instaladores em {origem}")
+        return False
+    versao, novo = disponiveis[0]
+    alvo = destino / novo.name
+    if alvo.exists() and _impressao(alvo) == _impressao(novo):
+        log(f"      {novo.name} ja' la' estava, igual")
+    elif copiar_para(novo, destino):
+        log(f"      OK -> {alvo}  (conferido)")
+    else:
+        log(f"      AVISO: nao consegui copiar {novo.name}")
+        return False
+    if limpar:
+        for outra, caminho in instaladores(destino):
+            if outra < versao:
+                caminho.unlink()
+                log(f"      tirei a versao anterior: {caminho.name}")
+    return True
+
+
+def guardar_extras(
+    pasta: Path, copia: Path | None, mysqldump: Path, agora: datetime, log, *, limpar: bool
+) -> list[str]:
+    """Passos 6 a 10. Devolve o que falhou; NUNCA levanta erro.
+
+    Cada passo e' independente: um que falhe nao impede os outros.
+    """
+    def em(subpasta: str) -> Path | None:
+        return copia / subpasta if copia else None
+
+    raiz = raiz_principal(PROJECT_ROOT)
+    passos = (
+        ("[6/10] outras bases (catalogos e Martelo V2)", "outras bases",
+         lambda: guardar_outras_bases(pasta, copia, mysqldump, agora, log, limpar=limpar)),
+        ("[7/10] codigo do Martelo", "codigo",
+         lambda: guardar_codigo(
+             pasta / SUBPASTA_CODIGO, em(SUBPASTA_CODIGO), agora, log, limpar=limpar)),
+        ("[8/10] ficheiros do Martelo", "ficheiros",
+         lambda: guardar_ficheiros(
+             pasta / SUBPASTA_FICHEIROS, em(SUBPASTA_FICHEIROS), agora, log, limpar=limpar)),
+        ("[9/10] ferragens do iMos", "ferragens do iMos",
+         lambda: guardar_ferragens_imos(
+             pasta / SUBPASTA_FICHEIROS, em(SUBPASTA_FICHEIROS), agora, log, limpar=limpar)),
+        ("[10/10] instalador da ultima versao", "instalador",
+         lambda: guardar_instalador(
+             raiz / "installer" / "Output", em(SUBPASTA_INSTALADOR), log, limpar=limpar)),
+    )
+    falhas = []
+    for titulo, nome, passo in passos:
+        log(titulo)
+        try:
+            correu_bem = passo()
+        except Exception as erro:  # noqa: BLE001 -- a copia da base ja' esta' feita
+            log(f"      AVISO: {nome} falhou: {erro}")
+            correu_bem = False
+        if not correu_bem:
+            falhas.append(nome)
+
+    guia = PROJECT_ROOT / GUIA_REPOR
+    if copia and guia.is_file():
+        copiar_para(guia, copia)
+    return falhas
 
 
 # ---------------------------------------------------------------------------
@@ -736,6 +1199,9 @@ def ler_argumentos(argv: list[str] | None = None) -> argparse.Namespace:
                          "em ~/.claude/projects)")
     ap.add_argument("--sem-memoria", action="store_true",
                     help="nao guardar a memoria do Claude")
+    ap.add_argument("--sem-extras", action="store_true",
+                    help="so' a base e a memoria: sem as outras bases, o codigo, os "
+                         "ficheiros e o instalador")
     args = ap.parse_args(argv)
     if args.sem_copia:
         args.copia = None
@@ -785,7 +1251,7 @@ def main() -> int:
     try:
         com_procedimentos = not args.sem_procedimentos
         tabelas_na_base, rotinas_na_base = contar_na_base(args.base)
-        log(f"[1/5] mysqldump ({tabelas_na_base or '?'} tabelas, "
+        log(f"[1/10] mysqldump ({tabelas_na_base or '?'} tabelas, "
             f"{rotinas_na_base or '?'} procedimentos)")
         if not com_procedimentos:
             log("      AVISO: --sem-procedimentos. Esta copia NAO serve para")
@@ -794,7 +1260,7 @@ def main() -> int:
         megabytes = destino.stat().st_size / 1024 / 1024
         log(f"      OK -> {destino}  ({megabytes:.2f} MB)")
 
-        log("[2/5] verificar a copia")
+        log("[2/10] verificar a copia")
         tabelas, rotinas = verificar(
             destino,
             tabelas_na_base,
@@ -802,7 +1268,7 @@ def main() -> int:
         )
         log(f"      OK: {tabelas} tabelas, {rotinas} procedimentos, com o carimbo de fim")
 
-        log("[3/5] segunda copia")
+        log("[3/10] segunda copia")
         segunda = False
         if args.copia:
             segunda = copiar_para(destino, args.copia)
@@ -815,7 +1281,7 @@ def main() -> int:
             log("             Uma copia que vive no mesmo disco que a base nao")
             log("             protege de nada quando e' o disco que morre.")
 
-        log("[4/5] arrumar as antigas")
+        log("[4/10] arrumar as antigas")
         if args.sem_limpeza:
             log("      saltado (--sem-limpeza)")
         else:
@@ -841,10 +1307,15 @@ def main() -> int:
         guardar_memoria(
             args.memoria, [pasta, *filter(None, [args.copia])], agora, log, limpar=False
         )
+        if not args.sem_extras:
+            guardar_extras(pasta, args.copia, mysqldump, agora, log, limpar=False)
         log()
         log("FALHOU.")
         log.fechar("FALHOU")
-        escrever_estado(pasta, f"FALHOU a copia de {args.base} — ver backup.log")
+        for sitio in filter(None, (pasta, args.copia)):
+            escrever_estado(
+                Path(sitio), f"FALHOU a copia de {args.base} — ver backup.log"
+            )
         raise
 
     # Depois do try de proposito: a memoria nunca deita abaixo a copia da base.
@@ -859,10 +1330,17 @@ def main() -> int:
     aviso = "" if (args.copia and segunda) else "  (SEM segunda copia)"
     if not memoria_ok:
         aviso += "  (memoria do Claude NAO copiada -- ver backup.log)"
+    if not args.sem_extras:
+        falhas = guardar_extras(
+            pasta, args.copia, mysqldump, agora, log, limpar=not args.sem_limpeza
+        )
+        if falhas:
+            aviso += f"  (COM AVISOS em: {', '.join(falhas)} -- ver backup.log)"
     log()
     log("Concluido.")
     log.fechar("OK")
-    escrever_estado(pasta, f"OK — {args.base}, {megabytes:.2f} MB{aviso}")
+    for sitio in filter(None, (pasta, args.copia)):
+        escrever_estado(Path(sitio), f"OK — {args.base}, {megabytes:.2f} MB{aviso}")
     return 0
 
 

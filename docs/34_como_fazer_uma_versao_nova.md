@@ -68,6 +68,9 @@ Sai `installer\Output\Setup_Martelo_V3_<versão>.exe`.
 **6. Instalar em todos os PCs.** Instala-se por cima; não é preciso desinstalar
 o que lá está.
 
+**O backup trata-se sozinho.** Às 21:30 o instalador novo é copiado para
+`\\SERVER_LE\Backup\Backup_Martelo_V3\Instalador` e o da versão anterior sai de lá.
+
 ---
 
 ## Os dois avisos que o build dá

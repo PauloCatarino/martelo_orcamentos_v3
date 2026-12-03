@@ -50,27 +50,17 @@ def test_guarda_todas_as_dos_ultimos_catorze_dias(tmp_path: Path) -> None:
     assert len(_copias_de(tmp_path)) == 14
 
 
-def test_de_um_ano_de_copias_diarias_sobra_um_historico_util(tmp_path: Path) -> None:
-    """365 copias diarias entram; sai uma escada de dias, semanas e meses."""
+def test_de_um_ano_de_copias_diarias_ficam_so_os_ultimos_14_dias(tmp_path: Path) -> None:
+    """Decisao do Paulo (03-12-2026): o que tem mais de 14 dias sai."""
     for dias in range(0, 365):
         _criar(tmp_path, AGORA - timedelta(days=dias))
 
     retiradas = backup.limpar_antigas(tmp_path, BASE, AGORA)
-    ficaram = sorted(_copias_de(tmp_path))
 
-    # Muito menos ficheiros...
-    assert len(ficaram) < 40
-    assert len(retiradas) > 300
-    # ...mas com a copia de ontem, a da semana passada e a de ha' meses.
-    assert f"{BASE}_{AGORA - timedelta(days=1):%Y-%m-%d_%H%M}.sql.gz" in ficaram
-    assert any(
-        (AGORA - timedelta(days=40)) <= backup._data_do_nome(tmp_path / nome) <= (AGORA - timedelta(days=20))
-        for nome in ficaram
-    )
-    assert any(
-        backup._data_do_nome(tmp_path / nome) <= AGORA - timedelta(days=150)
-        for nome in ficaram
-    )
+    assert _copias_de(tmp_path) == {
+        f"{BASE}_{AGORA - timedelta(days=dias):%Y-%m-%d_%H%M}.sql.gz" for dias in range(0, 15)
+    }
+    assert len(retiradas) == 350
 
 
 def test_nunca_deixa_a_pasta_com_menos_de_tres_copias(tmp_path: Path) -> None:
@@ -437,3 +427,160 @@ def test_rotacao_da_base_nao_toca_nos_zips_da_memoria(tmp_path: Path) -> None:
     backup.limpar_antigas(tmp_path, BASE, AGORA)
 
     assert len(list(tmp_path.glob("memoria_claude_*.zip"))) == 200
+
+
+# ---------------------------------------------------------------------------
+# Codigo, ficheiros e instalador (pedidos pelo Paulo a 03-12-2026)
+# ---------------------------------------------------------------------------
+
+def _instalador(pasta: Path, versao: str, conteudo: bytes = b"exe") -> Path:
+    pasta.mkdir(parents=True, exist_ok=True)
+    caminho = pasta / f"Setup_Martelo_V3_{versao}.exe"
+    caminho.write_bytes(conteudo)
+    return caminho
+
+
+def test_no_backup_fica_so_o_instalador_da_ultima_versao(tmp_path: Path) -> None:
+    origem, destino = tmp_path / "Output", tmp_path / "Instalador"
+    _instalador(origem, "1.0.9")
+    _instalador(origem, "1.0.38", b"novo")
+    _instalador(destino, "1.0.37")
+    alheio = destino / "Setup_Martelo Orcamentos V2_2.2.9.exe"
+    alheio.write_bytes(b"v2")
+
+    assert backup.guardar_instalador(origem, destino, lambda _: None, limpar=True)
+
+    assert {c.name for c in destino.iterdir()} == {"Setup_Martelo_V3_1.0.38.exe", alheio.name}
+    # A pasta de onde vem nunca e' tocada.
+    assert len(list(origem.iterdir())) == 2
+
+
+def test_se_o_instalador_novo_nao_chega_o_antigo_fica(tmp_path: Path, monkeypatch) -> None:
+    origem, destino = tmp_path / "Output", tmp_path / "Instalador"
+    _instalador(origem, "1.0.38")
+    antigo = _instalador(destino, "1.0.37")
+    monkeypatch.setattr(backup, "copiar_para", lambda copia, pasta: False)
+
+    assert not backup.guardar_instalador(origem, destino, lambda _: None, limpar=True)
+
+    assert antigo.exists()
+
+
+def test_ficheiros_com_passwords_nunca_entram_no_zip(tmp_path: Path) -> None:
+    import zipfile
+
+    nomes = [".env", ".env.producao", "settings.local.json", "Password_Instalador.txt", "lista.json"]
+    for nome in nomes:
+        (tmp_path / nome).write_text("x", encoding="utf-8")
+
+    destino = tmp_path / "saida" / "copia.zip"
+    quantos, falhados = backup.comprimir([(tmp_path / n, n) for n in nomes], destino)
+
+    assert (quantos, falhados) == (1, [])
+    with zipfile.ZipFile(destino) as entrada:
+        assert entrada.namelist() == ["lista.json"]
+
+
+def test_so_o_env_do_martelo_esta_autorizado(tmp_path: Path) -> None:
+    """Decisao do Paulo (03-12-2026): sem ele o Martelo nao arranca num PC novo."""
+    import zipfile
+
+    (tmp_path / ".env").write_text("x", encoding="utf-8")
+
+    backup.comprimir(
+        [(tmp_path / ".env", "Projeto/.env"), (tmp_path / ".env", "outro/.env")],
+        tmp_path / "c.zip",
+    )
+
+    with zipfile.ZipFile(tmp_path / "c.zip") as entrada:
+        assert entrada.namelist() == ["Projeto/.env"]
+
+
+def test_as_ferragens_do_imos_vao_inteiras(tmp_path: Path) -> None:
+    import zipfile
+
+    origem = tmp_path / "imos"
+    (origem / "_ARQUIVO").mkdir(parents=True)
+    (origem / "REGRAS.md").write_text("x", encoding="utf-8")
+    (origem / "_ARQUIVO" / "velho.sql").write_text("x", encoding="utf-8")
+
+    assert backup.guardar_ferragens_imos(
+        tmp_path / "copias", None, AGORA, lambda _: None, limpar=True, origem=origem
+    )
+
+    with zipfile.ZipFile(tmp_path / "copias" / "imos_ferragens_2026-08-28_0300.zip") as z:
+        assert set(z.namelist()) == {"REGRAS.md", "_ARQUIVO/velho.sql"}
+
+
+def test_um_ficheiro_que_nao_se_le_nao_estraga_os_outros(tmp_path: Path) -> None:
+    (tmp_path / "bom.txt").write_text("x", encoding="utf-8")
+
+    quantos, falhados = backup.comprimir(
+        [(tmp_path / "nao_existe.txt", "a"), (tmp_path / "bom.txt", "b")], tmp_path / "c.zip"
+    )
+
+    assert quantos == 1
+    assert len(falhados) == 1
+
+
+def test_a_parte_pessoal_das_notas_fica_de_fora(tmp_path: Path) -> None:
+    for nome in ("01_MARTELO", "09_PESSOAL_DIVERSOS", "_A_ELIMINAR"):
+        (tmp_path / nome).mkdir()
+        (tmp_path / nome / "CONTEXTO.md").write_text("x", encoding="utf-8")
+
+    nomes = [n for _, n in backup.ficheiros_da_pasta(tmp_path, "LE_CLAUDE", so=(".md",))]
+
+    assert nomes == ["LE_CLAUDE/01_MARTELO/CONTEXTO.md"]
+
+
+def test_o_codigo_vai_inteiro_e_com_o_que_falta_gravar(tmp_path: Path) -> None:
+    import subprocess
+    import zipfile
+
+    raiz = tmp_path / "projeto"
+    raiz.mkdir()
+    git = [backup.encontrar_git(), "-C", str(raiz), "-c", "user.name=t", "-c", "user.email=t@t"]
+    (raiz / "a.py").write_text("um", encoding="utf-8")
+    for argumentos in (["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "um"]):
+        subprocess.run([*git, *argumentos], check=True)
+    (raiz / "novo.py").write_text("por gravar", encoding="utf-8")
+
+    assert backup.guardar_codigo(
+        tmp_path / "copias", None, AGORA, lambda _: None, limpar=True, raiz=raiz
+    )
+
+    reposto = tmp_path / "reposto"
+    pacote = tmp_path / "copias" / "martelo_codigo_2026-08-28_0300.bundle"
+    subprocess.run(
+        [backup.encontrar_git(), "clone", "-q", "-b", "main", str(pacote), str(reposto)], check=True
+    )
+    assert (reposto / "a.py").read_text(encoding="utf-8") == "um"
+    with zipfile.ZipFile(tmp_path / "copias" / "martelo_por_gravar_2026-08-28_0300.zip") as z:
+        assert z.namelist() == ["projeto/novo.py"]
+
+
+def test_um_passo_extra_que_falha_nao_impede_os_outros(tmp_path: Path, monkeypatch) -> None:
+    def rebenta(*_a, **_k):
+        raise OSError("disco cheio")
+
+    monkeypatch.setattr(backup, "guardar_outras_bases", lambda *a, **k: True)
+    monkeypatch.setattr(backup, "guardar_codigo", rebenta)
+    monkeypatch.setattr(backup, "guardar_ficheiros", lambda *a, **k: True)
+    monkeypatch.setattr(backup, "guardar_ferragens_imos", lambda *a, **k: True)
+    monkeypatch.setattr(backup, "guardar_instalador", lambda *a, **k: True)
+
+    falhas = backup.guardar_extras(
+        tmp_path, None, Path("mysqldump"), AGORA, lambda _: None, limpar=True
+    )
+
+    assert falhas == ["codigo"]
+
+
+def test_o_guia_para_repor_existe() -> None:
+    assert (RAIZ / backup.GUIA_REPOR).is_file()
+
+
+def test_a_password_da_conta_das_copias_nao_esta_no_repositorio() -> None:
+    """Esteve, ate' 03-12-2026: o repositorio e' publico."""
+    sql = (RAIZ / "deploy" / "mysql_conta_copias.sql").read_text(encoding="utf-8")
+    assert "IDENTIFIED BY 'COLOQUE_AQUI_UMA_PASSWORD'" in sql

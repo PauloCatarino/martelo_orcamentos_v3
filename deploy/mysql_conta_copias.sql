@@ -20,6 +20,9 @@
 --
 -- Por isso: le tudo, nao escreve nada.
 --
+-- NUNCA gravar este ficheiro com a password verdadeira: o repositorio e' publico.
+-- Para a trocar mais tarde: scripts\trocar_password_copias.py
+--
 -- DEPOIS DE CORRER ISTO
 -- ---------------------
 -- Escolha uma password e ponha-a no lugar de COLOQUE_AQUI_UMA_PASSWORD (duas
@@ -35,7 +38,7 @@
 -- passarem a correr noutra maquina, troque 'localhost' pelo IP dessa maquina.
 
 CREATE USER IF NOT EXISTS 'martelo_backup'@'localhost'
-    IDENTIFIED BY 'admin123';
+    IDENTIFIED BY 'COLOQUE_AQUI_UMA_PASSWORD';
 
 
 -- ---------------------------------------------------------------------------

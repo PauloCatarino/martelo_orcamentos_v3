@@ -4681,3 +4681,20 @@ secção 10 (11.ª ronda). Produção › obra **1885_02** › botão **Lista Ma
 3. **Painel de detalhe da ferragem** (à direita): «Preço un.» e «Total» com um só «€».
 4. **As minhas listas de ferragens:** a coluna «Preço €» mostra «12,50 €»; escrever `12,5 €` ou
    `12,5` fica 12,50 €. **Procurar no PHC…**: preços com «€» e 3 casas abaixo de 1 €.
+
+### Cópias de segurança às 21:30, com tudo o que é preciso para repor o Martelo (2026-12-03)
+
+Além da base `martelo_v3`, vão para `\\SERVER_LE\Backup\Backup_Martelo_V3` os catálogos, o Martelo V2, o
+código, os ficheiros do Martelo (com o `.env`), a configuração das ferragens do iMos e o último
+instalador. Guardam-se 14 dias. Como repor:
+`docs/40_repor_o_martelo_num_pc_novo.md`.
+
+**Guião de teste**
+
+1. No dia seguinte, abrir `\\SERVER_LE\Backup\Backup_Martelo_V3\ultima_copia.txt`: diz a data da véspera,
+   21:30, e «OK» sem «COM AVISOS».
+2. Na mesma pasta há três `.sql.gz` com essa data (`martelo_v3`, `martelo_catalogos`, `orcamentos_v2`).
+3. `Codigo` e `Memoria_Claude` têm um ficheiro com essa data; `Ficheiros` tem dois.
+4. `Instalador` tem só o instalador da última versão.
+5. Trocar a password da conta das cópias: correr `scripts\trocar_password_copias.py` e escrever a password do
+   root do MySQL. Resultado: «Feito: a password antiga deixou de servir e a nova está no .env».

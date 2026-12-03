@@ -12,7 +12,7 @@
 
 .EXAMPLE
     # O caso normal: copia local + copia no servidor (\\SERVER_LE\Backup\Backup_Martelo_V3),
-    # todos os dias a`s 03:00
+    # todos os dias a`s 21:30
     .\instalar_backup_agendado.ps1 -Base martelo_v3
 
 .EXAMPLE
@@ -37,7 +37,7 @@ param(
     [string]$Copia = "\\SERVER_LE\Backup\Backup_Martelo_V3",
 
     # Hora a que corre, todos os dias.
-    [string]$Hora = "03:00",
+    [string]$Hora = "21:30",
 
     # Nome da tarefa no Agendador.
     [string]$Nome = "Martelo V3 - copia de seguranca",
@@ -145,9 +145,10 @@ if ($Simular) { Escrever "(-Simular: nao criei nada.)" "Yellow"; exit 0 }
 # Sem pasta de rede, basta correr quando a pessoa esta' com sessao iniciada.
 
 $acao = New-ScheduledTaskAction -Execute $Python -Argument $linhaArgumentos -WorkingDirectory $RaizProjeto
-$gatilhos = @(
-    (New-ScheduledTaskTrigger -Daily -At $Hora)
-)
+$gatilho = New-ScheduledTaskTrigger -Daily -At $Hora
+# Hora local, sem fuso: senao a copia anda uma hora para tras no inverno.
+$gatilho.StartBoundary = ([datetime]$Hora).ToString("yyyy-MM-ddTHH:mm:ss")
+$gatilhos = @($gatilho)
 $definicoes = New-ScheduledTaskSettingsSet `
     -StartWhenAvailable `
     -DontStopOnIdleEnd `
