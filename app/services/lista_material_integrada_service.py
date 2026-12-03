@@ -3172,6 +3172,15 @@ def pasta_da_lista(pasta_obra: Path) -> Path:
     return Path(pasta_obra) / PASTA_LISTA
 
 
+def excel_da_lista(pasta_obra: Path, obra: str) -> Path:
+    """O Excel exportado, na pasta principal da obra.
+
+    Não começa por «Lista_Material_»: é por aí que o CUT-RITE, a Análise e a Preparação
+    procuram o Excel do botão «Lista Material_IMOS», e não podem apanhar este.
+    """
+    return Path(pasta_obra) / f"LMI_{obra}_LISTA_MATERIAL.xlsx"
+
+
 def ficheiro_da_lista(pasta_obra: Path, obra: str) -> Path:
     return pasta_da_lista(pasta_obra) / f"LMI_{obra}.json"
 

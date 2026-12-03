@@ -453,6 +453,13 @@ def test_gravar_lista_base_avisa_quando_o_desenho_e_mais_recente_que_o_csv(tmp_p
     assert "DEPOIS de o CSV ser exportado" in ficheiros.resumo
 
 
+def test_resumo_do_ecra_corta_as_listas_compridas():
+    texto = ["Resultado:", *(f"  - peça {n}" for n in range(39)), "Fim"]
+    curto = svc._encurtar(texto)
+    assert len(curto) == 9 and "e mais 33" in curto[7] and curto[-1] == "Fim"
+    assert svc._encurtar(["A", "  - x"]) == ["A", "  - x"]
+
+
 def test_gravar_lista_base_sem_csv_do_imos(tmp_path):
     dados = _dados()
     ficheiros = svc.gravar_lista_base(tmp_path, dados, svc.montar_lista(dados))

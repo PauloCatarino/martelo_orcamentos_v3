@@ -209,12 +209,12 @@ def test_exportar_pdfs_e_excel(janela, tmp_path):
     d.lista["quebras_artigo"] = ["RP_2"]
     d._exportar(["pdf_pecas", "pdf_artigo", "pdf_orlas", "pdf_placas", "pdf_lacagens",
                  "pdf_ferragens", "excel"])
-    pasta = d.caminho.parent
+    pasta = tmp_path  # a pasta principal da obra
     nomes = sorted(f.name for f in pasta.iterdir())
-    assert "Lista_Material_OBRA_INTEGRADA.xlsx" in nomes
+    assert "LMI_OBRA_LISTA_MATERIAL.xlsx" in nomes
     assert {"LMI_OBRA_PECAS.pdf", "LMI_OBRA_POR_ARTIGO.pdf", "LMI_OBRA_ORLAS.pdf",
             "LMI_OBRA_PLACAS.pdf", "LMI_OBRA_LACAGEM.pdf", "LMI_OBRA_FERRAGENS.pdf"} <= set(nomes)
-    livro = load_workbook(pasta / "Lista_Material_OBRA_INTEGRADA.xlsx")
+    livro = load_workbook(pasta / "LMI_OBRA_LISTA_MATERIAL.xlsx")
     assert {"1_FERRAGENS", "3_SPP", "Encomenda_Orlas", "ResumoOrlas"} <= set(livro.sheetnames)
     assert livro["LISTAGEM_por_Artigo"].row_breaks.brk  # a quebra antes do RP_2
     folha = livro["LISTAGEM_CUT_RITE"]
@@ -325,7 +325,11 @@ def test_enviar_cutrite_grava_o_excel_e_chama_a_producao(janela, tmp_path):
     d._enviar_cutrite = enviados.append
     d._enviar_para_cutrite()
     [caminho] = enviados
-    assert caminho.name == "Lista_Material_OBRA_INTEGRADA.xlsx" and caminho.is_file()
+    assert caminho.parent == tmp_path
+    # O botão CUT-RITE não pode confundir este Excel com o da Lista Material_IMOS.
+    with pytest.raises(ValueError):
+        cs.find_lista_material_workbook(tmp_path, nome_enc_imos="OBRA")
+    assert caminho.name == "LMI_OBRA_LISTA_MATERIAL.xlsx" and caminho.is_file()
     headers, linhas, _ = cs._load_cutrite_source_table(caminho)
     assert cs.cutrite_export_column_count(headers) == cs.CUTRITE_EXPORT_MAX_COL + 1  # com Colar
     assert linhas[0][0] == "Lateral Direita" and linhas[0][13] == "111:111:000:000"
@@ -707,7 +711,7 @@ def test_etiqueta_de_palete_editavel(janela, tmp_path):
     d._campo_palete_mudou("peso")
     assert d.lista["palete"]["peso"] == "85" and d.alterada
     d._exportar(["pdf_palete"])
-    assert (d.caminho.parent / "LMI_OBRA_ETIQUETA_PALETE.pdf").is_file()
+    assert (tmp_path / "LMI_OBRA_ETIQUETA_PALETE.pdf").is_file()
 
 
 def test_ferramentas_rasgos_e_agrupar(janela, monkeypatch):

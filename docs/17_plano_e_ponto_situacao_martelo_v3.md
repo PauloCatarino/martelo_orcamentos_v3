@@ -4794,3 +4794,24 @@ Pedido do Paulo, para a fase de transição: a lista faz-se por um de dois botõ
 6. **CUT-RITE** › **Enviar CUT-RITE**: usa este Excel. Numa obra com frente de gaveta em U, a linha
    `Frente Gaveta |U|` vai sem material: confirmar que o Cut-Rite a aceita e não a corta.
 7. **Lista Material Integrada** (botão verde): abre como antes.
+
+### Produção: mensagens compridas com os botões à vista e exportações da Lista Integrada na pasta da obra (2026-12-03, POR TESTAR)
+
+O Paulo testou a «Lista Material_IMOS» na 1885_02: lista e PDFs certos.
+
+- **Mensagens compridas** (em todo o Martelo): quando o texto não cabe no ecrã, a mensagem abre na horizontal, com
+  barra para correr o texto, e os botões ficam sempre à vista. No passo 1 de 4 da Lista Material aparecem só as
+  6 primeiras diferenças; a lista completa está no ficheiro da comparação, em `Lista_Base_iMos`.
+- **Lista Material Integrada:** os PDF e o Excel exportados vão para a pasta principal da obra. O Excel chama-se
+  `LMI_<obra>_LISTA_MATERIAL.xlsx`, para o CUT-RITE não o trocar pelo da Lista Material_IMOS. As versões
+  anteriores vão para `Lista_Material_Integrada\_ARQUIVO`.
+- O **Custo da obra** (PDF e Excel) continua na subpasta `Lista_Material_Integrada`: o «Imprimir» traz todos os PDF da
+  pasta principal já marcados, e os custos iam para a fábrica.
+
+**Guião de teste** (fechar e reabrir o Martelo antes)
+
+1. Produção › obra `_319_01_26_CRW` › **Lista Material_IMOS**. Se já houver lista, escolher «Criar nova»: a anterior
+   fica guardada. No passo 1 de 4 vê-se «… e mais 33» e os botões **Yes** e **No**. Responder **No**: nada muda.
+2. Obra `1885_02_26_JF_VIVA` › **Lista Material Integrada** › **Exportar…** › marcar um PDF e o Excel › **Exportar**.
+   Abre a pasta principal da obra, com os ficheiros `LMI_1885_02_26_JF_VIVA_…`.
+3. **Funções** › **Imprimir**: esses PDF aparecem na lista, já marcados. Desmarcar os que não são para imprimir.

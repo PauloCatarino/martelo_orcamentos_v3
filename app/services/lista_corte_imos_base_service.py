@@ -932,6 +932,23 @@ def _hora(valor: datetime | None) -> str:
     return valor.strftime("%d-%m-%Y %H:%M") if valor else "(sem data)"
 
 
+def _encurtar(texto: list[str], maximo: int = 6) -> list[str]:
+    """As linhas para o ecrã: das listas («  - …») só as primeiras; o resto fica no ficheiro."""
+    curto: list[str] = []
+    seguidas = 0
+    for linha in [*texto, ""]:
+        if linha.startswith("  - "):
+            seguidas += 1
+            if seguidas <= maximo:
+                curto.append(linha)
+            continue
+        if seguidas > maximo:
+            curto.append(f"  … e mais {seguidas - maximo} (lista completa no ficheiro da comparação)")
+        seguidas = 0
+        curto.append(linha)
+    return curto[:-1]
+
+
 def gravar_lista_base(
     pasta_obra: Path,
     dados: DadosObraImos,
@@ -1004,14 +1021,13 @@ def gravar_lista_base(
         "Artigo/SubArtigo, Descricao (do artigo), ArtigoNome, ISPEC, Posicao. Saíram: "
         + ", ".join(COLUNAS_TIRADAS) + "."
     )
-    resumo = "\r\n".join(texto)
     relatorio = pasta / f"{nome}_Comparacao_com_CSV_iMos.txt"
-    relatorio.write_text(resumo + "\r\n", encoding="utf-8-sig", newline="")
+    relatorio.write_text("\r\n".join(texto) + "\r\n", encoding="utf-8-sig", newline="")
     return FicheirosListaBase(
         pasta=pasta,
         csv=csv_base,
         relatorio=relatorio,
         csv_imos=csv_imos,
         comparacao=comparacao,
-        resumo=resumo.replace("\r\n", "\n"),
+        resumo="\n".join(_encurtar(texto)),
     )

@@ -996,6 +996,8 @@ class SeparadorCustoObra(QWidget):
             return
         from app.services import lista_material_custo_export as exportar  # noqa: PLC0415
 
+        # Na subpasta da lista, não na pasta principal: o «Imprimir» da Produção traz todos
+        # os PDF de lá já marcados, e os custos e margens iam para a fábrica.
         pasta = self.d.caminho.parent
         obra = str(self.lista.get("obra") or self.d.obra)
         orc = (self._fontes.orcamento if self._fontes else {}) or {}

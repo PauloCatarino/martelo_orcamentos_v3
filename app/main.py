@@ -33,6 +33,7 @@ from app.core import diario_bordo
 from app.core.session import app_session
 from app.db.session import desligar
 from app.ui import tema
+from app.ui.mensagens_compridas import instalar_mensagens_compridas
 from app.ui.registo_avisos import instalar_registo_de_avisos
 from app.ui.icones import icone_ficheiro
 from app.ui.login_window import LoginWindow
@@ -93,6 +94,8 @@ def main() -> int:
     qt_app = QApplication(sys.argv)
     # Tudo o que o Martelo mostrar ao utilizador passa a ficar no diário.
     instalar_registo_de_avisos(qt_app)
+    # Mensagens com muito texto: botões sempre à vista.
+    instalar_mensagens_compridas(qt_app)
     # Ícone da aplicação: passa a ser o ícone por omissão de TODAS as janelas e
     # diálogos (barra de título e barra de tarefas). O .exe já tem o ícone do
     # ficheiro; isto trata do ícone em tempo de execução.

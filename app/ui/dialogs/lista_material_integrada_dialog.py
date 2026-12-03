@@ -386,7 +386,7 @@ class ListaMaterialIntegradaDialog(QDialog):
             "CAM, notas por preencher, colagens…). Clique para ver os avisos."
         )
         self.pasta_btn = QPushButton("Abrir pasta")
-        self.pasta_btn.setToolTip("Abrir a pasta onde a lista de ensaio é gravada.")
+        self.pasta_btn.setToolTip("Abrir a pasta da obra, onde ficam os PDF e o Excel exportados.")
         self.ordenar_btn = QPushButton("Ordenar peças")
         self.ordenar_btn.setToolTip(
             "Pôr as linhas pela ordem da lista de descrições (como a LISTA_ORDENADA do "
@@ -472,7 +472,7 @@ class ListaMaterialIntegradaDialog(QDialog):
         self.gravar_btn.clicked.connect(self._gravar)
         self.pdf_btn.clicked.connect(self._pdf_colagens)
         self.pasta_btn.clicked.connect(
-            lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.caminho.parent)))
+            lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.pasta_obra)))
         )
         self.pesquisa.textChanged.connect(self._filtrar)
         self.ordenar_btn.clicked.connect(self._ordenar)
@@ -1394,7 +1394,7 @@ class ListaMaterialIntegradaDialog(QDialog):
             titulo = f"{g.get('ref_phc') or ''} {g.get('descricao', '')} — por artigo".strip()
             sufixo = "FERRAGEM_" + re.sub(r"[^A-Za-z0-9]+", "_", g.get("ref_phc") or "SEM_REF")
         linhas = lmi.ferragens_por_artigo(ferragens)
-        pasta = self.caminho.parent
+        pasta = self.pasta_obra
 
         def gerar(linhas_pdf):
             return exportar.pdf_ferragens_por_artigo(pasta / f"LMI_{self.obra}_{sufixo}.pdf",
@@ -3171,7 +3171,8 @@ class ListaMaterialIntegradaDialog(QDialog):
     def _exportar(self, escolhidos: list[str] | None = None) -> None:
         if self.lista is None:
             return
-        pasta = self.caminho.parent
+        # Pasta principal da obra (o Paulo, 03-12-2026), como os da Lista Material_IMOS.
+        pasta = self.pasta_obra
         if escolhidos is None:
             janela = ExportarDialog(self.prefs.get("exportar", []), pasta, self)
             if janela.exec() != QDialog.DialogCode.Accepted:
@@ -3214,7 +3215,7 @@ class ListaMaterialIntegradaDialog(QDialog):
                                                       self._placas, desperdicio),
             "pdf_lacagens": lambda: exportar.pdf_lacagem(Path(f"{base}_LACAGEM.pdf"), self.lista)
             if lmi.pecas_para_lacar(self.lista) else None,
-            "excel": lambda: exportar.excel(pasta / f"Lista_Material_{self.obra}_INTEGRADA.xlsx",
+            "excel": lambda: exportar.excel(lmi.excel_da_lista(pasta, self.obra),
                                             self.lista, margem=margem, desperdicio=desperdicio,
                                             placas=self._placas,
                                             ferragens=lmi.ferragens_da_lista(self.lista),
@@ -3286,7 +3287,7 @@ class ListaMaterialIntegradaDialog(QDialog):
             return
         if self.alterada and not self.so_ver:
             self._gravar()
-        destino = self.caminho.parent / f"Lista_Material_{self.obra}_INTEGRADA.xlsx"
+        destino = lmi.excel_da_lista(self.pasta_obra, self.obra)
         try:
             exportar.excel(destino, self.lista,
                            margem=float(self.prefs.get("margem_orlas", 8)) / 100,
@@ -4570,7 +4571,7 @@ class ListaMaterialIntegradaDialog(QDialog):
         if not self._conjuntos:
             QMessageBox.information(self, "PDF das colagens", "Ainda não há colagens nesta lista.")
             return
-        sugestao = self.caminho.parent / f"COLAGENS_{self.obra}.pdf"
+        sugestao = self.pasta_obra / f"COLAGENS_{self.obra}.pdf"
         destino, _ = QFileDialog.getSaveFileName(self, "PDF das colagens", str(sugestao),
                                                  "PDF (*.pdf)")
         if not destino:

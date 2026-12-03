@@ -75,10 +75,13 @@ def cor_do_artigo(artigos: list[str], artigo: str) -> str:
 
 
 def guardar_antigo(destino: Path) -> None:
-    """Se já existe, passa para ``_ARQUIVO`` com a data (nada é apagado)."""
+    """Se já existe, passa para ``_ARQUIVO`` com a data (nada é apagado).
+
+    Na pasta principal da obra, o ``_ARQUIVO`` é o da subpasta da Lista Integrada."""
     destino = Path(destino)
     if destino.exists():
-        arquivo = destino.parent / "_ARQUIVO"
+        subpasta = destino.parent / lmi.PASTA_LISTA
+        arquivo = (subpasta if subpasta.is_dir() else destino.parent) / "_ARQUIVO"
         arquivo.mkdir(parents=True, exist_ok=True)
         marca = datetime.now().strftime("%Y%m%d_%H%M%S")
         shutil.move(str(destino), str(arquivo / f"{destino.stem}_{marca}{destino.suffix}"))
