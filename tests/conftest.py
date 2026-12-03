@@ -15,6 +15,14 @@ different (it overrides this one).
 
 from __future__ import annotations
 
+import os
+
+# Tem de vir antes de qualquer módulo de teste: o Qt fixa a plataforma na primeira
+# QApplication, e há ficheiros que a criam logo ao serem lidos. Sem isto a suite
+# inteira corria no Windows a sério e usava a área de transferência de quem está
+# ao PC: os testes de copiar e colar falhavam, e só na suite inteira.
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
 # O `six`/`dateutil` TÊM de ser carregados antes do PySide6, senão o gancho do
 # shiboken rebenta a importar o `matplotlib.figure` com
 # "'_SixMetaPathImporter' object has no attribute '_path'" -- é a mesma
