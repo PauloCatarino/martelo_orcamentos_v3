@@ -27,10 +27,18 @@ Formato de um artigo (tudo o que não vier fica como está na biblioteca)::
 
 Um material é sempre a opção do ValueSet (``op``) quando existe, ou então a
 referência das Matérias-Primas (``ref``).
+
+Um item que já está no orçamento também se abre nos passos (``ler_item``). O que
+aparece é o que está na base, com tudo o que foi mudado à mão no Custeio do Item,
+e o artigo leva ``item_id``, ``marca`` e só as diferenças: as linhas em que não se
+tocou ficam como estavam. Os blocos desse item chamam-se ``d<id da divisão>``
+(``rem`` e ``led`` para remates e iluminação) e tirar um bloco é sempre um pedido
+escrito (``tirar``), nunca a falta dele na lista.
 """
 
 from __future__ import annotations
 
+import zlib
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -60,6 +68,7 @@ from app.services.orcamento_item_custeio_linha_service import (
 )
 from app.services.orcamento_item_service import (
     CriarOrcamentoItemSimplesData,
+    EditarOrcamentoItemSimplesData,
     OrcamentoItemService,
 )
 from app.services.orcamento_item_valueset_linha_service import (
@@ -102,8 +111,42 @@ class OrcamentoPassosService:
         )
 
     def criar(self, orcamento_versao_id: int, artigo: dict) -> ArtigoMontado:
-        """Create one article for real (all or nothing)."""
+        """Create one article (or save an existing one): all or nothing."""
         return self._em_transacao(orcamento_versao_id, artigo, {}, gravar=True)
+
+    def ler_item(self, orcamento_versao_id: int, item_id: int) -> dict[str, Any]:
+        """One existing item as it is in the database, manual changes included."""
+        with Session(self.engine, autoflush=False, future=True) as session:
+            return _Edicao(session, orcamento_versao_id).ler(item_id)
+
+    def aplicar_modelo(self, orcamento_versao_id: int, modelo_id: int) -> None:
+        """Bring one ValueSet model into the budget and make it the first choice.
+
+        Nothing already in the budget ValueSet is removed: the other options stay
+        in the list, one click away.
+        """
+        with self.engine.connect() as ligacao, ligacao.begin():
+            with _sessao(ligacao) as session:
+                servico = OrcamentoValuesetLinhaService(session)
+                servico.importar_modelo_para_orcamento(orcamento_versao_id, modelo_id)
+                primeiras: dict[str, Any] = {}
+                for linha in sorted(
+                    servico.modelo_linha_repository.list_by_modelo(modelo_id),
+                    key=_prioridade,
+                ):
+                    if linha.ativo:
+                        primeiras.setdefault(normalize_valueset_key(linha.chave), linha)
+                for chave, linha in primeiras.items():
+                    _escolher_material(
+                        session,
+                        servico,
+                        servico.listar_linhas_da_versao(orcamento_versao_id),
+                        chave,
+                        {"op": linha.codigo_opcao, "ref": linha.ref_le},
+                        lambda campos: CriarOrcamentoValuesetLinhaData(
+                            orcamento_versao_id=orcamento_versao_id, **campos
+                        ),
+                    )
 
     def gravar_valueset_orcamento(
         self, orcamento_versao_id: int, escolhas: dict
@@ -139,9 +182,8 @@ class OrcamentoPassosService:
             transacao = ligacao.begin()
             try:
                 with _sessao(ligacao) as session:
-                    montado = _Montagem(session, versao_id).montar(
-                        artigo, vs_orcamento
-                    )
+                    montagem = _Edicao if artigo.get("item_id") else _Montagem
+                    montado = montagem(session, versao_id).montar(artigo, vs_orcamento)
                 if gravar:
                     transacao.commit()
                 return montado
@@ -186,6 +228,9 @@ class _Montagem:
             if peca.get("mod") not in blocos:
                 self._peca(item_id, peca)
 
+        return self._acabar(item_id, artigo)
+
+    def _acabar(self, item_id: int, artigo: dict) -> ArtigoMontado:
         self._ajustes(item_id, artigo.get("aj") or {})
         self.custeio.recalcular_item_completo(item_id)
         preco = self.itens.recalcular_preco_item(item_id)
@@ -242,9 +287,14 @@ class _Montagem:
         self.avisos.extend(resultado.avisos)
         novas = self._numerar(item_id, antes, modulo["u"])
 
-        divisao = next((l for l in novas if l.tipo_linha == DIVISAO_INDEPENDENTE), None)
-        if divisao is not None:
-            self._medidas(divisao, modulo, descricao=modulo.get("nome"))
+        divisoes = [l for l in novas if l.tipo_linha == DIVISAO_INDEPENDENTE]
+        for divisao in divisoes:
+            medidas = dict(modulo)
+            if len(divisoes) > 1:
+                # Corpos empilhados (nicho, módulo por cima): a altura de cada um
+                # é a da biblioteca; a largura e a profundidade são as do módulo.
+                medidas.pop("comp", None)
+            self._medidas(divisao, medidas, descricao=modulo.get("nome"))
         for prefixo, qt in (modulo.get("qts") or {}).items():
             for linha in novas:
                 if (linha.codigo or "").startswith(prefixo):
@@ -340,7 +390,8 @@ class _Montagem:
         qt = _decimal(dados.get("qt"))
         self.custeio.atualizar_medidas_linha(
             linha.id,
-            qt_mod=linha.qt_mod,
+            # Módulos iguais repetidos: é a divisão que diz quantos são.
+            qt_mod=_decimal(dados.get("iguais")) or linha.qt_mod,
             qt_und=linha.qt_und if qt is None else qt,
             comp=valor("comp"),
             larg=valor("larg"),
@@ -386,16 +437,19 @@ class _Montagem:
 
     def _linhas(self, item_id: int) -> list[dict[str, Any]]:
         linhas = self.custeio.repository.list_active_by_orcamento_item(item_id)
-        por_id = {l.id: l for l in linhas}
         saida = []
+        divisao = None
         for linha in linhas:
             if linha.tipo_linha == SEPARADOR:
                 continue
+            if linha.tipo_linha == DIVISAO_INDEPENDENTE:
+                divisao = linha
             chave = self.chaves.get(linha.id, "")
             saida.append(
                 {
                     "k": chave,
                     "u": chave.split(":")[0],
+                    "div": self.chaves.get(divisao.id) if divisao else None,
                     "pai": self.chaves.get(linha.linha_pai_id or 0),
                     "tipo": linha.tipo_linha,
                     "cod": linha.codigo or "",
@@ -406,7 +460,7 @@ class _Montagem:
                     "un": linha.unidade,
                     "preco": _float(linha.preco_liquido),
                     "qu": _float(linha.qt_und),
-                    "qt": _float(_quantidade_total(linha, por_id)),
+                    "qt": _float(_quantidade_por_modulo(linha, divisao)),
                     "comp": linha.comp,
                     "larg": linha.larg,
                     "c": _float(linha.comp_real),
@@ -415,26 +469,303 @@ class _Montagem:
                     "custo": 0.0
                     if linha.tipo_linha in _SEM_CUSTO
                     else _float(linha.custo_total),
-                    "local": bool(linha.material_editado_localmente),
+                    "mao": _mudado_a_mao(linha),
                     "obs": linha.observacoes,
                 }
             )
         return saida
 
 
-def _quantidade_total(linha, por_id: dict) -> Decimal:
-    """Pieces in one item: the line quantity times every parent's."""
-    total = Decimal("1")
-    while linha is not None:
-        total *= (linha.qt_mod or Decimal("1")) * (
-            linha.qt_und if linha.qt_und is not None else Decimal("1")
+class _Edicao(_Montagem):
+    """An item that already exists: read it, or apply only what changed."""
+
+    def ler(self, item_id: int) -> dict[str, Any]:
+        item = self._item(item_id)
+        blocos = self._blocos(item)
+        return {
+            "item": {
+                "id": item.id,
+                "codigo": item.codigo or "",
+                "nome": item.item,
+                "qt": _float(item.quantidade),
+                "H": _float(item.altura),
+                "L": _float(item.largura),
+                "P": _float(item.profundidade),
+                "descricao": item.descricao or "",
+                "preco": _float(item.preco_unitario) or 0.0,
+            },
+            "marca": self._marca(item),
+            "blocos": blocos,
+            "linhas": self._linhas(item_id),
+        }
+
+    def montar(self, artigo: dict, vs_orcamento: dict) -> ArtigoMontado:
+        item = self._item(int(artigo["item_id"]))
+        blocos = {bloco["u"]: bloco for bloco in self._blocos(item)}
+        if artigo.get("marca") != self._marca(item):
+            raise ValueError(
+                "este item foi alterado no Martelo depois de o abrir aqui. Feche a "
+                "janela e volte a abrir para ver o que lá está."
+            )
+        self._dados_do_item(item, artigo)
+        for chave, escolha in (artigo.get("vs") or {}).items():
+            self._material_do_item(item.id, chave, escolha)
+        tirar = artigo.get("tirar") or []
+        for bloco in tirar:
+            self._tirar_bloco(item.id, bloco)
+
+        ordem = [u for u in blocos if u not in tirar]
+        anterior = None
+        donos: dict[str, str | None] = {}
+        novos = False
+        for modulo in artigo.get("mods") or []:
+            u = modulo["u"]
+            if u in blocos:
+                self._medidas_do_bloco(blocos[u], modulo)
+            else:
+                self._modulo(item.id, modulo)
+                onde = ordem.index(anterior) + 1 if anterior in ordem else len(ordem)
+                ordem.insert(onde, u)
+                novos = True
+            anterior = u
+        for peca in artigo.get("pecas") or []:
+            self._peca(item.id, peca)
+            donos[peca["u"]] = peca.get("mod")
+        if novos or donos:
+            self._arrumar(item.id, ordem, donos)
+        return self._acabar(item.id, artigo)
+
+    # ---- leitura ---------------------------------------------------------
+    def _item(self, item_id: int):
+        item = self.itens.get_item_by_id(item_id)
+        if item is None or item.orcamento_versao_id != self.versao_id:
+            raise ValueError("este item já não existe no orçamento.")
+        return item
+
+    def _blocos(self, item) -> list[dict[str, Any]]:
+        """Split the item into modules: one block per division (or per stack)."""
+        blocos: list[dict[str, Any]] = []
+        for linha in self.custeio.repository.list_active_by_orcamento_item(item.id):
+            if linha.tipo_linha == SEPARADOR:
+                continue
+            if linha.tipo_linha == DIVISAO_INDEPENDENTE:
+                if not (blocos and _por_baixo(blocos[-1]["ds"], linha, item)):
+                    blocos.append({"u": f"d{linha.id}", "ds": [], "linhas": []})
+                blocos[-1]["ds"].append(linha)
+            elif not blocos:
+                blocos.append({"u": "solto", "ds": [], "linhas": []})
+            blocos[-1]["linhas"].append(linha)
+
+        usados: set[str] = set()
+        for bloco in blocos:
+            papel = _papel([l.codigo or "" for l in bloco["linhas"]])
+            if bloco["ds"] and papel and papel not in usados:
+                bloco["u"] = papel
+                usados.add(papel)
+            for linha in bloco["linhas"]:
+                self.chaves[linha.id] = f"{bloco['u']}:{linha.id}:{linha.codigo or ''}"
+        return [_resumo_bloco(bloco) for bloco in blocos]
+
+    def _marca(self, item) -> int:
+        """Fingerprint of the item: changes whenever somebody edits its costing."""
+        dados = [item.altura, item.largura, item.profundidade, item.quantidade]
+        for l in self.custeio.repository.list_active_by_orcamento_item(item.id):
+            dados += [l.id, l.linha_pai_id, l.qt_mod, l.qt_und, l.comp, l.larg, l.esp]
+            dados += [l.ref_le, l.preco_liquido]
+        texto = "|".join(
+            f"{dado.normalize():f}" if isinstance(dado, Decimal) else str(dado)
+            for dado in dados
         )
-        linha = por_id.get(linha.linha_pai_id)
-    return total
+        return zlib.crc32(texto.encode())
+
+    # ---- alterações ------------------------------------------------------
+    def _dados_do_item(self, item, artigo: dict) -> None:
+        campos = {
+            "codigo": (artigo.get("codigo") or "").strip() or item.codigo,
+            "item": (artigo.get("nome") or "").strip() or item.item,
+            "descricao": artigo.get("descricao") or item.descricao,
+            "altura": _decimal(artigo.get("H")) or item.altura,
+            "largura": _decimal(artigo.get("L")) or item.largura,
+            "profundidade": _decimal(artigo.get("P")) or item.profundidade,
+            "quantidade": _decimal(artigo.get("qt")) or item.quantidade,
+        }
+        if all(getattr(item, campo) == valor for campo, valor in campos.items()):
+            return
+        self.itens.editar_item_simples(
+            item.id,
+            EditarOrcamentoItemSimplesData(
+                **campos,
+                unidade=item.unidade or "un",
+                preco_unitario=item.preco_unitario or Decimal("0"),
+                tipo_item=item.tipo_item,
+                preco_manual=item.preco_manual,
+            ),
+        )
+
+    def _material_do_item(self, item_id: int, chave: str, escolha: dict) -> None:
+        """New first choice of one key, also on the lines that were following it.
+
+        A line whose material somebody changed by hand keeps that material.
+        """
+        servico = OrcamentoItemValuesetLinhaService(self.session)
+        antes, nova = _escolher_material(
+            self.session,
+            servico,
+            servico.listar_linhas_ativas_do_item(item_id),
+            chave,
+            escolha,
+            lambda campos: CriarOrcamentoItemValuesetLinhaData(
+                orcamento_item_id=item_id, **campos
+            ),
+        )
+        seguem = [
+            linha.id
+            for linha in self.custeio.listar_linhas_custeio_por_chave(item_id, chave)
+            if not linha.material_editado_localmente
+            and (antes is None or linha.ref_le in (None, antes.ref_le))
+        ]
+        self.custeio.aplicar_valueset_item_em_linhas_custeio(nova.id, seguem)
+
+    def _medidas_do_bloco(self, bloco: dict, modulo: dict) -> None:
+        campos = ["larg", "esp", "iguais"]
+        if len(bloco["ds"]) == 1:
+            campos.append("comp")
+        mudou = {
+            campo: modulo[campo]
+            for campo in campos
+            if modulo.get(campo) not in (None, "")
+            and not _mesma_medida(modulo[campo], bloco.get(campo))
+        }
+        for divisao_id in bloco["ds"] if mudou else []:
+            self._medidas(self.custeio.repository.get_by_id(divisao_id), mudou)
+
+    def _tirar_bloco(self, item_id: int, bloco: str) -> None:
+        """Remove one module the user asked to take out, with its own separator."""
+        fora: list[int] = []
+        separadores: list[int] = []
+        for linha in self.custeio.repository.list_active_by_orcamento_item(item_id):
+            if linha.tipo_linha == SEPARADOR:
+                separadores.append(linha.id)
+                continue
+            if self.chaves.get(linha.id, "").split(":")[0] == bloco:
+                if linha.tipo_linha == DIVISAO_INDEPENDENTE:
+                    fora += separadores[-1:]
+                fora.append(linha.id)
+            separadores = []
+        self.custeio.eliminar_linhas(fora)
+
+    def _arrumar(
+        self, item_id: int, ordem: list[str], donos: dict[str, str | None]
+    ) -> None:
+        """Put the new lines inside their module (a division rules what follows)."""
+        linhas: dict[str, list[int]] = {}
+        #: Separadores que ficam depois de tudo o resto do bloco.
+        fecho: dict[str, list[int]] = {}
+        separadores: list[int] = []
+        atual = "solto"
+        for linha in self.custeio.repository.list_active_by_orcamento_item(item_id):
+            if linha.tipo_linha == SEPARADOR:
+                separadores.append(linha.id)
+                continue
+            bloco = self.chaves.get(linha.id, "").split(":")[0]
+            if bloco in donos:
+                dono = donos[bloco]
+                fecho.setdefault(atual, []).extend(separadores)
+                linhas.setdefault(dono if dono in ordem else ordem[-1], []).append(
+                    linha.id
+                )
+            else:
+                linhas.setdefault(bloco, []).extend([*separadores, linha.id])
+                atual = bloco
+            separadores = []
+        fecho.setdefault(atual, []).extend(separadores)
+        self.custeio.repository.reordenar_linhas(
+            [
+                linha_id
+                for bloco in dict.fromkeys([*ordem, *linhas, *fecho])
+                for linha_id in [*linhas.get(bloco, []), *fecho.get(bloco, [])]
+            ]
+        )
+        self.session.commit()
 
 
-def _escolher_material(session, servico, linhas, chave, escolha, criar_dados) -> None:
+def _por_baixo(acima: list, linha, item) -> bool:
+    """True when this division stands under the previous ones (same column)."""
+    if not acima or not item.altura:
+        return False
+    if (acima[0].larg, acima[0].qt_mod) != (linha.larg, linha.qt_mod):
+        return False
+    alturas = [divisao.comp_real or item.altura for divisao in [*acima, linha]]
+    return max(alturas) < item.altura * Decimal("0.9") and sum(
+        alturas
+    ) <= item.altura * Decimal("1.02")
+
+
+def _papel(codigos: list[str]) -> str | None:
+    """«rem» for a block of trims, «led» for a lighting one, None for a module."""
+
+    def tem(*inicios: str) -> bool:
+        return any(codigo.startswith(inicios) for codigo in codigos)
+
+    if tem("PORTA_", "COSTA", "FUNDO", "TETO", "PRAT_"):
+        return None
+    if tem("REMATE_V", "RODAPE", "RODATETO", "LATERAL_ACAB"):
+        return "rem"
+    return "led" if tem("CALHA_LED", "FITA_LED") else None
+
+
+def _resumo_bloco(bloco: dict) -> dict[str, Any]:
+    resumo: dict[str, Any] = {"u": bloco["u"], "ds": [d.id for d in bloco["ds"]]}
+    if bloco["ds"]:
+        primeira = bloco["ds"][0]
+        resumo |= {
+            "comp": primeira.comp,
+            "larg": primeira.larg,
+            "esp": primeira.esp,
+            "iguais": _float(primeira.qt_mod) or 1.0,
+        }
+    return resumo
+
+
+def _mesma_medida(a, b) -> bool:
+    """Same text or same number («600» and «600.0»)."""
+    if str(a) == str(b):
+        return True
+    try:
+        return Decimal(str(a)) == Decimal(str(b))
+    except InvalidOperation:
+        return False
+
+
+def _mudado_a_mao(linha) -> list[str]:
+    """What somebody changed by hand on this line, in the costing table."""
+    return [
+        nome
+        for campo, nome in (
+            ("material_editado_localmente", "material"),
+            ("quantidade_editada_localmente", "quantidade"),
+            ("acabamento_editado_localmente", "acabamento"),
+        )
+        if getattr(linha, campo, False)
+    ]
+
+
+def _quantidade_por_modulo(linha, divisao) -> Decimal:
+    """Pieces in ONE module: the costing total covers every equal module."""
+    total = linha.quantidade if linha.quantidade is not None else Decimal("1")
+    if divisao is None or linha.id == divisao.id:
+        return total
+    return total / (divisao.qt_mod or Decimal("1"))
+
+
+def _prioridade(linha) -> tuple:
+    return (linha.prioridade is None, linha.prioridade or 0, linha.id)
+
+
+def _escolher_material(session, servico, linhas, chave, escolha, criar_dados):
     """Make one option the first choice of its key (budget or item ValueSet).
+
+    Returns the previous first choice (or None) and the new one.
 
     The module lines ask for priority 1, so choosing an option means swapping
     its priority with the current first one. The option keeps its own
@@ -443,7 +774,7 @@ def _escolher_material(session, servico, linhas, chave, escolha, criar_dados) ->
     chave = normalize_valueset_key(chave)
     opcoes = sorted(
         (l for l in linhas if l.ativo and normalize_valueset_key(l.chave) == chave),
-        key=lambda l: (l.prioridade is None, l.prioridade or 0, l.id),
+        key=_prioridade,
     )
     primeira = opcoes[0] if opcoes else None
     nova = _opcao_escolhida(opcoes, escolha)
@@ -452,16 +783,23 @@ def _escolher_material(session, servico, linhas, chave, escolha, criar_dados) ->
         nova = servico.criar_linha(
             criar_dados(_campos_materia_prima(session, chave, materia, len(opcoes) + 1))
         )
-    if primeira is None or nova.id == primeira.id:
-        if nova.prioridade != 1:
-            servico.repository.update(id=nova.id, prioridade=1, padrao=True)
-            session.commit()
-        return
-    servico.repository.update(
-        id=primeira.id, prioridade=nova.prioridade or len(opcoes) + 1, padrao=False
-    )
+    if primeira is not None and primeira.id != nova.id and primeira.padrao:
+        servico.repository.update(id=primeira.id, padrao=False)
+    # Depois de importar um modelo pode haver várias opções com prioridade 1.
+    livres = [nova.prioridade] if (nova.prioridade or 0) > 1 else []
+    ultima = max([len(opcoes), *(o.prioridade or 0 for o in opcoes)])
+    for opcao in opcoes:
+        if opcao.id == nova.id or opcao.prioridade is None or opcao.prioridade > 1:
+            continue
+        if not livres:
+            ultima += 1
+            livres.append(ultima)
+        servico.repository.update(
+            id=opcao.id, prioridade=livres.pop(), padrao=False
+        )
     servico.repository.update(id=nova.id, prioridade=1, padrao=True)
     session.commit()
+    return primeira, nova
 
 
 def _opcao_escolhida(opcoes, escolha: dict):

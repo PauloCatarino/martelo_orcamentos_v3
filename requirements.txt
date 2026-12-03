@@ -14,4 +14,5 @@ pywin32
 sentence-transformers
 pypdf
 rectpack
+anthropic
 xlwt>=1.3

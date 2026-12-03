@@ -25,16 +25,16 @@ from PySide6.QtCore import (
     Signal,
     Slot,
 )
-from PySide6.QtGui import QImage, QPainter
+from PySide6.QtGui import QImage, QPainter, QTransform
 from PySide6.QtWidgets import QDialog, QLabel, QMessageBox, QVBoxLayout
 
 from app.core import diario_bordo
 from app.core.session import app_session
 from app.db.session import SessionLocal
 from app.repositories.def_modulo_repository import DefModuloRepository
+from app.services import desenho_ia_service
 from app.services import orcamento_passos_dados_service as dados_passos
 from app.services.orcamento_passos_service import OrcamentoPassosService
-from app.services.orcamento_valueset_linha_service import OrcamentoValuesetLinhaService
 
 PAGINA = Path(__file__).resolve().parents[1] / "assets" / "passos" / "passos.html"
 
@@ -58,6 +58,7 @@ class PedidosPassos:
             "inicio": self._inicio,
             "simular": self._simular,
             "criar": self._criar,
+            "item": self._item,
             "valueset": self._valueset,
             "modelo": self._modelo,
             "materias": self._materias,
@@ -65,6 +66,9 @@ class PedidosPassos:
             "desenhos": self._listar_desenhos,
             "pagina": self._pagina,
             "guardar": self._guardar,
+            "ia_estado": lambda _dados: desenho_ia_service.estado(),
+            "ia_chave": self._ia_chave,
+            "ia_ler": self._ia_ler,
         }
         return acoes[acao](dados)
 
@@ -81,21 +85,26 @@ class PedidosPassos:
 
     def _criar(self, dados: dict) -> dict:
         montado = self.servico.criar(self.versao_id, dados)
+        feito = "alterado" if dados.get("item_id") else "criado"
         diario_bordo.registar_acao(
-            "Montar por passos: item criado",
+            f"Montar por passos: item {feito}",
             f"versão {self.versao_id}, {dados.get('nome')}",
         )
         return _resposta(montado)
+
+    def _item(self, dados: dict) -> dict:
+        item_id = int(dados["id"])
+        saida = self.servico.ler_item(self.versao_id, item_id)
+        with SessionLocal() as session:
+            saida["vs"] = dados_passos.valueset_do_item(session, item_id)
+        return saida
 
     def _valueset(self, dados: dict) -> dict:
         self.servico.gravar_valueset_orcamento(self.versao_id, dados)
         return self._inicio({})["vs"]
 
     def _modelo(self, dados: dict) -> dict:
-        with SessionLocal() as session:
-            OrcamentoValuesetLinhaService(session).importar_modelo_para_orcamento(
-                self.versao_id, int(dados["id"])
-            )
+        self.servico.aplicar_modelo(self.versao_id, int(dados["id"]))
         return {"vs": self._inicio({})["vs"]}
 
     def _materias(self, dados: dict) -> list:
@@ -124,8 +133,47 @@ class PedidosPassos:
     def _pagina(self, dados: dict) -> str | None:
         if dados["caminho"] not in self._desenhos:
             return None
-        imagem = dados_passos.imagem_desenho(dados["caminho"], int(dados["pagina"]))
+        imagem = self._imagem(dados)
         return None if imagem is None else _data_url(imagem)
+
+    @staticmethod
+    def _imagem(dados: dict, largura: int = 1800) -> QImage | None:
+        imagem = dados_passos.imagem_desenho(
+            dados["caminho"], int(dados["pagina"]), largura
+        )
+        quartos = int(dados.get("rodar") or 0)
+        if imagem is None or not quartos:
+            return imagem
+        return imagem.transformed(QTransform().rotate(90 * quartos))
+
+    def _ia_chave(self, dados: dict) -> dict:
+        desenho_ia_service.guardar_chave(dados["chave"])
+        return desenho_ia_service.estado()
+
+    def _ia_ler(self, dados: dict) -> dict:
+        """Send only the chosen pages; nothing else of the budget goes out."""
+        paginas = []
+        for pagina in dados["paginas"]:
+            if pagina["caminho"] not in self._desenhos:
+                continue
+            imagem = self._imagem(pagina, 2200)
+            if imagem is None:
+                continue
+            if max(imagem.width(), imagem.height()) > 2400:
+                imagem = imagem.scaled(
+                    2400,
+                    2400,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+            paginas.append(_jpeg(imagem))
+        if not paginas:
+            raise ValueError("Não há nenhuma página para ler.")
+        leitura = desenho_ia_service.ler_desenho(paginas)
+        diario_bordo.registar_acao(
+            "Montar por passos: desenho lido", f"{len(paginas)} página(s)"
+        )
+        return leitura.model_dump()
 
     def _guardar(self, dados: dict) -> bool:
         dados_passos.guardar_rascunho(self.rascunho, dados)
@@ -143,6 +191,10 @@ def _resposta(montado) -> dict:
 
 
 def _data_url(imagem: QImage) -> str:
+    return "data:image/jpeg;base64," + base64.b64encode(_jpeg(imagem)).decode()
+
+
+def _jpeg(imagem: QImage) -> bytes:
     # JPEG não tem transparência: sem fundo branco, as zonas vazias saíam pretas.
     if imagem.hasAlphaChannel():
         fundo = QImage(imagem.size(), QImage.Format.Format_RGB32)
@@ -154,7 +206,7 @@ def _data_url(imagem: QImage) -> str:
     memoria = QBuffer()
     memoria.open(QIODevice.OpenModeFlag.WriteOnly)
     imagem.save(memoria, "JPG", 85)
-    return "data:image/jpeg;base64," + base64.b64encode(bytes(memoria.data())).decode()
+    return bytes(memoria.data())
 
 
 class _Tarefa(QRunnable):
@@ -211,8 +263,8 @@ class OrcamentoPassosDialog(QDialog):
     """Full-size window with the steps, the 3D view and the real cost."""
 
     AJUDA = (
-        "Valide ou altere cada passo. Nada entra no orçamento até carregar em "
-        "«Criar no Martelo», no Resumo."
+        "Valide ou altere cada passo. Os itens só mudam no orçamento quando carregar "
+        "em «Gravar»."
     )
 
     def __init__(

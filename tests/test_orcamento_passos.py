@@ -348,3 +348,141 @@ def test_pedidos_da_pagina_so_abrem_desenhos_listados(base, monkeypatch) -> None
 
     assert pedidos.responder("pagina", {"caminho": "C:/outro.pdf", "pagina": 0}) is None
     assert PAGINA.exists()
+
+
+def _criar_e_ler(base):
+    servico = OrcamentoPassosService(base.engine)
+    item_id = servico.criar(base.versao, _artigo(base)).item_id
+    return servico, item_id, servico.ler_item(base.versao, item_id)
+
+
+def _mudar(lido, **extra) -> dict:
+    return {"item_id": lido["item"]["id"], "marca": lido["marca"], **extra}
+
+
+def test_item_reaberto_sem_mexer_fica_igual(base) -> None:
+    servico, item_id, lido = _criar_e_ler(base)
+
+    assert (lido["item"]["H"], lido["item"]["L"]) == (2500, 1000)
+    igual = servico.criar(base.versao, _mudar(lido))
+
+    assert float(igual.preco_unitario) == lido["item"]["preco"]
+    assert servico.ler_item(base.versao, item_id)["marca"] == lido["marca"]
+    assert _contar(base, OrcamentoItem) == 1
+
+
+def test_alteracao_no_custeio_aparece_a_mao_e_nao_se_perde(base) -> None:
+    servico, item_id, antigo = _criar_e_ler(base)
+    with Session(base.engine) as s:
+        linha = s.scalar(
+            select(OrcamentoItemCusteioLinha).where(
+                OrcamentoItemCusteioLinha.orcamento_item_id == item_id,
+                OrcamentoItemCusteioLinha.codigo == "LATERAL",
+            )
+        )
+        linha.ref_le, linha.material_editado_localmente = "PLC2", True
+        s.commit()
+
+    with pytest.raises(ValueError, match="alterado no Martelo"):
+        servico.criar(base.versao, _mudar(antigo, H=2600))
+
+    lido = servico.ler_item(base.versao, item_id)
+    lateral = next(linha for linha in lido["linhas"] if linha["cod"] == "LATERAL")
+    assert (lateral["ref"], lateral["mao"]) == ("PLC2", ["material"])
+    montado = servico.criar(
+        base.versao, _mudar(lido, H=2600, vs={"MATERIAL_LATERAIS": {"ref": "PLC1"}})
+    )
+    assert _linha(montado, "LATERAL")["ref"] == "PLC2"
+    assert _linha(montado, "LATERAL")["c"] == 2600
+
+
+def test_juntar_e_tirar_modulo_num_item_que_ja_existe(base) -> None:
+    servico, item_id, lido = _criar_e_ler(base)
+    novo = {**_artigo(base)["mods"][0], "u": "novo"}
+
+    dois = servico.criar(base.versao, _mudar(lido, mods=[novo]))
+    assert dois.preco_unitario > lido["item"]["preco"]
+
+    lido = servico.ler_item(base.versao, item_id)
+    blocos = [bloco["u"] for bloco in lido["blocos"]]
+    assert len(blocos) == 2
+    servico.criar(base.versao, _mudar(lido, tirar=[blocos[1]]))
+    final = servico.ler_item(base.versao, item_id)
+    assert [bloco["u"] for bloco in final["blocos"]] == blocos[:1]
+
+
+def test_modulos_iguais_contam_todos(base) -> None:
+    servico = OrcamentoPassosService(base.engine)
+    um = servico.simular(base.versao, _artigo(base))
+    modulo = {**_artigo(base)["mods"][0], "iguais": 3}
+
+    tres = servico.simular(base.versao, _artigo(base, mods=[modulo]))
+
+    assert _linha(tres, "LATERAL")["qt"] == _linha(um, "LATERAL")["qt"]
+    assert tres.preco_unitario > um.preco_unitario * 2
+
+
+def test_aplicar_modelo_de_valueset_nao_apaga_as_outras_opcoes(base) -> None:
+    from app.models import DefValuesetModelo, DefValuesetModeloLinha
+
+    with Session(base.engine) as s:
+        modelo = DefValuesetModelo(codigo="CARV", nome="Carvalho")
+        s.add(modelo)
+        s.flush()
+        s.add(
+            DefValuesetModeloLinha(
+                def_valueset_modelo_id=modelo.id, chave="MATERIAL_LATERAIS",
+                codigo_opcao="CARVALHO", nome_opcao="Carvalho", padrao=True,
+                prioridade=1, ordem=1, ref_le="PLC2", preco_liquido=Decimal("12"),
+                unidade="M2", ativo=True,
+            )
+        )  # fmt: skip
+        s.commit()
+        modelo_id = modelo.id
+
+    OrcamentoPassosService(base.engine).aplicar_modelo(base.versao, modelo_id)
+
+    with Session(base.engine) as s:
+        refs = s.scalars(
+            select(OrcamentoValuesetLinha.ref_le).order_by(
+                OrcamentoValuesetLinha.prioridade
+            )
+        ).all()
+    assert refs == ["PLC2", "PLC1"]
+
+
+def test_leitura_por_ia_so_envia_imagens(monkeypatch) -> None:
+    import sys
+
+    from app.services import desenho_ia_service as ia
+
+    pedidos = []
+    leitura = ia.LeituraDesenho(roupeiros=[], materiais=[], notas=[])
+
+    class Cliente:
+        def __init__(self, **_):
+            self.messages = self
+
+        def parse(self, **pedido):
+            pedidos.append(pedido)
+            return SimpleNamespace(parsed_output=leitura)
+
+    monkeypatch.setitem(sys.modules, "anthropic", SimpleNamespace(Anthropic=Cliente))
+    monkeypatch.setattr(ia, "_ler_chave", lambda: None)
+    with pytest.raises(ValueError, match="chave"):
+        ia.ler_desenho([b"x"])
+    monkeypatch.setattr(ia, "_ler_chave", lambda: "sk-ant-teste")
+
+    assert ia.ler_desenho([b"a", b"b"]) is leitura
+    partes = pedidos[0]["messages"][0]["content"]
+    assert [parte["type"] for parte in partes].count("image") == 2
+    assert {p["text"] for p in partes if p["type"] == "text"} == {
+        "Imagem 1:", "Imagem 2:", "Lê este pedido.",
+    }  # fmt: skip
+
+
+def test_chave_da_ia_tem_de_parecer_uma_chave() -> None:
+    from app.services import desenho_ia_service as ia
+
+    with pytest.raises(ValueError, match="sk-ant"):
+        ia.guardar_chave("password")

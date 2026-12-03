@@ -4736,3 +4736,36 @@ o preço do custeio a cada passo, e cria itens normais. O método atual não mud
 10. Fechar a janela a meio de outro roupeiro e voltar a abrir: está tudo como ficou.
 
 O módulo de iluminação LED e os módulos mais recentes só existem na base real.
+
+### Orçamentos: «Montar por passos», segunda ronda (2026-12-03, POR TESTAR)
+
+Depois do primeiro teste do Paulo:
+
+- **Vai e volta:** os itens que já existem abrem nos passos como estão no custeio. O que foi mudado à mão
+  fica assinalado e não se perde. Se alguém mudar o item entretanto, a janela recusa gravar e avisa.
+- **Materiais do orçamento:** ecrã próprio para ver e mudar o ValueSet do orçamento, ou trazer um modelo.
+  Nada se apaga: as outras opções continuam na lista.
+- **Ferragens no 3D:** dobradiças, puxadores, pés, suportes e varões desenhados na quantidade do custeio.
+- **Nichos, módulos empilhados e módulos iguais** já se montam.
+- **Leitura do desenho por IA:** propõe medidas, módulos e materiais. Só saem as imagens das páginas
+  escolhidas. Precisa do componente `anthropic` (`pip install anthropic`) e da chave de cada pessoa, que fica
+  no Gestor de Credenciais do Windows. Testada só com uma resposta simulada.
+- **Instalador:** além do navegador interno do Qt, deve levar o `anthropic`. Confirmar na próxima versão.
+
+**Guião de teste** (num orçamento com um item de roupeiro, de preferência uma cópia)
+
+1. Orçamentos › abrir o orçamento › Itens › **Montar por passos**. Os itens que já existem aparecem em cima, com
+   o preço igual ao da lista de itens.
+2. Abrir um item. Diz «Este item já está no Martelo» e, se houver, quantas linhas foram mudadas à mão. Por
+   baixo do 3D, «No custeio e no desenho» diz as ferragens: têm de ser as do custeio.
+3. Passo **Interior** › mudar uma prateleira com `+` › **Gravar no item**. Fechar a janela e abrir o **Custeio
+   do Item**: a quantidade está lá.
+4. No custeio, mudar o material de uma linha à mão e gravar. Voltar a **Montar por passos** › separador **Linhas
+   de custeio**: a linha tem a marca de mudada à mão e o material novo.
+5. **Materiais do orçamento** › numa linha, **Mudar** › escolher outro › **Gravar no ValueSet do orçamento**.
+   Fechar e abrir o ValueSet do orçamento: esse material é a primeira escolha.
+6. Voltar ao item › **Materiais deste artigo** › **Usar os materiais do orçamento**. O preço muda; só fica
+   gravado com **Gravar no item**. **Deixar como estava** deita a alteração fora.
+7. **Pedido** › **Rodar** vira a página do desenho.
+8. **Pedido** › **Ler o desenho com IA**. Sem o componente ou sem a chave, diz o que falta e o resto da janela
+   continua a funcionar.

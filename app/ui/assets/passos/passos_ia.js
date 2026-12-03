@@ -1,0 +1,105 @@
+/* Leitura do desenho por IA. O que chega é uma proposta: escolhem-se aqui os
+   módulos e os materiais do Martelo mais parecidos e o utilizador confirma. */
+'use strict';
+const duvidas = a => (a.duv || []).length ? `<div class="q b"><p><b>A confirmar no desenho:</b> ${a.duv.map(esc).join(' · ')}</p><button id="dv" title="Esconder estas dúvidas">Já confirmei</button></div>` : '';
+
+/* para que materiais serve cada coisa escrita no desenho; o primeiro é o exemplo */
+const ONDE = {
+  interior: ['Interior', ['MATERIAL_LATERAIS', 'MATERIAL_TETOS', 'MATERIAL_FUNDOS', 'MATERIAL_PRATELEIRAS_AMOVIVEIS', 'MATERIAL_LADOS_GAVETA', 'MATERIAL_TRASEIRA_GAVETA', 'MATERIAL_FRENTES_GAVETA', 'MATERIAL_FUNDO_GAVETA', 'MATERIAL_COSTAS', 'MATERIAL_RODAPES']],
+  frentes: ['Frentes e remates', ['MATERIAL_PORTAS', 'MATERIAL_LATERAL_ACABAMENTO', 'MATERIAL_REMATES_VERTICAIS', 'MATERIAL_RODATETOS']],
+  puxador: ['Puxador', ['FERRAGEM_PUXADOR']], 'dobradiça': ['Dobradiça', ['FERRAGEM_DOBRADICA']], 'corrediça': ['Corrediça', ['FERRAGEM_CORREDICA']]
+};
+/* maneiras de dizer do cliente, por outras palavras do Martelo */
+const GIRIA = [['corrediça', /\bDTC\b/i, 'silver'], ['dobradiça', /\bDTC\b/i, 'blum reta'], ['frentes', /lacad/i, 'B3002']];
+const traduz = t => { const g = GIRIA.find(g => g[0] === t.onde && g[1].test(t.texto)); return g ? g[2] : t.texto; };
+const simples = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
+const palavras = t => simples(t).split(/[^A-Z0-9]+/).filter(p => p.length > 2 && !/^(COM|PARA|LISO|QUALQUER|NAO|EM|MESMA|MESMO|COR|TIPO)$/.test(p));
+
+/* só conta como parecido o que tem, pelo menos, uma palavra em comum com o pedido */
+function parecido(texto, lista) {
+  const ps = palavras(texto); let m = null, mp = 0;
+  lista.forEach(o => { const n = simples(`${o.nome} ${o.ref}`), p = ps.filter(w => n.includes(w.slice(0, 6))).length; if (p > mp) { m = o; mp = p; } });
+  return m;
+}
+/* primeiro as opções do ValueSet; só depois as Matérias-Primas, na espessura mais próxima */
+async function achaMaterial(k, texto) {
+  const ops = (D.vs[k] || {ops: []}).ops, o = parecido(texto, ops), esp = (escolha(null, k).esp || (ops[0] || {}).esp) || 19;
+  if (o) return o;
+  for (const p of palavras(texto)) {
+    const mp = await pede('materias', {termo: p, placas: /^MAT/.test(k)}).catch(() => []);
+    const m = parecido(texto, mp.sort((x, y) => Math.abs((x.esp || esp) - esp) - Math.abs((y.esp || esp) - esp)));
+    if (m) return {...m, op: null};
+  }
+  return null;
+}
+async function materialLido(t) {
+  const ks = ONDE[t.onde][1].filter(k => D.vs[k]), texto = traduz(t), o = ks.length ? await achaMaterial(ks[0], texto) : null;
+  return {...t, texto2: texto, ks, o, ja: o && o.ref === escolha(null, ks[0]).ref};
+}
+
+/* módulo da biblioteca com as mesmas portas e o interior mais parecido */
+function moduloLido(d) {
+  const v = d.varoes + d.varoes_extraiveis, ms = D.modulos.filter(m => m.roupeiro && m.corpos && !m.remates && !m.led && !/CORRER|CANTO/i.test(m.grupo + m.codigo + m.nome) && (m.portas || m.prateleiras || m.gavetas));
+  const dist = m => Math.abs(m.portas - d.portas) * 20 + Math.abs(m.gavetas - d.gavetas) * 3 + Math.abs(m.prateleiras - d.prateleiras) + Math.abs(m.varoes - v) * 2 + ((m.corpos > 1) !== d.nicho) * 15;
+  return ms.sort((x, y) => dist(x) - dist(y))[0];
+}
+function artigoLido(r, pags) {
+  const a = novoArtigo(null), pag = pags[r.pagina - 1];
+  Object.assign(a, {n: r.nome || a.n, qt: Math.max(1, r.quantidade || 1), H: r.altura || a.H, L: r.largura, P: r.profundidade || a.P, duv: [...r.duvidas], s: [r.lado_esquerdo, r.lado_direito].map(l => l === 'vista' ? 'v' : 'p')});
+  if (pag) a.des = {f: pag.f, p: pag.pagina};
+  if (!r.altura) a.duv.push('A altura não está no desenho'); if (!r.profundidade) a.duv.push('A profundidade não está no desenho');
+  [r.lado_esquerdo, r.lado_direito].forEach((l, i) => { if (/não/.test(l)) a.duv.push(`Não se vê o lado ${i ? 'direito' : 'esquerdo'}`); });
+  if (r.de_correr) a.duv.push('Parece ser de portas de correr, que ainda não se montam aqui');
+  a.led = r.led && !!D.led;
+  const ms = r.divisoes.map(d => [d, moduloLido(d)]).filter(x => x[1]);
+  if (ms.length) {
+    const soma = ms.reduce((s, [d]) => s + (d.largura || 0), 0), usa = soma && soma < (r.largura || 0);
+    a.m = ms.map(([d, m]) => ({u: uid(), id: m.id, fx: usa && d.largura || null, hm: null, pm: null}));
+    ms.forEach(([d, m], i) => { if (m.portas !== d.portas) a.duv.push(`Módulo ${i + 1}: o desenho tem ${d.portas} portas e a biblioteca não tem igual`); if (d.varoes_extraiveis) a.duv.push(`Módulo ${i + 1}: varão extraível, trocar o varão em «Interior»`); });
+  } else if (r.largura) a.m = sugere(r.largura);
+  if (r.largura && (r.largura < LIM.L[0] || r.largura > LIM.L[1] || larguras(a).some(w => !(w.w >= 150)))) { a.duv.push(`Largura lida: ${r.largura} mm, confirmar`); a.m = sugere(a.L = Math.max(LIM.L[0], Math.min(LIM.L[1], r.largura))); }
+  return a;
+}
+
+async function lerDesenho() {
+  const d = $('#dl'), fecha = () => d.close(), topo = t => `<div class="r" style="justify-content:space-between"><h2 style="margin:0">${t}</h2><button id="dx" title="Fechar">Fechar</button></div>`;
+  const mostra = h => { d.innerHTML = h; $('#dx').onclick = fecha; };
+  let e;
+  try { e = await pede('ia_estado'); } catch (x) { return aviso(x.message); }
+  d.showModal();
+  if (!e.componente || !e.chave) {
+    mostra(`${topo('Ler o desenho com IA')}<p>O Claude lê as páginas que escolher e propõe medidas, módulos e materiais. Falta preparar:</p>
+ ${e.componente ? '' : '<p><b>Componente de leitura.</b> Ainda não está instalado neste computador.</p>'}
+ ${e.chave ? '' : '<p><b>Chave de acesso da Anthropic.</b> Cria-se em console.anthropic.com e paga-se pelo uso. Fica guardada só neste computador, no Gestor de Credenciais do Windows.</p><div class="r"><input type="password" id="ch" autocomplete="off" placeholder="sk-ant-…" title="Cole aqui a sua chave" style="flex:1"><button class="p" id="cg" title="Guardar a chave neste computador">Guardar chave</button></div>'}`);
+    if ($('#cg')) $('#cg').onclick = async () => { const chave = $('#ch').value; $('#ch').value = ''; try { await pede('ia_chave', {chave}); fecha(); lerDesenho(); } catch (x) { aviso(x.message); } };
+    return;
+  }
+  const todas = []; DES.forEach((f, i) => { for (let p = 0; p < f.paginas; p++) todas.push({...pagDes(f, p), f: i, nome: f.nome}); });
+  mostra(`${topo('Ler o desenho com IA')}<p>Escolha as páginas. Só estas imagens saem para a Anthropic: nem preços, nem dados do orçamento.</p><div style="max-height:40vh;overflow:auto">${todas.map((p, i) => `<label style="display:block;padding:3px 0"><input type="checkbox" data-pg="${i}" ${p.f === S.pag.f && (p.pagina === S.pag.p || DES[p.f].paginas <= 4) ? 'checked' : ''}> ${esc(p.nome)}, página ${p.pagina + 1}</label>`).join('')}</div><p class="mu">Demora cerca de um minuto e tem um custo pequeno por página.</p><button class="p" id="il" title="Enviar as páginas escolhidas e ler">Ler páginas</button>`);
+  $('#il').onclick = async ev => {
+    const pags = $$('[data-pg]').filter(c => c.checked).map(c => todas[c.dataset.pg]);
+    if (!pags.length) return aviso('Escolha, pelo menos, uma página.');
+    ev.target.disabled = true; ev.target.textContent = 'A ler…'; diz('O Claude está a ler o desenho…');
+    try { const r = await pede('ia_ler', {paginas: pags.map(({caminho, pagina, rodar}) => ({caminho, pagina, rodar}))}); if (d.open) await proposta(r, pags, mostra, topo, fecha); }
+    catch (x) { aviso(x.message); ev.target.disabled = false; ev.target.textContent = 'Ler páginas'; }
+    diz('');
+  };
+}
+
+async function proposta(r, pags, mostra, topo, fecha) {
+  const mats = []; for (const t of r.materiais) mats.push(await materialLido(t));
+  const jaHa = x => S.a.some(a => simples(a.n).trim() === simples(x.nome).trim());
+  const mm = v => v || '<span class="ap">?</span>', div = x => x.divisoes.map(d => [d.portas && `${d.portas} p.`, d.gavetas && `${d.gavetas} gav.`, d.prateleiras && `${d.prateleiras} prat.`, d.varoes + d.varoes_extraiveis && `${d.varoes + d.varoes_extraiveis} varão`, d.nicho && 'nicho'].filter(Boolean).join(', ')).join(' | ');
+  mostra(`${topo('O que o Claude leu')}<p>Escolha o que quer aproveitar. Tudo se pode corrigir nos passos.</p>
+ <table><tr><th></th><th>Artigo</th><th>H × L × P</th><th>Divisões</th></tr>${r.roupeiros.map((x, i) => `<tr><td><input type="checkbox" data-ar="${i}" ${jaHa(x) ? '' : 'checked'} title="Juntar este artigo"></td><td>${esc(x.nome)}${x.quantidade > 1 ? ` (${x.quantidade})` : ''}${jaHa(x) ? '<small class="ap">já existe no orçamento</small>' : ''}</td><td>${mm(x.altura)} × ${mm(x.largura)} × ${mm(x.profundidade)}</td><td>${esc(div(x))}${x.duvidas.length ? `<small class="ap">${x.duvidas.map(esc).join(' · ')}</small>` : ''}</td></tr>`).join('')}</table>
+ ${mats.length ? `<h3>Materiais do orçamento</h3><table>${mats.map((m, i) => `<tr><td>${m.o && !m.ja ? `<input type="checkbox" data-mt="${i}" checked title="Usar em todo o orçamento">` : ''}</td><td>${ONDE[m.onde][0]}<small>«${esc(m.texto)}»</small></td><td>${m.o ? `${esc(m.o.nome)}<small>${m.ja ? 'já é o do orçamento' : esc(m.o.ref || '')}</small>` : '<span class="ap">não encontrei igual, escolha em «Materiais do orçamento»</span>'}</td></tr>`).join('')}</table>` : ''}
+ ${r.notas.length ? `<h3>Também está escrito</h3><p>${r.notas.map(esc).join('<br>')}</p>` : ''}<div class="r" style="margin-top:14px"><button class="p" id="us" title="Juntar ao orçamento por passos o que está escolhido">Usar o que escolhi</button></div>`);
+  $('#us').onclick = async e => {
+    e.target.disabled = true;
+    const ms = $$('[data-mt]').filter(c => c.checked).map(c => mats[c.dataset.mt]), quais = $$('[data-ar]').filter(c => c.checked).map(c => +c.dataset.ar);
+    for (const m of ms) for (const k of m.ks) { const o = await achaMaterial(k, m.texto2); if (o && o.ref !== escolha(null, k).ref) S.vs[k] = {op: o.op || null, ref: o.ref, nome: o.nome, preco: o.preco, un: o.un}; }
+    const n = quais.map(i => { const a = artigoLido(r.roupeiros[i], pags); S.a.push(a); return a; });
+    if (r.notas.length) n.forEach(a => a.duv.push(...r.notas));
+    fecha(); aviso(`${n.length} artigo${n.length === 1 ? '' : 's'} a partir do desenho. Confirme as medidas.`); tela(); guarda(); calcula();
+  };
+}

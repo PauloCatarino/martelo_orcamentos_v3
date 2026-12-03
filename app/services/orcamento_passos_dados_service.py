@@ -18,13 +18,23 @@ from sqlalchemy import distinct, func, select
 from sqlalchemy.orm import Session
 
 from app.domain.custeio_linha_types import DIVISAO_INDEPENDENTE, FERRAGEM, PECA
+from app.domain.custeio_simplificado import MODALIDADE_CUSTEIO_STANDARD
 from app.domain.modulo_categorias import ROUPEIROS
 from app.domain.peca_biblioteca import texto_biblioteca_peca
 from app.domain.valueset_types import normalize_valueset_key
-from app.models import Orcamento, OrcamentoValuesetLinha, OrcamentoVersao
+from app.models import (
+    Orcamento,
+    OrcamentoItem,
+    OrcamentoItemCusteioLinha,
+    OrcamentoValuesetLinha,
+    OrcamentoVersao,
+)
 from app.repositories.def_materia_prima_repository import DefMateriaPrimaRepository
 from app.repositories.def_modulo_repository import DefModuloRepository
 from app.repositories.def_valueset_chave_repository import DefValuesetChaveRepository
+from app.repositories.orcamento_item_valueset_linha_repository import (
+    OrcamentoItemValuesetLinhaRepository,
+)
 from app.repositories.orcamento_valueset_linha_repository import (
     OrcamentoValuesetLinhaRepository,
 )
@@ -32,6 +42,7 @@ from app.services.def_modulo_service import DefModuloService
 from app.services.def_peca_service import DefPecaService
 from app.services.def_valueset_modelo_service import DefValuesetModeloService
 from app.services.orcamento_export_service import OrcamentoExportService
+from app.services.orcamento_item_service import OrcamentoItemService
 from app.services.orcamento_service import OrcamentoService
 
 EXTENSOES_IMAGEM = {".jpg", ".jpeg", ".png", ".bmp"}
@@ -58,6 +69,7 @@ def dados_iniciais(
             "ref": (orcamento.ref_cliente if orcamento else None) or "",
         },
         "vs": _valueset(session, orcamento_versao_id),
+        "itens": _itens(session, orcamento_versao_id),
         "modulos": modulos,
         "pecas": _pecas(session),
         "remates": next((m["id"] for m in modulos if m["remates"]), None),
@@ -110,19 +122,61 @@ def _modelos_valueset(
 
 
 def _valueset(session: Session, versao_id: int) -> dict[str, Any]:
+    return _chaves_valueset(
+        session,
+        OrcamentoValuesetLinhaRepository(session).list_by_orcamento_versao(versao_id),
+    )
+
+
+def valueset_do_item(session: Session, item_id: int) -> dict[str, Any]:
+    """Same shape as the budget ValueSet, for an item already in the budget."""
+    return _chaves_valueset(
+        session,
+        OrcamentoItemValuesetLinhaRepository(session).list_active_by_orcamento_item(
+            item_id
+        ),
+    )
+
+
+def _itens(session: Session, versao_id: int) -> list[dict[str, Any]]:
+    """Items already in the budget; the ones the steps can open say so."""
+    com_modulos = set(
+        session.execute(
+            select(OrcamentoItemCusteioLinha.orcamento_item_id)
+            .join(
+                OrcamentoItem,
+                OrcamentoItem.id == OrcamentoItemCusteioLinha.orcamento_item_id,
+            )
+            .where(
+                OrcamentoItem.orcamento_versao_id == versao_id,
+                OrcamentoItemCusteioLinha.tipo_linha == DIVISAO_INDEPENDENTE,
+                OrcamentoItemCusteioLinha.ativo.is_(True),
+            )
+        ).scalars()
+    )
+    return [
+        {
+            "id": item.id,
+            "nome": item.codigo or item.item,
+            "qt": _float(item.quantidade),
+            "preco": _float(item.preco_unitario) or 0.0,
+            "abre": item.id in com_modulos
+            and bool(item.altura and item.largura and item.profundidade)
+            and not item.preco_manual
+            and item.modalidade_custeio == MODALIDADE_CUSTEIO_STANDARD,
+        }
+        for item in OrcamentoItemService(session).list_items_by_versao(versao_id)
+    ]
+
+
+def _chaves_valueset(session: Session, opcoes) -> dict[str, Any]:
     nomes = {
         normalize_valueset_key(chave.codigo): chave
         for chave in DefValuesetChaveRepository(session).list_all()
     }
     chaves: dict[str, Any] = {}
     linhas = sorted(
-        (
-            linha
-            for linha in OrcamentoValuesetLinhaRepository(
-                session
-            ).list_by_orcamento_versao(versao_id)
-            if linha.ativo
-        ),
+        (linha for linha in opcoes if linha.ativo),
         key=lambda l: (l.prioridade is None, l.prioridade or 0, l.id),
     )
     for linha in linhas:
@@ -169,8 +223,7 @@ def _modulos(session: Session, user_id: int | None) -> list[dict[str, Any]]:
                 "nome": f"{modulo.nome} (global)" if repetido else modulo.nome,
                 "grupo": modulo.subcategoria or modulo.categoria,
                 "roupeiro": modulo.categoria == ROUPEIROS,
-                # Módulos com vários corpos (empilhados, com nicho) têm medidas
-                # próprias em cada um: os passos ainda não os sabem montar.
+                # Mais de um: módulos empilhados ou com nicho.
                 "corpos": sum(l.tipo_linha == DIVISAO_INDEPENDENTE for l in linhas),
                 "imagem": bool(modulo.imagem_path),
                 "remates": any(c.startswith("REMATE_VERTICAL") for c in codigos)
