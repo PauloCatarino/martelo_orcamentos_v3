@@ -1135,3 +1135,71 @@ def test_todos_os_separadores_realcam_a_linha(janela):
     for nome, tabela in d._tabelas_com_larguras().items():
         assert isinstance(tabela, (TabelaRealcada, ArvoreRealcada)), nome
         assert tabela.selectionBehavior() == tabela.SelectionBehavior.SelectItems, nome
+
+
+def test_desenho_da_peca_ao_lado_das_pecas(janela, tmp_path, monkeypatch):
+    # O Paulo, 04-12-2026: passar linha a linha e ver a peça com as mecanizações; o painel
+    # oculta-se e mostra-se, porque tira espaço às colunas.
+    import time
+
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QImage
+
+    d = janela
+    monkeypatch.setattr(d, "_gravar_prefs_silencioso", lambda: None)
+    d._timer_larguras.timeout.disconnect()
+    d.pasta_imorder = tmp_path
+    for maquina in ("CNC_E510", "Dummy_ABD"):
+        pasta = tmp_path / "OBRA" / "PXM" / maquina / "PxmReport" / maquina
+        pasta.mkdir(parents=True)
+        imagem = QImage(40, 30, QImage.Format.Format_RGB32)
+        imagem.fill(Qt.GlobalColor.white)
+        imagem.setPixel(20, 15, 0)
+        imagem.save(str(pasta / "2_99.png"))
+    (tmp_path / "OBRA" / "PXM" / "PXM_OBRA_01_CADOUTPUT.xml").write_text(
+        '<pxm><part id="9" barcode="2"><description><contour x="0" y="0">'
+        '<segment x="600" y="0" cid="1"/><segment x="600" y="300" cid="2"/>'
+        '<segment x="0" y="300" cid="3"/><segment x="0" y="0" cid="4"/></contour>'
+        "</description></part></pxm>", encoding="utf-8")
+    d.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    d.show()
+    painel = d.painel_desenho
+    assert not painel.isVisible()
+    d.desenho_btn.click()
+    assert painel.isVisible() and d.prefs["desenho_visivel"] is True
+
+    def ir(descricao):
+        r = next(r for r in range(d.tabela.rowCount()) if _texto(d, r, "Descricao") == descricao)
+        d.tabela.setCurrentCell(r, 1)
+        d._mostrar_desenho()
+        limite = time.time() + 5
+        while "imagens" not in painel._leitura and time.time() < limite:
+            time.sleep(0.01)
+        painel._ver_leitura()
+
+    ir("Lateral Direita")
+    assert painel.imagem.ficheiro.name == "2_99.png"
+    assert painel.maquina.text() == "CNC_E510 (1 de 2)"
+    assert len(painel.contorno.percurso) == 5 and not painel.contorno.arestas_mal
+    painel.seguinte.click()
+    assert painel.maquina.text() == "Sem programa de CNC (2 de 2)"
+    ir("Teto")  # sem imagem nem contorno: não fica o desenho da peça anterior
+    assert painel.imagem.ficheiro is None and "não tem imagem" in painel.imagem.text()
+    assert painel.contorno.percurso == []
+    painel.ocultar.emit()
+    assert not painel.isVisible() and d.prefs["desenho_visivel"] is False
+
+
+def test_imagem_da_peca_sem_as_margens_brancas():
+    QApplication.instance() or QApplication([])
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QImage
+
+    from app.ui.widgets.painel_desenho_peca import sem_margens
+
+    imagem = QImage(200, 100, QImage.Format.Format_ARGB32)
+    imagem.fill(Qt.GlobalColor.transparent)
+    for x in range(50, 100):
+        imagem.setPixel(x, 40, 0xFF000000)
+    tamanho = sem_margens(imagem).size()
+    assert (tamanho.width(), tamanho.height()) == (66, 17)

@@ -925,6 +925,12 @@ do Paulo** antes da seguinte. O Excel atual continua a ser o caminho oficial at�
 
 - **Depois do 1.º teste:** coluna «Qt: conta e iMos» nas Ferragens; Ctrl+V da textura nas Placas (`imagens_material`,
   pasta `_IMAGENS`); `TabelaRealcada`/`ArvoreRealcada` em todos os separadores, que passam a escolher células.
+- **Desenho da peça ao lado das Peças:** `painel_desenho_peca.py`. Os desenhos da obra (PNG do PxmReport e contornos
+  do XML) leem-se uma vez, em segundo plano, e outra vez depois de «Atualizar do iMos». Ver ou ocultar e a largura são
+  preferências de cada um (`desenho_visivel`, `desenho_largura`).
+- **Peças recortadas por um cut-out:** o iMos põe nas arestas o perfil `PRF_CORTE_sem_CAM` e é o programa da máquina
+  que as fresa. O aviso de CAM lê o `.mpr` e dá a aresta por feita quando a fresa passa por cima dela
+  (`marcar_fresadas`); se nenhum programa a fresar, avisa e diz que é de um cut-out.
 
 ## 11. Perguntas ao Paulo
 

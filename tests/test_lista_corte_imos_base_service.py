@@ -539,6 +539,80 @@ def test_xml_peca_em_l_o_recorte_interior_precisa_do_perfil(tmp_path):
     assert "aresta(s) 3 (300.0 mm), 4 (300.0 mm) não é(são)" in aviso
 
 
+# O programa da peça em L do teste, espelhado em X como o iMos o escreve para a CNC. O
+# contorno 2 é só o desenho da peça: não é fresado.
+MPR_L = """]1
+$E0
+KP
+.X=0.0
+.Y=300.0
+$E1
+KL
+.X=300.0
+.Y=300.0
+$E2
+KL
+.X=300.0
+.Y=602.0
+]2
+$E0
+KP
+.X=0
+.Y=0
+$E1
+KL
+.X=800
+.Y=0
+<100 WerkStck
+<105 Konturfraesen
+EA="1:0"
+"""
+
+
+def _cut_out(tmp_path, maquina="CNC_CENTATEQ_E510", mpr=MPR_L, nome="1.mpr"):
+    pontos = [(800, 0), (800, 300), (500, 300), (500, 600), (0, 600), (0, 0)]
+    perfis = [("PRF_00", ANTES)] * 6
+    perfis[2] = perfis[3] = (svc.PERFIL_CUT_OUT, DEPOIS)
+    imorder = _xml(tmp_path, _parte_xml(1, pontos, perfis))
+    pasta = imorder / "OBRA" / "PXM" / maquina / maquina
+    pasta.mkdir(parents=True)
+    (pasta / nome).write_text(mpr, encoding="cp1252")
+    return svc.juntar_formas_pxm(_dados_forma(), imorder)
+
+
+def test_cut_out_fresado_pelo_programa_nao_avisa(tmp_path):
+    # 1947_01_26, Teto e Fundo do RP_N_04_RC (04-12-2026): o perfil é o do cut-out e é o
+    # programa da E-510 que fresa as arestas.
+    dados = _cut_out(tmp_path)
+    assert [a.numero for a in dados.formas[1].arestas if a.fresada] == [3, 4]
+    assert svc.arestas_a_corrigir(dados.formas[1]) == []
+    (linha,) = svc.montar_lista(dados)
+    assert svc.pecas_forma_sem_cam([linha]) == []
+    assert svc.NOTA_CAM_EM_FALTA not in linha.valor("Notas")
+
+
+@pytest.mark.parametrize("outro", [
+    {"mpr": MPR_L.replace("<105 ", "<102 ")},   # só furos
+    {"maquina": "Dummy_ABD"},                   # não vai a nenhuma CNC
+    {"nome": "10.mpr"},                         # programa de outra peça
+])
+def test_cut_out_sem_fresagem_continua_a_avisar(tmp_path, outro):
+    dados = _cut_out(tmp_path, **outro)
+    (aviso,) = svc.pecas_forma_sem_cam(svc.montar_lista(dados))
+    assert "3 (300.0 mm), 4 (300.0 mm) recortada(s) por um cut-out" in aviso
+
+
+def test_cut_out_com_uma_so_aresta_fresada_avisa_da_outra(tmp_path):
+    dados = _cut_out(tmp_path, mpr=MPR_L.replace("Y=602.0", "Y=302.0"))
+    assert svc.arestas_a_corrigir(dados.formas[1]) == [4]
+
+
+def test_cut_out_sem_xml_nao_avisa():
+    assert svc._falhas_forma(
+        [{"PRFNO": 1, "PRFLEN": 300, "PRFID": svc.PERFIL_CUT_OUT, "PRFB": "3"}], 800, 600
+    ) == []
+
+
 def test_xml_arco_nunca_e_lado_reto(tmp_path):
     # Um segmento com mais do que o ponto final (ex.: centro de um arco) não é reta,
     # mesmo que os pontos fiquem em cima do retângulo.

@@ -368,6 +368,9 @@ PREFERENCIAS_PADRAO: dict = {
     "exportar": ["pdf_artigo", "pdf_colagens", "excel"],
     # Larguras das colunas de cada tabela, arrastadas pelo utilizador: {tabela: {coluna: px}}.
     "larguras": {},
+    # O desenho da peça ao lado da tabela das Peças: à vista ou não, e a largura (px).
+    "desenho_visivel": True,
+    "desenho_largura": 520,
     # Por artigo: esconder as peças do gaveteiro (como o OcultaLinhasPecas_Gaveteiro do Excel).
     "ocultar_gaveteiro": False,
     # As descrições que o «Ocultar» esconde no Por artigo (o Paulo, 30-11: lista editável,
@@ -1055,7 +1058,9 @@ def avisos_cam(linhas_corte, formas: dict | None = None) -> list[dict]:
     Mesmas regras de :func:`lista_corte_imos_base_service.pecas_forma_sem_cam`; aqui
     guarda-se também os NCNO (para a imagem do iMos) e o contorno (para o desenhar).
     """
-    from app.services.lista_corte_imos_base_service import FORMAS_ISPEC  # noqa: PLC0415
+    from app.services.lista_corte_imos_base_service import (  # noqa: PLC0415
+        FORMAS_ISPEC, arestas_a_corrigir,
+    )
 
     formas = formas or {}
     avisos = []
@@ -1081,12 +1086,7 @@ def avisos_cam(linhas_corte, formas: dict | None = None) -> list[dict]:
             forma = formas.get(id_peca)
             if forma is not None and forma.percurso:
                 percurso = [list(p) for p in forma.percurso]
-                from app.services.lista_corte_imos_base_service import PERFIS_RECORTE  # noqa
-                arestas_mal = {
-                    a.numero for a in forma.arestas
-                    if (not a.reta_na_serra and a.perfil not in PERFIS_RECORTE)
-                    or (a.perfil in PERFIS_RECORTE and a.sequencia != "after cnc")
-                }
+                arestas_mal = arestas_a_corrigir(forma)
                 break
         avisos.append({
             "chave": chave_da_linha(list(getattr(linha, "ncnos", [])), {
@@ -1126,14 +1126,17 @@ def indice_imagens_pecas(pasta_imorder: Path | None, obra: str) -> dict[str, lis
     return indice
 
 
-def contornos_por_ncno(pasta_imorder: Path | None, obra: str, ncnos: set[str]) -> dict:
+def contornos_por_ncno(
+    pasta_imorder: Path | None, obra: str, ncnos: set[str] | None = None
+) -> dict:
     """O contorno das peças pelo NCNO (``<part barcode>``) no XML do iMos, mesmo que o XML
     seja de uma gravação anterior (o ID muda a cada gravação; o NCNO não). Só para desenhar.
+    Sem ``ncnos``, as peças todas da obra.
 
     Devolve NCNO -> (percurso, arestas a corrigir).
     """
     from app.services.lista_corte_imos_base_service import (  # noqa: PLC0415
-        PERFIS_RECORTE, forma_do_xml, procurar_xml_pxm,
+        arestas_a_corrigir, forma_do_xml, marcar_fresadas, procurar_xml_pxm,
     )
     import xml.etree.ElementTree as ET  # noqa: PLC0415
 
@@ -1144,16 +1147,12 @@ def contornos_por_ncno(pasta_imorder: Path | None, obra: str, ncnos: set[str]) -
     try:
         for parte in ET.parse(xml).getroot().iter("part"):
             ncno = str(parte.get("barcode") or "").strip()
-            if ncno not in ncnos:
+            if not ncno or (ncnos is not None and ncno not in ncnos):
                 continue
             forma = forma_do_xml(parte)
             if forma is None or not forma.percurso:
                 continue
-            mal = sorted(
-                a.numero for a in forma.arestas
-                if (not a.reta_na_serra and a.perfil not in PERFIS_RECORTE)
-                or (a.perfil in PERFIS_RECORTE and a.sequencia != "after cnc")
-            )
+            mal = arestas_a_corrigir(marcar_fresadas(forma, xml, ncno))
             resultado[ncno] = ([list(p) for p in forma.percurso], mal)
     except (OSError, ET.ParseError):
         return {}

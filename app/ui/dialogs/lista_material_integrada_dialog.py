@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import json
 import re
+from html import escape
 from pathlib import Path
 
-from PySide6.QtCore import QRect, QSize, Qt, QUrl
+from PySide6.QtCore import QRect, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import (
     QBrush, QColor, QDesktopServices, QFont, QGuiApplication, QPen, QPixmap,
 )
@@ -42,6 +43,7 @@ from app.ui.widgets.lista_material_ferramentas import (
     guardar_imagem_da_area_de_transferencia,
 )
 from app.ui import tema
+from app.ui.widgets.painel_desenho_peca import PainelDesenhoPeca
 from app.ui.widgets.lista_material_ferragens import (
     CHAVE_PASTA_IMAGENS, PASTA_IMAGENS_PADRAO, CatalogoFerragensDialog, FerragemArtigosDialog,
     ListasFerragensDialog,
@@ -557,6 +559,19 @@ class ListaMaterialIntegradaDialog(QDialog):
         cores.addWidget(calculada)
         cores.addWidget(QLabel("<i>clique numa cor para filtrar</i>"))
         cores.addStretch(1)
+        self.desenho_btn = QToolButton()
+        self.desenho_btn.setText("Desenho da peça")
+        self.desenho_btn.setCheckable(True)
+        self.desenho_btn.setToolTip(
+            "Mostrar ou ocultar, ao lado da tabela, o desenho da peça da linha escolhida: a "
+            "imagem da CNC com as mecanizações e o contorno no iMos. A escolha e a largura "
+            "ficam memorizadas para si."
+        )
+        self.desenho_btn.setStyleSheet(
+            "QToolButton{border:1px solid #D5CCC2; border-radius:3px; padding:1px 6px;} "
+            "QToolButton:checked{border:2px solid #6D4C41; font-weight:bold;}")
+        self.desenho_btn.toggled.connect(self._ver_desenho)
+        cores.addWidget(self.desenho_btn)
         v.addLayout(cores)
         legenda = QLabel(
             "Clique no título de uma coluna para a filtrar. Ctrl+C / Ctrl+V / Ctrl+X, "
@@ -607,8 +622,57 @@ class ListaMaterialIntegradaDialog(QDialog):
         self.tabela.setItemDelegateForColumn(
             lmi.COLUNAS.index("Tipo_Lacagem"),
             TipoLacagemDelegate(self.tabela, lambda: lmi.tipos_lacagem(self.prefs)))
-        v.addWidget(self.tabela, 1)
+        # O desenho da linha escolhida, colado à tabela (o Paulo, 04-12-2026). Espera um
+        # instante: com a seta para baixo carregada não se lê a imagem de cada linha.
+        self.painel_desenho = PainelDesenhoPeca(
+            lambda: (lmi.indice_imagens_pecas(self.pasta_imorder, self.obra),
+                     lmi.contornos_por_ncno(self.pasta_imorder, self.obra)))
+        self.painel_desenho.ocultar.connect(lambda: self.desenho_btn.setChecked(False))
+        self.painel_desenho.hide()
+        self._timer_desenho = QTimer(self)
+        self._timer_desenho.setSingleShot(True)
+        self._timer_desenho.setInterval(120)
+        self._timer_desenho.timeout.connect(self._mostrar_desenho)
+        self.tabela.currentCellChanged.connect(
+            lambda r, _c, antes, _ca: r != antes and self._timer_desenho.start())
+        self.divisor_pecas = QSplitter(Qt.Orientation.Horizontal)
+        self.divisor_pecas.addWidget(self.tabela)
+        self.divisor_pecas.addWidget(self.painel_desenho)
+        self.divisor_pecas.setStretchFactor(0, 1)
+        self.divisor_pecas.setStretchFactor(1, 0)
+        self.divisor_pecas.setChildrenCollapsible(False)
+        self.divisor_pecas.splitterMoved.connect(self._largura_desenho)
+        v.addWidget(self.divisor_pecas, 1)
         self.separadores.addTab(pagina, "Peças")
+
+    def _ver_desenho(self, ver: bool) -> None:
+        self.painel_desenho.setVisible(ver)
+        if ver:
+            largura = int(self.prefs.get("desenho_largura") or 520)
+            total = self.divisor_pecas.width()
+            self.divisor_pecas.setSizes([max(total - largura, 300), largura])
+            self._timer_desenho.start()
+        if self.prefs.get("desenho_visivel") != ver:
+            self.prefs["desenho_visivel"] = ver
+            self._timer_larguras.start()
+
+    def _largura_desenho(self, *_args) -> None:
+        self.prefs["desenho_largura"] = self.divisor_pecas.sizes()[1]
+        self._timer_larguras.start()
+
+    def _mostrar_desenho(self) -> None:
+        item = self.tabela.item(self.tabela.currentRow(), 0)
+        if self.lista is None or item is None or not self.painel_desenho.isVisible():
+            return
+        linha = self._linha(item.data(Qt.ItemDataRole.UserRole))
+        if linha is None:
+            return
+        v = linha["v"]
+        medidas = " x ".join(str(v.get(c) or "—") for c in ("Comp.", "Larg.", "Esp"))
+        self.painel_desenho.mostrar(
+            f"<b>{escape(str(v.get('Descricao') or ''))}</b> · {escape(medidas)}<br>"
+            f"{escape(str(v.get('Artigo') or ''))}",
+            [n.strip() for n in str(v.get("NCNO") or "").split(",") if n.strip()])
 
     @staticmethod
     def _titulo(coluna: str) -> str:
@@ -2175,6 +2239,7 @@ class ListaMaterialIntegradaDialog(QDialog):
             self.prefs["ordem_pecas"] = list(lmi.ORDEM_PADRAO)
         self.ordem = list(self.prefs.get("ordem_pecas") or lmi.ORDEM_PADRAO)
         self._aplicar_colunas_ocultas()
+        self.desenho_btn.setChecked(bool(self.prefs.get("desenho_visivel", True)))
 
     def _guardar_ferragens_lidas(self) -> None:
         if self.lista is not None and self._ferragens_lidas is not None \
@@ -2209,8 +2274,6 @@ class ListaMaterialIntegradaDialog(QDialog):
 
     def _ligar_larguras(self) -> None:
         """Todas as colunas se arrastam; a largura que o utilizador der fica memorizada."""
-        from PySide6.QtCore import QTimer  # noqa: PLC0415
-
         self._a_aplicar_larguras = False
         self._timer_larguras = QTimer(self)
         self._timer_larguras.setSingleShot(True)
@@ -2439,6 +2502,9 @@ class ListaMaterialIntegradaDialog(QDialog):
                                 f"Não foi possível ler a obra na base do iMos.\n\n{erro}")
             return None
         QApplication.restoreOverrideCursor()
+        # Os desenhos podem ter mudado com a gravação do iMos.
+        self._imagens = self._contornos = None
+        self.painel_desenho.esquecer()
         gravacao = dados.ultima_gravacao.strftime("%Y-%m-%d %H:%M") if dados.ultima_gravacao else ""
         try:
             mapa = {str(i): l.valor("Artigo") for l in linhas for i in getattr(l, "ids_peca", [])}
@@ -2725,6 +2791,7 @@ class ListaMaterialIntegradaDialog(QDialog):
         if 0 <= posicao[0] < self.tabela.rowCount() and posicao[1] >= 0:
             self.tabela.setCurrentCell(*posicao)
         self.tabela.verticalScrollBar().setValue(rolagem)
+        self._timer_desenho.start()  # a linha pode ser a mesma e a peça outra (ordenar)
 
     def _encher_colagens(self) -> None:
         if self.lista is None:

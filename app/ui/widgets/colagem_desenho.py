@@ -571,7 +571,8 @@ class ContornoPeca(QWidget):
         painter.setBrush(QColor("#E74C3C"))
         painter.drawEllipse(ecra(self.percurso[0][0], self.percurso[0][1]), 4, 4)
         painter.setPen(QColor("#34495E"))
-        texto = (f"{_n(largura)} x {_n(altura)} mm · a vermelho: arestas a corrigir no iMos.\n"
+        aviso = " · a vermelho: arestas a corrigir no iMos" if self.arestas_mal else ""
+        texto = (f"{_n(largura)} x {_n(altura)} mm{aviso}.\n"
                  "Na máquina: lado 1 = referência (ponto vermelho = início), 2 pinos de "
                  "encosto em XX e 1 em YY (só representação).")
         if altura > largura * 1.05:

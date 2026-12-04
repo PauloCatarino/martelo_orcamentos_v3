@@ -4711,6 +4711,16 @@ Pedidos do Paulo depois de usar a lista na obra real 1947_01_26_JF_VIVA. Ver doc
 10. Clicar numa célula em Revisor, Orlas, Placas, Lacagens, Por artigo, Avisos e Custo da obra: a linha fica no tom
     suave, como nas Peças.
 
+**Desenho da peça nas Peças e aviso falso de CAM (04-12)**
+
+11. **Peças** › à direita da tabela aparece o desenho da linha escolhida: em cima a imagem da CNC, com os furos e
+    fresagens; em baixo o contorno no iMos. Descer com a seta: o desenho muda com a linha. `◀ ▶` mostra as outras
+    máquinas; duplo clique abre a imagem em grande.
+12. Botão **Desenho da peça** (em cima, à direita) ou o `✕`: oculta o desenho e a tabela ocupa a largura toda.
+    Arrastar a divisória muda a largura. Fechar e abrir a lista: fica como estava.
+13. Obra 1947_01_26_JF_VIVA › **Avisos**: o Teto e o Fundo do RP_N_04_RC (926.6 x 618) já não aparecem em «CAM», e o
+    Revisor já não os dá como erro.
+
 ### Cópias de segurança às 21:30, com tudo o que é preciso para repor o Martelo (2026-12-03)
 
 Além da base `martelo_v3`, vão para `\\SERVER_LE\Backup\Backup_Martelo_V3` os catálogos, o Martelo V2, o
