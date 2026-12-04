@@ -911,6 +911,18 @@ do Paulo** antes da seguinte. O Excel atual continua a ser o caminho oficial at�
 
 ---
 
+**12.ª ronda (04-12-2026) — pedidos do Paulo na obra real 1947_01_26_JF_VIVA.**
+
+- **PDF por artigo a encher o A3:** `pdf_por_artigo` desenha cada página à medida (deixou a tabela do reportlab). A
+  altura das linhas é a folha a dividir pelas linhas da página, entre 12 e 30 pt. Letras do Excel: 12, Artigo 18,
+  QT./COMP/LARG 16 (QT. a negrito); numa página cheia descem o mínimo. Colunas à medida do texto; notas compridas
+  em 2 linhas; nada fica cortado. As quebras escolhidas mandam; um pedaço que não cabe reparte-se por páginas
+  parecidas, de preferência onde começa um artigo, sem gastar mais páginas.
+- **Ferragens:** a conta da Qt (e do preço) fica em `contas`, e as cores das células em `cores_celulas`, dentro de
+  `ferragens_marcas` (ou da linha acrescentada). Escolhem-se células, e não linhas inteiras. As cores das células
+  não se viam (o estilo da grelha tapava-as, até o amarelo das editadas): a célula pinta agora o seu fundo.
+- **Linha escolhida:** véu transparente por cima da linha das células escolhidas, nas Peças e nas Ferragens.
+
 ## 11. Perguntas ao Paulo
 
 **1.ª ronda — RESPONDIDA pelo Paulo a 28-11-2026:**

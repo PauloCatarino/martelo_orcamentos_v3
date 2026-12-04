@@ -2311,16 +2311,44 @@ def ferragens_por_artigo(ferragens: list[dict]) -> list[tuple[str, dict, float]]
 def mudar_ferragem(lista: dict, chave: str, campo: str, valor) -> None:
     """Escreve um valor numa ferragem: nas do iMos fica por cima (``ferragens_marcas``);
     nas acrescentadas à mão muda a própria linha."""
+    destino = _dados_ferragem(lista, chave)
+    if campo in ("qt", "preco"):
+        # A conta fica guardada à parte, só para o «f» no ecrã (o valor é sempre o resultado).
+        conta = str(valor).replace("€", "").strip().lstrip("=").strip()
+        _marcar_celula(destino, "contas", campo, conta if e_formula(conta) else None)
     if campo == "qt":
         valor = _f(avaliar(str(valor))) if str(valor).strip() else ""
     elif campo == "preco":
         numero = ler_numero(valor)
         valor = numero if numero is not None and str(valor).strip() else ""
+    destino[campo] = valor
+
+
+def _dados_ferragem(lista: dict, chave: str) -> dict:
+    """Onde se escreve o que é desta lista: a própria linha acrescentada, ou a marca por cima
+    da ferragem do iMos."""
     for extra in lista.get("ferragens_extra", []):
         if extra["chave"] == chave:
-            extra[campo] = valor
-            return
-    lista.setdefault("ferragens_marcas", {}).setdefault(chave, {})[campo] = valor
+            return extra
+    return lista.setdefault("ferragens_marcas", {}).setdefault(chave, {})
+
+
+def _marcar_celula(dados: dict, nome: str, coluna: str, valor) -> None:
+    celulas = {k: v for k, v in (dados.get(nome) or {}).items() if k != coluna}
+    if valor:
+        celulas[coluna] = valor
+    if celulas:
+        dados[nome] = celulas
+    else:
+        dados.pop(nome, None)
+
+
+def pintar_ferragem(lista: dict, chave: str, coluna: str, cor: str | None) -> None:
+    """Cor de preenchimento de uma célula das Ferragens (None = sem cor). Fica na lista e
+    continua depois de «Atualizar do iMos», como os outros valores mudados."""
+    _marcar_celula(_dados_ferragem(lista, chave), "cores_celulas", coluna, cor)
+    if not (lista.get("ferragens_marcas") or {}).get(chave, True):
+        lista["ferragens_marcas"].pop(chave)
 
 
 def repor_ferragem(lista: dict, chave: str) -> None:
@@ -2330,6 +2358,7 @@ def repor_ferragem(lista: dict, chave: str) -> None:
         for campo in CAMPOS_FERRAGEM:
             if campo != "obs":
                 marca.pop(campo, None)
+        marca.pop("contas", None)
         marca.pop("removida", None)
 
 

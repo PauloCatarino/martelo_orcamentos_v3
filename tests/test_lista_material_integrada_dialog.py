@@ -1005,3 +1005,71 @@ def test_minhas_listas_botoes_icones_e_coluna_descricao_ajustavel(janela):
     dialogo.tabela.setColumnWidth(col, 300)
     dialogo._guardar_estado_colunas()
     assert dialogo.estado_colunas["larguras"]["descricao"] == 300
+
+
+def test_ferragens_conta_com_f_e_cores_por_celula(janela):
+    """04-12-2026: a Qt com conta mostra o «f» e as células escolhidas pintam-se, como nas
+    Peças; fica gravado na lista e o Ctrl+Z desfaz."""
+    from PySide6.QtCore import Qt
+
+    from app.ui.dialogs.lista_material_integrada_dialog import PAPEL_FORMULA
+
+    d = janela
+    d.lista["ferragens_imos"] = lmi.agrupar_ferragens(FERRAGENS_PURCH, FERRAGENS_SPP, {"10": "RP_01"})
+    d._encher_ferragens()
+    arvore = d.arvore_ferragens
+    col = {c: i for i, (c, _t) in enumerate(d.COLUNAS_FERRAGEM)}
+    ferragem = arvore.topLevelItem(0).child(0)
+    chave = ferragem.data(0, Qt.ItemDataRole.UserRole)["chave"]
+    ferragem.setText(col["qt"], "=20+20")
+    assert ferragem.text(col["qt"]) == "40" and ferragem.data(col["qt"], PAPEL_FORMULA) == "20+20"
+    assert "20+20" in ferragem.toolTip(col["qt"])
+    n = len(d._desfazer)
+    ferragem.setText(col["qt"], "=20+20")          # abrir e sair sem mudar
+    assert ferragem.text(col["qt"]) == "40" and len(d._desfazer) == n
+    ferragem.setText(col["qt"], "41")              # um valor escrito esquece a conta
+    assert ferragem.data(col["qt"], PAPEL_FORMULA) is None
+
+    perfil = arvore.topLevelItem(1).child(0)
+    arvore.clearSelection()
+    escolha = arvore.selectionModel()
+    for item, campo in ((ferragem, "descricao"), (ferragem, "qt"), (perfil, "obs")):
+        escolha.select(arvore.indexFromItem(item, col[campo]),
+                       escolha.SelectionFlag.Select)
+    d._pintar_ferragens("#FFE066")
+    assert len(arvore.selectedIndexes()) == 3      # a seleção não se perde
+    assert ferragem.background(col["qt"]).color().name() == "#ffe066"
+    assert ferragem.background(col["un"]).color().name() != "#ffe066"
+    assert d.lista["ferragens_marcas"][chave]["cores_celulas"] == {
+        "descricao": "#FFE066", "qt": "#FFE066"}
+    d._encher_ferragens()                          # e depois de refazer o separador
+    perfil = arvore.topLevelItem(1).child(0)
+    assert perfil.background(col["obs"]).color().name() == "#ffe066"
+    d._desfazer_ultima()
+    assert "cores_celulas" not in d.lista["ferragens_marcas"][chave]
+
+
+def test_ferragens_copiar_so_as_celulas(janela):
+    d = janela
+    d.lista["ferragens_imos"] = lmi.agrupar_ferragens(FERRAGENS_PURCH, [], {"10": "RP_01"})
+    d._encher_ferragens()
+    col = {c: i for i, (c, _t) in enumerate(d.COLUNAS_FERRAGEM)}
+    d.arvore_ferragens.setCurrentItem(d.arvore_ferragens.topLevelItem(0).child(0), col["ref_phc"])
+    d._copiar_celulas_ferragens()
+    assert QApplication.clipboard().text() == "FF00003" and len(d._ferragens_copiadas) == 1
+
+
+def test_pecas_linha_da_celula_escolhida_em_tom_suave(janela):
+    d = janela
+    d.resize(1400, 800)
+    d.show()
+    _selecionar(d, [1], ["Descricao"])
+    assert d.tabela.linhas_realcadas() == [1]
+    imagem = d.tabela.viewport().grab().toImage()
+
+    def cor(r, coluna):
+        caixa = d.tabela.visualItemRect(d.tabela.item(r, lmi.COLUNAS.index(coluna)))
+        return imagem.pixelColor(caixa.right() - 3, caixa.center().y())
+
+    assert cor(1, "Material") != cor(2, "Material")   # a linha toda, não só a célula
+    assert cor(1, "Material").lightness() > 200       # mas suave

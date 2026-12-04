@@ -46,6 +46,7 @@ from app.ui.widgets.lista_material_ferragens import (
 )
 from app.ui.widgets.tabela_lista_material import (
     FiltroColunaDialog, OrdemPecasDialog, PesquisarSubstituirDialog, TabelaPecas,
+    realcar_linhas,
 )
 from app.ui.widgets.lista_material_custo import SeparadorCustoObra
 
@@ -68,7 +69,7 @@ CORES_PREENCHIMENTO: tuple[tuple[str, str], ...] = (
 MAX_DESFAZER = 50
 
 
-PAPEL_FORMULA = Qt.ItemDataRole.UserRole + 1   # a conta escrita na célula (o «f»)
+PAPEL_FORMULA = Qt.ItemDataRole.UserRole + 20   # a conta escrita na célula (o «f»)
 
 
 class FormulaDelegate(QStyledItemDelegate):
@@ -127,18 +128,25 @@ class TipoLacagemDelegate(QStyledItemDelegate):
         modelo.setData(indice, editor.currentText().strip())
 
 
-class _FerragemDelegate(QStyledItemDelegate):
+class _FerragemDelegate(FormulaDelegate):
     """Ferragens: só as colunas que se podem mudar abrem para escrever (na vista por artigo
-    nada se edita)."""
+    nada se edita). As contas mostram o «f», como nas Peças."""
 
     def __init__(self, dialogo) -> None:
         super().__init__(dialogo)
         self.dialogo = dialogo
 
+    def paint(self, pintor, opcao, indice) -> None:  # noqa: D102
+        # O estilo das linhas da grelha (QSS ::item) faz o Qt ignorar a cor da célula.
+        fundo = indice.data(Qt.ItemDataRole.BackgroundRole)
+        if fundo is not None and fundo.style() != Qt.BrushStyle.NoBrush:
+            pintor.fillRect(opcao.rect, fundo)
+        super().paint(pintor, opcao, indice)
+
     def createEditor(self, parent, opcao, indice):  # noqa: N802
         if not self.dialogo._celula_ferragem_editavel(indice):
             return None
-        return super().createEditor(parent, opcao, indice)
+        return QStyledItemDelegate.createEditor(self, parent, opcao, indice)
 
 
 class ArvoreFerragens(QTreeWidget):
@@ -150,6 +158,21 @@ class ArvoreFerragens(QTreeWidget):
     def __init__(self, dialogo) -> None:
         super().__init__(dialogo)
         self.dialogo = dialogo
+
+    def selectionChanged(self, escolhidas, largadas) -> None:  # noqa: N802
+        super().selectionChanged(escolhidas, largadas)
+        self.viewport().update()
+
+    def paintEvent(self, evento) -> None:  # noqa: N802
+        """A linha da célula escolhida num tom suave, como nas Peças."""
+        super().paintEvent(evento)
+        cabecalho = self.header()
+        largura = min(cabecalho.length() - cabecalho.offset(), self.viewport().width())
+        area = self.viewport().rect()
+        caixas = [self.visualItemRect(i) for i in self.selectedItems()]
+        faixas = [(c.y(), c.height(), largura) for c in caixas if c.isValid() and c.intersects(area)]
+        if faixas:
+            realcar_linhas(self, faixas)
 
     def edit(self, indice, gatilho=None, evento=None):  # noqa: D102
         if gatilho is None:
@@ -972,6 +995,9 @@ class ListaMaterialIntegradaDialog(QDialog):
         self.arvore_ferragens.setIconSize(QSize(44, 44))
         self.arvore_ferragens.setAlternatingRowColors(True)
         self.arvore_ferragens.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        # Células, e não linhas inteiras, para pintar só algumas (o Paulo, 04-12-2026).
+        self.arvore_ferragens.setSelectionBehavior(
+            QAbstractItemView.SelectionBehavior.SelectItems)
         self.arvore_ferragens.setEditTriggers(QAbstractItemView.EditTrigger.DoubleClicked
                                               | QAbstractItemView.EditTrigger.EditKeyPressed
                                               | QAbstractItemView.EditTrigger.AnyKeyPressed)
@@ -985,7 +1011,9 @@ class ListaMaterialIntegradaDialog(QDialog):
         self.arvore_ferragens.setToolTip(
             "As ferragens da obra (do iMos e as acrescentadas). Duplo clique numa célula para a "
             "mudar (fica a amarelo; botão direito › Repor volta ao iMos); duplo clique no Artigo "
-            "mostra todos os artigos onde entra. Preços só para dentro (custo da obra).")
+            "mostra todos os artigos onde entra. Na Qt pode escrever contas (20+20): a célula fica "
+            "com um f. Botão direito › Cor de preenchimento pinta as células escolhidas. Preços só "
+            "para dentro (custo da obra).")
         self.arvore_ferragens.itemChanged.connect(self._ferragem_mudou)
         self.arvore_ferragens.currentItemChanged.connect(self._mostrar_ferragem)
         self.arvore_ferragens.itemDoubleClicked.connect(self._duplo_clique_ferragem)
@@ -1022,7 +1050,7 @@ class ListaMaterialIntegradaDialog(QDialog):
         acao = QAction("Copiar", self.arvore_ferragens)
         acao.setShortcut("Ctrl+C")
         acao.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
-        acao.triggered.connect(self._copiar_ferragens)
+        acao.triggered.connect(self._copiar_celulas_ferragens)
         return acao
 
     def _acao_colar_arvore(self):
@@ -1146,6 +1174,8 @@ class ListaMaterialIntegradaDialog(QDialog):
                 grupos.setdefault(nome, []).append((g, None))
             grupos = dict(sorted(grupos.items(), key=lambda par: par[0].casefold()))
         self._a_encher = True
+        # Por tipo, o fundo alternado é o dos conjuntos (senão as duas riscas misturam-se).
+        self.arvore_ferragens.setAlternatingRowColors(modo != "tipo")
         self.arvore_ferragens.clear()
         riscado = QFont()
         riscado.setStrikeOut(True)
@@ -1213,6 +1243,7 @@ class ListaMaterialIntegradaDialog(QDialog):
             filho.setForeground(c, QBrush())
             filho.setToolTip(c, "")
             filho.setFont(c, QFont())
+            filho.setData(c, PAPEL_FORMULA, None)
         filho.setData(0, Qt.ItemDataRole.UserRole, g)
         filho.setData(1, Qt.ItemDataRole.UserRole, modo)
         if modo == "tipo" and g.get("conjunto_n") is not None:
@@ -1238,6 +1269,12 @@ class ListaMaterialIntegradaDialog(QDialog):
                 filho.setBackground(indice[coluna], QBrush(COR_EDITADA))
                 filho.setToolTip(indice[coluna], f"Mudado na lista. No iMos: "
                                                  f"«{g['original'].get(campo, '')}».")
+        for campo, conta in (g.get("contas") or {}).items():
+            # Na vista por artigo a Qt é só a desse artigo: a conta não é a dela.
+            if campo in indice and qt_artigo is None:
+                c = indice[campo]
+                filho.setData(c, PAPEL_FORMULA, conta)
+                filho.setToolTip(c, f"Conta: ={conta}\n{filho.toolTip(c)}".strip())
         if valores["_origem"]:
             filho.setToolTip(indice["preco"], f"Preço de: {valores['_origem']}. Só para "
                                               "dentro: não sai nos PDF nem no Excel.")
@@ -1247,6 +1284,9 @@ class ListaMaterialIntegradaDialog(QDialog):
             for c in (indice["ref_phc"], indice["descricao"]):
                 filho.setBackground(c, QBrush(COR_NOVA))
             filho.setToolTip(indice["descricao"], "Acrescentada à mão (não está desenhada no iMos).")
+        for campo, cor in (g.get("cores_celulas") or {}).items():
+            if campo in indice:  # a cor escolhida à mão vê-se sempre
+                filho.setBackground(indice[campo], QBrush(QColor(cor)))
         if g.get("avisos"):
             filho.setForeground(indice["ref_phc"], QBrush(COR_AVISO))
             filho.setToolTip(indice["ref_phc"], "; ".join(g["avisos"]))
@@ -1314,7 +1354,13 @@ class ListaMaterialIntegradaDialog(QDialog):
             return
         texto = item.text(coluna).strip()
         atual = self._valores_ferragem(g)[campo]
-        if texto == atual:
+        conta = (g.get("contas") or {}).get(campo)
+        if conta and texto == f"={conta}":  # abriu a célula e saiu sem mudar a conta
+            self._a_encher = True
+            item.setText(coluna, atual)
+            self._a_encher = False
+            return
+        if texto == atual and not conta:
             return
         self._guardar_desfazer()
         if campo in ("preco", "total"):
@@ -1401,6 +1447,48 @@ class ListaMaterialIntegradaDialog(QDialog):
                                                      linhas_pdf, self.lista, titulo)
 
         FerragemArtigosDialog(titulo, linhas, gerar, self).exec()
+
+    def _pintar_ferragens(self, cor: str | None) -> None:
+        """Cor de preenchimento das células escolhidas (None = sem cor), como nas Peças."""
+        if self.lista is None or self.so_ver:
+            return
+        celulas = []
+        for indice in self.arvore_ferragens.selectedIndexes():
+            item = self.arvore_ferragens.itemFromIndex(indice)
+            g = item.data(0, Qt.ItemDataRole.UserRole) if item else None
+            if g:
+                celulas.append((item, g["chave"], self.COLUNAS_FERRAGEM[indice.column()][0]))
+        if not celulas:
+            return
+        self._guardar_desfazer()
+        for _item, chave, campo in celulas:
+            lmi.pintar_ferragem(self.lista, chave, campo, cor)
+        self._marcar_alterada()
+        novas = {g["chave"]: g for g in lmi.ferragens_da_lista(self.lista, True, True)}
+        self._a_encher = True  # só estas linhas, para a seleção não se perder
+        try:
+            for item, chave in {id(i): (i, c) for i, c, _campo in celulas}.values():
+                self._preencher_item_ferragem(item, novas[chave], None, self._modo_ferragens())
+        finally:
+            self._a_encher = False
+        self.status_label.setText(f"{len(celulas)} célula(s) das ferragens "
+                                  + ("pintada(s)." if cor else "sem cor.") + " Ctrl+Z desfaz.")
+
+    def _copiar_celulas_ferragens(self) -> None:
+        """Ctrl+C: as células escolhidas (para colar aqui ou no Excel), sem títulos. As linhas
+        delas ficam também prontas para «Inserir a(s) linha(s) copiada(s) abaixo»."""
+        arvore = self.arvore_ferragens
+        escolhidas = {(id(arvore.itemFromIndex(i)), i.column()) for i in arvore.selectedIndexes()
+                      if not arvore.isColumnHidden(i.column())}
+        if not escolhidas:
+            return
+        itens = sorted(arvore.selectedItems(), key=lambda i: arvore.visualItemRect(i).y())
+        colunas = sorted({c for _i, c in escolhidas}, key=arvore.header().visualIndex)
+        self._copiar_ferragens()
+        QGuiApplication.clipboard().setText("\r\n".join(
+            "\t".join(i.text(c) if (id(i), c) in escolhidas else "" for c in colunas)
+            for i in itens))
+        self.status_label.setText(f"{len(escolhidas)} célula(s) copiada(s).")
 
     def _copiar_ferragens(self) -> None:
         import copy  # noqa: PLC0415
@@ -1517,7 +1605,9 @@ class ListaMaterialIntegradaDialog(QDialog):
         editar = bool(g) and not self.so_ver and self._modo_ferragens() != "artigo"
         livres = not self.so_ver
         copiadas = getattr(self, "_ferragens_copiadas", []) or []
-        acao(icone_simbolo("⧉"), "Copiar linha(s) inteira(s)\tCtrl+C", self._copiar_ferragens,
+        acao(icone_simbolo("⧉"), "Copiar\tCtrl+C", self._copiar_celulas_ferragens, item is not None,
+             "Copia só as células escolhidas.")
+        acao(icone_simbolo("☰"), "Copiar linha(s) inteira(s)", self._copiar_ferragens,
              bool(escolhidas),
              "Copia as linhas escolhidas com os títulos (para colar no Excel) e guarda-as para "
              "«Inserir a(s) linha(s) copiada(s) abaixo».")
@@ -1527,6 +1617,9 @@ class ListaMaterialIntegradaDialog(QDialog):
              lambda: self._escrever_ferragem(g, campo_lista, ""),
              editar and campo in self.EDITAVEIS_FERRAGEM - {"descricao"})
         menu.addSeparator()
+        if editar:
+            menu_de_cores(menu, CORES_PREENCHIMENTO, self._pintar_ferragens)
+            menu.addSeparator()
         acao(icone_simbolo("⤒"), "Inserir linha vazia acima",
              lambda: self._ferragem_livre(g, "acima"), livres and bool(g),
              "Uma linha nova para escrever à mão, logo acima desta (no mesmo grupo).")
@@ -3714,7 +3807,10 @@ class ListaMaterialIntegradaDialog(QDialog):
         """Seleção · Soma · Média · Contagem das células escolhidas, como o Excel, em
         «etiquetas» bonitas no canto de baixo (o Paulo, 30-11)."""
         textos = []
-        if isinstance(widget, QTreeWidget):
+        if widget is self.arvore_ferragens:  # escolhem-se células, como nas Peças
+            textos = [str(i.data() or "") for i in widget.selectedIndexes()
+                      if not widget.isColumnHidden(i.column())]
+        elif isinstance(widget, QTreeWidget):
             coluna = max(widget.currentColumn(), 0)
             textos = [i.text(coluna) for i in widget.selectedItems()]
         else:

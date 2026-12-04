@@ -4682,6 +4682,26 @@ secção 10 (11.ª ronda). Produção › obra **1885_02** › botão **Lista Ma
 4. **As minhas listas de ferragens:** a coluna «Preço €» mostra «12,50 €»; escrever `12,5 €` ou
    `12,5` fica 12,50 €. **Procurar no PHC…**: preços com «€» e 3 casas abaixo de 1 €.
 
+### Lista de Material Integrada: 12.ª ronda — PDF por artigo a encher o A3, ferragens com «f» e cores, linha escolhida (2026-12-04, POR TESTAR)
+
+Pedidos do Paulo depois de usar a lista na obra real 1947_01_26_JF_VIVA. Ver doc 39 §10 (12.ª ronda).
+
+**Guião de teste** (Produção › obra › **Lista Material Integrada**)
+
+1. **Por artigo › Pré-visualizar e quebras…**: na 1947_01_26 continuam 12 páginas. A página 4 (33 linhas) enche a
+   folha, com o Artigo a 18, a QT./COMP/LARG a 16 (a QT. a negrito) e o resto a 12. A página 8 (64 linhas) tem as
+   linhas mais juntas e a letra mais pequena, mas cabe toda e lê-se.
+2. Tirar uma quebra e voltar a pôr: a altura das linhas ajusta-se às linhas de cada página.
+3. **Exportar… › PDF — Listagem por artigo (A3 horizontal)**: sai igual à pré-visualização. O PDF anterior vai para `_ARQUIVO`.
+4. **Ferragens** › numa Qt escrever `20+20` e Enter: fica `40` a amarelo, com um *f* no canto. Passar o rato:
+   «Conta: =20+20». Duplo clique: volta a aparecer a conta. Escrever `50`: o *f* desaparece.
+5. **Ferragens** › arrastar por várias células (ou Ctrl+clique) › botão direito › **Cor de preenchimento** ›
+   Verde: só essas células ficam verdes. **Sem cor** tira; Ctrl+Z desfaz. **Gravar**, fechar e abrir: continuam lá.
+6. **Ferragens** › Ctrl+C numa célula copia só essa célula. Para a linha toda: botão direito › **Copiar linha(s)
+   inteira(s)**.
+7. **Peças** › clicar numa célula qualquer: a linha toda fica num tom suave entre dois traços finos, e o amarelo
+   das células editadas continua a ver-se. O mesmo nas Ferragens.
+
 ### Cópias de segurança às 21:30, com tudo o que é preciso para repor o Martelo (2026-12-03)
 
 Além da base `martelo_v3`, vão para `\\SERVER_LE\Backup\Backup_Martelo_V3` os catálogos, o Martelo V2, o

@@ -275,7 +275,89 @@ def pdf_pecas(destino: Path, lista: dict, colunas_ocultas=()) -> Path:
                        [lmi.TITULOS.get(c, c) for c in colunas], linhas, a3=True)
 
 
-LARGURAS_POR_ARTIGO = (9, 40, 36, 62, 9, 14, 13, 16, 13, 16, 42, 25, 25, 25, 25, 15, 15)
+# Tamanhos de letra da listagem por artigo (os do Excel, o Paulo, 04-12-2026): 12 por defeito,
+# Artigo a 18, QT./COMP/LARG a 16 (a QT. a negrito). São os tamanhos quando há espaço: numa
+# página cheia descem o mínimo para as linhas caberem no A3.
+LETRA_POR_ARTIGO = 12
+LETRAS_POR_ARTIGO = {"Artigo": 18, "Qt.": 16, "Comp.": 16, "Larg.": 16}
+NEGRITO_POR_ARTIGO = {"Qt."}
+ALTURA_MIN_LINHA, ALTURA_MAX_LINHA = 12.0, 30.0   # pontos
+ALTURA_TITULO_POR_ARTIGO = 22.0                   # a linha da obra, só na 1.ª página
+FOLGA_CELULA = 3.5                                # à esquerda e à direita do texto
+LARGURA_MAX_NOTAS = 170.0                         # notas compridas partem em 2 ou 3 linhas
+
+
+def repartir_paginas(total: int, obrigatorios, inicios_artigo, cabem: int,
+                     cabem_1a: int | None = None) -> list[tuple[int, int]]:
+    """As páginas da listagem por artigo: [(início, fim)] das linhas.
+
+    ``obrigatorios``: as quebras escolhidas. Quando um pedaço não cabe numa página, reparte-se
+    por páginas parecidas (e não uma cheia e outra quase vazia), de preferência onde começa
+    um artigo. Nunca usa mais páginas do que as necessárias."""
+    cortes = sorted({0, total} | {i for i in obrigatorios if 0 < i < total})
+    inicios = sorted(set(inicios_artigo))
+    paginas: list[tuple[int, int]] = []
+    for ini, fim in zip(cortes, cortes[1:]):
+        while ini < fim:
+            nesta = cabem_1a if not paginas and cabem_1a else cabem
+            resto = fim - ini
+            if resto <= nesta:
+                paginas.append((ini, fim))
+                break
+            n = 1 + -(-(resto - nesta) // cabem)            # páginas precisas
+            minimo, ideal = max(1, resto - (n - 1) * cabem), resto / n
+            alvo = min(max(round(ideal), minimo), nesta)
+            artigos = [i - ini for i in inicios if minimo <= i - ini <= nesta
+                       and abs(i - ini - ideal) <= ideal * 0.3]
+            if artigos:
+                alvo = min(artigos, key=lambda x: abs(x - ideal))
+            paginas.append((ini, ini + alvo))
+            ini += alvo
+    return paginas
+
+
+def _ajustar_texto(texto: str, fonte: str, letra: float, largura: float,
+                   altura: float) -> tuple[list[str], float]:
+    """(linhas, letra) para o texto caber todo na célula: parte em linhas e, se preciso,
+    desce a letra. Nunca corta."""
+    from reportlab.lib.utils import simpleSplit  # noqa: PLC0415
+    from reportlab.pdfbase.pdfmetrics import stringWidth  # noqa: PLC0415
+
+    while True:
+        linhas = [texto] if stringWidth(texto, fonte, letra) <= largura \
+            else simpleSplit(texto, fonte, letra, largura)
+        cabe = len(linhas) * letra * 1.1 <= altura or len(linhas) == 1
+        if (cabe and all(stringWidth(l, fonte, letra) <= largura + 0.01 for l in linhas)) \
+                or letra <= 2:
+            return linhas, letra
+        letra -= 0.25
+
+
+def _larguras_por_artigo(colunas, linhas, util: float) -> tuple[list[float], float]:
+    """(largura de cada coluna, escala da letra) pelo texto que lá está: a escala só desce de 1
+    quando as colunas todas (ex.: com as 4 orlas à vista) não cabem na folha."""
+    from reportlab.pdfbase.pdfmetrics import stringWidth  # noqa: PLC0415
+
+    textos, notas_todas = [], 0.0
+    for c, (coluna, titulo) in enumerate(colunas):
+        fonte = "Helvetica-Bold" if coluna in NEGRITO_POR_ARTIGO else "Helvetica"
+        letra = LETRAS_POR_ARTIGO.get(coluna, LETRA_POR_ARTIGO)
+        maior = max([stringWidth(l[c], fonte, letra) for l in linhas] or [0])
+        cabecalho = stringWidth(titulo, "Helvetica-Bold", LETRA_POR_ARTIGO - 1)
+        if coluna == "Notas" and maior > LARGURA_MAX_NOTAS:
+            notas_todas = maior - LARGURA_MAX_NOTAS
+            maior = LARGURA_MAX_NOTAS
+        textos.append(max(maior, cabecalho))
+    margens = 2 * FOLGA_CELULA * len(colunas)
+    escala = min(1.0, (util - margens) / sum(textos))
+    larguras = [t * escala + 2 * FOLGA_CELULA for t in textos]
+    sobra = util - sum(larguras)
+    for c, (coluna, _t) in enumerate(colunas):
+        if coluna == "Notas" and notas_todas:   # o que sobra vai primeiro para as notas
+            extra = min(sobra, notas_todas)
+            larguras[c] += extra
+            sobra -= extra
+    return [w + sobra / len(colunas) for w in larguras], escala
 
 
 def pdf_por_artigo(destino: Path, lista: dict, ocultar: list[str] | None = None,
@@ -283,31 +365,110 @@ def pdf_por_artigo(destino: Path, lista: dict, ocultar: list[str] | None = None,
                    quebras_linhas=None, registo: list | None = None) -> Path:
     """A3 horizontal, uma cor por artigo; ``quebras`` = artigos que começam página nova;
     ``quebras_linhas`` = IDs de linhas que começam página nova (dentro de um artigo grande);
-    ``colunas_ocultas`` = títulos das colunas escondidas no separador (o PDF sai igual)."""
+    ``colunas_ocultas`` = títulos das colunas escondidas no separador (o PDF sai igual).
+
+    Cada página aproveita o A3: a altura das linhas (e a letra) cresce quando há poucas e
+    encolhe quando são muitas (o Paulo, 04-12-2026). ``registo``: recebe (página, índice da
+    1.ª linha), para a pré-visualização."""
+    from reportlab.lib import colors  # noqa: PLC0415
+    from reportlab.lib.pagesizes import A3, landscape  # noqa: PLC0415
+
     pares = linhas_por_artigo(lista, ocultar)
     artigos = list(dict.fromkeys(a for a, _ in pares))
     escondidas = set(colunas_ocultas or ())
     visiveis = [k for k, (_c, titulo) in enumerate(POR_ARTIGO) if titulo not in escondidas] \
         or list(range(len(POR_ARTIGO)))
     colunas = [POR_ARTIGO[k] for k in visiveis]
-    linhas = [[valor_celula(lista, l, c) for c, _ in colunas] for _, l in pares]
-    fundos = [cor_do_artigo(artigos, a) for a, _ in pares]
+    com_cor = sum(1 for k in visiveis if k < COLUNAS_COM_COR_ARTIGO) or 1
+    linhas = [[" ".join(valor_celula(lista, l, c).split()) for c, _ in colunas] for _, l in pares]
     quebras = set(quebras or ())
     por_linha = {int(i) for i in quebras_linhas or () if str(i).isdigit()}
-    indices, anterior = [], None
+    obrigatorios, inicios, anterior = [], [], None
     for i, (artigo, linha) in enumerate(pares):
+        if artigo != anterior:
+            inicios.append(i)
         if (artigo != anterior and artigo in quebras) or linha["id"] in por_linha:
-            indices.append(i)
+            obrigatorios.append(i)
         anterior = artigo
-    larguras = [LARGURAS_POR_ARTIGO[k] for k in visiveis]
-    com_cor = sum(1 for k in visiveis if k < COLUNAS_COM_COR_ARTIGO) or 1
-    nota = f"{len(artigos)} artigos; cada artigo tem a sua cor."
-    if ocultar:
-        nota += " Sem as peças do gaveteiro."
-    return _pdf_documento(destino, "Listagem por artigo", lista, [{
-        "cabecalhos": [t for _, t in colunas], "linhas": linhas, "fundos": fundos,
-        "fundo_ate_coluna": com_cor - 1, "larguras": larguras, "quebras": indices,
-    }], a3=True, nota=nota, registo=registo)
+
+    mm = 2.835
+    largura_folha, altura_folha = landscape(A3)
+    esquerda = MARGEM_LADO_MM * mm
+    util = largura_folha - 2 * esquerda
+    topo = altura_folha - MARGEM_CIMA_MM * mm
+    altura_util = topo - MARGEM_BAIXO_MM * mm
+    cabem = int(altura_util // ALTURA_MIN_LINHA) - 1          # menos a linha dos títulos
+    cabem_1a = int((altura_util - ALTURA_TITULO_POR_ARTIGO) // ALTURA_MIN_LINHA) - 1
+    paginas = repartir_paginas(len(pares), obrigatorios, inicios, cabem, cabem_1a) or [(0, 0)]
+    larguras, escala = _larguras_por_artigo(colunas, linhas, util)
+    xs = [esquerda]
+    for w in larguras:
+        xs.append(xs[-1] + w)
+
+    destino = Path(destino)
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    guardar_antigo(destino)
+    obra, titulo = lista.get("obra", ""), "Listagem por artigo"
+    tela = canvas_numerado(f"{obra} · {titulo} · Martelo V3 · {datetime.now():%d-%m-%Y %H:%M}")(
+        str(destino), pagesize=(largura_folha, altura_folha))
+    tela.setTitle(f"{titulo} — {obra}")
+    tela.setAuthor("Martelo V3")
+
+    def escrever(texto, coluna, base, altura, fonte, letra):
+        if not texto:
+            return
+        partes, letra = _ajustar_texto(texto, fonte, letra,
+                                       larguras[coluna] - 2 * FOLGA_CELULA, altura - 1)
+        tela.setFont(fonte, letra)
+        passo = letra * 1.1
+        # A altura das maiúsculas é ~0,72 da letra: fica centrado na linha.
+        y = base + altura / 2 + (len(partes) - 1) * passo / 2 - letra * 0.36
+        for parte in partes:
+            tela.drawString(xs[coluna] + FOLGA_CELULA, y, parte)
+            y -= passo
+
+    for n, (ini, fim) in enumerate(paginas, start=1):
+        y = topo
+        if n == 1:
+            nota = f"{len(artigos)} artigos; cada artigo tem a sua cor."
+            if ocultar:
+                nota += " Sem as peças do gaveteiro."
+            tela.setFillColor(colors.black)
+            tela.setFont("Helvetica-Bold", 14)
+            texto = f"{titulo} — {obra}"
+            tela.drawString(esquerda, y - 14, texto)
+            x = esquerda + tela.stringWidth(texto, "Helvetica-Bold", 14) + 14
+            tela.setFont("Helvetica", 8)
+            tela.drawString(x, y - 14, f"{cabecalho_obra(lista)} · {nota}")
+            y -= ALTURA_TITULO_POR_ARTIGO
+        if registo is not None and fim > ini:
+            registo.append((n, ini))
+        altura = min((y - MARGEM_BAIXO_MM * mm) / (fim - ini + 1), ALTURA_MAX_LINHA)
+        cima = y
+        y -= altura
+        tela.setFillColor(colors.HexColor("#8C6D4F"))
+        tela.rect(esquerda, y, util, altura, stroke=0, fill=1)
+        tela.setFillColor(colors.white)
+        for c, (_coluna, texto) in enumerate(colunas):
+            escrever(texto, c, y, altura, "Helvetica-Bold",
+                     min((LETRA_POR_ARTIGO - 1) * escala, altura * 0.66))
+        for i in range(ini, fim):
+            y -= altura
+            tela.setFillColor(colors.HexColor(cor_do_artigo(artigos, pares[i][0])))
+            tela.rect(esquerda, y, xs[com_cor] - esquerda, altura, stroke=0, fill=1)
+            tela.setFillColor(colors.black)
+            for c, (coluna, _t) in enumerate(colunas):
+                destaque = coluna in LETRAS_POR_ARTIGO
+                letra = min(LETRAS_POR_ARTIGO.get(coluna, LETRA_POR_ARTIGO) * escala,
+                            altura * (0.78 if destaque else 0.68))
+                escrever(linhas[i][c], c, y, altura,
+                         "Helvetica-Bold" if coluna in NEGRITO_POR_ARTIGO else "Helvetica", letra)
+        tela.setStrokeColor(colors.HexColor("#B0A89F"))
+        tela.setLineWidth(0.25)
+        tela.grid(xs, [cima - k * altura for k in range(fim - ini + 2)])
+        tela.showPage()
+    tela.save()
+    return destino
 
 
 def encomenda_da_lista(lista: dict, resumo: list[dict], refs: dict | None = None,

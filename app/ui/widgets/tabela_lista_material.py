@@ -14,7 +14,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QKeySequence
+from PySide6.QtGui import QColor, QKeySequence, QPainter
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QDialog, QDialogButtonBox, QFormLayout,
     QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
@@ -22,6 +22,22 @@ from PySide6.QtWidgets import (
 )
 
 from app.ui.widgets.combo_sem_scroll import ComboSemScroll
+
+
+COR_LINHA = QColor(121, 85, 61, 34)           # tom suave por cima da linha toda
+COR_LINHA_CONTORNO = QColor(121, 85, 61, 150)
+
+
+def realcar_linhas(vista, faixas) -> None:
+    """Véu suave por cima das linhas das células escolhidas ([(y, altura, largura)]), para se
+    ver em que linha se está. É transparente: as cores das células continuam a ver-se."""
+    pintor = QPainter(vista.viewport())
+    pintor.setPen(COR_LINHA_CONTORNO)
+    for y, altura, largura in faixas:
+        pintor.fillRect(0, y, largura, altura, COR_LINHA)
+        pintor.drawLine(0, y, largura - 1, y)
+        pintor.drawLine(0, y + altura - 1, largura - 1, y + altura - 1)
+    pintor.end()
 
 
 class TabelaPecas(QTableWidget):
@@ -32,6 +48,30 @@ class TabelaPecas(QTableWidget):
     def __init__(self, linhas: int, colunas: int, parent=None) -> None:
         super().__init__(linhas, colunas, parent)
         self.acoes: dict[str, Callable[[], None]] = {}
+
+    def selectionChanged(self, escolhidas, largadas) -> None:  # noqa: N802
+        super().selectionChanged(escolhidas, largadas)
+        self.viewport().update()  # a linha toda muda de tom, não só a célula
+
+    def linhas_realcadas(self) -> list[int]:
+        """As linhas à vista com alguma célula escolhida."""
+        escolha = self.selectionModel()
+        primeira = self.rowAt(0)
+        if escolha is None or primeira < 0:
+            return []
+        ultima = self.rowAt(self.viewport().height() - 1)
+        ultima = self.rowCount() - 1 if ultima < 0 else ultima
+        return [r for r in range(primeira, ultima + 1) if not self.isRowHidden(r)
+                and escolha.rowIntersectsSelection(r, self.rootIndex())]
+
+    def paintEvent(self, evento) -> None:  # noqa: N802
+        super().paintEvent(evento)
+        linhas = self.linhas_realcadas()
+        if linhas:
+            cabecalho = self.horizontalHeader()
+            largura = min(cabecalho.length() - cabecalho.offset(), self.viewport().width())
+            realcar_linhas(self, [(self.rowViewportPosition(r), self.rowHeight(r), largura)
+                                  for r in linhas])
 
     def _correr(self, nome: str) -> bool:
         funcao = self.acoes.get(nome)

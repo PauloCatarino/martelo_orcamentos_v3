@@ -1173,3 +1173,47 @@ def test_quantidade_dos_artigos_multiplica_ferragens_e_perfis():
     assert perfil["cortes"] == [451] * 8 and perfil["qt"] == pytest.approx(8 * 0.451)
     # Artigo com quantidade 0: não entra
     assert lmi.agrupar_ferragens(purch[:1], [], fator_de={"500": 0}) == []
+
+
+def test_repartir_paginas_por_artigo():
+    from app.services.lista_material_integrada_export import repartir_paginas
+
+    assert repartir_paginas(0, [], [], 66) == []
+    assert repartir_paginas(60, [], [0, 30], 66) == [(0, 60)]
+    # As quebras escolhidas mandam; o que não cabe reparte-se onde começa um artigo.
+    assert repartir_paginas(100, [30], [0, 30, 60], 66) == [(0, 30), (30, 60), (60, 100)]
+    paginas = repartir_paginas(654, [], range(0, 654, 25), 66, 64)
+    assert len(paginas) == 10 and all(f - i <= 66 for i, f in paginas)
+    assert paginas[0][0] == 0 and paginas[-1][1] == 654
+    assert all(a[1] == b[0] for a, b in zip(paginas, paginas[1:]))
+
+
+def test_pdf_por_artigo_letra_do_excel_e_folha_aproveitada(tmp_path):
+    """Com espaço: Artigo a 18, QT. a 16 negrito e o resto a 12; numa página cheia a letra
+    desce, as linhas chegam ao fundo da folha e nenhum texto se perde."""
+    from pypdf import PdfReader
+
+    from app.services import lista_material_integrada_export as ex
+
+    nota = "PUXADOR TIC-TAC + RASGOS IMITAR RIPADO (PAINE SANDWICH 0.8+19+0.8) E MAIS TEXTO"
+    for n, letra_artigo in ((25, 18), (64, None)):
+        linhas = [_linha("Teto", ncnos=(str(i),), artigo="RP_K_01") for i in range(n)]
+        linhas[3]["v"]["Notas"] = nota
+        destino = ex.pdf_por_artigo(tmp_path / f"{n}.pdf", lmi.nova_lista("OBRA", linhas),
+                                    colunas_ocultas=["ORLA ESQ", "ORLA DIR", "ORLA CIMA", "ORLA BAIXO"])
+        paginas = PdfReader(str(destino)).pages
+        assert len(paginas) == 1
+        letras, fundo = {}, []
+
+        def ver(texto, _cm, tm, _fonte, tamanho):
+            if texto.strip():
+                letras.setdefault(texto.strip(), round(tamanho, 1))
+                fundo.append(tm[5])
+
+        corrido = " ".join(paginas[0].extract_text(visitor_text=ver).split())
+        assert nota in corrido
+        if letra_artigo:
+            assert letras["RP_K_01"] == 18 and letras["Teto"] == 12
+        else:
+            assert 9 < letras["RP_K_01"] < 18 and letras["Teto"] >= 8
+        assert sorted(y for y in fundo if y > 15)[0] < 45      # a última linha chega ao fundo
