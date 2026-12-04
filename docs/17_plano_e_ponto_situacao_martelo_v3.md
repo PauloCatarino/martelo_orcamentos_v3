@@ -4837,3 +4837,14 @@ Martelo sugere pela largura. Dos lados, o que não percebe fica assinalado para 
 5. Abrir um deles: em azul está o que falta confirmar. **Já confirmei** esconde o aviso.
 6. Ler outra vez e fechar a janela a meio: fecha sem esperar.
 7. Escolher **Claude (chave API)** sem chave: diz o que falta.
+
+**Correções depois do 1.º teste do Paulo (261168_01, 04-12)**
+
+A leitura acabou bem, mas a imagem da janela ficou parada em «A ler…». Não se conseguiu repetir o bloqueio; a
+janela passa a redesenhar-se quando a leitura acaba. Confirmar:
+
+1. 261168_01 › **Montar por passos** › **Ler o desenho com IA** › **Ler páginas**: o botão conta o tempo. Com o
+   modelo frio e a placa gráfica ocupada pelo iX CAD, pode demorar perto de 3 minutos.
+2. Passar para outro programa enquanto lê e voltar no fim: a proposta «O que a IA leu» está à vista.
+3. O orçamento não tem materiais: a proposta pede o modelo de ValueSet. **Usar este modelo** grava-o no orçamento
+   e aparecem os materiais do desenho (lacado, linho, DTC).

@@ -15,6 +15,7 @@ from pathlib import Path
 
 from PySide6.QtCore import (
     QBuffer,
+    QEvent,
     QEventLoop,
     QIODevice,
     QObject,
@@ -250,6 +251,7 @@ class PontePassos(QObject):
     resposta = Signal(int, str)
     texto = Signal(str)
     pedir_fecho = Signal()
+    pedir_imagem = Signal()
 
     def __init__(self, pedidos: PedidosPassos, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -274,6 +276,10 @@ class PontePassos(QObject):
     @Slot()
     def fechar(self) -> None:
         self.pedir_fecho.emit()
+
+    @Slot()
+    def acordar(self) -> None:
+        self.pedir_imagem.emit()
 
     def _dizer_progresso(self, texto: str) -> None:
         if not self.pedidos.fechada:
@@ -328,15 +334,44 @@ class OrcamentoPassosDialog(QDialog):
         self.status_label.setObjectName("orcamentoPassosStatus")
         self.ponte.texto.connect(lambda t: self.status_label.setText(t or self.AJUDA))
         self.ponte.pedir_fecho.connect(self.close)
+        self.ponte.pedir_imagem.connect(self._acordar_imagem)
+        self._acordar_ao_voltar = False
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 6)
         layout.setSpacing(4)
+        tamanho = self.vista.sizePolicy()
+        tamanho.setRetainSizeWhenHidden(True)
+        self.vista.setSizePolicy(tamanho)
         layout.addWidget(self.vista, stretch=1)
         self.status_label.setContentsMargins(12, 0, 12, 0)
         layout.addWidget(self.status_label)
 
         self.vista.load(QUrl.fromLocalFile(str(PAGINA)))
+
+    def _acordar_imagem(self) -> None:
+        """Make the browser draw again after a long reading.
+
+        Visto a 04-12-2026: a leitura acabou e a página já tinha a proposta, mas o ecrã
+        ficou parado em «A ler…». Esconder e mostrar obriga o navegador a desenhar tudo.
+        """
+        self._acordar_ao_voltar = not self.isActiveWindow()
+        self.vista.hide()
+        QTimer.singleShot(60, self._mostrar_imagem)
+
+    def _mostrar_imagem(self) -> None:
+        self.vista.show()
+        self.vista.setFocus()
+
+    def changeEvent(self, evento) -> None:  # noqa: N802 -- nome do Qt
+        """Once more when the user comes back, if the reading ended meanwhile."""
+        super().changeEvent(evento)
+        if (
+            evento.type() == QEvent.Type.ActivationChange
+            and self.isActiveWindow()
+            and getattr(self, "_acordar_ao_voltar", False)
+        ):
+            self._acordar_imagem()
 
     def keyPressEvent(self, evento) -> None:  # noqa: N802 -- nome do Qt
         """Esc fecha as escolhas dentro da página, não a janela inteira."""

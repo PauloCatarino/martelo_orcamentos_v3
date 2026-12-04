@@ -71,7 +71,7 @@ async function lerDesenho() {
   if (!d.open) d.showModal();
   const modo = ['local', 'claude'].includes(S.ia) ? S.ia : e.local || !e.chave ? 'local' : 'claude';
   const opcao = (v, t, x) => `<label style="display:block;padding:4px 0" title="Ler desta maneira"><input type="radio" name="im" value="${v}" ${modo === v ? 'checked' : ''}> <b>${t}</b><small style="display:block;margin-left:24px">${x}</small></label>`;
-  const cima = `${topo('Ler o desenho com IA')}${opcao('local', 'Neste computador (Ollama)', 'Não precisa de chave e o desenho não sai do PC. Lê medidas e materiais, em cerca de um minuto por página. O interior escolhe-se à mão.')}${opcao('claude', 'Claude (chave API)', 'As páginas escolhidas saem para a Anthropic, sem preços nem dados do orçamento. Paga-se pelo uso.')}`;
+  const cima = `${topo('Ler o desenho com IA')}${opcao('local', 'Neste computador (Ollama)', 'Não precisa de chave e o desenho não sai do PC. Lê medidas e materiais, em 1 a 3 minutos por página. O interior escolhe-se à mão.')}${opcao('claude', 'Claude (chave API)', 'As páginas escolhidas saem para a Anthropic, sem preços nem dados do orçamento. Paga-se pelo uso.')}`;
   const liga = () => $$('[name=im]').forEach(r => r.onchange = () => { S.ia = r.value; guarda(); lerDesenho(); });
   if (modo === 'local' ? !e.local : !e.componente || !e.chave) {
     mostra(cima + (modo === 'local' ? '<p class="ap">Este computador não tem o Ollama a correr com um modelo que leia imagens.</p>' : `
@@ -88,20 +88,23 @@ async function lerDesenho() {
     const pags = $$('[data-pg]').filter(c => c.checked).map(c => todas[c.dataset.pg]);
     if (!pags.length) return aviso('Escolha, pelo menos, uma página.');
     ev.target.disabled = true; ev.target.textContent = 'A ler…'; $$('[name=im]').forEach(r => r.disabled = true); diz('A ler o desenho…'); $('#ie').textContent = 'Pode fechar esta caixa e continuar a trabalhar. A proposta aparece quando estiver pronta.'; aLer = true;
-    try { const r = await pede('ia_ler', {modo, paginas: pags.map(({caminho, pagina, rodar}) => ({caminho, pagina, rodar}))}); while (d.open && !$('#il')) await new Promise(k => setTimeout(k, 800)); if (!d.open) d.showModal(); await proposta(r, pags, mostra, topo, fecha); }
-    catch (x) { aviso(x.message); ev.target.disabled = false; ev.target.textContent = 'Ler páginas'; $$('[name=im]').forEach(r => r.disabled = false); }
-    aLer = false; diz('');
+    const t0 = Date.now(), conta = setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); ev.target.textContent = `A ler… ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }, 1000);
+    try { const r = await pede('ia_ler', {modo, paginas: pags.map(({caminho, pagina, rodar}) => ({caminho, pagina, rodar}))}); clearInterval(conta); while (d.open && !$('#il')) await new Promise(k => setTimeout(k, 800)); if (!d.open) d.showModal(); await proposta(r, pags, mostra, topo, fecha); }
+    catch (x) { clearInterval(conta); aviso(x.message); ev.target.disabled = false; ev.target.textContent = 'Ler páginas'; $$('[name=im]').forEach(r => r.disabled = false); }
+    aLer = false; diz(''); B.acordar();
   };
 }
 
 async function proposta(r, pags, mostra, topo, fecha) {
-  const mats = []; for (const t of r.materiais) mats.push(await materialLido(t));
+  const semVS = !Object.keys(D.vs).length, mats = []; if (!semVS) for (const t of r.materiais) mats.push(await materialLido(t));
   const jaHa = x => S.a.some(a => simples(a.n).trim() === simples(x.nome).trim());
   const mm = v => v || '<span class="ap">?</span>', div = x => x.divisoes.map(d => [d.portas && `${d.portas} p.`, d.gavetas && `${d.gavetas} gav.`, d.prateleiras && `${d.prateleiras} prat.`, d.varoes + d.varoes_extraiveis && `${d.varoes + d.varoes_extraiveis} varão`, d.nicho && 'nicho'].filter(Boolean).join(', ')).join(' | ');
   mostra(`${topo('O que a IA leu')}<p>Escolha o que quer aproveitar. Tudo se pode corrigir nos passos.</p>
  <table><tr><th></th><th>Artigo</th><th>H × L × P</th><th>Divisões</th></tr>${r.roupeiros.map((x, i) => `<tr><td><input type="checkbox" data-ar="${i}" ${jaHa(x) ? '' : 'checked'} title="Juntar este artigo"></td><td>${esc(x.nome)}${x.quantidade > 1 ? ` (${x.quantidade})` : ''}${jaHa(x) ? '<small class="ap">já existe no orçamento</small>' : ''}</td><td>${mm(x.altura)} × ${mm(x.largura)} × ${mm(x.profundidade)}</td><td>${x.divisoes.length ? esc(div(x)) : 'módulos sugeridos pela largura'}${x.duvidas.length ? `<small class="ap">${x.duvidas.map(esc).join(' · ')}</small>` : ''}</td></tr>`).join('')}</table>
  ${mats.length ? `<h3>Materiais do orçamento</h3><table>${mats.map((m, i) => `<tr><td>${m.o && !m.ja ? `<input type="checkbox" data-mt="${i}" checked title="Usar em todo o orçamento">` : ''}</td><td>${ONDE[m.onde][0]}<small>«${esc(m.texto)}»</small></td><td>${m.o ? `${esc(m.o.nome)}<small>${m.ja ? 'já é o do orçamento' : esc(m.o.ref || '')}</small>` : '<span class="ap">não encontrei igual, escolha em «Materiais do orçamento»</span>'}</td></tr>`).join('')}</table>` : ''}
+ ${semVS && r.materiais.length ? `<h3>Materiais do orçamento</h3><p>No desenho está: ${r.materiais.map(t => `${ONDE[t.onde][0].toLowerCase()} «${esc(t.texto)}»`).join(', ')}.</p><div class="q"><p><b>Este orçamento ainda não tem materiais (ValueSet).</b> Escolha o modelo por onde começar; depois procuro nele os que estão no desenho.</p>${D.modelos.length ? `<div class="r"><select id="pm" title="Modelos de ValueSet do Martelo" style="flex:1;min-width:0">${D.modelos.map(m => `<option value="${m.id}">${esc(m.nome)}${m.preferido ? ' (o mais usado com este cliente)' : ''}</option>`).join('')}</select><button id="pv" title="Grava logo no ValueSet do orçamento">Usar este modelo</button></div>` : ''}</div>` : ''}
  ${r.notas.length ? `<h3>Também está escrito</h3><p>${r.notas.map(esc).join('<br>')}</p>` : ''}<div class="r" style="margin-top:14px"><button class="p" id="us" title="Juntar ao orçamento por passos o que está escolhido">Usar o que escolhi</button></div>`);
+  if ($('#pv')) $('#pv').onclick = async e => { e.target.disabled = true; try { await usaModelo(+$('#pm').value); await proposta(r, pags, mostra, topo, fecha); } catch (x) { aviso(x.message); e.target.disabled = false; } diz(''); };
   $('#us').onclick = async e => {
     e.target.disabled = true;
     const ms = $$('[data-mt]').filter(c => c.checked).map(c => mats[c.dataset.mt]), quais = $$('[data-ar]').filter(c => c.checked).map(c => +c.dataset.ar);

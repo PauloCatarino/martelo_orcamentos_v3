@@ -300,8 +300,9 @@ function t3() {
  ${feitos ? '<h2 style="margin-top:20px">E os itens já criados?</h2><p>Não mudam sozinhos. Abra o item, vá a «Materiais deste artigo» e carregue em «Usar os materiais do orçamento».</p>' : ''}</section></div>`;
   ligaNav(); ligaM(null);
   if ($('#gv')) $('#gv').onclick = async e => { e.target.disabled = true; try { await gravaVS(); aviso('Gravado no ValueSet do orçamento.'); } catch (x) { aviso(x.message); } tela(); calcula(); };
-  if ($('#vi')) $('#vi').onclick = async e => { e.target.disabled = true; diz('A copiar os materiais do modelo…'); try { D = {...D, ...await pede('modelo', {id: +$('#vm').value})}; S.vs = {}; R = Object.fromEntries(S.a.filter(a => a.item && R[a.u]).map(a => [a.u, R[a.u]])); aviso('Materiais do modelo gravados no orçamento.'); guarda(); tela(); calcula(); } catch (x) { aviso(x.message); e.target.disabled = false; } };
+  if ($('#vi')) $('#vi').onclick = async e => { e.target.disabled = true; try { await usaModelo(+$('#vm').value); } catch (x) { aviso(x.message); e.target.disabled = false; } };
 }
+async function usaModelo(id) { diz('A copiar os materiais do modelo…'); D = {...D, ...await pede('modelo', {id})}; S.vs = {}; R = Object.fromEntries(S.a.filter(a => a.item && R[a.u]).map(a => [a.u, R[a.u]])); aviso('Materiais do modelo gravados no orçamento.'); guarda(); tela(); calcula(); }
 async function gravaVS() { if (Object.keys(S.vs).length) { D.vs = await pede('valueset', S.vs); S.vs = {}; R = Object.fromEntries(S.a.filter(a => a.item && R[a.u]).map(a => [a.u, R[a.u]])); guarda(); } }
 
 const GR = {rem: ['Remates', '#8B6F4E'], est: ['Estrutura', '#c9b797'], int: ['Interior', '#6f94ad'], por: ['Portas', '#7c9a78'], led: ['LED', '#d8b54a'], ex: ['Juntado', '#a97b7b']};
