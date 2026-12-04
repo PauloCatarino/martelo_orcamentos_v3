@@ -18,7 +18,7 @@ from PySide6.QtGui import QColor, QKeySequence, QPainter
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QDialog, QDialogButtonBox, QFormLayout,
     QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-    QMessageBox, QPushButton, QTableWidget, QVBoxLayout,
+    QMessageBox, QPushButton, QTableWidget, QTreeWidget, QVBoxLayout,
 )
 
 from app.ui.widgets.combo_sem_scroll import ComboSemScroll
@@ -40,14 +40,9 @@ def realcar_linhas(vista, faixas) -> None:
     pintor.end()
 
 
-class TabelaPecas(QTableWidget):
-    """``QTableWidget`` com as teclas do Excel. ``acoes`` = nome -> função do diálogo:
-    copiar, colar, cortar, limpar, preencher_baixo, preencher_direita, desfazer,
-    refazer, pesquisar."""
-
-    def __init__(self, linhas: int, colunas: int, parent=None) -> None:
-        super().__init__(linhas, colunas, parent)
-        self.acoes: dict[str, Callable[[], None]] = {}
+class TabelaRealcada(QTableWidget):
+    """Tabela com a linha da célula escolhida num tom suave (todos os separadores da Lista
+    Material Integrada; o Paulo, 04-12-2026)."""
 
     def selectionChanged(self, escolhidas, largadas) -> None:  # noqa: N802
         super().selectionChanged(escolhidas, largadas)
@@ -72,6 +67,34 @@ class TabelaPecas(QTableWidget):
             largura = min(cabecalho.length() - cabecalho.offset(), self.viewport().width())
             realcar_linhas(self, [(self.rowViewportPosition(r), self.rowHeight(r), largura)
                                   for r in linhas])
+
+
+class ArvoreRealcada(QTreeWidget):
+    """O mesmo tom suave na linha escolhida, nas árvores (Ferragens, Custo da obra)."""
+
+    def selectionChanged(self, escolhidas, largadas) -> None:  # noqa: N802
+        super().selectionChanged(escolhidas, largadas)
+        self.viewport().update()
+
+    def paintEvent(self, evento) -> None:  # noqa: N802
+        super().paintEvent(evento)
+        cabecalho = self.header()
+        largura = min(cabecalho.length() - cabecalho.offset(), self.viewport().width())
+        area = self.viewport().rect()
+        caixas = [self.visualItemRect(i) for i in self.selectedItems()]
+        faixas = [(c.y(), c.height(), largura) for c in caixas if c.isValid() and c.intersects(area)]
+        if faixas:
+            realcar_linhas(self, faixas)
+
+
+class TabelaPecas(TabelaRealcada):
+    """``QTableWidget`` com as teclas do Excel. ``acoes`` = nome -> função do diálogo:
+    copiar, colar, cortar, limpar, preencher_baixo, preencher_direita, desfazer,
+    refazer, pesquisar."""
+
+    def __init__(self, linhas: int, colunas: int, parent=None) -> None:
+        super().__init__(linhas, colunas, parent)
+        self.acoes: dict[str, Callable[[], None]] = {}
 
     def _correr(self, nome: str) -> bool:
         funcao = self.acoes.get(nome)

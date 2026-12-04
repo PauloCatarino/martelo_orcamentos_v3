@@ -923,6 +923,9 @@ do Paulo** antes da seguinte. O Excel atual continua a ser o caminho oficial at�
   não se viam (o estilo da grelha tapava-as, até o amarelo das editadas): a célula pinta agora o seu fundo.
 - **Linha escolhida:** véu transparente por cima da linha das células escolhidas, nas Peças e nas Ferragens.
 
+- **Depois do 1.º teste:** coluna «Qt: conta e iMos» nas Ferragens; Ctrl+V da textura nas Placas (`imagens_material`,
+  pasta `_IMAGENS`); `TabelaRealcada`/`ArvoreRealcada` em todos os separadores, que passam a escolher células.
+
 ## 11. Perguntas ao Paulo
 
 **1.ª ronda — RESPONDIDA pelo Paulo a 28-11-2026:**

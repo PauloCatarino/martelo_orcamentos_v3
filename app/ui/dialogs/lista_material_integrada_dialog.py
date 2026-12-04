@@ -12,14 +12,16 @@ import json
 import re
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, QUrl
-from PySide6.QtGui import QBrush, QColor, QDesktopServices, QFont, QGuiApplication, QPixmap
+from PySide6.QtCore import QRect, QSize, Qt, QUrl
+from PySide6.QtGui import (
+    QBrush, QColor, QDesktopServices, QFont, QGuiApplication, QPen, QPixmap,
+)
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
     QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
     QListWidget, QListWidgetItem, QMenu, QMessageBox, QPushButton, QSplitter, QTableWidget,
     QTableWidgetItem, QTabWidget, QTextEdit, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
-    QStyledItemDelegate, QToolButton, QWidget,
+    QStyle, QStyledItemDelegate, QToolButton, QWidget,
 )
 
 from app.services import lista_corte_imos_base_service as base_imos
@@ -46,7 +48,7 @@ from app.ui.widgets.lista_material_ferragens import (
 )
 from app.ui.widgets.tabela_lista_material import (
     FiltroColunaDialog, OrdemPecasDialog, PesquisarSubstituirDialog, TabelaPecas,
-    realcar_linhas,
+    ArvoreRealcada, TabelaRealcada,
 )
 from app.ui.widgets.lista_material_custo import SeparadorCustoObra
 
@@ -70,6 +72,7 @@ MAX_DESFAZER = 50
 
 
 PAPEL_FORMULA = Qt.ItemDataRole.UserRole + 20   # a conta escrita na célula (o «f»)
+PAPEL_TEXTURA = Qt.ItemDataRole.UserRole + 21   # a imagem da placa, para encher a célula
 
 
 class FormulaDelegate(QStyledItemDelegate):
@@ -83,7 +86,8 @@ class FormulaDelegate(QStyledItemDelegate):
             pintor.save()
             fonte = QFont(opcao.font)
             fonte.setItalic(True)
-            fonte.setPointSizeF(max(fonte.pointSizeF() * 0.75, 6))
+            fonte.setBold(True)
+            fonte.setPointSizeF(max(fonte.pointSizeF() * 0.9, 8))
             pintor.setFont(fonte)
             pintor.setPen(QColor("#2471A3"))
             caixa = opcao.rect.adjusted(0, 0, -3, 0)
@@ -128,6 +132,29 @@ class TipoLacagemDelegate(QStyledItemDelegate):
         modelo.setData(indice, editor.currentText().strip())
 
 
+class _TexturaDelegate(QStyledItemDelegate):
+    """Placas: a textura enche a célula toda da coluna Imagem, com qualquer largura."""
+
+    def paint(self, pintor, opcao, indice) -> None:  # noqa: D102
+        textura = indice.data(PAPEL_TEXTURA)
+        if textura is None:
+            super().paint(pintor, opcao, indice)
+            return
+        caixa = opcao.rect.adjusted(2, 2, -2, -2)
+        tamanho = textura.size().scaled(caixa.size(), Qt.AspectRatioMode.KeepAspectRatioByExpanding)
+        # A parte do meio da imagem que tem a forma da célula (sem a esticar).
+        escala = textura.width() / max(tamanho.width(), 1)
+        largura, altura = int(caixa.width() * escala), int(caixa.height() * escala)
+        pintor.save()
+        pintor.setRenderHint(pintor.RenderHint.SmoothPixmapTransform)
+        pintor.drawPixmap(caixa, textura, QRect((textura.width() - largura) // 2,
+                                                (textura.height() - altura) // 2, largura, altura))
+        if opcao.state & QStyle.StateFlag.State_Selected:
+            pintor.setPen(QPen(QColor(tema.CASTANHO_ESCURO), 3))
+            pintor.drawRect(caixa)
+        pintor.restore()
+
+
 class _FerragemDelegate(FormulaDelegate):
     """Ferragens: só as colunas que se podem mudar abrem para escrever (na vista por artigo
     nada se edita). As contas mostram o «f», como nas Peças."""
@@ -149,7 +176,7 @@ class _FerragemDelegate(FormulaDelegate):
         return QStyledItemDelegate.createEditor(self, parent, opcao, indice)
 
 
-class ArvoreFerragens(QTreeWidget):
+class ArvoreFerragens(ArvoreRealcada):
     """A árvore das ferragens: Tab / Shift+Tab ao escrever passa à célula editável seguinte
     (da esquerda para a direita e de cima para baixo, como o Excel); duplo clique no Artigo de
     uma ferragem que entra em vários artigos abre a lista deles (escrever: F2 ou começar a
@@ -158,21 +185,6 @@ class ArvoreFerragens(QTreeWidget):
     def __init__(self, dialogo) -> None:
         super().__init__(dialogo)
         self.dialogo = dialogo
-
-    def selectionChanged(self, escolhidas, largadas) -> None:  # noqa: N802
-        super().selectionChanged(escolhidas, largadas)
-        self.viewport().update()
-
-    def paintEvent(self, evento) -> None:  # noqa: N802
-        """A linha da célula escolhida num tom suave, como nas Peças."""
-        super().paintEvent(evento)
-        cabecalho = self.header()
-        largura = min(cabecalho.length() - cabecalho.offset(), self.viewport().width())
-        area = self.viewport().rect()
-        caixas = [self.visualItemRect(i) for i in self.selectedItems()]
-        faixas = [(c.y(), c.height(), largura) for c in caixas if c.isValid() and c.intersects(area)]
-        if faixas:
-            realcar_linhas(self, faixas)
 
     def edit(self, indice, gatilho=None, evento=None):  # noqa: D102
         if gatilho is None:
@@ -619,7 +631,7 @@ class ListaMaterialIntegradaDialog(QDialog):
         self._fonte_destaque = QFont()
         self._fonte_destaque.setBold(True)
         self._fonte_destaque.setPointSize(self._fonte_destaque.pointSize() + 3)
-        self.tabela_encomenda = QTableWidget(0, len(self.COLUNAS_ENCOMENDA))
+        self.tabela_encomenda = TabelaRealcada(0, len(self.COLUNAS_ENCOMENDA))
         self.tabela_encomenda.setHorizontalHeaderLabels([t for _c, t in self.COLUNAS_ENCOMENDA])
         self.tabela_encomenda.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.tabela_encomenda.setToolTip(
@@ -639,7 +651,7 @@ class ListaMaterialIntegradaDialog(QDialog):
         self.titulo_resumo_orlas = QLabel()
         self.titulo_resumo_orlas.setWordWrap(True)
         vb.addWidget(self.titulo_resumo_orlas)
-        self.tabela_resumo_orlas = QTableWidget(0, 10)
+        self.tabela_resumo_orlas = TabelaRealcada(0, 10)
         self.tabela_resumo_orlas.setHorizontalHeaderLabels(
             ["Material", "Orla", "Origem", "Lados", "Larg x Esp", "ML", "ML final",
              "Ref PHC (Streamlit)", "Cor", "Linhas (ID)"]
@@ -672,7 +684,7 @@ class ListaMaterialIntegradaDialog(QDialog):
         self.titulo_placas = QLabel()
         self.titulo_placas.setWordWrap(True)
         v.addWidget(self.titulo_placas)
-        self.tabela_placas = QTableWidget(0, 15)
+        self.tabela_placas = TabelaRealcada(0, 15)
         self.tabela_placas.setHorizontalHeaderLabels(
             ["Imagem", "Material", "Código Woodstore", "Validação", "Comprimento", "Largura",
              "Esp", "Linhas", "Peças", "m² peças", "m² c/ desperdício", "Nº placas (estim.)",
@@ -685,10 +697,13 @@ class ListaMaterialIntegradaDialog(QDialog):
         self.tabela_placas.customContextMenuRequested.connect(self._menu_placas)
         self.tabela_placas.setToolTip(
             "Placas da lista. Passe o rato pela imagem para a ver em grande. Botão direito: "
-            "escolher outra imagem ou abrir a página do material no site do fabricante. "
+            "escolher outra imagem ou abrir a página do material no site do fabricante. Ctrl+V na "
+            "coluna Imagem cola a textura copiada (ex.: do site). "
             "Validação = o nome do material existe igual no Woodstore? Ctrl+C copia."
         )
         self.tabela_placas.addAction(self._acao_copiar(self.tabela_placas))
+        self.tabela_placas.setItemDelegateForColumn(0, _TexturaDelegate(self.tabela_placas))
+        self.tabela_placas.addAction(self._acao_colar_placas())
         v.addWidget(self.tabela_placas, 1)
         self.separadores.addTab(pagina, "Placas")
 
@@ -718,7 +733,7 @@ class ListaMaterialIntegradaDialog(QDialog):
         pdf.clicked.connect(lambda: self._exportar(["pdf_lacagens"]))
         linha.addWidget(pdf)
         v.addLayout(linha)
-        self.tabela_lacagens = QTableWidget(0, 9)
+        self.tabela_lacagens = TabelaRealcada(0, 9)
         self.tabela_lacagens.setHorizontalHeaderLabels(
             ["ID", "Descrição", "Material", "Comp", "Larg", "Qt", "Orlas", "Notas",
              "Tipo_Lacagem"]
@@ -901,7 +916,7 @@ class ListaMaterialIntegradaDialog(QDialog):
         pdf.clicked.connect(lambda: self._exportar(["pdf_artigo"]))
         linha.addWidget(pdf)
         v.addLayout(linha)
-        self.tabela_artigos = QTableWidget(0, len(exportar.POR_ARTIGO))
+        self.tabela_artigos = TabelaRealcada(0, len(exportar.POR_ARTIGO))
         self.tabela_artigos.setHorizontalHeaderLabels([t for _, t in exportar.POR_ARTIGO])
         self.tabela_artigos.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.tabela_artigos.verticalHeader().setVisible(False)
@@ -918,7 +933,7 @@ class ListaMaterialIntegradaDialog(QDialog):
 
     COLUNAS_FERRAGEM = (
         ("imagem", "Imagem"), ("ref_phc", "Ref PHC"), ("descricao", "Descrição"), ("cor", "Cor"),
-        ("qt", "Qt"), ("un", "UN"), ("fornecedor", "Fornecedor"),
+        ("qt", "Qt"), ("qt_imos", "Qt: conta e iMos"), ("un", "UN"), ("fornecedor", "Fornecedor"),
         ("ref_fornecedor", "Ref Fornecedor"), ("artigo", "Artigo"),
         ("cortes", "Cortes / medidas"), ("obs", "Notas"),
         ("preco", "Preço un. (interno)"), ("total", "Total (interno)"),
@@ -1123,6 +1138,15 @@ class ListaMaterialIntegradaDialog(QDialog):
                 return str(pasta / nome)
         return ""
 
+    @staticmethod
+    def _texto_qt_ferragem(g: dict) -> str:
+        """O que se fez à Qt: «=468+256 · iMos: 468» ("" = está como veio do iMos)."""
+        conta = (g.get("contas") or {}).get("qt")
+        partes = [f"={conta}"] if conta else []
+        if not lmi.e_extra(g) and (conta or "qt" in g.get("editadas", [])):
+            partes.append(f"iMos: {lmi._f(g['original'].get('qt')):g}")
+        return "  ·  ".join(partes)
+
     def _valores_ferragem(self, g: dict, qt_artigo: float | None = None) -> dict:
         qt = g["qt"] if qt_artigo is None else qt_artigo
         preco, origem = lmi.preco_ferragem(g, self._mp_refs, getattr(self, "_phc", {}))
@@ -1141,6 +1165,7 @@ class ListaMaterialIntegradaDialog(QDialog):
         return {
             "imagem": "", "ref_phc": g.get("ref_phc", ""), "descricao": g.get("descricao", ""),
             "cor": g.get("cor", ""), "qt": f"{qt:.2f}" if g.get("un") == "ml" else f"{qt:g}",
+            "qt_imos": self._texto_qt_ferragem(g) if qt_artigo is None else "",
             "un": g.get("un", ""), "fornecedor": g.get("fornecedor", ""),
             "ref_fornecedor": g.get("ref_fornecedor", ""), "artigo": artigo, "cortes": cortes,
             "obs": g.get("obs", ""), "preco": lmi.texto_euros(preco),
@@ -1263,12 +1288,16 @@ class ListaMaterialIntegradaDialog(QDialog):
         fonte_qt = QFont()
         fonte_qt.setBold(True)
         filho.setFont(indice["qt"], fonte_qt)
+        filho.setForeground(indice["qt_imos"], QBrush(QColor("#2471A3")))
+        filho.setToolTip(indice["qt_imos"], valores["qt_imos"] or "Quando muda a Qt, aparece aqui a "
+                                            "conta que escreveu e a quantidade que veio do iMos.")
         for campo in g.get("editadas", []):
             coluna = {"cortes_texto": "cortes"}.get(campo, campo)
             if coluna in indice:
                 filho.setBackground(indice[coluna], QBrush(COR_EDITADA))
-                filho.setToolTip(indice[coluna], f"Mudado na lista. No iMos: "
-                                                 f"«{g['original'].get(campo, '')}».")
+                no_imos = g["original"].get(campo, "")
+                no_imos = f"{no_imos:g}" if isinstance(no_imos, float) else no_imos
+                filho.setToolTip(indice[coluna], f"Mudado na lista. No iMos: «{no_imos}».")
         for campo, conta in (g.get("contas") or {}).items():
             # Na vista por artigo a Qt é só a desse artigo: a conta não é a dela.
             if campo in indice and qt_artigo is None:
@@ -1410,7 +1439,9 @@ class ListaMaterialIntegradaDialog(QDialog):
             ("Ref fornecedor", g.get("ref_fornecedor") or "—"),
             ("Fornecedor", g.get("fornecedor") or "—"), ("Cor", g.get("cor") or "—"),
             ("Jogo de uniões", ", ".join(g.get("jogos", [])) or "—"),
-            ("Quantidade", f"{valores['qt']} {g.get('un', '')}"),
+            ("Quantidade", f"{valores['qt']} {g.get('un', '')}"
+             + (f" <span style='color:#2471A3'>({valores['qt_imos']})</span>"
+                if valores["qt_imos"] else "")),
             ("Preço un.", preco + " · <i>interno</i>"),
             ("Total", valores["total"] if valores["_preco"] else "—"),
             ("Notas", g.get("obs") or "—"),
@@ -1869,12 +1900,11 @@ class ListaMaterialIntegradaDialog(QDialog):
         self.titulo_revisor = QLabel()
         self.titulo_revisor.setWordWrap(True)
         v.addWidget(self.titulo_revisor)
-        self.tabela_revisor = QTableWidget(0, 5)
+        self.tabela_revisor = TabelaRealcada(0, 5)
         self.tabela_revisor.setHorizontalHeaderLabels(
             ["Gravidade", "Regra", "ID", "Coluna", "O que se passa"]
         )
         self.tabela_revisor.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.tabela_revisor.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.tabela_revisor.horizontalHeader().setSectionResizeMode(
             4, QHeaderView.ResizeMode.Stretch
         )
@@ -1989,7 +2019,7 @@ class ListaMaterialIntegradaDialog(QDialog):
         self.titulo_cam = QLabel()
         self.titulo_cam.setWordWrap(True)
         ve.addWidget(self.titulo_cam)
-        self.tabela_cam = QTableWidget(0, 5)
+        self.tabela_cam = TabelaRealcada(0, 5)
         self.tabela_cam.setHorizontalHeaderLabels(
             ["Peça", "Medidas", "Artigo", "Forma", "O que corrigir no iMos"]
         )
@@ -1997,14 +2027,13 @@ class ListaMaterialIntegradaDialog(QDialog):
             4, QHeaderView.ResizeMode.Stretch
         )
         self.tabela_cam.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.tabela_cam.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.tabela_cam.setToolTip("Clique numa peça para ver o desenho dela à direita.")
         self.tabela_cam.currentCellChanged.connect(lambda r, *_: self._mostrar_peca_cam(r))
         ve.addWidget(self.tabela_cam, 2)
         self.titulo_orlas = QLabel()
         self.titulo_orlas.setWordWrap(True)
         ve.addWidget(self.titulo_orlas)
-        self.tabela_orlas = QTableWidget(0, 7)
+        self.tabela_orlas = TabelaRealcada(0, 7)
         self.tabela_orlas.setHorizontalHeaderLabels(
             ["ID", "Descrição", "Material", "Lado", "Orla", "Origem"]
         )
@@ -2012,7 +2041,6 @@ class ListaMaterialIntegradaDialog(QDialog):
             6, QHeaderView.ResizeMode.Stretch
         )
         self.tabela_orlas.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.tabela_orlas.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.tabela_orlas.setToolTip("Duplo clique: ir à linha nas Peças para corrigir a orla.")
         self.tabela_orlas.cellDoubleClicked.connect(lambda r, _c: self._ir_para_linha_orla(r))
         ve.addWidget(self.tabela_orlas, 2)
@@ -4208,11 +4236,12 @@ class ListaMaterialIntegradaDialog(QDialog):
             textura = pixmap_textura(caminho)
             if textura is not None:
                 imagem.setIcon(QIcon(textura))
+                imagem.setData(PAPEL_TEXTURA, pixmap_textura(caminho, 480, 240))
                 imagem.setToolTip(dica_imagem(caminho, g["material"]))
             else:
                 imagem.setText("sem imagem")
-                imagem.setToolTip("Sem imagem no iMos nem nas Matérias-Primas. Botão direito › "
-                                  "Escolher imagem… ou Ver no site do fabricante.")
+                imagem.setToolTip("Sem imagem no iMos nem nas Matérias-Primas. Ctrl+V cola "
+                                  "a imagem copiada. Botão direito › Escolher imagem… ou Ver no site do fabricante.")
             imagem.setData(Qt.ItemDataRole.UserRole, g["material"])
             self.tabela_placas.setItem(r, 0, imagem)
             if placa:
@@ -4260,6 +4289,41 @@ class ListaMaterialIntegradaDialog(QDialog):
         self.separadores.setTabText(self.separadores.indexOf(
             self.tabela_placas.parentWidget()), f"Placas ({len(resumo)})")
 
+    def _acao_colar_placas(self):
+        from PySide6.QtGui import QAction  # noqa: PLC0415
+
+        acao = QAction("Colar imagem", self.tabela_placas)
+        acao.setShortcut("Ctrl+V")
+        acao.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
+        acao.triggered.connect(self._colar_na_placa)
+        return acao
+
+    def _colar_na_placa(self) -> None:
+        """Ctrl+V na coluna Imagem das Placas: a textura copiada fica nesse material."""
+        item = self.tabela_placas.currentItem()
+        if item is None or item.column() != 0:
+            self.status_label.setText("Para colar a textura, escolha a célula da coluna Imagem.")
+            return
+        self._colar_imagem_material(item.data(Qt.ItemDataRole.UserRole))
+
+    def _colar_imagem_material(self, material: str) -> None:
+        if self.lista is None or self.so_ver or not material:
+            return
+        try:
+            destino = guardar_imagem_da_area_de_transferencia(self.caminho.parent / "_IMAGENS", material)
+        except OSError as erro:
+            QMessageBox.warning(self, "Colar imagem", f"Não foi possível gravar a imagem:\n{erro}")
+            return
+        if destino is None:
+            self.status_label.setText("Não há imagem copiada: copie a imagem (botão direito › Copiar "
+                                      "imagem, no browser) e volte a colar.")
+            return
+        self.lista.setdefault("imagens_material", {})[material] = f"_IMAGENS/{destino.name}"
+        self._marcar_alterada()
+        self._encher_placas()
+        self.status_label.setText(f"Imagem colada em {material}. Botão direito › Voltar à imagem do "
+                                  "iMos desfaz.")
+
     def _menu_placas(self, posicao) -> None:
         item = self.tabela_placas.itemAt(posicao)
         if item is None or self.lista is None:
@@ -4267,6 +4331,8 @@ class ListaMaterialIntegradaDialog(QDialog):
         material = item.data(Qt.ItemDataRole.UserRole)
         menu = QMenu(self)
         escolher = menu.addAction(icone_simbolo("🖼"), "Escolher imagem…")
+        colar = menu.addAction(icone_simbolo("📋"), "Colar imagem (copiada da Internet…)\tCtrl+V")
+        colar.setEnabled(not self.so_ver)
         site = menu.addAction(icone_simbolo("🌐"), "Ver no site do fabricante")
         repor = menu.addAction(icone("atualizar"), "Voltar à imagem do iMos / Matérias-Primas")
         copiar = menu.addAction(icone_simbolo("⧉"), "Copiar")
@@ -4275,6 +4341,8 @@ class ListaMaterialIntegradaDialog(QDialog):
         escolha = menu.exec(self.tabela_placas.viewport().mapToGlobal(posicao))
         if escolha == copiar:
             copiar_selecao(self.tabela_placas)
+        elif escolha == colar:
+            self._colar_imagem_material(material)
         elif escolha == site:
             fabricante = (self._materiais.get(material, {}).get("fabricante")
                           or self._mp_materiais.get(material, {}).get("fabricante", ""))

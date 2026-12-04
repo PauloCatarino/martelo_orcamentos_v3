@@ -1073,3 +1073,65 @@ def test_pecas_linha_da_celula_escolhida_em_tom_suave(janela):
 
     assert cor(1, "Material") != cor(2, "Material")   # a linha toda, não só a célula
     assert cor(1, "Material").lightness() > 200       # mas suave
+
+
+def test_ferragens_mostra_a_conta_escrita_e_o_valor_do_imos(janela):
+    """O Paulo, 04-12-2026: escrever mesmo na célula (editor) e ver a conta e o que veio do iMos."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QLineEdit
+
+    d = janela
+    d.lista["ferragens_imos"] = lmi.agrupar_ferragens(FERRAGENS_PURCH, [], {"10": "RP_01"})
+    d._encher_ferragens()
+    d.show()
+    d.separadores.setCurrentWidget(d.pagina_ferragens)
+    arvore = d.arvore_ferragens
+    col = {c: i for i, (c, _t) in enumerate(d.COLUNAS_FERRAGEM)}
+    ferragem = arvore.topLevelItem(0).child(0)
+    assert ferragem.text(col["qt_imos"]) == ""
+    for conta, texto in (("2+20", "=2+20  ·  iMos: 2"), ("30", "iMos: 2")):
+        arvore.setCurrentItem(ferragem, col["qt"])
+        arvore.editItem(ferragem, col["qt"])
+        editor = arvore.viewport().findChildren(QLineEdit)[-1]  # o novo
+        editor.setText(conta)
+        QTest.keyClick(editor, Qt.Key.Key_Return)
+        QApplication.processEvents()
+        assert ferragem.text(col["qt_imos"]) == texto
+    assert ferragem.text(col["qt"]) == "30"
+
+
+def test_placas_colar_textura_na_coluna_imagem(janela, tmp_path):
+    from PySide6.QtGui import QImage
+
+    from app.ui.dialogs.lista_material_integrada_dialog import PAPEL_TEXTURA
+
+    d = janela
+    d.caminho = tmp_path / "Lista_Material_Integrada" / "LMI_OBRA.json"
+    imagem = QImage(300, 300, QImage.Format.Format_RGB32)
+    imagem.fill(0xFF8800)
+    QApplication.clipboard().setImage(imagem)
+    d.tabela_placas.setCurrentCell(0, 1)
+    d._colar_na_placa()
+    assert not d.lista.get("imagens_material")          # só na coluna Imagem
+    d.tabela_placas.setCurrentCell(0, 0)
+    material = d.tabela_placas.item(0, 1).text()
+    d._colar_na_placa()
+    assert (d.caminho.parent / d.lista["imagens_material"][material]).is_file()
+    assert d.tabela_placas.item(0, 0).data(PAPEL_TEXTURA) is not None and d.alterada
+    d.show()
+    d.separadores.setCurrentWidget(d.tabela_placas.parentWidget())
+    d.tabela_placas.setColumnWidth(0, 200)
+    QApplication.processEvents()
+    desenho = d.tabela_placas.viewport().grab().toImage()
+    ponta = desenho.pixelColor(190, 25)
+    assert ponta.red() > 200 and ponta.blue() < 40       # enche a célula toda
+
+
+def test_todos_os_separadores_realcam_a_linha(janela):
+    from app.ui.widgets.tabela_lista_material import ArvoreRealcada, TabelaRealcada
+
+    d = janela
+    for nome, tabela in d._tabelas_com_larguras().items():
+        assert isinstance(tabela, (TabelaRealcada, ArvoreRealcada)), nome
+        assert tabela.selectionBehavior() == tabela.SelectionBehavior.SelectItems, nome

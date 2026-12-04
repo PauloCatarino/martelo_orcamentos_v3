@@ -16,7 +16,7 @@ from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QDialog, QDialogButtonBox, QFrame, QHBoxLayout, QHeaderView,
     QLabel, QMenu, QMessageBox, QPushButton, QSizePolicy, QSplitter, QTableWidget,
-    QTableWidgetItem, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
+    QTableWidgetItem, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
 from app.services import lista_material_custo_service as c
@@ -24,6 +24,7 @@ from app.services import lista_material_integrada_service as lmi
 from app.ui import tema
 from app.ui.widgets.combo_sem_scroll import SpinDuploSemScroll
 from app.ui.widgets.lista_material_extras import icone_simbolo
+from app.ui.widgets.tabela_lista_material import ArvoreRealcada, TabelaRealcada
 
 #: Cor de cada origem do preço (o «chip» na tabela e o gráfico «Origem dos preços»).
 CORES_ORIGEM = {
@@ -378,7 +379,7 @@ class SeparadorCustoObra(QWidget):
         rv.setContentsMargins(0, 0, 0, 0)
         rotulo = QLabel("<b>Resumo por categoria</b> · margem desta obra (só muda aqui)")
         rv.addWidget(rotulo)
-        self.tabela_resumo = QTableWidget(0, 6)
+        self.tabela_resumo = TabelaRealcada(0, 6)
         self.tabela_resumo.setHorizontalHeaderLabels(["Categoria", "Linhas", "Custo", "Margem %",
                                                       "Com margem", "Peso"])
         self.tabela_resumo.verticalHeader().setVisible(False)
@@ -401,7 +402,8 @@ class SeparadorCustoObra(QWidget):
         meio.setSizes([600, 600])
         tv.addWidget(meio, 1)
 
-        self.arvore = QTreeWidget()
+        self.arvore = ArvoreRealcada()
+        self.arvore.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectItems)
         self.arvore.setColumnCount(len(self.COLUNAS))
         self.arvore.setHeaderLabels([t for _c, t in self.COLUNAS])
         self.arvore.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)

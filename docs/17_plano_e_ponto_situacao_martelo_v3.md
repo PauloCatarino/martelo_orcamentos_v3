@@ -4702,6 +4702,15 @@ Pedidos do Paulo depois de usar a lista na obra real 1947_01_26_JF_VIVA. Ver doc
 7. **Peças** › clicar numa célula qualquer: a linha toda fica num tom suave entre dois traços finos, e o amarelo
    das células editadas continua a ver-se. O mesmo nas Ferragens.
 
+**Acertos depois do 1.º teste do Paulo (04-12)**
+
+8. **Ferragens** › Qt: escrever `468+256`. Fica `724` com o *f*, e a coluna ao lado, **Qt: conta e iMos**, mostra
+   `=468+256 · iMos: 468`. As Qt mudadas antes desta versão mostram só o valor do iMos: a conta não ficou gravada.
+9. **Placas** › copiar a imagem da textura no browser › clicar na célula da coluna **Imagem** › Ctrl+V: a textura
+   enche a célula, também se alargar a coluna. Botão direito › **Voltar à imagem do iMos / Matérias-Primas** desfaz.
+10. Clicar numa célula em Revisor, Orlas, Placas, Lacagens, Por artigo, Avisos e Custo da obra: a linha fica no tom
+    suave, como nas Peças.
+
 ### Cópias de segurança às 21:30, com tudo o que é preciso para repor o Martelo (2026-12-03)
 
 Além da base `martelo_v3`, vão para `\\SERVER_LE\Backup\Backup_Martelo_V3` os catálogos, o Martelo V2, o
