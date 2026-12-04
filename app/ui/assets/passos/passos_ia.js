@@ -61,28 +61,36 @@ function artigoLido(r, pags) {
   return a;
 }
 
+let aLer = false;
 async function lerDesenho() {
+  if (aLer) return aviso('Ainda estou a ler o desenho. Pode continuar a trabalhar: a proposta aparece sozinha.');
   const d = $('#dl'), fecha = () => d.close(), topo = t => `<div class="r" style="justify-content:space-between"><h2 style="margin:0">${t}</h2><button id="dx" title="Fechar">Fechar</button></div>`;
   const mostra = h => { d.innerHTML = h; $('#dx').onclick = fecha; };
   let e;
   try { e = await pede('ia_estado'); } catch (x) { return aviso(x.message); }
-  d.showModal();
-  if (!e.componente || !e.chave) {
-    mostra(`${topo('Ler o desenho com IA')}<p>O Claude lê as páginas que escolher e propõe medidas, módulos e materiais. Falta preparar:</p>
- ${e.componente ? '' : '<p><b>Componente de leitura.</b> Ainda não está instalado neste computador.</p>'}
- ${e.chave ? '' : '<p><b>Chave de acesso da Anthropic.</b> Cria-se em console.anthropic.com e paga-se pelo uso. Fica guardada só neste computador, no Gestor de Credenciais do Windows.</p><div class="r"><input type="password" id="ch" autocomplete="off" placeholder="sk-ant-…" title="Cole aqui a sua chave" style="flex:1"><button class="p" id="cg" title="Guardar a chave neste computador">Guardar chave</button></div>'}`);
-    if ($('#cg')) $('#cg').onclick = async () => { const chave = $('#ch').value; $('#ch').value = ''; try { await pede('ia_chave', {chave}); fecha(); lerDesenho(); } catch (x) { aviso(x.message); } };
+  if (!d.open) d.showModal();
+  const modo = ['local', 'claude'].includes(S.ia) ? S.ia : e.local || !e.chave ? 'local' : 'claude';
+  const opcao = (v, t, x) => `<label style="display:block;padding:4px 0" title="Ler desta maneira"><input type="radio" name="im" value="${v}" ${modo === v ? 'checked' : ''}> <b>${t}</b><small style="display:block;margin-left:24px">${x}</small></label>`;
+  const cima = `${topo('Ler o desenho com IA')}${opcao('local', 'Neste computador (Ollama)', 'Não precisa de chave e o desenho não sai do PC. Lê medidas e materiais, em cerca de um minuto por página. O interior escolhe-se à mão.')}${opcao('claude', 'Claude (chave API)', 'As páginas escolhidas saem para a Anthropic, sem preços nem dados do orçamento. Paga-se pelo uso.')}`;
+  const liga = () => $$('[name=im]').forEach(r => r.onchange = () => { S.ia = r.value; guarda(); lerDesenho(); });
+  if (modo === 'local' ? !e.local : !e.componente || !e.chave) {
+    mostra(cima + (modo === 'local' ? '<p class="ap">Este computador não tem o Ollama a correr com um modelo que leia imagens.</p>' : `
+ ${e.componente ? '' : '<p class="ap">O componente de leitura ainda não está instalado neste computador.</p>'}
+ ${e.chave ? '' : '<p>Falta a chave. Cria-se em console.anthropic.com e fica guardada só neste computador, no Gestor de Credenciais do Windows.</p><div class="r"><input type="password" id="ch" autocomplete="off" placeholder="sk-ant-…" title="Cole aqui a sua chave" style="flex:1"><button class="p" id="cg" title="Guardar a chave neste computador">Guardar chave</button></div>'}`));
+    liga();
+    if ($('#cg')) $('#cg').onclick = async () => { const chave = $('#ch').value; $('#ch').value = ''; try { await pede('ia_chave', {chave}); lerDesenho(); } catch (x) { aviso(x.message); } };
     return;
   }
   const todas = []; DES.forEach((f, i) => { for (let p = 0; p < f.paginas; p++) todas.push({...pagDes(f, p), f: i, nome: f.nome}); });
-  mostra(`${topo('Ler o desenho com IA')}<p>Escolha as páginas. Só estas imagens saem para a Anthropic: nem preços, nem dados do orçamento.</p><div style="max-height:40vh;overflow:auto">${todas.map((p, i) => `<label style="display:block;padding:3px 0"><input type="checkbox" data-pg="${i}" ${p.f === S.pag.f && (p.pagina === S.pag.p || DES[p.f].paginas <= 4) ? 'checked' : ''}> ${esc(p.nome)}, página ${p.pagina + 1}</label>`).join('')}</div><p class="mu">Demora cerca de um minuto e tem um custo pequeno por página.</p><button class="p" id="il" title="Enviar as páginas escolhidas e ler">Ler páginas</button>`);
+  mostra(`${cima}<h3>Páginas</h3><div style="max-height:34vh;overflow:auto">${todas.map((p, i) => `<label style="display:block;padding:3px 0"><input type="checkbox" data-pg="${i}" ${p.f === S.pag.f && (p.pagina === S.pag.p || modo === 'claude' && DES[p.f].paginas <= 4) ? 'checked' : ''}> ${esc(p.nome)}, página ${p.pagina + 1}</label>`).join('')}</div><p class="mu" id="ie">${modo === 'local' ? `Modelo: ${esc(e.local)}` : ''}</p><button class="p" id="il" title="Ler as páginas escolhidas">Ler páginas</button>`);
+  liga();
   $('#il').onclick = async ev => {
     const pags = $$('[data-pg]').filter(c => c.checked).map(c => todas[c.dataset.pg]);
     if (!pags.length) return aviso('Escolha, pelo menos, uma página.');
-    ev.target.disabled = true; ev.target.textContent = 'A ler…'; diz('O Claude está a ler o desenho…');
-    try { const r = await pede('ia_ler', {paginas: pags.map(({caminho, pagina, rodar}) => ({caminho, pagina, rodar}))}); if (d.open) await proposta(r, pags, mostra, topo, fecha); }
-    catch (x) { aviso(x.message); ev.target.disabled = false; ev.target.textContent = 'Ler páginas'; }
-    diz('');
+    ev.target.disabled = true; ev.target.textContent = 'A ler…'; $$('[name=im]').forEach(r => r.disabled = true); diz('A ler o desenho…'); $('#ie').textContent = 'Pode fechar esta caixa e continuar a trabalhar. A proposta aparece quando estiver pronta.'; aLer = true;
+    try { const r = await pede('ia_ler', {modo, paginas: pags.map(({caminho, pagina, rodar}) => ({caminho, pagina, rodar}))}); while (d.open && !$('#il')) await new Promise(k => setTimeout(k, 800)); if (!d.open) d.showModal(); await proposta(r, pags, mostra, topo, fecha); }
+    catch (x) { aviso(x.message); ev.target.disabled = false; ev.target.textContent = 'Ler páginas'; $$('[name=im]').forEach(r => r.disabled = false); }
+    aLer = false; diz('');
   };
 }
 
@@ -90,8 +98,8 @@ async function proposta(r, pags, mostra, topo, fecha) {
   const mats = []; for (const t of r.materiais) mats.push(await materialLido(t));
   const jaHa = x => S.a.some(a => simples(a.n).trim() === simples(x.nome).trim());
   const mm = v => v || '<span class="ap">?</span>', div = x => x.divisoes.map(d => [d.portas && `${d.portas} p.`, d.gavetas && `${d.gavetas} gav.`, d.prateleiras && `${d.prateleiras} prat.`, d.varoes + d.varoes_extraiveis && `${d.varoes + d.varoes_extraiveis} varão`, d.nicho && 'nicho'].filter(Boolean).join(', ')).join(' | ');
-  mostra(`${topo('O que o Claude leu')}<p>Escolha o que quer aproveitar. Tudo se pode corrigir nos passos.</p>
- <table><tr><th></th><th>Artigo</th><th>H × L × P</th><th>Divisões</th></tr>${r.roupeiros.map((x, i) => `<tr><td><input type="checkbox" data-ar="${i}" ${jaHa(x) ? '' : 'checked'} title="Juntar este artigo"></td><td>${esc(x.nome)}${x.quantidade > 1 ? ` (${x.quantidade})` : ''}${jaHa(x) ? '<small class="ap">já existe no orçamento</small>' : ''}</td><td>${mm(x.altura)} × ${mm(x.largura)} × ${mm(x.profundidade)}</td><td>${esc(div(x))}${x.duvidas.length ? `<small class="ap">${x.duvidas.map(esc).join(' · ')}</small>` : ''}</td></tr>`).join('')}</table>
+  mostra(`${topo('O que a IA leu')}<p>Escolha o que quer aproveitar. Tudo se pode corrigir nos passos.</p>
+ <table><tr><th></th><th>Artigo</th><th>H × L × P</th><th>Divisões</th></tr>${r.roupeiros.map((x, i) => `<tr><td><input type="checkbox" data-ar="${i}" ${jaHa(x) ? '' : 'checked'} title="Juntar este artigo"></td><td>${esc(x.nome)}${x.quantidade > 1 ? ` (${x.quantidade})` : ''}${jaHa(x) ? '<small class="ap">já existe no orçamento</small>' : ''}</td><td>${mm(x.altura)} × ${mm(x.largura)} × ${mm(x.profundidade)}</td><td>${x.divisoes.length ? esc(div(x)) : 'módulos sugeridos pela largura'}${x.duvidas.length ? `<small class="ap">${x.duvidas.map(esc).join(' · ')}</small>` : ''}</td></tr>`).join('')}</table>
  ${mats.length ? `<h3>Materiais do orçamento</h3><table>${mats.map((m, i) => `<tr><td>${m.o && !m.ja ? `<input type="checkbox" data-mt="${i}" checked title="Usar em todo o orçamento">` : ''}</td><td>${ONDE[m.onde][0]}<small>«${esc(m.texto)}»</small></td><td>${m.o ? `${esc(m.o.nome)}<small>${m.ja ? 'já é o do orçamento' : esc(m.o.ref || '')}</small>` : '<span class="ap">não encontrei igual, escolha em «Materiais do orçamento»</span>'}</td></tr>`).join('')}</table>` : ''}
  ${r.notas.length ? `<h3>Também está escrito</h3><p>${r.notas.map(esc).join('<br>')}</p>` : ''}<div class="r" style="margin-top:14px"><button class="p" id="us" title="Juntar ao orçamento por passos o que está escolhido">Usar o que escolhi</button></div>`);
   $('#us').onclick = async e => {

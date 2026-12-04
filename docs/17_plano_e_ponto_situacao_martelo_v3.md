@@ -4815,3 +4815,25 @@ O Paulo testou a «Lista Material_IMOS» na 1885_02: lista e PDFs certos.
 2. Obra `1885_02_26_JF_VIVA` › **Lista Material Integrada** › **Exportar…** › marcar um PDF e o Excel › **Exportar**.
    Abre a pasta principal da obra, com os ficheiros `LMI_1885_02_26_JF_VIVA_…`.
 3. **Funções** › **Imprimir**: esses PDF aparecem na lista, já marcados. Desmarcar os que não são para imprimir.
+
+### Orçamentos: ler o desenho neste computador, sem chave (2026-12-04, POR TESTAR)
+
+Em «Montar por passos», o botão **Ler o desenho com IA** tem duas opções: **Neste computador (Ollama)** e
+**Claude (chave API)**. Na primeira, o desenho não sai do PC. Precisa do Ollama com um modelo que leia imagens
+(testado com o `qwen3.5:9b-q4_K_M`).
+
+Medido em 7 pedidos (19 roupeiros): 20 a 60 segundos por página; altura certa em 17, largura em 16 e
+profundidade em 16. Lê bem os materiais. Não lê o interior, nem conta bem as portas: os módulos são os que o
+Martelo sugere pela largura. Dos lados, o que não percebe fica assinalado para confirmar.
+
+**Guião de teste**
+
+1. Orçamentos › abrir um orçamento com o desenho do cliente na pasta › Itens › **Montar por passos** › **Pedido**.
+2. **Ler o desenho com IA** › **Neste computador (Ollama)** › deixar marcada só uma página › **Ler páginas**.
+3. **Fechar** a caixa e continuar a trabalhar. A linha de baixo diz em que roupeiro vai. Quando acabar, a
+   proposta abre sozinha.
+4. Confirmar as medidas com o desenho. Os roupeiros que já existem vêm desmarcados. **Usar o que escolhi**: os
+   novos aparecem na lista. Nada fica gravado no orçamento.
+5. Abrir um deles: em azul está o que falta confirmar. **Já confirmei** esconde o aviso.
+6. Ler outra vez e fechar a janela a meio: fecha sem esperar.
+7. Escolher **Claude (chave API)** sem chave: diz o que falta.

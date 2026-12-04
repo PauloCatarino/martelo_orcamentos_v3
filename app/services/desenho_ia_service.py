@@ -1,5 +1,7 @@
 """Leitura do desenho do cliente por IA (Claude), para a janela «Montar por passos».
 
+A leitura no próprio computador, sem chave, está em ``desenho_local_service``.
+
 Só saem deste computador as imagens das páginas que o utilizador escolheu: nem
 preços, nem materiais do Martelo, nem dados do orçamento. A resposta é uma
 proposta; o emparelhamento com os módulos e os materiais do Martelo faz-se aqui e
@@ -17,6 +19,8 @@ from importlib.util import find_spec
 from typing import Literal
 
 from pydantic import BaseModel, Field
+
+from app.services import ollama_local
 
 MODELO = "claude-opus-5-5"
 ALVO_CHAVE = "Martelo Orcamentos V3 (leitura de desenhos)"
@@ -40,6 +44,9 @@ gavetas, as prateleiras e os varões. Varão «extraível» ou «trombone» é �
 - Um vão aberto, sem porta, no meio do móvel é um nicho.
 - Quantidade é 1, a não ser que esteja escrito que há mais iguais.
 - Materiais e ferragens: copia as palavras do cliente, sem as interpretar.
+- A letra é difícil. As palavras costumam ser estas: linho (interior), lacado (frentes), \
+DTC (corrediça), tic-tac, puxador fresado, puxador de aplicar (puxador), LED. Códigos como \
+H1176 ou B116 são a cor das frentes. «ORÇ» e um número é só a referência do pedido.
 - Às vezes vêm na folha impressa «Pedido de roupeiros»: as cruzes e os campos escritos \
 mandam; se não baterem certo com o desenho, diz nas dúvidas. Um quadro por preencher não \
 é um roupeiro. «Fundo» é a profundidade.
@@ -82,9 +89,11 @@ class LeituraDesenho(BaseModel):
     notas: list[str] = Field(description="Outros pedidos escritos no desenho")
 
 
-def estado() -> dict[str, bool]:
+def estado() -> dict[str, bool | str | None]:
     """What is missing before a drawing can be read."""
+    modelos = ollama_local.modelos_com_visao()
     return {
+        "local": modelos[0] if modelos else None,
         "componente": find_spec("anthropic") is not None,
         "chave": _ler_chave() is not None,
     }

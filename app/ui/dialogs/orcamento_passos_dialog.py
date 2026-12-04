@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import json
+import threading
 from collections.abc import Callable
 from pathlib import Path
 
@@ -32,7 +33,7 @@ from app.core import diario_bordo
 from app.core.session import app_session
 from app.db.session import SessionLocal
 from app.repositories.def_modulo_repository import DefModuloRepository
-from app.services import desenho_ia_service
+from app.services import desenho_ia_service, desenho_local_service
 from app.services import orcamento_passos_dados_service as dados_passos
 from app.services.orcamento_passos_service import OrcamentoPassosService
 
@@ -52,6 +53,9 @@ class PedidosPassos:
         )
         #: Só se abrem ficheiros que a própria listagem mostrou.
         self._desenhos: set[str] = set()
+        #: A leitura no PC demora minutos: diz em que ponto vai e pára se fecharem.
+        self.progresso: Callable[[str], None] = lambda _texto: None
+        self.fechada = False
 
     def responder(self, acao: str, dados: dict):
         acoes: dict[str, Callable[[dict], object]] = {
@@ -169,7 +173,12 @@ class PedidosPassos:
             paginas.append(_jpeg(imagem))
         if not paginas:
             raise ValueError("Não há nenhuma página para ler.")
-        leitura = desenho_ia_service.ler_desenho(paginas)
+        if dados.get("modo") == "local":
+            leitura = desenho_local_service.ler_desenho(
+                paginas, self.progresso, lambda: self.fechada
+            )
+        else:
+            leitura = desenho_ia_service.ler_desenho(paginas)
         diario_bordo.registar_acao(
             "Montar por passos: desenho lido", f"{len(paginas)} página(s)"
         )
@@ -221,7 +230,12 @@ class _Tarefa(QRunnable):
         except Exception as erro:  # noqa: BLE001 -- a página mostra o motivo
             diario_bordo.registar_erro("Montar por passos", f"{acao}: {erro}", erro=erro)
             saida = {"erro": _mensagem(erro)}
-        ponte.resposta.emit(pedido, json.dumps(saida, ensure_ascii=False, default=str))
+        try:
+            ponte.resposta.emit(
+                pedido, json.dumps(saida, ensure_ascii=False, default=str)
+            )
+        except RuntimeError:
+            pass  # a janela já fechou
 
 
 def _mensagem(erro: Exception) -> str:
@@ -240,12 +254,18 @@ class PontePassos(QObject):
     def __init__(self, pedidos: PedidosPassos, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self.pedidos = pedidos
+        pedidos.progresso = self._dizer_progresso
         self._fila = QThreadPool(self)
         self._fila.setMaxThreadCount(3)
 
     @Slot(int, str, str)
     def pedir(self, pedido: int, acao: str, dados: str) -> None:
-        self._fila.start(_Tarefa(self, pedido, acao, dados))
+        tarefa = _Tarefa(self, pedido, acao, dados)
+        if acao == "ia_ler":
+            # Fora da fila: pode demorar minutos e fechar a janela não espera por ela.
+            threading.Thread(target=tarefa.run, daemon=True).start()
+        else:
+            self._fila.start(tarefa)
 
     @Slot(str)
     def dizer(self, texto: str) -> None:
@@ -255,7 +275,12 @@ class PontePassos(QObject):
     def fechar(self) -> None:
         self.pedir_fecho.emit()
 
+    def _dizer_progresso(self, texto: str) -> None:
+        if not self.pedidos.fechada:
+            self.texto.emit(texto)
+
     def esperar(self) -> None:
+        self.pedidos.fechada = True
         self._fila.waitForDone()
 
 

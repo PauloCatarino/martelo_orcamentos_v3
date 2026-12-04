@@ -486,3 +486,100 @@ def test_chave_da_ia_tem_de_parecer_uma_chave() -> None:
 
     with pytest.raises(ValueError, match="sk-ant"):
         ia.guardar_chave("password")
+
+
+def _folha_jpeg() -> bytes:
+    from PySide6.QtCore import QBuffer, QIODevice
+    from PySide6.QtGui import QImage
+
+    imagem = QImage(1000, 1400, QImage.Format.Format_RGB32)
+    imagem.fill(0xFFFFFFFF)
+    memoria = QBuffer()
+    memoria.open(QIODevice.OpenModeFlag.WriteOnly)
+    imagem.save(memoria, "JPG")
+    return bytes(memoria.data())
+
+
+def _ollama_simulado(monkeypatch, respostas: list) -> list:
+    import io
+
+    from app.services import ollama_local
+
+    pedidos = []
+    monkeypatch.setattr(
+        ollama_local,
+        "_modelos",
+        lambda: [
+            {"name": "texto:8b", "capabilities": ["completion"]},
+            {"name": "olhos:9b", "capabilities": ["completion", "vision"]},
+        ],
+    )
+
+    def abrir(pedido, **_):
+        pedidos.append(json.loads(pedido.data))
+        conteudo = json.dumps(respostas.pop(0))
+        return io.BytesIO(json.dumps({"message": {"content": conteudo}}).encode())
+
+    monkeypatch.setattr(ollama_local, "abrir", abrir)
+    return pedidos
+
+
+def test_leitura_local_ve_a_pagina_e_depois_cada_roupeiro(monkeypatch) -> None:
+    from app.services import desenho_local_service as local
+
+    roupeiro = {
+        "nome": "R1", "quantidade": 1, "altura": 2570, "largura": 2300,
+        "profundidade": 600, "led": False, "portas": "de abrir", "caixa": [40, 10, 640, 200],
+    }  # fmt: skip
+    pedidos = _ollama_simulado(
+        monkeypatch,
+        [
+            {
+                "roupeiros": [roupeiro, {**roupeiro, "nome": "R2", "caixa": []}],
+                "materiais": [{"onde": "interior", "texto": "linho"}],
+            },
+            {
+                "escrito_a_esquerda": "Parede",
+                "escrito_a_direita": "Linda",
+                "largura_cm": 280,
+            },
+        ],
+    )
+    passos = []
+
+    leitura = local.ler_desenho([_folha_jpeg()], passos.append)
+
+    assert {pedido["model"] for pedido in pedidos} == {"olhos:9b"}
+    assert len(pedidos) == 2  # o R2 não tem recorte: só leva a primeira leitura
+    r1, r2 = leitura.roupeiros
+    assert (r1.lado_esquerdo, r1.lado_direito) == ("parede", "não se vê")
+    assert "Largura: 2300 ou 2800 mm?" in r1.duvidas
+    assert (r2.nome, r2.lado_esquerdo) == ("R2", "não se vê")
+    assert leitura.materiais[0].texto == "linho"
+    assert len(passos) == 3
+
+
+def test_leitura_local_para_quando_a_janela_fecha(monkeypatch) -> None:
+    from app.services import desenho_local_service as local
+
+    roupeiro = {
+        "nome": "R1", "quantidade": 1, "altura": None, "largura": None,
+        "profundidade": None, "led": False, "portas": "de abrir", "caixa": [0, 0, 900, 900],
+    }  # fmt: skip
+    pedidos = _ollama_simulado(
+        monkeypatch, [{"roupeiros": [roupeiro], "materiais": []}]
+    )
+
+    with pytest.raises(ValueError, match="interrompida"):
+        local.ler_desenho([_folha_jpeg()], parar=lambda: True)
+    assert len(pedidos) == 1
+
+
+def test_leitura_local_sem_modelo_que_veja_imagens(monkeypatch) -> None:
+    from app.services import desenho_local_service as local
+    from app.services import ollama_local
+
+    monkeypatch.setattr(ollama_local, "_modelos", lambda: [])
+
+    with pytest.raises(ValueError, match="Ollama"):
+        local.ler_desenho([b""])

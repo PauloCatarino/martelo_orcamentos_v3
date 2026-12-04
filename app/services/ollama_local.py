@@ -138,17 +138,26 @@ def pedido_chat(payload: dict) -> urllib.request.Request:
 
 def modelos_instalados() -> list[str]:
     """Os modelos que este computador tem, ou lista vazia se não der."""
+    return [modelo["name"].strip() for modelo in _modelos()]
+
+
+def modelos_com_visao() -> list[str]:
+    """Os modelos deste computador que sabem ler imagens."""
+    return [
+        modelo["name"].strip()
+        for modelo in _modelos()
+        if "vision" in (modelo.get("capabilities") or [])
+    ]
+
+
+def _modelos() -> list[dict[str, Any]]:
     try:
         with urllib.request.urlopen(URL_MODELOS, timeout=5) as resp:  # noqa: S310
             dados = json.loads(resp.read().decode("utf-8"))
     except (urllib.error.URLError, OSError, ValueError):
         return []
 
-    return [
-        str(modelo.get("name") or "").strip()
-        for modelo in dados.get("models", [])
-        if modelo.get("name")
-    ]
+    return [modelo for modelo in dados.get("models", []) if modelo.get("name")]
 
 
 def explicar_falha(
