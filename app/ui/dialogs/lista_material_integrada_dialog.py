@@ -2238,7 +2238,68 @@ class ListaMaterialIntegradaDialog(QDialog):
         self._encher_tudo()
         if self.so_ver:
             self._modo_so_ver()
+        elif self._obra_arquivada_por_fechar():
+            QTimer.singleShot(300, self._rever_obra_arquivada)
         return True
+
+    def _obra_arquivada_por_fechar(self) -> bool:
+        """A obra foi produzida e entregue (Arquivado na Produção) e a lista ainda não fechou."""
+        if self.lista is None:
+            return False
+        cab = {**(self.lista.get("cabecalho") or {}), **(self.cabecalho_obra or {})}
+        return (str(cab.get("estado") or "").strip().casefold() == "arquivado"
+                and lmi.estado_fase(self.lista, "fechar")["estado"] not in ("feita", "saltada"))
+
+    def _rever_obra_arquivada(self) -> None:
+        """Obra arquivada: tempos do Streamlit e preços de hoje, para fechar o custo real e
+        comparar com o orçamento (o Paulo, 05-12-2026). Nada se grava sem o utilizador."""
+        from app.services.lista_material_custo_service import eur  # noqa: PLC0415
+
+        if self.so_ver or not self._obra_arquivada_por_fechar():
+            return
+        self.separadores.setCurrentWidget(self.pagina_custo)
+        r = self.pagina_custo.rever_obra_arquivada()
+        if lmi.estado_fase(self.lista, "custo")["estado"] == "por":
+            lmi.marcar_fase(self.lista, "custo", "curso", "Obra arquivada: custo a fechar")
+            self._marcar_alterada()
+            self._encher_fases()
+        linhas = ["• Tempos de produção: a consultar no Streamlit (chegam em segundos)."
+                  if r["tempos"] else
+                  "• Tempos de produção: não consegui pedir ao Streamlit — use «Consultar tempos»."]
+        if not r["fixados"]:
+            linhas.append("• Preços: ainda não foram fixados, por isso já são os de hoje.")
+        elif r["diferencas"]:
+            linhas.append(f"• Preços: {len(r['diferencas'])} mudaram desde que foram fixados "
+                          "(PHC, WoodStore e Matérias-Primas).")
+        else:
+            linhas.append("• Preços: os fixados continuam iguais aos de hoje.")
+        if r["sem_preco"]:
+            nomes = ", ".join(l.descricao for l in r["sem_preco"][:5])
+            linhas.append(f"• {len(r['sem_preco'])} linha(s) sem preço (contam 0 €), talvez "
+                          f"materiais novos que não estão no PHC/WoodStore: {nomes}"
+                          + ("…" if len(r["sem_preco"]) > 5 else "") + ".")
+        if r["orcamento"] > 0:
+            linhas.append(f"• Custo de hoje {eur(r['custo'])} para um orçamento de "
+                          f"{eur(r['orcamento'])}.")
+        caixa = QMessageBox(self)
+        caixa.setIcon(QMessageBox.Icon.Information)
+        caixa.setWindowTitle("Obra arquivada: fechar o custo")
+        caixa.setText(
+            "Esta obra já foi produzida e entregue (Arquivado na Produção). Revi o Custo da "
+            "obra para o fechar com os valores reais:\n\n" + "\n".join(linhas)
+            + "\n\nConfira o separador «Custo da obra», grave a lista e, no fim, "
+            "«Fechar a lista».")
+        ver = None
+        if r["diferencas"]:
+            ver = caixa.addButton("Ver os preços agora", QMessageBox.ButtonRole.AcceptRole)
+            ver.setToolTip("Mostra os preços que mudaram; escolhe quais passam para os de hoje.")
+        ok = caixa.addButton("Ver o custo", QMessageBox.ButtonRole.RejectRole)
+        ok.setToolTip("Fecha este aviso e fica no separador «Custo da obra».")
+        caixa.exec()
+        if ver is not None and caixa.clickedButton() is ver:
+            self.pagina_custo._atualizar_precos()
+        self.status_label.setText("Obra arquivada: Custo da obra revisto; feche a lista quando "
+                                  "estiver conferido.")
 
     def _carregar_streamlit(self) -> None:
         """Pares placa + orla aprovados no Streamlit (só leitura). Sem ligação: ignora."""

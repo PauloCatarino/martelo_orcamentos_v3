@@ -1249,3 +1249,28 @@ def test_imagem_da_peca_sem_as_margens_brancas():
         imagem.setPixel(x, 40, 0xFF000000)
     tamanho = sem_margens(imagem).size()
     assert (tamanho.width(), tamanho.height()) == (66, 17)
+
+
+def test_obra_arquivada_reve_tempos_e_precos_ao_abrir(janela, monkeypatch):
+    # O Paulo, 05-12-2026: obra produzida e entregue = altura de fechar o custo real.
+    from types import SimpleNamespace
+
+    from PySide6.QtWidgets import QMessageBox
+
+    d = janela
+    assert not d._obra_arquivada_por_fechar()
+    d.cabecalho_obra["estado"] = "Arquivado"
+    assert d._obra_arquivada_por_fechar()
+    monkeypatch.setattr(d.pagina_custo, "rever_obra_arquivada", lambda: {
+        "diferencas": [1, 2], "sem_preco": [SimpleNamespace(descricao="Placa nova")],
+        "tempos": True, "custo": 1000.0, "orcamento": 1500.0, "fixados": True})
+    textos = []
+    monkeypatch.setattr(QMessageBox, "exec", lambda caixa: textos.append(caixa.text()))
+    d._rever_obra_arquivada()
+    (texto,) = textos
+    assert "2 mudaram" in texto and "Placa nova" in texto and "Streamlit" in texto
+    assert "orçamento" in texto
+    assert lmi.estado_fase(d.lista, "custo")["estado"] == "curso"
+    assert d.separadores.currentWidget() is d.pagina_custo
+    lmi.marcar_fase(d.lista, "fechar", "feita")
+    assert not d._obra_arquivada_por_fechar()

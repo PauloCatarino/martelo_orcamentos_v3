@@ -2687,6 +2687,8 @@ class ProducaoPage(QWidget):
             # o consumo de placas (pelo Nome Plano CUT-RITE).
             "producao_id": processo.id,
             "plano_cutrite": self.nome_plano_corte_input.text().strip(),
+            # Arquivado = produzida e entregue: a lista revê tempos e preços para fechar.
+            "estado": processo.estado or "",
         }
         janela = ListaMaterialIntegradaDialog(
             obra=nome_enc, pasta_obra=Path(pasta_obra), cfg_imos=cfg,

@@ -928,9 +928,22 @@ do Paulo** antes da seguinte. O Excel atual continua a ser o caminho oficial at�
 - **Desenho da peça ao lado das Peças:** `painel_desenho_peca.py`. Os desenhos da obra (PNG do PxmReport e contornos
   do XML) leem-se uma vez, em segundo plano, e outra vez depois de «Atualizar do iMos». Ver ou ocultar e a largura são
   preferências de cada um (`desenho_visivel`, `desenho_largura`).
-- **Peças recortadas por um cut-out:** o iMos põe nas arestas o perfil `PRF_CORTE_sem_CAM` e é o programa da máquina
-  que as fresa. O aviso de CAM lê o `.mpr` e dá a aresta por feita quando a fresa passa por cima dela
-  (`marcar_fresadas`); se nenhum programa a fresar, avisa e diz que é de um cut-out.
+- **Peças recortadas por um cut-out:** o iMos põe nas arestas o perfil `PRF_CORTE_sem_CAM`, que já dá o CAM e a orla
+  depois da CNC. Passou a ser um perfil de recorte (`PERFIS_RECORTE`): a aresta não dá aviso de CAM.
+
+- **Depois do teste de 05-12:**
+  - Sai a coluna «Qt: conta e iMos» das Ferragens (fica a dica da célula e o painel da direita).
+  - **CAM das máquinas:** `avisos_maquinas_cam` (base do iMos) avisa quando uma das máquinas obrigatórias
+    (`MAQUINAS_CAM_OBRIGATORIAS`: E-510, ABD, CNC encosta trás, V310, H600) não tem programas, ou quando os `.mpr`
+    são mais antigos do que a última gravação do desenho. Fica em `lista["avisos_maquinas"]`, numa caixa ao ler o
+    iMos e no Revisor (regra `maquinas`).
+  - **Fases ao enviar para o Cut-Rite:** `FasesCutriteDialog` com `fases_para_marcar_no_cutrite`; o Custo e «Fechar
+    a lista» ficam para a obra arquivada.
+  - **Espessuras:** diferença até 1 mm, ou até 3 mm num material revestido (folheado, HPL, sanduíche), é info.
+  - **Obra arquivada:** a Produção passa o `estado` no cabeçalho. Ao abrir uma lista de obra «Arquivado» por fechar,
+    `SeparadorCustoObra.rever_obra_arquivada` relê os preços, pede os tempos ao Streamlit e conta os preços mudados e
+    as linhas sem preço; a fase Custo passa a «em curso». O aviso diário `VerificadorListasArquivadas` (dias úteis,
+    9h00) lista as obras da pessoa nessa situação (`lista_material_arquivadas_service`). Nada é gravado sozinho.
 
 ## 11. Perguntas ao Paulo
 

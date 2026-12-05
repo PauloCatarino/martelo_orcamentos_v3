@@ -947,9 +947,33 @@ class SeparadorCustoObra(QWidget):
         self.recalcular()
         self.d.status_label.setText(f"Custo da obra: {n} preço(s) passaram para os de hoje.")
 
-    def _consultar_tempos(self) -> None:
+    def rever_obra_arquivada(self) -> dict:
+        """Obra arquivada (produzida e entregue): relê os preços (PHC, WoodStore e
+        Matérias-Primas), pede os tempos ao Streamlit e conta o que mudou (o Paulo, 05-12-2026).
+
+        Devolve ``{"diferencas", "sem_preco", "tempos", "custo", "orcamento"}``.
+        """
+        if self._fontes is None:
+            self._reler(silencioso=True)
+        else:
+            self.recalcular()
+        custo = self._ler_custo()
+        diferencas = (c.diferencas_de_preco(self._calculadas(), custo)
+                      if custo.get("precos_fixados") else [])
+        orc = (self._fontes.orcamento if self._fontes else {}) or {}
+        return {
+            "diferencas": diferencas,
+            "sem_preco": [l for l in self._linhas if l.sem_preco],
+            "tempos": self._consultar_tempos(avisar=False),
+            "custo": self._resumo.custo if self._resumo else 0.0,
+            "orcamento": float(orc.get("preco") or 0),
+            "fixados": bool(custo.get("precos_fixados")),
+        }
+
+    def _consultar_tempos(self, avisar: bool = True) -> bool:
+        """Pede os tempos ao Streamlit numa thread. False = não foi possível pedir."""
         if not self._pode_editar() or (self._worker and self._worker.isRunning()):
-            return
+            return False
         obra = str(self.lista.get("obra") or self.d.obra)
         cab = {**(self.lista.get("cabecalho") or {}), **(self.d.cabecalho_obra or {})}
         partes = c._PLANO.match(str(cab.get("plano_cutrite") or ""))
@@ -958,8 +982,9 @@ class SeparadorCustoObra(QWidget):
         else:
             partes = c._OBRA.match(obra)
             if not partes:
-                QMessageBox.warning(self, "Tempos", f"Não sei ler o nº da obra em «{obra}».")
-                return
+                if avisar:
+                    QMessageBox.warning(self, "Tempos", f"Não sei ler o nº da obra em «{obra}».")
+                return False
             ordem, versao, ano, _cl = partes.groups()
         try:
             from app.db.session import SessionLocal  # noqa: PLC0415
@@ -968,8 +993,9 @@ class SeparadorCustoObra(QWidget):
             with SessionLocal() as session:
                 ligacao = streamlit.build_connection_string(streamlit.load_streamlit_config(session))
         except Exception:  # noqa: BLE001
-            QMessageBox.warning(self, "Tempos", "Sem a configuração da ligação ao Streamlit.")
-            return
+            if avisar:
+                QMessageBox.warning(self, "Tempos", "Sem a configuração da ligação ao Streamlit.")
+            return False
         self._worker = _TemposWorker(ligacao, 2000 + int(ano), ordem, versao, self)
         self._worker.pronto.connect(self._tempos_lidos)
         self._worker.falhou.connect(lambda texto: self.d.status_label.setText(texto))
@@ -977,6 +1003,7 @@ class SeparadorCustoObra(QWidget):
         self.tempos_btn.setEnabled(False)
         self.d.status_label.setText("A consultar os tempos no Streamlit…")
         self._worker.start()
+        return True
 
     def _tempos_lidos(self, dados: dict) -> None:
         guardar = {k: dados.get(k) for k in ("year", "order", "model", "queried_at", "versions",

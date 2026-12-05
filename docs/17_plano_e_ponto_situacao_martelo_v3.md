@@ -4721,6 +4721,33 @@ Pedidos do Paulo depois de usar a lista na obra real 1947_01_26_JF_VIVA. Ver doc
 13. Obra 1947_01_26_JF_VIVA › **Avisos**: o Teto e o Fundo do RP_N_04_RC (926.6 x 618) já não aparecem em «CAM», e o
     Revisor já não os dá como erro.
 
+**Depois do teste de 05-12** (antes de testar: fechar o Martelo e abri-lo outra vez a partir da pasta principal; a
+lista gravada às 10:23 ainda tinha o texto antigo do cut-out, sinal de que o Martelo aberto era o de antes):
+
+14. **Ferragens**: já não há a coluna «Qt: conta e iMos». Passar o rato numa Qt editada: a dica diz a fórmula e o valor
+    do iMos. Escolher a linha: o painel da direita mostra o mesmo, em mais detalhe.
+15. Uma peça recortada por um cut-out (arestas com `PRF_CORTE_sem_CAM`): **Avisos** › «CAM» já não a mostra, e o
+    Revisor também não.
+16. Obra nova, 1.ª leitura do iMos, **sem** gerar o CAM da H600 no iMos. Esperado: caixa «CAM das máquinas» com
+    «LE_H600: o CAM desta máquina não foi gerado (nenhuma peça).», e a mesma linha no **Revisor** (aviso). Gerar o CAM e
+    «Atualizar do iMos»: a caixa já não aparece. Mexer no desenho, gravar e não gerar o CAM: «os programas são de …,
+    antes da última gravação do desenho … Gere o CAM de novo.». A LE_BHT_500 e a STANDARD não contam.
+17. **Revisor**, espessuras: material `…_19MM` com 20 mm no iMos → **info**; `AGL_FOLHEADO_CARVALHO_19MM` com 21.5 mm
+    ou um HPL/sanduíche com 20.8 mm → **info**; 21 mm num melamínico ou 38 mm (colagem) → **aviso**, como antes.
+18. **Enviar para o Cut-Rite** (numa cópia de teste): depois do envio aparece «Enviada para o Cut-Rite» com as fases
+    até «Enviar Cut-Rite» marcadas, «Exportar» desmarcada, e sem o Custo nem «Fechar a lista». «Marcar como feitas»:
+    ficam verdes na barra das fases e no Histórico. «Agora não»: nada muda.
+19. **Obra arquivada**: em Produção, escolher uma obra no estado **Arquivado** com a Lista Integrada gravada e por
+    fechar › **Lista Material Integrada**. Esperado: abre no separador «Custo da obra» e aparece «Obra arquivada:
+    fechar o custo», com os tempos do Streamlit a chegar, quantos preços mudaram desde que foram fixados (PHC,
+    WoodStore, Matérias-Primas), as linhas sem preço (materiais novos) e o custo de hoje contra o orçamento. Com
+    preços mudados, «Ver os preços agora» abre a escolha dos preços. A fase «Custo da obra» passa a «em curso».
+    Nada fica gravado sem «Gravar». Numa obra que não esteja arquivada, ou com a lista já fechada, nada disto aparece.
+20. **Aviso diário** (dias úteis, a partir das 9h00, uma vez por dia; ~2 min depois de abrir o Martelo): com obras
+    suas Arquivadas e com a lista por fechar aparece «Martelo — listas de obras arquivadas por fechar», que se
+    apresenta e diz quais são. Botão «Entendido, vejo hoje». Sem nenhuma: não aparece nada. À noite o Martelo está
+    fechado, por isso a procura faz-se de manhã.
+
 ### Cópias de segurança às 21:30, com tudo o que é preciso para repor o Martelo (2026-12-03)
 
 Além da base `martelo_v3`, vão para `\\SERVER_LE\Backup\Backup_Martelo_V3` os catálogos, o Martelo V2, o

@@ -35,6 +35,7 @@ from app.ui import tema
 from app.ui.icones import decorar_botoes, icone_menu
 from app.ui.helpers.verificacao_clientes_phc import VerificadorClientesPHC
 from app.ui.helpers.verificacao_estados_phc import VerificadorEstadosPHC
+from app.ui.helpers.verificacao_listas_arquivadas import VerificadorListasArquivadas
 from app.ui.helpers.verificacao_escritorio_streamlit import (
     VerificadorEscritorioStreamlit,
 )
@@ -552,6 +553,19 @@ class MainWindow(QMainWindow):
         )
         self._verificador_estados_phc.estados_atualizados.connect(
             self.producao_page.carregar_processos
+        )
+        # Aviso diário (9h00) das obras da pessoa já arquivadas (produzidas e
+        # entregues) com a Lista Material Integrada por fechar: é altura de rever
+        # tempos e preços e comparar com o orçamento.
+        self._verificador_listas_arquivadas = VerificadorListasArquivadas(
+            self,
+            user_id=(
+                self.authenticated_user.id
+                if self.authenticated_user is not None
+                else None
+            ),
+            responsavel=self._primeiro_nome_do_utilizador(),
+            ativo=self._permissions.get("menu.producao", False),
         )
         # Aviso (de cinco em cinco minutos) quando o Escritório do Streamlit
         # tira do Desenho uma obra que no Martelo ainda está em Desenho:
