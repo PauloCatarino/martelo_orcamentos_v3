@@ -92,18 +92,18 @@ CABECALHO_CSV: dict[str, str] = {DESCRICAO_ARTIGO: "Descricao"}
 # a serra; os outros têm de levar um perfil de recorte (o perfil tem o CAM da fresa) e
 # a orla vem depois da CNC. Na IDBPRF: PRFID = «Nome de perfil»; o 1.º algarismo do
 # PRFB = «Sequência de processamento» (3 = «Orla depois de CNC»; 1 = o normal).
+# O perfil que o artigo de cut-out (recortes de pilares e vigas) põe sozinho nas arestas que
+# recorta: já dá o CAM e já põe a orla depois da CNC. É um perfil de recorte como os outros
+# (o Paulo, 05-12-2026).
+PERFIL_CUT_OUT = "PRF_CORTE_sem_CAM"
 # Perfis de recorte aceites (o Paulo, 19-11-2026: todos os que existem na base).
 PERFIS_RECORTE: tuple[str, ...] = (
     "FRESAR_RECORTES_VARADO",
     "FRESAR_REC_VARADO_com_Orla_1mm",
     "FRESA_REC_VARADO_com_Orla_05mm",
     "SERRA_RECORTES_VARADO",
+    PERFIL_CUT_OUT,
 )
-# O perfil que o artigo de cut-out põe nas arestas que recorta («Usado nos Cut-Out; CAM sem
-# corte ou Fresagem»). Quem o fresa é o programa da máquina, posto sozinho pelo iMos: a
-# aresta está certa quando um programa (.mpr) passa mesmo por cima dela (04-12-2026).
-PERFIL_CUT_OUT = "PRF_CORTE_sem_CAM"
-FOLGA_FRESAGEM_MM = 1.0
 SEQUENCIA_ORLA_DEPOIS_CNC = "3"
 # Alerta que vai para as Notas de uma peça com forma que a CNC não vai recortar
 # (o texto é do Paulo, 19-11-2026; sem acentos, como as notas do Cut-Rite).
@@ -171,8 +171,6 @@ class ArestaContorno:
     reta_na_serra: bool  # a direito, em cima do retângulo da peça: corta-a a serra
     perfil: str
     sequencia: str  # «before cnc», «on cnc», «after cnc»
-    # Aresta de cut-out por onde passa a fresagem de um programa da CNC.
-    fresada: bool = False
 
 
 @dataclass(frozen=True)
@@ -291,7 +289,8 @@ def ler_obra(
         cfg,
         "SELECT c.PARTID, c.PROGRAMID, c.SEQUENCENUM, a.ATTRIBUTE, a.ATTRVALUE "
         "FROM IDBCAMPROGRAM c JOIN IDBCAMATTRVALUE a ON a.ATTRSETID = c.ATTRSETID "
-        f"WHERE c.ORDERID = {obra} AND a.ATTRIBUTE IN ('ncnum', 'machine', 'mirrored')",
+        f"WHERE c.ORDERID = {obra} AND a.ATTRIBUTE IN ('ncnum', 'machine', 'mirrored', "
+        "'workflow')",
     )
     gravada = None
     texto = _texto(cabecalhos[0].get("GRAVADA"))
@@ -399,106 +398,9 @@ def forma_do_xml(parte: ET.Element) -> FormaPeca | None:
     return FormaPeca(arestas=tuple(arestas), percurso=tuple(percurso))
 
 
-def fresagens_mpr(texto: str) -> list[tuple[tuple[float, float], tuple[float, float]]]:
-    """Os troços (de ponto a ponto) que um programa woodWOP (.mpr) fresa.
-
-    Os contornos são os blocos ``]n``; só contam os que uma fresagem (``<105 ...>``) usa
-    (``EA="n:0"``): há contornos que são só desenho da peça.
-    """
-    contornos: dict[int, list[tuple[float, float]]] = {}
-    usados: set[int] = set()
-    atual: list[tuple[float, float]] | None = None
-    x = None
-    a_fresar = False
-    for linha in texto.splitlines():
-        linha = linha.strip()
-        if linha.startswith("]"):
-            atual = contornos.setdefault(_inteiro(linha[1:], -1), [])
-        elif linha.startswith("<"):
-            atual = None
-            a_fresar = linha.startswith("<105 ")
-        elif a_fresar and linha.startswith('EA="'):
-            usados.add(_inteiro(linha[4:].split(":")[0], -1))
-        elif atual is not None and linha.startswith(".X="):
-            x = _numero(linha[3:])
-        elif atual is not None and linha.startswith(".Y=") and x is not None:
-            atual.append((x, _numero(linha[3:])))
-            x = None
-    return [t for n in sorted(usados) for t in zip(contornos.get(n, []), contornos.get(n, [])[1:])]
-
-
-def _distancia(p: tuple[float, float], a: tuple[float, float], b: tuple[float, float]) -> float:
-    """A distância de um ponto a um troço a direito."""
-    dx, dy = b[0] - a[0], b[1] - a[1]
-    comprimento2 = dx * dx + dy * dy
-    t = 0.0
-    if comprimento2:
-        t = min(max(((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / comprimento2, 0.0), 1.0)
-    return math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy)
-
-
-def marcar_fresadas(forma: FormaPeca, xml: Path, ncno: str) -> FormaPeca:
-    """Marca as arestas de cut-out que algum programa da peça fresa.
-
-    Os programas estão ao lado do XML (``PXM\\<máquina>\\<...>\\<NCNO>.mpr``); os das
-    máquinas Dummy e os de uma gravação anterior à do XML não contam. Na máquina a peça pode
-    estar espelhada ou rodada: experimentam-se todas as posições.
-    """
-    if not ncno or not any(
-        a.perfil == PERFIL_CUT_OUT and not a.reta_na_serra for a in forma.arestas
-    ):
-        return forma
-    trocos = []
-    try:
-        desde = xml.stat().st_mtime - 120
-        for mpr in sorted(xml.parent.glob(f"*/*/{ncno}*.mpr")):
-            maquina = mpr.parent.parent.name
-            if mpr.stem.split("_")[0] != ncno or maquina.casefold().startswith("dummy"):
-                continue
-            if mpr.stat().st_mtime >= desde:
-                trocos.append(fresagens_mpr(mpr.read_text("cp1252", errors="replace")))
-    except OSError:
-        return forma
-    xs, ys = [p[0] for p in forma.percurso], [p[1] for p in forma.percurso]
-    x0, y0, w, h = min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)
-    # O ponto do meio de cada troço da aresta (num arco, os dois extremos).
-    pontos: dict[int, list[tuple[float, float]]] = defaultdict(list)
-    for a, b in zip(forma.percurso, forma.percurso[1:]):
-        if b[2]:
-            pontos[b[3]] += [(a[0] - x0, a[1] - y0), (b[0] - x0, b[1] - y0)]
-        else:
-            pontos[b[3]].append(((a[0] + b[0]) / 2 - x0, (a[1] + b[1]) / 2 - y0))
-    posicoes = [
-        lambda x, y, e=espelhar_x, f=espelhar_y, r=rodar: (
-            (h - y if f else y, w - x if e else x) if r
-            else (w - x if e else x, h - y if f else y)
-        )
-        for rodar in (False, True) for espelhar_x in (False, True) for espelhar_y in (False, True)
-    ]
-    cut_out = {a.numero for a in forma.arestas
-               if a.perfil == PERFIL_CUT_OUT and not a.reta_na_serra}
-
-    def feitas(programa, posicao) -> set[int]:
-        return {
-            n for n in cut_out
-            if pontos[n] and all(
-                any(_distancia(posicao(*p), a, b) <= FOLGA_FRESAGEM_MM for a, b in programa)
-                for p in pontos[n]
-            )
-        }
-
-    # A mesma posição para todas as arestas do programa; a peça pode ir a mais de uma máquina.
-    fresadas: set[int] = set()
-    for programa in trocos:
-        fresadas |= max((feitas(programa, p) for p in posicoes), key=len)
-    return replace(forma, arestas=tuple(
-        replace(a, fresada=True) if a.numero in fresadas else a for a in forma.arestas
-    ))
-
-
 def aresta_sem_recorte(a: ArestaContorno) -> bool:
     """A serra não a corta e não há nada que a CNC use para a recortar."""
-    return not a.reta_na_serra and a.perfil not in PERFIS_RECORTE and not a.fresada
+    return not a.reta_na_serra and a.perfil not in PERFIS_RECORTE
 
 
 def arestas_a_corrigir(forma: FormaPeca) -> list[int]:
@@ -518,7 +420,7 @@ def ler_formas_pxm(xml: Path, ids: set[int]) -> dict[int, FormaPeca]:
         if pid in ids:
             forma = forma_do_xml(parte)
             if forma is not None:
-                formas[pid] = marcar_fresadas(forma, xml, _texto(parte.get("barcode")))
+                formas[pid] = forma
     return formas
 
 
@@ -638,6 +540,53 @@ def _programas_por_peca(dados: DadosObraImos) -> dict[int, list[str]]:
     return numeros
 
 
+# As máquinas para que o CAM da obra tem de ser gerado: as que se assinalam no iMos ao gerar
+# o CAM (o «workflow» de cada programa). Sem elas a peça não se faz na fábrica (o Paulo,
+# 05-12-2026). A LE_BHT_500_Encosta_Tras e a STANDARD não são obrigatórias.
+MAQUINAS_CAM_OBRIGATORIAS: tuple[str, ...] = (
+    "CNC_CENTATEQ_E510", "LE_ABD", "LE_CNC_Encosta_Tras", "LE_DRILLTEQ_V310", "LE_H600",
+)
+
+
+def avisos_maquinas_cam(
+    dados: DadosObraImos, pasta_imorder: Path | None = None,
+    obrigatorias: tuple[str, ...] = MAQUINAS_CAM_OBRIGATORIAS,
+) -> list[str]:
+    """O que falta ao CAM da obra nas máquinas obrigatórias: nenhum programa gerado, ou
+    programas (.mpr) mais antigos do que a última gravação do desenho."""
+    por_programa: dict[tuple[int, str], dict] = defaultdict(dict)
+    for linha in dados.programas:
+        chave = (_inteiro(linha.get("PARTID")), _texto(linha.get("PROGRAMID")))
+        por_programa[chave][_texto(linha.get("ATTRIBUTE")).lower()] = _texto(linha.get("ATTRVALUE"))
+    pecas: dict[str, set[int]] = defaultdict(set)
+    maquina_de: dict[str, str] = {}
+    for (id_peca, _prog), atributos in por_programa.items():
+        workflow = atributos.get("workflow", "")
+        if workflow:
+            pecas[workflow].add(id_peca)
+            maquina_de.setdefault(workflow, atributos.get("machine", ""))
+    raiz = Path(pasta_imorder or PASTA_IMORDER_DEFEITO) / dados.nome / "PXM"
+    avisos = []
+    for workflow in obrigatorias:
+        if not pecas.get(workflow):
+            avisos.append(f"{workflow}: o CAM desta máquina não foi gerado (nenhuma peça).")
+            continue
+        if dados.ultima_gravacao is None:
+            continue
+        pasta = raiz / maquina_de.get(workflow, "") / workflow
+        try:
+            programas = sorted(pasta.glob("*.mpr"))[:40]
+            recente = max((p.stat().st_mtime for p in programas), default=None)
+        except OSError:
+            continue  # sem acesso à pasta: fica só a verificação pela base
+        if recente is not None and datetime.fromtimestamp(recente) < (
+                dados.ultima_gravacao - timedelta(minutes=2)):
+            avisos.append(
+                f"{workflow}: os programas são de {_hora(datetime.fromtimestamp(recente))}, antes "
+                f"da última gravação do desenho ({_hora(dados.ultima_gravacao)}). Gere o CAM de novo.")
+    return avisos
+
+
 def artigo_composto(artigo_nome: str, sub_artigo: str, descricao: str) -> str:
     """A coluna Artigo da lista: ``ArtigoNome[_Artigo/SubArtigo]_Descricao``.
 
@@ -668,15 +617,13 @@ def _falhas_forma(arestas: list[dict], comp: float = 0.0, larg: float = 0.0) -> 
     «Orla depois de CNC». Como a base não tem os pontos do contorno, lado reto = aresta
     com o comprimento ou a largura inteiros da peça: um lado reto mais curto (ex.: o
     lado de 253.9 de um trapézio de 600 x 500) aparece no aviso e confirma-se à vista.
-    As arestas de um cut-out contam como recortadas (sem o XML não se vê a fresagem).
     """
     if not arestas:
         return ["sem arestas na base"]
     com_perfil = [a for a in arestas if _texto(a.get("PRFID")) in PERFIS_RECORTE]
     sem_perfil = [
         a for a in arestas
-        if a not in com_perfil and _texto(a.get("PRFID")) != PERFIL_CUT_OUT
-        and not _e_lado_reto(a, comp, larg)
+        if a not in com_perfil and not _e_lado_reto(a, comp, larg)
     ]
     sequencia_errada = [
         a for a in com_perfil
@@ -707,9 +654,7 @@ def _falhas_forma(arestas: list[dict], comp: float = 0.0, larg: float = 0.0) -> 
 
 def _falhas_forma_xml(forma: FormaPeca) -> list[str]:
     """Como :func:`_falhas_forma`, mas com o contorno verdadeiro (XML do iMos)."""
-    sem_recorte = [a for a in forma.arestas if aresta_sem_recorte(a)]
-    cut_out = [a for a in sem_recorte if a.perfil == PERFIL_CUT_OUT]
-    precisam = [a for a in sem_recorte if a.perfil != PERFIL_CUT_OUT]
+    precisam = [a for a in forma.arestas if aresta_sem_recorte(a)]
     sequencia_errada = [
         a for a in forma.arestas
         if a.perfil in PERFIS_RECORTE and a.sequencia != SEQUENCIA_XML_DEPOIS_CNC
@@ -725,11 +670,6 @@ def _falhas_forma_xml(forma: FormaPeca) -> list[str]:
         falhas.append(
             f"aresta(s) {lados(precisam)} não é(são) lado(s) reto(s) da serra e não "
             "tem(têm) perfil de recorte"
-        )
-    if cut_out:
-        falhas.append(
-            f"aresta(s) {lados(cut_out)} recortada(s) por um cut-out, mas nenhum programa "
-            "da CNC a(s) fresa"
         )
     if sequencia_errada:
         falhas.append(

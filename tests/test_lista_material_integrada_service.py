@@ -1217,3 +1217,32 @@ def test_pdf_por_artigo_letra_do_excel_e_folha_aproveitada(tmp_path):
         else:
             assert 9 < letras["RP_K_01"] < 18 and letras["Teto"] >= 8
         assert sorted(y for y in fundo if y > 15)[0] < 45      # a última linha chega ao fundo
+
+
+@pytest.mark.parametrize("material, esp, gravidade", [
+    ("AGL_MLM_LINHO_CANCUN_19MM", "19.2", None),          # a mesma espessura inteira
+    ("AGL_MLM_LINHO_CANCUN_19MM", "20", "info"),          # até 1 mm: a placa real
+    ("MDF_STD_HPL_CARVALHO_H3359/ST32_19MM", "20.8", "info"),   # HPL nas duas faces
+    ("AGL_FOLHEADO_CARVALHO_19MM", "21.5", "info"),       # folheado nas duas faces
+    ("AGL_FOLHEADO_CARVALHO_19MM", "38", "aviso"),        # colagem
+    ("AGL_MLM_LINHO_CANCUN_19MM", "21", "aviso"),         # sem revestimento: pode ser colagem
+    ("AGL_MLM_LINHO_CANCUN_19MM", "16", "aviso"),
+])
+def test_revisor_espessura_ate_1mm_ou_revestida_so_informa(material, esp, gravidade):
+    # O Paulo, 05-12-2026: um folheado ou HPL de 19 mm tem 20.6 a 21.5 mm na prática.
+    v = {c: "" for c in lmi.COLUNAS if c not in lmi.CALCULADAS}
+    v.update({"Descricao": "Porta", "Material": material, "Esp": esp, "Comp.": "700",
+              "Larg.": "400", "Qt.": "1"})
+    lista = lmi.nova_lista("OBRA", [{"chave": "ncno:1", "v": v}], ordem=lmi.ORDEM_PADRAO)
+    avisos = [a for a in lmi.rever(lista) if a.regra == "espessura"]
+    assert [a.gravidade for a in avisos] == ([gravidade] if gravidade else [])
+
+
+def test_revisor_avisa_do_cam_das_maquinas():
+    v = {c: "" for c in lmi.COLUNAS if c not in lmi.CALCULADAS}
+    v.update({"Descricao": "Teto", "Material": "AGL_19MM", "Esp": "19", "Comp.": "700",
+              "Larg.": "400", "Qt.": "1"})
+    lista = lmi.nova_lista("OBRA", [{"chave": "ncno:1", "v": v}], ordem=lmi.ORDEM_PADRAO)
+    lista["avisos_maquinas"] = ["LE_H600: o CAM desta máquina não foi gerado (nenhuma peça)."]
+    (aviso,) = [a for a in lmi.rever(lista) if a.regra == "maquinas"]
+    assert aviso.gravidade == "aviso" and "LE_H600" in aviso.texto

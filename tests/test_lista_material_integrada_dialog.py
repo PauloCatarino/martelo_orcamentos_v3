@@ -46,6 +46,17 @@ FERRAGENS_SPP = [
 ]
 
 
+@pytest.fixture(autouse=True)
+def _fases_do_cutrite_sem_janela(monkeypatch):
+    # Depois de enviar para o Cut-Rite abre uma janela modal: nos testes responde «Agora não».
+    from PySide6.QtWidgets import QDialog
+
+    from app.ui.dialogs import lista_material_integrada_dialog as mod
+
+    monkeypatch.setattr(mod.FasesCutriteDialog, "exec",
+                        lambda self: QDialog.DialogCode.Rejected)
+
+
 @pytest.fixture()
 def janela(tmp_path):
     QApplication.instance() or QApplication([])
@@ -334,6 +345,36 @@ def test_enviar_cutrite_grava_o_excel_e_chama_a_producao(janela, tmp_path):
     assert cs.cutrite_export_column_count(headers) == cs.CUTRITE_EXPORT_MAX_COL + 1  # com Colar
     assert linhas[0][0] == "Lateral Direita" and linhas[0][13] == "111:111:000:000"
     assert lmi.estado_fase(d.lista, "cutrite")["estado"] == "curso"
+
+
+def test_enviar_cutrite_deixa_marcar_as_fases_feitas(janela, tmp_path, monkeypatch):
+    # O Paulo, 05-12-2026: a obra que vai para corte está preparada; o Custo da obra e
+    # «Fechar a lista» ficam para quando for arquivada.
+    from PySide6.QtWidgets import QDialog
+
+    from app.ui.dialogs import lista_material_integrada_dialog as mod
+
+    d = janela
+    d.caminho = tmp_path / "Lista_Material_Integrada" / "LMI_OBRA.json"
+    d._revisao = []
+    d._enviar_cutrite = lambda _c: None
+    lmi.marcar_fase(d.lista, "lacagens", "saltada", "Obra sem lacagem")
+    vistas = {}
+
+    def responder(janela_fases):
+        vistas.update({c: (x.isChecked(), x.isEnabled()) for c, x in janela_fases.caixas.items()})
+        janela_fases.caixas["artigo"].setChecked(False)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(mod.FasesCutriteDialog, "exec", responder)
+    d._enviar_para_cutrite()
+    assert "custo" not in vistas and "fechar" not in vistas
+    assert vistas["cutrite"] == (True, True) and vistas["exportar"] == (False, True)
+    assert vistas["lacagens"] == (True, False)  # já saltada: fica como está
+    estados = {c: lmi.estado_fase(d.lista, c)["estado"] for c, _n in lmi.FASES}
+    assert estados["verificar"] == estados["cutrite"] == "feita"
+    assert estados["lacagens"] == "saltada"
+    assert estados["artigo"] == estados["exportar"] == estados["custo"] == "por"
 
 
 def test_assistente_colar_escreve_o_codigo(janela, monkeypatch):
@@ -1089,15 +1130,20 @@ def test_ferragens_mostra_a_conta_escrita_e_o_valor_do_imos(janela):
     arvore = d.arvore_ferragens
     col = {c: i for i, (c, _t) in enumerate(d.COLUNAS_FERRAGEM)}
     ferragem = arvore.topLevelItem(0).child(0)
-    assert ferragem.text(col["qt_imos"]) == ""
-    for conta, texto in (("2+20", "=2+20  ·  iMos: 2"), ("30", "iMos: 2")):
+    # A coluna «Qt: conta e iMos» saiu (o Paulo, 05-12): a conta e o valor do iMos ficam na
+    # dica da célula e no painel da direita.
+    assert "qt_imos" not in col
+    for conta, detalhe in (("2+20", "=2+20  ·  iMos: 2"), ("30", "iMos: 2")):
         arvore.setCurrentItem(ferragem, col["qt"])
         arvore.editItem(ferragem, col["qt"])
         editor = arvore.viewport().findChildren(QLineEdit)[-1]  # o novo
         editor.setText(conta)
         QTest.keyClick(editor, Qt.Key.Key_Return)
         QApplication.processEvents()
-        assert ferragem.text(col["qt_imos"]) == texto
+        ferragem = arvore.topLevelItem(0).child(0)
+        arvore.setCurrentItem(ferragem, col["qt"])
+        assert "No iMos: «2»" in ferragem.toolTip(col["qt"])
+        assert detalhe in d.detalhe_ferragem.text()
     assert ferragem.text(col["qt"]) == "30"
 
 

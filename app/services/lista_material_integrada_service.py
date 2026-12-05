@@ -1136,7 +1136,7 @@ def contornos_por_ncno(
     Devolve NCNO -> (percurso, arestas a corrigir).
     """
     from app.services.lista_corte_imos_base_service import (  # noqa: PLC0415
-        arestas_a_corrigir, forma_do_xml, marcar_fresadas, procurar_xml_pxm,
+        arestas_a_corrigir, forma_do_xml, procurar_xml_pxm,
     )
     import xml.etree.ElementTree as ET  # noqa: PLC0415
 
@@ -1152,7 +1152,7 @@ def contornos_por_ncno(
             forma = forma_do_xml(parte)
             if forma is None or not forma.percurso:
                 continue
-            mal = arestas_a_corrigir(marcar_fresadas(forma, xml, ncno))
+            mal = arestas_a_corrigir(forma)
             resultado[ncno] = ([list(p) for p in forma.percurso], mal)
     except (OSError, ET.ParseError):
         return {}
@@ -1615,6 +1615,8 @@ REGRAS: dict[str, tuple[str, str]] = {
                   "colagem para chegar à espessura final, ou o material errado no iMos."),
     "orla_cor": ("Orla de outra cor", "A cor da orla não parece a do material."),
     "cam": ("CAM em falta", "Peça com forma que a CNC não vai recortar."),
+    "maquinas": ("CAM das máquinas", "O CAM da obra não foi gerado (ou está desatualizado) numa "
+                 "das máquinas obrigatórias: E-510, ABD, CNC, V310 e H600."),
     "notas": ("Notas por preencher", "As Notas têm «__» por preencher (ex.: «Rasgo__mm»)."),
     "colar": ("Colagem com problemas", "O código Colar não bate certo (IDs, quantidades)."),
     "lacagem": ("Lacar sem tipo", "Peça com orla LACAR sem Tipo_Lacagem escolhido."),
@@ -1643,12 +1645,45 @@ class Aviso:
         return REGRAS.get(self.regra, (self.regra, ""))[0]
 
 
-def aviso_espessura(v: dict) -> str:
-    """Texto do aviso quando a Esp do iMos não é a do nome do material ("" = certo)."""
+# Materiais revestidos: o nome diz o núcleo (ex.: 19 mm) e cada face leva cerca de 0.8 mm
+# (folha de madeira, HPL, sanduíche): a placa fica com 20.6 a 21.5 mm, e é essa que o iMos usa.
+# Não é erro (o Paulo, 05-12-2026).
+PALAVRAS_REVESTIDO = ("FOLH", "HPL", "SANDU", "FOL_", "_FOL", "VENEER")
+FOLGA_REVESTIDO_MM = 3.0
+
+
+def diferenca_espessura(v: dict) -> float | None:
+    """Esp do iMos menos a espessura do nome do material (None = não se compara)."""
     mat, final = esp_material(v.get("Material", "")), esp_final(v.get("Esp", ""))
     if not mat or not final or mat == final:
+        return None
+    return _f(v.get("Esp")) - _f(mat)
+
+
+def espessura_so_informa(v: dict) -> bool:
+    """A diferença é normal: até 1 mm, ou a mais num material revestido (folheado, HPL)."""
+    diferenca = diferenca_espessura(v)
+    if diferenca is None:
+        return True
+    if abs(diferenca) <= 1.0:
+        return True
+    nome = str(v.get("Material", "")).upper()
+    return 0 < diferenca <= FOLGA_REVESTIDO_MM and any(p in nome for p in PALAVRAS_REVESTIDO)
+
+
+def aviso_espessura(v: dict) -> str:
+    """Texto do aviso quando a Esp do iMos não é a do nome do material ("" = certo)."""
+    mat = esp_material(v.get("Material", ""))
+    diferenca = diferenca_espessura(v)
+    if diferenca is None:
         return ""
+    final = esp_final(v.get("Esp", ""))
     texto = f"Esp {v.get('Esp')} (iMos) ≠ {mat} mm do material «{v.get('Material')}»."
+    if espessura_so_informa(v):
+        if abs(diferenca) <= 1.0:
+            return texto + " Diferença até 1 mm: é a espessura real da placa (só informação)."
+        return texto + (" Material revestido (núcleo de " + mat + " mm + revestimento em cada "
+                        "face): é a espessura real da placa (só informação).")
     if str(v.get("Colar", "") or "").strip():
         texto += " Tem código Colar: confirme que a colagem dá a espessura final."
     else:
@@ -1689,7 +1724,8 @@ def rever(
                    f"(o Cut-Rite aceita {MAX_ARTIGO_CUTRITE}).", ident, "Artigo")
         texto = aviso_espessura(v)
         if texto:
-            juntar("espessura", INFO if str(v.get("Colar", "")).strip() else AVISO,
+            juntar("espessura", INFO if str(v.get("Colar", "")).strip()
+                   or espessura_so_informa(v) else AVISO,
                    f"{desc}: {texto}", ident, "Material")
         if "__" in str(v.get("Notas", "")):
             juntar("notas", AVISO, f"{desc}: Notas «{v.get('Notas')}» por preencher.", ident,
@@ -1725,6 +1761,8 @@ def rever(
     for a in avisos_orlas(lista, aprovados):
         juntar("orla_cor", AVISO, f"{a['descricao']}: orla {a['orla']} ({'/'.join(a['cor_orla'])}) "
                f"no material {a['material']} ({'/'.join(a['cor_material'])}).", a["id"], a["coluna"])
+    for texto in lista.get("avisos_maquinas", []):
+        juntar("maquinas", AVISO, f"CAM — {texto}")
     cam = {a["chave"]: a for a in lista.get("avisos_cam", [])}
     for linha in ativas:
         a = cam.get(linha["chave"])
@@ -2661,6 +2699,23 @@ def marcar_fase(lista: dict, fase: str, estado: str, motivo: str = "") -> None:
         "o_que": f"Fase «{nome}»: {ESTADOS_FASE.get(estado, estado)}"
                  + (f" ({motivo})" if motivo else ""),
     })
+
+
+def fases_para_marcar_no_cutrite(lista: dict) -> list[tuple[str, str, bool, bool]]:
+    """As fases a mostrar depois de enviar para o Cut-Rite: (código, nome, marcada, já feita).
+
+    Uma obra que vai para corte está preparada: as fases até «Enviar Cut-Rite» vêm marcadas.
+    «Exportar» fica por marcar; o Custo da obra e «Fechar a lista» só se fecham quando a obra
+    está produzida e entregue (arquivada) — o Paulo, 05-12-2026.
+    """
+    resultado = []
+    ate = [codigo for codigo, _nome in FASES].index("cutrite")
+    for n, (codigo, nome) in enumerate(FASES):
+        if codigo in ("custo", "fechar"):
+            continue
+        feita = estado_fase(lista, codigo)["estado"] in ("feita", "saltada")
+        resultado.append((codigo, nome, feita or n <= ate, feita))
+    return resultado
 
 
 def estado_fase(lista: dict, fase: str) -> dict:

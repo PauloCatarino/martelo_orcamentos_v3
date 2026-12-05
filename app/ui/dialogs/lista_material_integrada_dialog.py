@@ -313,6 +313,44 @@ class FusaoDialog(QDialog):
         return {k: c.currentData() for k, c in self.combos.items()}
 
 
+class FasesCutriteDialog(QDialog):
+    """As fases a dar por feitas quando a lista vai para o Cut-Rite."""
+
+    def __init__(self, fases: list[tuple[str, str, bool, bool]], parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Enviada para o Cut-Rite")
+        v = QVBoxLayout(self)
+        texto = QLabel(
+            "A obra foi para corte: está preparada. Marque as fases a dar por feitas.<br>"
+            "<i>O Custo da obra e «Fechar a lista» ficam para quando a obra for produzida e "
+            "entregue (arquivada).</i>")
+        texto.setWordWrap(True)
+        v.addWidget(texto)
+        self.caixas: dict[str, QCheckBox] = {}
+        for codigo, nome, marcada, feita in fases:
+            caixa = QCheckBox(nome + (" (já feita)" if feita else ""))
+            caixa.setChecked(marcada)
+            caixa.setEnabled(not feita)
+            caixa.setToolTip("Já está feita." if feita else f"Dar a fase «{nome}» por feita.")
+            self.caixas[codigo] = caixa
+            v.addWidget(caixa)
+        self._feitas = {codigo for codigo, _n, _m, feita in fases if feita}
+        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
+                                  | QDialogButtonBox.StandardButton.Cancel)
+        botoes.button(QDialogButtonBox.StandardButton.Ok).setText("Marcar como feitas")
+        botoes.button(QDialogButtonBox.StandardButton.Ok).setToolTip(
+            "Dar as fases marcadas por feitas (fica no Histórico).")
+        botoes.button(QDialogButtonBox.StandardButton.Cancel).setText("Agora não")
+        botoes.button(QDialogButtonBox.StandardButton.Cancel).setToolTip(
+            "Não mudar as fases. «Enviar Cut-Rite» fica em curso.")
+        botoes.accepted.connect(self.accept)
+        botoes.rejected.connect(self.reject)
+        v.addWidget(botoes)
+
+    def escolhidas(self) -> list[str]:
+        return [c for c, caixa in self.caixas.items() if caixa.isChecked() and c not in self._feitas]
+
+
 class ListaMaterialIntegradaDialog(QDialog):
     """A lista de trabalho de uma obra: peças, colagens, avisos e histórico."""
 
@@ -351,6 +389,7 @@ class ListaMaterialIntegradaDialog(QDialog):
         self._mp_refs: dict[str, dict] = {}
         self._phc: dict[str, dict] = {}
         self._encomenda: list[dict] = []
+        self._avisos_maquinas: list[str] = []
         self.setWindowTitle(f"Lista Material Integrada — {obra}")
         self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
         self.resize(1500, 860)
@@ -997,7 +1036,7 @@ class ListaMaterialIntegradaDialog(QDialog):
 
     COLUNAS_FERRAGEM = (
         ("imagem", "Imagem"), ("ref_phc", "Ref PHC"), ("descricao", "Descrição"), ("cor", "Cor"),
-        ("qt", "Qt"), ("qt_imos", "Qt: conta e iMos"), ("un", "UN"), ("fornecedor", "Fornecedor"),
+        ("qt", "Qt"), ("un", "UN"), ("fornecedor", "Fornecedor"),
         ("ref_fornecedor", "Ref Fornecedor"), ("artigo", "Artigo"),
         ("cortes", "Cortes / medidas"), ("obs", "Notas"),
         ("preco", "Preço un. (interno)"), ("total", "Total (interno)"),
@@ -1352,9 +1391,6 @@ class ListaMaterialIntegradaDialog(QDialog):
         fonte_qt = QFont()
         fonte_qt.setBold(True)
         filho.setFont(indice["qt"], fonte_qt)
-        filho.setForeground(indice["qt_imos"], QBrush(QColor("#2471A3")))
-        filho.setToolTip(indice["qt_imos"], valores["qt_imos"] or "Quando muda a Qt, aparece aqui a "
-                                            "conta que escreveu e a quantidade que veio do iMos.")
         for campo in g.get("editadas", []):
             coluna = {"cortes_texto": "cortes"}.get(campo, campo)
             if coluna in indice:
@@ -2181,8 +2217,10 @@ class ListaMaterialIntegradaDialog(QDialog):
             self.lista = lmi.nova_lista(self.obra, linhas_imos, gravacao, ordem=self.ordem,
                                         cabecalho=self.cabecalho_obra)
             self.lista["avisos_cam"] = avisos
+            self.lista["avisos_maquinas"] = list(self._avisos_maquinas)
             if not self.so_ver:
                 lmi.gravar_lista(self.caminho, self.lista)
+            self._avisar_maquinas()
             self.status_label.setText(
                 f"1.ª importação: {len(linhas_imos)} linhas lidas do iMos e gravadas."
             )
@@ -2495,6 +2533,7 @@ class ListaMaterialIntegradaDialog(QDialog):
         try:
             dados = base_imos.ler_obra(self.cfg_imos, self.obra)
             dados = base_imos.juntar_formas_pxm(dados, self.pasta_imorder)
+            self._avisos_maquinas = base_imos.avisos_maquinas_cam(dados, self.pasta_imorder)
             linhas = base_imos.montar_lista(dados)
         except Exception as erro:  # SQL do iMos, rede
             QApplication.restoreOverrideCursor()
@@ -2524,6 +2563,7 @@ class ListaMaterialIntegradaDialog(QDialog):
         assert self.lista is not None
         resultado = lmi.fundir(self.lista, linhas_imos, gravacao)
         self.lista["avisos_cam"] = avisos
+        self.lista["avisos_maquinas"] = list(self._avisos_maquinas)
         if resultado.sem_mudancas:
             self.lista["gravacao_imos"] = gravacao or self.lista.get("gravacao_imos", "")
             self.status_label.setText(
@@ -2582,7 +2622,18 @@ class ListaMaterialIntegradaDialog(QDialog):
         self._juntar_leitura(*leitura, perguntar=True)
         self._guardar_ferragens_lidas()
         self._encher_tudo()
+        self._avisar_maquinas()
         self._depois_de_importar()
+
+    def _avisar_maquinas(self) -> None:
+        """Ao ler o iMos: o CAM tem de estar gerado nas máquinas obrigatórias (o Paulo, 05-12)."""
+        avisos = (self.lista or {}).get("avisos_maquinas") or []
+        if avisos:
+            QMessageBox.warning(
+                self, "CAM das máquinas",
+                "Atenção: as peças só se fazem na fábrica com o CAM gerado nas máquinas "
+                "E-510, ABD, CNC (encosta trás), V310 e H600.\n\n• " + "\n• ".join(avisos)
+                + "\n\nGere o CAM no iMos e depois «Atualizar do iMos». Fica também no Revisor.")
 
     # ---- ferramentas (macros do Excel) -----------------------------------------------
 
@@ -3494,6 +3545,21 @@ class ListaMaterialIntegradaDialog(QDialog):
             self._encher_cabecalho()
         self.status_label.setText(f"Excel gravado ({destino.name}) e enviado para o CUT-RITE…")
         self._enviar_cutrite(destino)
+        if not self.so_ver:
+            self._marcar_fases_do_cutrite()
+
+    def _marcar_fases_do_cutrite(self) -> None:
+        """Depois de ir para corte: escolher as fases a dar por feitas (o Paulo, 05-12-2026)."""
+        janela = FasesCutriteDialog(lmi.fases_para_marcar_no_cutrite(self.lista), self)
+        if janela.exec() != QDialog.DialogCode.Accepted:
+            return
+        for codigo in janela.escolhidas():
+            lmi.marcar_fase(self.lista, codigo, "feita")
+        self._marcar_alterada()
+        self._encher_fases()
+        self._encher_historico()
+        self.status_label.setText(
+            f"Enviada para o CUT-RITE; {len(janela.escolhidas())} fase(s) dada(s) por feita(s).")
 
     def _ids_selecionados(self) -> list[int]:
         ids = []
