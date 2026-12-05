@@ -55,6 +55,7 @@ class RasgosDialog(QDialog):
         self._aplicar = aplicar
         self.aplicadas = 0
         self.ignoradas = 0
+        self.ignoradas_ids: list[int] = []
         self.indice = 0
         layout = QVBoxLayout(self)
         topo = QHBoxLayout()
@@ -151,6 +152,7 @@ class RasgosDialog(QDialog):
             self.aplicadas += 1
         else:
             self.ignoradas += 1
+            self.ignoradas_ids.append(r.id_linha)
         self._mostrar()
 
     def _aplicar_posicao(self) -> None:
@@ -170,6 +172,7 @@ class RasgosDialog(QDialog):
                 self.aplicadas += 1
             else:
                 self.ignoradas += 1
+                self.ignoradas_ids.append(r.id_linha)
         self.itens = []
         self.accept()
 

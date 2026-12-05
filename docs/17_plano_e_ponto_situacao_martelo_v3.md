@@ -4747,6 +4747,13 @@ lista gravada às 10:23 ainda tinha o texto antigo do cut-out, sinal de que o Ma
     suas Arquivadas e com a lista por fechar aparece «Martelo — listas de obras arquivadas por fechar», que se
     apresenta e diz quais são. Botão «Entendido, vejo hoje». Sem nenhuma: não aparece nada. À noite o Martelo está
     fechado, por isso a procura faz-se de manhã.
+21. **Ferramentas logo na 1.ª importação** (obra nova com gaveteiros, sem lista gravada): Produção › Lista Material
+    Integrada. Logo depois de abrir aparece o **Corretor de rasgos de gaveta** (se houver rasgos a corrigir) e a seguir
+    **Agrupar duplicados (gaveteiro)**. Corrigir os rasgos, ignorar um, e agrupar a «Gaveteiro Vista». Gravar.
+22. Mudar o gaveteiro no iMos, gravar e **Atualizar do iMos**. Esperado: as janelas **não** voltam a abrir; a linha de
+    estado diz «Repetido depois de ler o iMos: Corretor de rasgos: N rasgo(s) corrigido(s); Agrupar duplicados: N
+    linha(s) juntas. Ctrl+Z desfaz.». O rasgo ignorado no passo 21 continua como estava. Fica no **Histórico**.
+    Ctrl+Z devolve a lista como o iMos a trouxe. Uma ferramenta que ainda não foi usada continua a ser oferecida.
 
 ### Cópias de segurança às 21:30, com tudo o que é preciso para repor o Martelo (2026-12-03)
 

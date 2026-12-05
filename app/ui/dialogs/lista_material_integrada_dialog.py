@@ -2221,6 +2221,8 @@ class ListaMaterialIntegradaDialog(QDialog):
             if not self.so_ver:
                 lmi.gravar_lista(self.caminho, self.lista)
             self._avisar_maquinas()
+            # As ferramentas (rasgos, agrupar) analisam-se logo, para não ficarem esquecidas.
+            QTimer.singleShot(300, lambda: self._depois_de_importar(reaplicar=False))
             self.status_label.setText(
                 f"1.ª importação: {len(linhas_imos)} linhas lidas do iMos e gravadas."
             )
@@ -2698,14 +2700,28 @@ class ListaMaterialIntegradaDialog(QDialog):
 
     # ---- ferramentas (macros do Excel) -----------------------------------------------
 
-    def _depois_de_importar(self) -> None:
+    def _depois_de_importar(self, reaplicar: bool = True) -> None:
         """Como a macro do Excel depois de importar: oferece o Corretor de rasgos e o Agrupar
-        duplicados do gaveteiro (cada um desliga-se nas Preferências)."""
+        duplicados do gaveteiro (cada um desliga-se nas Preferências). Na 1.ª importação
+        oferecem-se logo; nas atualizações, as já usadas repetem-se sozinhas com as escolhas
+        de antes (o Paulo, 05-12-2026) e só se oferecem as que ainda não foram usadas."""
         if self.lista is None or self.so_ver:
             return
-        if self.prefs.get("rasgos_ligado", True) and lmi.rasgos_a_corrigir(self.lista, self.prefs):
+        usadas = lmi.ferramentas_usadas(self.lista)
+        if reaplicar and usadas:
+            foto = self._foto()
+            feito = lmi.reaplicar_ferramentas(self.lista, self.prefs)
+            if feito:
+                self._desfazer.append(foto)
+                del self._desfazer[:-MAX_DESFAZER]
+                self._refazer.clear()
+                self._depois_de_mudar()
+                self.status_label.setText("Repetido depois de ler o iMos: " + "; ".join(feito)
+                                          + ". Ctrl+Z desfaz.")
+        if "rasgos" not in usadas and self.prefs.get("rasgos_ligado", True) \
+                and lmi.rasgos_a_corrigir(self.lista, self.prefs):
             self._corrigir_rasgos()
-        if self.prefs.get("agrupar_quando", "perguntar") == "perguntar":
+        if "agrupar" not in usadas and self.prefs.get("agrupar_quando", "perguntar") == "perguntar":
             estat = lmi.estatisticas_duplicados(self.lista, self.prefs.get("agrupar_descricoes"))
             if any(d for _t, d in estat.values()):
                 self._agrupar_gaveteiro()
@@ -2725,6 +2741,9 @@ class ListaMaterialIntegradaDialog(QDialog):
         self._guardar_desfazer()
         janela = RasgosDialog(itens, lambda r: lmi.aplicar_rasgo(self.lista, r), self)
         janela.exec()
+        if janela.aplicadas or janela.ignoradas:
+            lmi.registar_ferramenta(self.lista, "rasgos", ignoradas=janela.ignoradas_ids)
+            self._marcar_alterada()
         if janela.aplicadas:
             self._depois_de_mudar()
         self.status_label.setText(f"Corretor de rasgos: {janela.aplicadas} corrigido(s), "
@@ -2739,6 +2758,8 @@ class ListaMaterialIntegradaDialog(QDialog):
         if janela.exec() != QDialog.DialogCode.Accepted or not janela.selecionadas():
             return
         self._guardar_desfazer()
+        lmi.registar_ferramenta(self.lista, "agrupar", descricoes=janela.selecionadas())
+        self._marcar_alterada()
         feitas = lmi.agrupar_duplicados(self.lista, janela.selecionadas())
         if feitas and not lmi.ids_bloqueados(self.lista):
             lmi.renumerar_ids(self.lista)

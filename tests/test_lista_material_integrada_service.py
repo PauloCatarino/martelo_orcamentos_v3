@@ -975,6 +975,21 @@ def test_corretor_de_rasgos_como_o_excel():
     assert any(a.regra == "rasgo" for a in lmi.rever(lista))
 
 
+def test_ferramentas_repetem_se_com_as_escolhas_de_antes():
+    # O Paulo, 05-12-2026: o que foi ignorado no Corretor continua ignorado na atualização.
+    lista = _lista_gaveta()
+    assert lmi.reaplicar_ferramentas(lista) == []          # nunca usadas: não faz nada
+    ignorada = next(r for r in lmi.rasgos_a_corrigir(lista) if r.notas == "Rasgo 09mm")
+    lmi.registar_ferramenta(lista, "rasgos", ignoradas=[ignorada.id_linha])
+    lmi.registar_ferramenta(lista, "rasgos", ignoradas=[])  # junta, não perde as de antes
+    assert lmi.ferramentas_usadas(lista)["rasgos"]["ignoradas"] == [ignorada.id_linha]
+    (feito,) = lmi.reaplicar_ferramentas(lista)
+    assert feito.startswith("Corretor de rasgos: 2")
+    notas = {l["v"]["Notas"] for l in lista["linhas"]}
+    assert "Rasgo 09mm" in notas and "Rasgo 11mm CNC" in notas
+    assert lista["historico"][-1]["o_que"].startswith("Ferramentas repetidas")
+
+
 def test_agrupar_duplicados_do_gaveteiro():
     lista = lmi.nova_lista("OBRA", [
         _linha("Gaveteiro Vista", comp="500", larg="200", qt="1", ncnos=("1",)),

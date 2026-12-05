@@ -789,6 +789,25 @@ def test_ferramentas_rasgos_e_agrupar(janela, monkeypatch):
     vistas = [l for l in lmi.linhas_ativas(d.lista) if l["v"]["Descricao"] == "Gaveteiro Vista"]
     assert len(vistas) == 1 and vistas[0]["v"]["Qt."] == "3"
 
+    # O Paulo, 05-12-2026: depois de usadas, repetem-se sozinhas ao ler o iMos outra vez.
+    assert set(lmi.ferramentas_usadas(d.lista)) == {"rasgos", "agrupar"}
+    d.lista["linhas"][1]["v"]["Notas"] = "Rasgo__mm"          # o iMos voltou a trazer o rasgo
+    nova = dict(vistas[0], id=99, v={**vistas[0]["v"], "Qt.": "1"}, chave="ncno:99")
+    d.lista["linhas"].append(nova)                            # e mais uma vista igual
+
+    def nao_abrir(*_a, **_k):
+        raise AssertionError("não devia abrir a janela")
+
+    monkeypatch.setattr(modulo, "RasgosDialog", nao_abrir)
+    monkeypatch.setattr(modulo, "AgruparGaveteiroDialog", nao_abrir)
+    d._depois_de_importar()
+    assert d.lista["linhas"][1]["v"]["Notas"] == "Rasgo 11mm"
+    vistas = [l for l in lmi.linhas_ativas(d.lista) if l["v"]["Descricao"] == "Gaveteiro Vista"]
+    assert len(vistas) == 1 and vistas[0]["v"]["Qt."] == "4"
+    assert "Repetido depois de ler o iMos" in d.status_label.text()
+    d._desfazer_ultima()  # Ctrl+Z volta a como o iMos trouxe
+    assert d.lista["linhas"][1]["v"]["Notas"] == "Rasgo__mm"
+
 
 def test_previsualizacao_com_quebras_por_linha(janela):
     from app.ui.widgets.lista_material_ferramentas import PreVisualizacaoArtigoDialog

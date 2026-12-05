@@ -944,6 +944,10 @@ do Paulo** antes da seguinte. O Excel atual continua a ser o caminho oficial at�
     `SeparadorCustoObra.rever_obra_arquivada` relê os preços, pede os tempos ao Streamlit e conta os preços mudados e
     as linhas sem preço; a fase Custo passa a «em curso». O aviso diário `VerificadorListasArquivadas` (dias úteis,
     9h00) lista as obras da pessoa nessa situação (`lista_material_arquivadas_service`). Nada é gravado sozinho.
+  - **Ferramentas depois de ler o iMos:** na 1.ª importação o Corretor de rasgos e o Agrupar duplicados oferecem-se
+    logo. O que se escolheu fica em `lista["ferramentas"]` (`registar_ferramenta`: rasgos ignorados, descrições
+    agrupadas); nas atualizações, `reaplicar_ferramentas` repete-as sem perguntar. Uma ferramenta nova entra em
+    `FERRAMENTAS` e em `reaplicar_ferramentas`.
 
 ## 11. Perguntas ao Paulo
 

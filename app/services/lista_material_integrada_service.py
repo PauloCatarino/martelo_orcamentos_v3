@@ -3211,6 +3211,59 @@ def agrupar_duplicados(lista: dict, descricoes) -> list[tuple[int, int]]:
 
 
 # ---------------------------------------------------------------------------
+# Ferramentas que correm sozinhas depois de ler o iMos (o Paulo, 05-12-2026): na 1.ª
+# importação oferecem-se logo; o que se escolheu fica em ``lista["ferramentas"]`` e, nas
+# atualizações seguintes, volta a aplicar-se sem perguntar. Uma ferramenta nova entra aqui.
+# ---------------------------------------------------------------------------
+
+FERRAMENTAS: tuple[tuple[str, str], ...] = (
+    ("rasgos", "Corretor de rasgos de gaveta"),
+    ("agrupar", "Agrupar duplicados (gaveteiro)"),
+)
+
+
+def ferramentas_usadas(lista: dict) -> dict[str, dict]:
+    return dict(lista.get("ferramentas") or {})
+
+
+def registar_ferramenta(lista: dict, codigo: str, **dados) -> None:
+    """Guarda que a ferramenta foi usada e com que escolhas (junta às de antes)."""
+    antes = (lista.get("ferramentas") or {}).get(codigo) or {}
+    registo = {"quando": _agora(), "quem": utilizador_atual()}
+    for chave, valor in dados.items():
+        if isinstance(valor, (list, tuple, set)):
+            valor = list(dict.fromkeys([*antes.get(chave, []), *valor]))
+        registo[chave] = valor
+    lista.setdefault("ferramentas", {})[codigo] = registo
+
+
+def reaplicar_ferramentas(lista: dict, prefs: dict | None = None) -> list[str]:
+    """Depois de «Atualizar do iMos»: volta a aplicar as ferramentas já usadas nesta lista,
+    com as escolhas de antes (rasgos ignorados ficam ignorados). Devolve o que fez."""
+    usadas = ferramentas_usadas(lista)
+    feito = []
+    if "rasgos" in usadas:
+        ignoradas = set(usadas["rasgos"].get("ignoradas") or [])
+        n = sum(aplicar_rasgo(lista, r) for r in rasgos_a_corrigir(lista, prefs)
+                if r.id_linha not in ignoradas)
+        if n:
+            feito.append(f"Corretor de rasgos: {n} rasgo(s) corrigido(s)")
+    if "agrupar" in usadas:
+        juntas = agrupar_duplicados(lista, usadas["agrupar"].get("descricoes") or [])
+        if juntas:
+            renumerar = not ids_bloqueados(lista)
+            if renumerar:
+                renumerar_ids(lista)
+            feito.append(f"Agrupar duplicados: {len(juntas)} linha(s) juntas")
+    if feito:
+        lista.setdefault("historico", []).append({
+            "quando": _agora(), "quem": utilizador_atual(),
+            "o_que": "Ferramentas repetidas depois de ler o iMos: " + "; ".join(feito) + ".",
+        })
+    return feito
+
+
+# ---------------------------------------------------------------------------
 # Etiqueta de palete (era a folha 5_ETIQUETA_PALETE / o 5_Etiqueta_Palete.rdl)
 # ---------------------------------------------------------------------------
 
