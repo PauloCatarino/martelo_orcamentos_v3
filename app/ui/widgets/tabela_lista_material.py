@@ -151,7 +151,17 @@ class FiltroColunaDialog(QDialog):
         self.todos.setChecked(escolhidos is None)
         layout.addWidget(self.todos)
         self.lista = QListWidget()
-        self.lista.setToolTip("Só as linhas com os valores marcados ficam à vista.")
+        self.lista.setToolTip("Só as linhas com os valores marcados ficam à vista. Clicar no "
+                              "nome também marca ou desmarca.")
+        # Linha escolhida legível (castanho com letra branca) e sem edição ao clicar.
+        from app.ui import tema  # noqa: PLC0415
+
+        self.lista.setStyleSheet(tema.ESTILO_LISTAS)
+        self.lista.setEditTriggers(QListWidget.EditTrigger.NoEditTriggers)
+        self._estado_ao_carregar = None
+        self.lista.itemPressed.connect(lambda item: setattr(self, "_estado_ao_carregar",
+                                                            item.checkState()))
+        self.lista.itemClicked.connect(self._clique_no_nome)
         for texto in valores:
             item = QListWidgetItem(texto if texto else "(vazias)")
             item.setData(Qt.ItemDataRole.UserRole, texto)
@@ -176,6 +186,13 @@ class FiltroColunaDialog(QDialog):
         self.limpo = False
         self.procura.textChanged.connect(self._procurar)
         self.todos.toggled.connect(self._marcar_todos)
+
+    def _clique_no_nome(self, item) -> None:
+        """Um clique no nome marca/desmarca (no quadrado, o Qt já o fez)."""
+        if item.checkState() == self._estado_ao_carregar:
+            item.setCheckState(Qt.CheckState.Unchecked if item.checkState() == Qt.CheckState.Checked
+                               else Qt.CheckState.Checked)
+        self._estado_ao_carregar = None
 
     def _procurar(self, texto: str) -> None:
         texto = texto.casefold()

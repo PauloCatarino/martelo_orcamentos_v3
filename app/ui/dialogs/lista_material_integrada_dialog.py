@@ -39,8 +39,8 @@ from app.ui.widgets.lista_material_extras import (
     dica_imagem, icone_simbolo, menu_de_cores, pixmap_textura,
 )
 from app.ui.widgets.lista_material_ferramentas import (
-    AgruparGaveteiroDialog, PreVisualizacaoArtigoDialog, RasgosDialog,
-    guardar_imagem_da_area_de_transferencia,
+    AgruparGaveteiroDialog, EscolherPlacaWoodstoreDialog, PreVisualizacaoArtigoDialog,
+    RasgosDialog, guardar_imagem_da_area_de_transferencia,
 )
 from app.ui import tema
 from app.ui.widgets.painel_desenho_peca import PainelDesenhoPeca
@@ -390,8 +390,12 @@ class ListaMaterialIntegradaDialog(QDialog):
         self._phc: dict[str, dict] = {}
         self._encomenda: list[dict] = []
         self._avisos_maquinas: list[str] = []
+        self._catalogo_woodstore: list[dict] = []
+        self._precos_placas: dict[str, tuple] = {}
         self.setWindowTitle(f"Lista Material Integrada — {obra}")
-        self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
+        # Janela normal, independente do Martelo: minimizar, maximizar e barra de tarefas.
+        self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.WindowMinMaxButtonsHint
+                            | Qt.WindowType.WindowCloseButtonHint)
         self.resize(1500, 860)
         self._montar()
 
@@ -2560,6 +2564,15 @@ class ListaMaterialIntegradaDialog(QDialog):
         except Exception as erro:
             catalogo = []
             self._aviso_woodstore = str(erro)
+        self._catalogo_woodstore = catalogo
+        try:
+            from app.db.session import SessionLocal  # noqa: PLC0415
+            from app.services.lista_material_custo_service import precos_das_placas  # noqa: PLC0415
+
+            with SessionLocal() as session:
+                self._precos_placas = precos_das_placas(session, nomes)
+        except Exception:  # noqa: BLE001 - o preço é só referência
+            self._precos_placas = {}
         try:
             from app.db.session import SessionLocal  # noqa: PLC0415
 
@@ -2684,6 +2697,9 @@ class ListaMaterialIntegradaDialog(QDialog):
             return
         self._juntar_leitura(*leitura, perguntar=True)
         self._guardar_ferragens_lidas()
+        # Materiais novos que o iMos trouxe: placa do Woodstore, imagem e preço (antes ficavam
+        # «não existe no Woodstore» até se fechar e abrir a lista — 1885, 05-12-2026).
+        self._carregar_materiais()
         self._encher_tudo()
         self._avisar_maquinas()
         self._depois_de_importar()
@@ -3079,6 +3095,8 @@ class ListaMaterialIntegradaDialog(QDialog):
         linha["v"][coluna] = texto
         if coluna in lmi.COLUNAS_NUMERO:
             lmi.definir_formula(self.lista, linha["id"], coluna, original)
+        if coluna == "Material" and texto and texto not in self._materiais:
+            self._carregar_materiais()  # material novo escrito à mão: placa, imagem e preço
         self._depois_de_mudar({coluna})
         if coluna == "Artigo" and len(texto) > lmi.MAX_ARTIGO_CUTRITE:
             self.status_label.setText(f"Atenção: o Artigo tem {len(texto)} caracteres; o Cut-Rite "
@@ -3699,6 +3717,9 @@ class ListaMaterialIntegradaDialog(QDialog):
         menu_de_cores(menu, CORES_PREENCHIMENTO, self._pintar)
         acoes_cor: dict = {}
         menu.addSeparator()
+        procurar_ws = menu.addAction(icone_simbolo("🔍"), "Procurar o material no Woodstore…")
+        procurar_ws.setToolTip("Consultar as placas do Woodstore (já filtradas pelo mais "
+                               "parecido) e, se quiser, trocar o Material das peças.")
         filtrar = menu.addAction(icone_simbolo("▼"), "Filtrar por este valor")
         tirar_filtros = menu.addAction(icone_simbolo("⊘"), "Limpar filtros")
         substituir = menu.addAction(icone_simbolo("⇄"), "Pesquisar e substituir…\tCtrl+H")
@@ -3738,6 +3759,13 @@ class ListaMaterialIntegradaDialog(QDialog):
             self._pintar(acoes_cor[escolha])
             return
         itens = self.tabela.selectedItems()
+        if escolha == procurar_ws:
+            item = self.tabela.itemAt(posicao) or self.tabela.currentItem()
+            linha = self._linha(item.data(Qt.ItemDataRole.UserRole)) if item else None
+            if linha is not None:
+                self._escolher_placa_woodstore(linha["v"].get("Material", ""),
+                                               self._ids_selecionados())
+            return
         if escolha == filtrar:
             item = self.tabela.currentItem()
             if item is not None:
@@ -4433,6 +4461,48 @@ class ListaMaterialIntegradaDialog(QDialog):
         caminho = lmi.textura_do_render(self._materiais.get(material, {}).get("render", ""), indice)
         return (caminho, "iMos") if caminho else (None, "")
 
+    def _escolher_placa_woodstore(self, material: str, ids: list[int] | None = None) -> None:
+        """Consultar o Woodstore e trocar o material nas peças (o Paulo, 05-12-2026)."""
+        if self.lista is None or not material:
+            return
+        if not self._catalogo_woodstore:
+            QMessageBox.warning(self, "Woodstore",
+                                "Sem a tabela do Woodstore: " + (self._aviso_woodstore
+                                                                 or "sem ligação."))
+            return
+        todas = [l["id"] for l in lmi.linhas_ativas(self.lista)
+                 if l["v"].get("Material", "") == material]
+        escolhidas = [i for i in (ids or []) if i in todas]
+        janela = EscolherPlacaWoodstoreDialog(
+            material, lmi.placas_do_woodstore(self._catalogo_woodstore, material),
+            lmi.termo_woodstore(material), len(todas), len(escolhidas), self.so_ver, self)
+        if janela.exec() != QDialog.DialogCode.Accepted or self.so_ver:
+            return
+        novo = janela.escolhido()
+        self._guardar_desfazer()
+        n = lmi.trocar_material(self.lista, material, novo,
+                                escolhidas if janela.so_escolhidas() else None)
+        if not n:
+            return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            self._carregar_materiais()
+        finally:
+            QApplication.restoreOverrideCursor()
+        self._depois_de_mudar({"Material"})
+        self._encher_historico()
+        self.status_label.setText(f"Material trocado em {n} peça(s): {material} → {novo}. "
+                                  "Ctrl+Z desfaz.")
+
+    def _texto_preco_placa(self, material: str) -> str:
+        """€/m² de referência: o das Matérias-Primas pela conta do Custo da obra; senão, o
+        preço gravado na Matéria-Prima com o mesmo nome."""
+        preco = self._precos_placas.get(material)
+        if preco:
+            return f"{self._num(preco[0], 2)} €/m² ({preco[2] or 'MP'})"
+        mp = lmi._f(self._mp_materiais.get(material, {}).get("preco"))
+        return f"{self._num(mp, 2)} € (MP)" if mp > 0 else "—"
+
     def _encher_placas(self) -> None:
         if self.lista is None:
             return
@@ -4471,8 +4541,7 @@ class ListaMaterialIntegradaDialog(QDialog):
                 g["esp"], str(g["linhas"]), self._num(g["pecas"], 0), self._num(g["m2"], 2),
                 self._num(g["m2_desperdicio"], 2), str(n) if n else "—",
                 self._num(placa["disponivel"], 0) if placa else "—", origem or "—",
-                (f"{self._num(lmi._f(self._mp_materiais[g['material']]['preco']), 2)} € (MP)"
-                 if lmi._f(self._mp_materiais.get(g["material"], {}).get("preco")) > 0 else "—"),
+                self._texto_preco_placa(g["material"]),
             ]
             for c, texto in enumerate(valores, start=1):
                 item = QTableWidgetItem(texto)
@@ -4551,11 +4620,17 @@ class ListaMaterialIntegradaDialog(QDialog):
         site = menu.addAction(icone_simbolo("🌐"), "Ver no site do fabricante")
         repor = menu.addAction(icone("atualizar"), "Voltar à imagem do iMos / Matérias-Primas")
         copiar = menu.addAction(icone_simbolo("⧉"), "Copiar")
+        menu.addSeparator()
+        woodstore = menu.addAction(icone_simbolo("🔍"), "Escolher a placa no Woodstore…")
+        woodstore.setToolTip("Consultar a tabela do Woodstore e trocar este material em todas "
+                             "as peças da lista.")
         escolher.setEnabled(not self.so_ver)
         repor.setEnabled(not self.so_ver and material in self.lista.get("imagens_material", {}))
         escolha = menu.exec(self.tabela_placas.viewport().mapToGlobal(posicao))
         if escolha == copiar:
             copiar_selecao(self.tabela_placas)
+        elif escolha == woodstore:
+            self._escolher_placa_woodstore(material)
         elif escolha == colar:
             self._colar_imagem_material(material)
         elif escolha == site:

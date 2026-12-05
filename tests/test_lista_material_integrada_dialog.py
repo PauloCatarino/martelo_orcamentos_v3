@@ -1293,3 +1293,68 @@ def test_obra_arquivada_reve_tempos_e_precos_ao_abrir(janela, monkeypatch):
     assert d.separadores.currentWidget() is d.pagina_custo
     lmi.marcar_fase(d.lista, "fechar", "feita")
     assert not d._obra_arquivada_por_fechar()
+
+
+def test_filtro_marca_ao_clicar_no_nome():
+    # O Paulo, 05-12-2026: clicar no nome também marca, e a linha escolhida lê-se.
+    from PySide6.QtCore import Qt
+
+    from app.ui.widgets.tabela_lista_material import FiltroColunaDialog
+
+    QApplication.instance() or QApplication([])
+    f = FiltroColunaDialog("Material", ["A", "B"], None)
+    item = f.lista.item(1)
+    f.lista.itemPressed.emit(item)
+    f.lista.itemClicked.emit(item)
+    assert f.escolhidos() == {"A"}
+    f.lista.itemPressed.emit(item)
+    item.setCheckState(Qt.CheckState.Checked)          # clique no quadrado: o Qt já marcou
+    f.lista.itemClicked.emit(item)
+    assert f.escolhidos() is None
+    assert "::item:selected" in f.lista.styleSheet()
+
+
+def test_escolher_placa_no_woodstore_troca_nas_pecas(janela, monkeypatch):
+    from PySide6.QtWidgets import QDialog
+
+    from app.ui.dialogs import lista_material_integrada_dialog as mod
+    from app.ui.widgets.lista_material_ferramentas import EscolherPlacaWoodstoreDialog
+
+    d = janela
+    d._catalogo_woodstore = [
+        {"Codigo": "MDF_MR_MLM_BRANCO_B3822/MA_25MM", "Material": "BRANCO", "Comprimento": 2800,
+         "Largura": 2070, "Espessura": 25, "Disponivel": 2},
+        {"Codigo": "AGL_MLM_LINHO_CANCUN_19MM", "Material": "LINHO", "Comprimento": 2850,
+         "Largura": 2100, "Espessura": 19, "Disponivel": 9},
+    ]
+    for l in d.lista["linhas"][:2]:
+        l["v"]["Material"] = "MDF_MR_MLM_BRANCO_B3022/MA_25MM"
+    monkeypatch.setattr(d, "_carregar_materiais", lambda: None)
+    vistas = {}
+
+    def responder(janela_ws):
+        # A gralha B3022 não aparece: a procura fica vazia e a sugestão vem primeiro.
+        vistas.update(procura=janela_ws.procura.text(), primeira=janela_ws.escolhido(),
+                      linhas=janela_ws.tabela.rowCount())
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(EscolherPlacaWoodstoreDialog, "exec", responder)
+    d._escolher_placa_woodstore("MDF_MR_MLM_BRANCO_B3022/MA_25MM")
+    assert vistas == {"procura": "", "primeira": "MDF_MR_MLM_BRANCO_B3822/MA_25MM", "linhas": 1}
+    assert [l["v"]["Material"] for l in d.lista["linhas"][:2]] == ["MDF_MR_MLM_BRANCO_B3822/MA_25MM"] * 2
+    assert "Material trocado em 2 peça(s)" in d.status_label.text()
+    assert mod.EscolherPlacaWoodstoreDialog is EscolherPlacaWoodstoreDialog
+
+
+def test_lista_integrada_abre_em_janela_propria():
+    # O Paulo, 05-12-2026: poder usar o Martelo com a lista aberta.
+    import inspect
+
+    from app.ui.pages.producao_page import ProducaoPage
+
+    fonte = inspect.getsource(ProducaoPage._lista_material_integrada)
+    assert "parent=None" in fonte and "janela.exec()" not in fonte
+    assert "_listas_integradas.get(nome_enc)" in fonte
+    from app.ui.main_window import MainWindow
+
+    assert "fechar_listas_integradas" in inspect.getsource(MainWindow.closeEvent)

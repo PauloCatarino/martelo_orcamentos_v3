@@ -1907,6 +1907,81 @@ def placa_do_woodstore(material: str, catalogo: list[dict]) -> dict | None:
             "disponivel": disponivel, "referencia": str(melhor.get("Referencia") or "")}
 
 
+def placas_do_woodstore(catalogo: list[dict], material: str = "") -> list[dict]:
+    """O catálogo do Woodstore por código (as várias placas/stock de um código juntas), com as
+    sugestões para ``material`` primeiro (as do aviso «parecido»), por ordem de parecença."""
+    from app.services.analise_lista_material_service import material_candidates  # noqa: PLC0415
+
+    por_codigo: dict[str, list[dict]] = {}
+    for r in catalogo or []:
+        codigo = str(r.get("Codigo") or "").strip()
+        if codigo:
+            por_codigo.setdefault(codigo, []).append(r)
+    sugestoes = {}
+    if material:
+        sugestoes = {c["code"]: c for c in material_candidates(material, catalogo or [])}
+    placas = []
+    for codigo, registos in por_codigo.items():
+        melhor = max(registos, key=lambda r: _f(r.get("Comprimento")) * _f(r.get("Largura")))
+        sugestao = sugestoes.get(codigo)
+        placas.append({
+            "codigo": codigo, "decor": str(melhor.get("Material") or "").strip(),
+            "esp": _f(melhor.get("Espessura")), "comp": _f(melhor.get("Comprimento")),
+            "larg": _f(melhor.get("Largura")),
+            "disponivel": sum(_f(r.get("Disponivel")) for r in registos),
+            "igual": codigo == material, "parecenca": sugestao["score"] if sugestao else 0.0,
+            "motivo": sugestao["reason"] if sugestao else "",
+        })
+    placas.sort(key=lambda p: (not p["igual"], -p["parecenca"], p["codigo"]))
+    return placas
+
+
+def termo_woodstore(material: str) -> str:
+    """O texto para começar a procura de um material no Woodstore: o código da cor (B3822,
+    H1714…) quando o nome o tem; senão o nome sem a espessura no fim."""
+    from app.domain.cores_materiais import codigos_do_texto  # noqa: PLC0415
+
+    codigos = sorted(codigos_do_texto(material or ""))
+    if codigos:
+        return codigos[0]
+    palavras = [p for p in re.split(r"[_/\s]+", str(material or "").upper())
+                if p and p not in _PALAVRAS_TIPO_PLACA and not re.fullmatch(r"[\d.,]+MM", p)]
+    return " ".join(palavras)
+
+
+#: Palavras do tipo de placa (não da cor), que não ajudam a procurar no Woodstore.
+_PALAVRAS_TIPO_PLACA = frozenset({
+    "AGL", "MDF", "HDF", "MLM", "MR", "STD", "HPL", "CRU", "CTP", "OSB", "HIDRO", "IGNIF",
+    "FOLHEADO", "FOL", "LAC", "LACAR", "PLACA",
+})
+
+
+def trocar_material(lista: dict, antigo: str, novo: str, ids=None) -> int:
+    """Troca o Material ``antigo`` por ``novo`` nas linhas ativas (só nas ``ids``, se dadas).
+    Fica como edição da lista (amarelo) e no Histórico. Devolve quantas linhas mudaram."""
+    novo = str(novo or "").strip()
+    if not novo or novo == antigo:
+        return 0
+    escolhidas = set(ids) if ids is not None else None
+    n = 0
+    for linha in linhas_ativas(lista):
+        if linha["v"].get("Material", "") != antigo:
+            continue
+        if escolhidas is not None and linha["id"] not in escolhidas:
+            continue
+        linha["v"]["Material"] = novo
+        n += 1
+    if n:
+        imagens = lista.get("imagens_material") or {}
+        if antigo in imagens and novo not in imagens and escolhidas is None:
+            imagens[novo] = imagens[antigo]
+        lista.setdefault("historico", []).append({
+            "quando": _agora(), "quem": utilizador_atual(),
+            "o_que": f"Material trocado pelo do Woodstore em {n} linha(s): {antigo} → {novo}.",
+        })
+    return n
+
+
 def pagina_fabricante(material: str, fabricante: str = "") -> str:
     """Endereço da página do decor no site do fabricante (para ver e guardar a imagem).
     EGGER: página do decor pelo código (H1714_ST19 → H1714_19); outros: pesquisa."""

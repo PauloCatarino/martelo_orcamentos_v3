@@ -382,6 +382,8 @@ class ProducaoPage(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
+        # Listas Material Integradas abertas (janelas próprias), por Nome Enc do iMos.
+        self._listas_integradas: dict = {}
 
         self._todos: list[Producao] = []
         self._selected_processo_id: int | None = None
@@ -2660,6 +2662,14 @@ class ProducaoPage(QWidget):
         if not nome_enc:
             QMessageBox.warning(self, titulo, "Nome Enc IMOS IX em falta.")
             return
+        aberta = self._listas_integradas.get(nome_enc)
+        if aberta is not None:
+            # Já está aberta numa janela própria: traz essa para a frente.
+            aberta.showNormal() if aberta.isMinimized() else aberta.show()
+            aberta.raise_()
+            aberta.activateWindow()
+            self.status_label.setText(f"A Lista Material Integrada de {nome_enc} já estava aberta.")
+            return
         pasta_obra = self._pasta_servidor_da_obra(processo)
         if not pasta_obra:
             QMessageBox.warning(self, titulo, AVISO_PASTA_OBRA_EM_FALTA)
@@ -2690,16 +2700,35 @@ class ProducaoPage(QWidget):
             # Arquivado = produzida e entregue: a lista revê tempos e preços para fechar.
             "estado": processo.estado or "",
         }
+        # Janela independente (o Paulo, 05-12-2026): sem pai, com o seu botão na barra de
+        # tarefas, para trabalhar no Martelo com a lista aberta ao lado.
         janela = ListaMaterialIntegradaDialog(
             obra=nome_enc, pasta_obra=Path(pasta_obra), cfg_imos=cfg,
-            pasta_imorder=pasta_imorder or "", cabecalho=cabecalho, parent=self,
+            pasta_imorder=pasta_imorder or "", cabecalho=cabecalho, parent=None,
             enviar_cutrite=lambda caminho: self._enviar_cutrite(fonte_excel=caminho),
         )
         if not janela.iniciar():
             self.status_label.setText("Lista Material Integrada: não foi aberta.")
+            janela.deleteLater()
             return
-        self.status_label.setText(f"Lista Material Integrada aberta: {nome_enc}.")
-        janela.exec()
+        self._abrir_lista_integrada(nome_enc, janela)
+
+    def _abrir_lista_integrada(self, nome_enc: str, janela) -> None:
+        janela.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        self._listas_integradas[nome_enc] = janela
+        janela.finished.connect(lambda _r, n=nome_enc: self._listas_integradas.pop(n, None))
+        janela.destroyed.connect(lambda _o=None, n=nome_enc: self._listas_integradas.pop(n, None))
+        janela.show()
+        self.status_label.setText(f"Lista Material Integrada aberta numa janela própria: {nome_enc}. "
+                                  "Pode continuar a usar o Martelo.")
+
+    def fechar_listas_integradas(self) -> bool:
+        """Ao sair do Martelo: fecha as listas abertas (cada uma pergunta se grava).
+        False = o utilizador cancelou numa delas."""
+        for janela in list(self._listas_integradas.values()):
+            if not janela.close():
+                return False
+        return True
 
     # ---- Lista Material_IMOS: peças lidas da base do iMos --------------------
 

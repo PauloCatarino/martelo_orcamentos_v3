@@ -682,3 +682,141 @@ __all__ = [
     "AgruparGaveteiroDialog", "PreVisualizacaoArtigoDialog", "RasgosDialog", "TabelaQuebras",
     "guardar_imagem_da_area_de_transferencia",
 ]
+
+
+
+# ---------------------------------------------------------------------------
+# Escolher a placa no Woodstore (o Paulo, 05-12-2026): o nome do iMos nem sempre é o do
+# Woodstore; consulta-se a tabela e, se se quiser, troca-se o material nas peças.
+# ---------------------------------------------------------------------------
+
+class EscolherPlacaWoodstoreDialog(QDialog):
+    """A tabela das placas do Woodstore, já filtrada pelo mais parecido com o material."""
+
+    COLUNAS = ("Código Woodstore", "Decor", "Esp", "Comp × Larg", "Disponível", "Parecença")
+
+    def __init__(self, material: str, placas: list[dict], termo: str, n_todas: int,
+                 n_escolhidas: int = 0, so_ver: bool = False, parent=None) -> None:
+        super().__init__(parent)
+        from PySide6.QtWidgets import (  # noqa: PLC0415
+            QAbstractItemView, QHBoxLayout, QHeaderView, QLineEdit, QRadioButton,
+            QTableWidget, QTableWidgetItem,
+        )
+
+        self._item_cls = QTableWidgetItem
+        self.setWindowTitle(f"Placas do Woodstore — {material}")
+        self.resize(900, 560)
+        self.material = material
+        self.placas = placas
+        v = QVBoxLayout(self)
+        topo = QLabel(f"Material na lista: <b>{material}</b>. Escolha a placa do Woodstore "
+                      "correspondente. As sugestões (★) vêm primeiro.")
+        topo.setWordWrap(True)
+        v.addWidget(topo)
+        linha = QHBoxLayout()
+        self.procura = QLineEdit(termo)
+        self.procura.setPlaceholderText("Procurar no código ou no decor…")
+        self.procura.setToolTip("Começa com o código da cor do material; apague para ver todas.")
+        linha.addWidget(self.procura, 1)
+        self.mesma_esp = QCheckBox("Só a mesma espessura")
+        self.esp = _espessura_do_nome(material)
+        self.mesma_esp.setChecked(self.esp > 0)
+        self.mesma_esp.setEnabled(self.esp > 0)
+        self.mesma_esp.setToolTip("Mostrar só as placas com a espessura do nome do material.")
+        linha.addWidget(self.mesma_esp)
+        v.addLayout(linha)
+        self.tabela = QTableWidget(0, len(self.COLUNAS))
+        self.tabela.setHorizontalHeaderLabels(self.COLUNAS)
+        self.tabela.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.tabela.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.tabela.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.tabela.verticalHeader().setVisible(False)
+        self.tabela.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.tabela.setToolTip("Duplo clique = usar esta placa.")
+        v.addWidget(self.tabela, 1)
+        self.todas = QRadioButton(f"Trocar em todas as peças com este material ({n_todas})")
+        self.todas.setToolTip("Muda o Material em todas as linhas da lista com este nome.")
+        self.escolhidas = QRadioButton(f"Só nas linhas escolhidas ({n_escolhidas})")
+        self.escolhidas.setToolTip("Muda só as linhas escolhidas na grelha das Peças.")
+        self.todas.setChecked(True)
+        self.escolhidas.setVisible(n_escolhidas > 0 and n_escolhidas < n_todas)
+        v.addWidget(self.todas)
+        v.addWidget(self.escolhidas)
+        self.status_label = QLabel("")
+        v.addWidget(self.status_label)
+        botoes = QDialogButtonBox()
+        self.usar = botoes.addButton("Usar esta placa", QDialogButtonBox.ButtonRole.AcceptRole)
+        self.usar.setToolTip("Troca o Material nas peças pelo código do Woodstore escolhido "
+                             "(Ctrl+Z desfaz).")
+        self.usar.setEnabled(False)
+        self.usar.setVisible(not so_ver)
+        fechar = botoes.addButton("Só consultar / Fechar", QDialogButtonBox.ButtonRole.RejectRole)
+        fechar.setToolTip("Fechar sem mudar nada.")
+        botoes.accepted.connect(self.accept)
+        botoes.rejected.connect(self.reject)
+        v.addWidget(botoes)
+        self.procura.textChanged.connect(self._encher)
+        self.mesma_esp.toggled.connect(self._encher)
+        self.tabela.itemSelectionChanged.connect(
+            lambda: self.usar.setEnabled(self.escolhido() not in ("", material)))
+        self.tabela.itemDoubleClicked.connect(lambda _i: self.usar.isEnabled() and self.accept())
+        if termo and not self.visiveis():
+            # O código da cor não aparece no Woodstore (ex.: um erro no nome do iMos): mostra
+            # as sugestões pela parecença do nome todo.
+            self.procura.blockSignals(True)
+            self.procura.setText("")
+            self.procura.blockSignals(False)
+            self._sem_termo = termo
+        self._encher()
+
+    def visiveis(self) -> list[dict]:
+        import re  # noqa: PLC0415
+
+        palavras = [t for t in re.split(r"[_/\s]+", self.procura.text().casefold()) if t]
+        resultado = []
+        for p in self.placas:
+            texto = (p["codigo"] + " " + p["decor"]).casefold()
+            if any(t not in texto for t in palavras):
+                continue
+            if self.mesma_esp.isChecked() and self.esp > 0 and abs(round(p["esp"]) - self.esp) > 1:
+                continue
+            resultado.append(p)
+        return resultado
+
+    def _encher(self, *_a) -> None:
+        placas = self.visiveis()
+        self.tabela.setRowCount(len(placas))
+        for r, p in enumerate(placas):
+            estrela = "= igual" if p["igual"] else (
+                f"★ {p['parecenca']:.0%}" if p["parecenca"] else "")
+            valores = (p["codigo"], p["decor"], f"{p['esp']:g}",
+                       f"{p['comp']:.0f} × {p['larg']:.0f}", f"{p['disponivel']:.0f}", estrela)
+            for c, texto in enumerate(valores):
+                item = self._item_cls(texto)
+                item.setData(Qt.ItemDataRole.UserRole, p["codigo"])
+                item.setToolTip(p["motivo"] or texto)
+                self.tabela.setItem(r, c, item)
+        self.tabela.resizeColumnsToContents()
+        if placas:
+            self.tabela.selectRow(0)
+        aviso = ""
+        if getattr(self, "_sem_termo", "") and not self.procura.text():
+            aviso = f" «{self._sem_termo}» não aparece no Woodstore: as sugestões (★) vêm primeiro."
+        self.status_label.setText(f"{len(placas)} de {len(self.placas)} placas do Woodstore.{aviso}")
+
+    def escolhido(self) -> str:
+        linhas = self.tabela.selectionModel().selectedRows() if self.tabela.selectionModel() else []
+        if not linhas:
+            return ""
+        item = self.tabela.item(linhas[0].row(), 0)
+        return item.data(Qt.ItemDataRole.UserRole) if item else ""
+
+    def so_escolhidas(self) -> bool:
+        return self.escolhidas.isVisible() and self.escolhidas.isChecked()
+
+
+def _espessura_do_nome(material: str) -> int:
+    import re  # noqa: PLC0415
+
+    achado = re.search(r"(\d+(?:[.,]\d+)?)\s*MM\b", str(material or ""), re.I)
+    return round(float(achado.group(1).replace(",", "."))) if achado else 0

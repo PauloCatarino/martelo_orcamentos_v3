@@ -1261,3 +1261,44 @@ def test_revisor_avisa_do_cam_das_maquinas():
     lista["avisos_maquinas"] = ["LE_H600: o CAM desta máquina não foi gerado (nenhuma peça)."]
     (aviso,) = [a for a in lmi.rever(lista) if a.regra == "maquinas"]
     assert aviso.gravidade == "aviso" and "LE_H600" in aviso.texto
+
+
+CATALOGO_WS = [
+    {"Codigo": "MDF_MR_MLM_BRANCO_B3822/MA_10MM", "Material": "BRANCO", "Comprimento": 2800,
+     "Largura": 2070, "Espessura": 10, "Disponivel": 3},
+    {"Codigo": "MDF_MR_MLM_BRANCO_B3822/MA_10MM", "Material": "BRANCO", "Comprimento": 1230,
+     "Largura": 444, "Espessura": 10, "Disponivel": 1},
+    {"Codigo": "MDF_MR_MLM_BRANCO_B3822/MA_25MM", "Material": "BRANCO", "Comprimento": 2800,
+     "Largura": 2070, "Espessura": 25, "Disponivel": 2},
+    {"Codigo": "AGL_MLM_LINHO_CANCUN_19MM", "Material": "LINHO", "Comprimento": 2850,
+     "Largura": 2100, "Espessura": 19, "Disponivel": 9},
+]
+
+
+def test_placas_do_woodstore_por_codigo_com_sugestoes_primeiro():
+    # O Paulo, 05-12-2026: o nome do iMos tem uma gralha (B3022 em vez de B3822).
+    placas = lmi.placas_do_woodstore(CATALOGO_WS, "MDF_MR_MLM_BRANCO_B3022/MA_25MM")
+    assert placas[0]["codigo"] == "MDF_MR_MLM_BRANCO_B3822/MA_25MM" and placas[0]["parecenca"] > 0
+    dez = next(p for p in placas if p["codigo"].endswith("MA_10MM"))
+    assert (dez["comp"], dez["larg"], dez["disponivel"]) == (2800, 2070, 4)   # juntas
+    assert lmi.placas_do_woodstore(CATALOGO_WS, "AGL_MLM_LINHO_CANCUN_19MM")[0]["igual"]
+
+
+def test_termo_para_procurar_no_woodstore():
+    assert lmi.termo_woodstore("MDF_MR_MLM_BRANCO_B3822/MA_10MM") == "B3822"
+    assert lmi.termo_woodstore("AGL_MLM_LINHO_CANCUN_19MM") == "LINHO CANCUN"
+
+
+def test_trocar_material_em_todas_ou_nas_escolhidas():
+    lista = lmi.nova_lista("OBRA", [
+        _linha("Porta", mat="MDF_MR_MLM_BRANCO_B3022/MA_25MM", ncnos=("1",)),
+        _linha("Porta", mat="MDF_MR_MLM_BRANCO_B3022/MA_25MM", ncnos=("2",)),
+        _linha("Teto", mat="AGL_16MM", ncnos=("3",)),
+    ])
+    novo = "MDF_MR_MLM_BRANCO_B3822/MA_25MM"
+    primeira = lista["linhas"][0]["id"]
+    assert lmi.trocar_material(lista, "MDF_MR_MLM_BRANCO_B3022/MA_25MM", novo, [primeira]) == 1
+    assert lmi.trocar_material(lista, "MDF_MR_MLM_BRANCO_B3022/MA_25MM", novo) == 1
+    assert [l["v"]["Material"] for l in lista["linhas"]] == [novo, novo, "AGL_16MM"]
+    assert "Material" in lmi.linhas_editadas(lista["linhas"][0])   # fica a amarelo
+    assert lista["historico"][-1]["o_que"].startswith("Material trocado pelo do Woodstore")

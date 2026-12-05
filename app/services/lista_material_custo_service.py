@@ -811,6 +811,35 @@ class Fontes:
     avisos: list[str] = field(default_factory=list)
 
 
+def precos_das_placas(session, materiais: list[str]) -> dict[str, tuple[float, str, str]]:
+    """€/m² de cada material nas Matérias-Primas: (preço, origem, «ref — descrição»).
+    A mesma conta do Custo da obra; também serve de referência no separador Placas."""
+    from app.services import analise_custo_mapeamento_service as maps  # noqa: PLC0415
+
+    catalogo = maps.load_catalog(session)
+    mapeamentos = maps.load_mappings(session)
+    try:
+        componentes = maps.load_components(session)
+    except RuntimeError:
+        componentes = []
+    try:
+        from app.services.placas_referencias_service import listar_referencias  # noqa: PLC0415
+        referencias = listar_referencias(session)
+    except Exception:  # noqa: BLE001
+        session.rollback()
+        referencias = []
+    precos = {}
+    for material in materiais:
+        linha = {"kind": "Placas", "key": "placa:" + material, "name": material, "unit": "m2",
+                 "thickness": ""}
+        preco = maps.resolve_price(linha, catalogo, mapeamentos, referencias, componentes)
+        if preco and _f(preco.get("net")) > 0 and str(preco.get("unit", "")).upper() in ("M2", "M²"):
+            precos[material] = (
+                _f(preco["net"]), ORIGEM_MP,
+                f"{preco.get('ref', '')} — {preco.get('description', '')}".strip(" —"))
+    return precos
+
+
 def ler_fontes(session, materiais: list[str], cabecalho: dict) -> Fontes:
     """Matérias-Primas (famílias de orla, lacagens, €/m² das placas), máquinas com €/h e o
     preço do orçamento da obra. Cada parte que falhe fica num aviso; o resto segue."""
@@ -836,26 +865,7 @@ def ler_fontes(session, materiais: list[str], cabecalho: dict) -> Fontes:
         session.rollback()
         fontes.avisos.append("Não foi possível ler as Matérias-Primas (orlas por família, lacagens).")
     try:
-        catalogo = maps.load_catalog(session)
-        mapeamentos = maps.load_mappings(session)
-        try:
-            componentes = maps.load_components(session)
-        except RuntimeError:
-            componentes = []
-        try:
-            from app.services.placas_referencias_service import listar_referencias  # noqa: PLC0415
-            referencias = listar_referencias(session)
-        except Exception:  # noqa: BLE001
-            session.rollback()
-            referencias = []
-        for material in materiais:
-            linha = {"kind": "Placas", "key": "placa:" + material, "name": material, "unit": "m2",
-                     "thickness": ""}
-            preco = maps.resolve_price(linha, catalogo, mapeamentos, referencias, componentes)
-            if preco and _f(preco.get("net")) > 0 and str(preco.get("unit", "")).upper() in ("M2", "M²"):
-                fontes.precos_placas[material] = (
-                    _f(preco["net"]), ORIGEM_MP,
-                    f"{preco.get('ref', '')} — {preco.get('description', '')}".strip(" —"))
+        fontes.precos_placas = precos_das_placas(session, materiais)
     except Exception:  # noqa: BLE001
         session.rollback()
         fontes.avisos.append("Não foi possível ler o preço das placas nas Matérias-Primas.")

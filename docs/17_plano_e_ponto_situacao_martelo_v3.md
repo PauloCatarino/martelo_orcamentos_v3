@@ -4755,6 +4755,27 @@ lista gravada às 10:23 ainda tinha o texto antigo do cut-out, sinal de que o Ma
     linha(s) juntas. Ctrl+Z desfaz.». O rasgo ignorado no passo 21 continua como estava. Fica no **Histórico**.
     Ctrl+Z devolve a lista como o iMos a trouxe. Uma ferramenta que ainda não foi usada continua a ser oferecida.
 
+**Teste na obra 1885_01_26_JF_VIVA (05-12, à tarde):**
+
+23. **Janela própria:** Produção › obra 1885 › Lista Material Integrada. A lista abre numa janela com botão próprio na
+    barra de tarefas (minimizar/maximizar). Clicar no Martelo: dá para usar os menus com a lista aberta. Carregar outra
+    vez em «Lista Material Integrada» na mesma obra: traz a janela que já está aberta (não abre outra). Fechar o
+    Martelo com a lista aberta e alterada: pergunta «Quer gravar?»; «Cancelar» deixa tudo aberto.
+24. **Filtro de uma coluna** (Peças › clicar no título «Material»): clicar no **nome** de um valor marca/desmarca; a linha
+    escolhida fica castanha com letra branca (lê-se). Clicar no quadrado continua a funcionar.
+25. **Peças › botão direito numa peça › «Procurar o material no Woodstore…»**, numa peça com
+    `MDF_MR_MLM_BRANCO_B3022/MA_25MM` (gralha). Esperado: a procura vem vazia com a nota «B3022 não aparece no
+    Woodstore» e a 1.ª sugestão é `MDF_MR_MLM_BRANCO_B3822/MA_25MM` (★ 88 %). «Só a mesma espessura» marcado.
+    «Usar esta placa»: as 12 peças passam a B3822 (a amarelo, editadas), as Placas, Orlas e Revisor acompanham, e fica
+    no Histórico. Com algumas linhas escolhidas antes: a opção «Só nas linhas escolhidas». Ctrl+Z desfaz.
+    «Só consultar / Fechar» não muda nada.
+26. **Placas › botão direito › «Escolher a placa no Woodstore…»**: a mesma janela; troca em todas as peças.
+27. **Placas › Preço €/m²:** os materiais com preço nas Matérias-Primas mostram, por exemplo,
+    «8,01 €/m² (PLC0035 — AGL MLM LINHO CANCUN 12G 19MM)», a mesma conta do Custo da obra. Os outros ficam «—».
+28. **Atualizar do iMos com um material novo:** depois da atualização, o material novo aparece logo nas Placas com o
+    código e a validação do Woodstore (antes ficava «não existe no Woodstore» até fechar e abrir a lista — era o caso
+    do `B3822/MA_10MM` na 1885). O mesmo ao escrever à mão um material novo na coluna Material.
+
 ### Cópias de segurança às 21:30, com tudo o que é preciso para repor o Martelo (2026-12-03)
 
 Além da base `martelo_v3`, vão para `\\SERVER_LE\Backup\Backup_Martelo_V3` os catálogos, o Martelo V2, o

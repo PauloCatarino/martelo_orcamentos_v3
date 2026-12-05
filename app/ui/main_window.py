@@ -1089,6 +1089,11 @@ class MainWindow(QMainWindow):
         if callable(pode_sair) and not pode_sair():
             event.ignore()
             return
+        # As Listas Material Integradas abrem em janelas próprias: fecham com o Martelo.
+        fechar_listas = getattr(getattr(self, "producao_page", None), "fechar_listas_integradas", None)
+        if callable(fechar_listas) and not fechar_listas():
+            event.ignore()
+            return
         for nome in ("_tempo_orcamento_tracker", "_tempo_programas_tracker"):
             tracker = getattr(self, nome, None)
             if tracker is not None:

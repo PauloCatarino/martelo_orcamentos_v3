@@ -948,6 +948,12 @@ do Paulo** antes da seguinte. O Excel atual continua a ser o caminho oficial at�
     logo. O que se escolheu fica em `lista["ferramentas"]` (`registar_ferramenta`: rasgos ignorados, descrições
     agrupadas); nas atualizações, `reaplicar_ferramentas` repete-as sem perguntar. Uma ferramenta nova entra em
     `FERRAMENTAS` e em `reaplicar_ferramentas`.
+  - **Teste na 1885 (05-12):** a lista abre em janela própria (sem pai; `ProducaoPage._listas_integradas`, uma por
+    obra; fecham com o Martelo). Filtro: `tema.ESTILO_LISTAS` e clique no nome. Woodstore:
+    `EscolherPlacaWoodstoreDialog` (Peças e Placas) com `placas_do_woodstore` (por código, sugestões de
+    `material_candidates` primeiro), `termo_woodstore` (código da cor ou o nome sem tipo/espessura) e
+    `trocar_material`. Placas › €/m²: `precos_das_placas` (a conta do Custo da obra). «Atualizar do iMos» e o
+    Material escrito à mão voltam a ler os materiais (`_carregar_materiais`).
 
 ## 11. Perguntas ao Paulo
 
