@@ -1,0 +1,63 @@
+{
+  "descricao": "Casos comuns da divisão em zonas do configurador 3D. O Python (app/domain/configurador_zonas.py) e a página 3D têm de dar estes resultados. Medidas em mm. Caixa = [x, y, z, largura, altura, profundidade].",
+  "caixa": [19, 119, 22, 962, 2462, 578],
+  "espessura_divisor": 19,
+  "casos": [
+    {
+      "nome": "sem divisão: uma só zona",
+      "arvore": {"id": "a"},
+      "zonas": {"a": [19, 119, 22, 962, 2462, 578]},
+      "divisores": []
+    },
+    {
+      "nome": "vertical 1:1 com divisória",
+      "arvore": {"id": "g", "sentido": "V", "divisao": "1:1", "divisor": "DIVISORIA", "filhos": [{"id": "a"}, {"id": "b"}]},
+      "zonas": {"a": [19, 119, 22, 471.5, 2462, 578], "b": [509.5, 119, 22, 471.5, 2462, 578]},
+      "divisores": [["g", 0, "DIVISORIA", [490.5, 119, 22, 19, 2462, 578]]]
+    },
+    {
+      "nome": "horizontal 600mm:1 com prateleira fixa (de baixo para cima)",
+      "arvore": {"id": "g", "sentido": "H", "divisao": "600mm:1", "divisor": "PRATELEIRA_FIXA", "filhos": [{"id": "a"}, {"id": "b"}]},
+      "zonas": {"a": [19, 119, 22, 962, 600, 578], "b": [19, 738, 22, 962, 1843, 578]},
+      "divisores": [["g", 0, "PRATELEIRA_FIXA", [19, 719, 22, 962, 19, 578]]]
+    },
+    {
+      "nome": "profundidade 75mm:1 com painel (conta-se da frente)",
+      "arvore": {"id": "g", "sentido": "P", "divisao": "75mm:1", "divisor": "PAINEL", "filhos": [{"id": "frente"}, {"id": "tras"}]},
+      "zonas": {"frente": [19, 119, 525, 962, 2462, 75], "tras": [19, 119, 22, 962, 2462, 484]},
+      "divisores": [["g", 0, "PAINEL", [19, 119, 506, 962, 2462, 19]]]
+    },
+    {
+      "nome": "horizontal 1:0: prateleira encostada em cima (a zona 0 não aparece)",
+      "arvore": {"id": "g", "sentido": "H", "divisao": "1:0", "divisor": "PRATELEIRA_AMOVIVEL", "filhos": [{"id": "a"}, {"id": "zero"}]},
+      "zonas": {"a": [19, 119, 22, 962, 2443, 578]},
+      "divisores": [["g", 0, "PRATELEIRA_AMOVIVEL", [19, 2562, 22, 962, 19, 578]]]
+    },
+    {
+      "nome": "vertical 0:1: divisória encostada à esquerda",
+      "arvore": {"id": "g", "sentido": "V", "divisao": "0:1", "divisor": "DIVISORIA", "filhos": [{"id": "zero"}, {"id": "b"}]},
+      "zonas": {"b": [38, 119, 22, 943, 2462, 578]},
+      "divisores": [["g", 0, "DIVISORIA", [19, 119, 22, 19, 2462, 578]]]
+    },
+    {
+      "nome": "vertical 3{1} virtual: três zonas iguais sem peça",
+      "arvore": {"id": "g", "sentido": "V", "divisao": "3{1}", "divisor": "VIRTUAL", "filhos": [{"id": "a"}, {"id": "b"}, {"id": "c"}]},
+      "zonas": {"a": [19, 119, 22, 320.667, 2462, 578], "b": [339.667, 119, 22, 320.667, 2462, 578], "c": [660.334, 119, 22, 320.667, 2462, 578]},
+      "divisores": []
+    },
+    {
+      "nome": "zonas dentro de zonas: 2 colunas e a da esquerda com prateleira a 1:2",
+      "arvore": {"id": "g", "sentido": "V", "divisao": "1:1", "divisor": "DIVISORIA", "filhos": [
+        {"id": "esq", "sentido": "H", "divisao": "1:2", "divisor": "PRATELEIRA_FIXA", "filhos": [{"id": "a"}, {"id": "b"}]},
+        {"id": "c"}]},
+      "zonas": {"a": [19, 119, 22, 471.5, 814.333, 578], "b": [19, 952.333, 22, 471.5, 1628.667, 578], "c": [509.5, 119, 22, 471.5, 2462, 578]},
+      "divisores": [["esq", 0, "PRATELEIRA_FIXA", [19, 933.333, 22, 471.5, 19, 578]], ["g", 0, "DIVISORIA", [490.5, 119, 22, 19, 2462, 578]]]
+    }
+  ],
+  "invalidos": [
+    {"nome": "texto que não é divisão", "arvore": {"id": "g", "sentido": "V", "divisao": "abc", "filhos": [{"id": "a"}, {"id": "b"}]}},
+    {"nome": "só medidas fixas: ninguém fica com o resto", "arvore": {"id": "g", "sentido": "V", "divisao": "500mm:400mm", "filhos": [{"id": "a"}, {"id": "b"}]}},
+    {"nome": "não cabe", "arvore": {"id": "g", "sentido": "V", "divisao": "3000mm:1", "filhos": [{"id": "a"}, {"id": "b"}]}},
+    {"nome": "número de partes diferente do número de zonas", "arvore": {"id": "g", "sentido": "V", "divisao": "1:1:1", "filhos": [{"id": "a"}, {"id": "b"}]}}
+  ]
+}
