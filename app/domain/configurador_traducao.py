@@ -1,0 +1,165 @@
+"""Configurador 3D: da configuração de um artigo para o «artigo» do custeio (fase B).
+
+Função pura, sem Qt nem base de dados. Recebe a configuração que a página 3D
+guarda (volume, árvore de zonas, peças) e devolve o dicionário que o
+``OrcamentoPassosService`` já sabe montar com os serviços normais do custeio.
+Não há aqui nenhuma conta de preços: o preço é sempre o do custeio.
+
+Formato da configuração (tudo em mm)::
+
+    {"codigo": "R1", "nome": "R1", "qt": 1, "H": 2500, "L": 1000, "P": 600,
+     "vs": {"MATERIAL_PORTAS": {"op": "...", "ref": "PLC0056"}},
+     "interior": {"x": 19, "y": 119, "z": 22,
+                  "largura": 962, "altura": 2362, "profundidade": 578},
+     "espessura_divisor": 19,
+     "arvore": {"id": "g", "sentido": "V", "divisao": "1:1",
+                "divisor": "DIVISORIA", "filhos": [{"id": "a"}, {"id": "b"}]},
+     "estrutura": [{"u": "e1", "peca_id": 5, "qt": 2}],
+     "divisores": {"g:0": {"peca_id": 9}},
+     "pecas": [{"u": "p1", "zona": "a", "peca_id": 7, "qt": 3},
+               {"u": "p2", "zona": "a", "ref": "FER0094"}]}
+
+Como fica no custeio:
+
+- uma divisão «Corpo» com as medidas do artigo (``H``, ``L``, ``P``), onde entram
+  as peças da ``estrutura`` (laterais, teto, fundo, costas, portas…) e as peças
+  dos divisores;
+- uma divisão por cada zona final que tenha peças, com ``HM`` / ``LM`` / ``PM``
+  iguais às medidas da zona;
+- a peça de um divisor leva as medidas em número (as da caixa do divisor), porque
+  pertence ao grupo e não a uma zona final.
+
+Sem ``interior``, o interior é o volume todo do artigo. Sem ``arvore``, o
+interior é uma só zona com o id ``"interior"``.
+"""
+
+from __future__ import annotations
+
+from decimal import Decimal
+from typing import Any
+
+from app.domain.configurador_zonas import (
+    HORIZONTAL,
+    VERTICAL,
+    Caixa,
+    DivisaoInvalida,
+    Zona,
+    resolver_zonas,
+    zona_de_dict,
+)
+
+CORPO = "corpo"
+ZONA_UNICA = "interior"
+ESPESSURA_DIVISOR_PADRAO = 19
+
+
+class ConfiguracaoInvalida(ValueError):
+    """A configuração não se consegue traduzir (falta uma medida, zona desconhecida…)."""
+
+
+def _numero(valor, campo: str) -> Decimal:
+    try:
+        numero = Decimal(str(valor).replace(",", "."))
+    except Exception as erro:  # noqa: BLE001 - qualquer valor ilegível é o mesmo erro
+        raise ConfiguracaoInvalida(f"falta a medida «{campo}» ou não é um número") from erro
+    if numero <= 0:
+        raise ConfiguracaoInvalida(f"a medida «{campo}» tem de ser maior do que zero")
+    return numero
+
+
+def _limpo(valor: Decimal) -> int | float:
+    """Número sem zeros a mais, para ficar legível na linha de custeio."""
+    arredondado = valor.quantize(Decimal("0.1"))
+    return int(arredondado) if arredondado == arredondado.to_integral_value() else float(arredondado)
+
+
+def _caixa_interior(config: dict, altura: Decimal, largura: Decimal, profundidade: Decimal) -> Caixa:
+    interior = config.get("interior")
+    if not interior:
+        zero = Decimal("0")
+        return Caixa(zero, zero, zero, largura, altura, profundidade)
+    return Caixa(
+        Decimal(str(interior.get("x", 0))),
+        Decimal(str(interior.get("y", 0))),
+        Decimal(str(interior.get("z", 0))),
+        _numero(interior.get("largura"), "interior.largura"),
+        _numero(interior.get("altura"), "interior.altura"),
+        _numero(interior.get("profundidade"), "interior.profundidade"),
+    )
+
+
+def _u(*partes) -> str:
+    """Identificador de bloco sem «:», que o custeio usa para separar bloco, posição e código."""
+    return "-".join(str(parte).replace(":", "-") for parte in partes)
+
+
+def _peca(origem: dict, bloco: str, **medidas) -> dict[str, Any]:
+    """Peça no formato do custeio: da biblioteca (``peca_id``) ou das Matérias-Primas (``ref``)."""
+    if not origem.get("peca_id") and not origem.get("ref"):
+        raise ConfiguracaoInvalida(f"a peça «{origem.get('u', '?')}» não tem peça da biblioteca nem referência")
+    peca: dict[str, Any] = {"u": _u(origem["u"]), "mod": bloco}
+    for campo in ("peca_id", "ref", "qt", "comp", "larg"):
+        if origem.get(campo) not in (None, ""):
+            peca[campo] = origem[campo]
+    peca.update(medidas)
+    return peca
+
+
+def artigo_de_configuracao(config: dict) -> dict[str, Any]:
+    """Traduz a configuração de um artigo no dicionário do ``OrcamentoPassosService``."""
+    altura = _numero(config.get("H"), "H")
+    largura = _numero(config.get("L"), "L")
+    profundidade = _numero(config.get("P"), "P")
+    arvore = zona_de_dict(config["arvore"]) if config.get("arvore") else Zona(ZONA_UNICA)
+    try:
+        resolucao = resolver_zonas(
+            arvore,
+            _caixa_interior(config, altura, largura, profundidade),
+            config.get("espessura_divisor", ESPESSURA_DIVISOR_PADRAO),
+        )
+    except DivisaoInvalida as erro:
+        raise ConfiguracaoInvalida(str(erro)) from erro
+
+    zonas_finais = {zona.id: zona for zona in resolucao.zonas}
+    pecas_zona = list(config.get("pecas") or [])
+    for peca in pecas_zona:
+        if str(peca.get("zona")) not in zonas_finais:
+            raise ConfiguracaoInvalida(f"a peça «{peca.get('u', '?')}» está numa zona que não existe ({peca.get('zona')!r})")
+
+    zonas: list[dict[str, Any]] = [{"u": CORPO, "nome": "Corpo", "comp": "H", "larg": "L", "esp": "P"}]
+    pecas: list[dict[str, Any]] = [_peca(peca, CORPO) for peca in config.get("estrutura") or []]
+
+    escolhas_divisor = config.get("divisores") or {}
+    for divisor in resolucao.divisores:
+        chave = f"{divisor.zona_id}:{divisor.indice}"
+        escolha = escolhas_divisor.get(chave)
+        if not escolha:
+            raise ConfiguracaoInvalida(f"falta escolher a peça do divisor «{chave}» ({divisor.tipo})")
+        cx = divisor.caixa
+        if divisor.sentido == HORIZONTAL:  # prateleira, fundo, teto: comprimento × profundidade
+            comp, larg = cx.largura, cx.profundidade
+        elif divisor.sentido == VERTICAL:  # divisória: altura × profundidade
+            comp, larg = cx.altura, cx.profundidade
+        else:  # painel em profundidade: altura × largura
+            comp, larg = cx.altura, cx.largura
+        pecas.append(_peca({"u": _u("d", divisor.zona_id, divisor.indice), **escolha}, CORPO, comp=_limpo(comp), larg=_limpo(larg)))
+
+    ordem = {zona.id: indice for indice, zona in enumerate(resolucao.zonas)}
+    com_pecas = sorted({str(peca["zona"]) for peca in pecas_zona}, key=ordem.__getitem__)
+    for numero, zona_id in enumerate(com_pecas, start=1):
+        zona = zonas_finais[zona_id]
+        zonas.append(
+            {"u": _u("z", zona_id), "nome": f"Zona {numero}", "comp": _limpo(zona.hm), "larg": _limpo(zona.lm), "esp": _limpo(zona.pm)}
+        )
+        pecas.extend(_peca(peca, _u("z", zona_id)) for peca in pecas_zona if str(peca["zona"]) == zona_id)
+
+    artigo: dict[str, Any] = {
+        "H": _limpo(altura), "L": _limpo(largura), "P": _limpo(profundidade),
+        "qt": config.get("qt") or 1,
+        "zonas": zonas,
+        "pecas": pecas,
+    }  # fmt: skip
+    for campo in ("codigo", "nome", "descricao", "tipo", "vs", "preco_manual"):
+        if config.get(campo) not in (None, ""):
+            artigo[campo] = config[campo]
+    return artigo

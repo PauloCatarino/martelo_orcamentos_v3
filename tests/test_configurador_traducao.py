@@ -1,0 +1,200 @@
+"""Testes do tradutor configuração → custeio do configurador 3D (fase B)."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+
+import pytest
+from sqlalchemy.orm import Session
+
+from app.domain.configurador_traducao import (
+    CORPO,
+    ConfiguracaoInvalida,
+    artigo_de_configuracao,
+)
+from app.models import OrcamentoItem, OrcamentoItemCusteioLinha
+from app.services.orcamento_item_custeio_linha_service import (
+    OrcamentoItemCusteioLinhaService,
+)
+from app.services.orcamento_item_service import (
+    CriarOrcamentoItemSimplesData,
+    OrcamentoItemService,
+)
+from app.services.orcamento_item_valueset_linha_service import (
+    OrcamentoItemValuesetLinhaService,
+)
+from app.services.orcamento_passos_service import OrcamentoPassosService
+from test_orcamento_passos import _contar, base  # noqa: F401 - fixture partilhada
+
+
+def _config(peca_id: int, **extra) -> dict:
+    """Roupeiro 2500 × 1000 × 600 com duas colunas, divisória e 3 prateleiras à esquerda."""
+    return {
+        "codigo": "R1", "nome": "R1", "qt": 1, "H": 2500, "L": 1000, "P": 600,
+        "interior": {"x": 19, "y": 119, "z": 22, "largura": 962, "altura": 2362, "profundidade": 578},
+        "espessura_divisor": 19,
+        "arvore": {"id": "g", "sentido": "V", "divisao": "1:1", "divisor": "DIVISORIA",
+                   "filhos": [{"id": "a"}, {"id": "b"}]},
+        "estrutura": [{"u": "e1", "peca_id": peca_id, "qt": 2, "comp": "HM", "larg": "PM"}],
+        "divisores": {"g:0": {"peca_id": peca_id}},
+        "pecas": [{"u": "p1", "zona": "a", "peca_id": peca_id, "qt": 3, "comp": "LM", "larg": "PM"}],
+        **extra,
+    }  # fmt: skip
+
+
+# ---------- tradução (pura) ----------
+
+def test_corpo_zona_com_pecas_e_divisor() -> None:
+    artigo = artigo_de_configuracao(_config(5))
+
+    assert (artigo["H"], artigo["L"], artigo["P"]) == (2500, 1000, 600)
+    assert artigo["zonas"] == [
+        {"u": CORPO, "nome": "Corpo", "comp": "H", "larg": "L", "esp": "P"},
+        {"u": "z-a", "nome": "Zona 1", "comp": 2362, "larg": 471.5, "esp": 578},
+    ]
+    assert artigo["pecas"] == [
+        {"u": "e1", "mod": CORPO, "peca_id": 5, "qt": 2, "comp": "HM", "larg": "PM"},
+        {"u": "d-g-0", "mod": CORPO, "peca_id": 5, "comp": 2362, "larg": 578},
+        {"u": "p1", "mod": "z-a", "peca_id": 5, "qt": 3, "comp": "LM", "larg": "PM"},
+    ]
+
+
+def test_zona_sem_pecas_nao_cria_divisao() -> None:
+    artigo = artigo_de_configuracao(_config(5))
+
+    assert "z-b" not in [zona["u"] for zona in artigo["zonas"]]
+
+
+def test_sem_arvore_o_interior_e_uma_so_zona() -> None:
+    config = {"H": 800, "L": 600, "P": 500, "pecas": [{"u": "p1", "zona": "interior", "ref": "FER1"}]}
+
+    artigo = artigo_de_configuracao(config)
+
+    assert artigo["zonas"][1] == {"u": "z-interior", "nome": "Zona 1", "comp": 800, "larg": 600, "esp": 500}
+    assert artigo["pecas"] == [{"u": "p1", "mod": "z-interior", "ref": "FER1"}]
+
+
+def test_divisor_horizontal_leva_comprimento_e_profundidade() -> None:
+    config = _config(5)
+    config["arvore"] = {"id": "g", "sentido": "H", "divisao": "600mm:1", "divisor": "PRATELEIRA_FIXA",
+                        "filhos": [{"id": "a"}, {"id": "b"}]}  # fmt: skip
+
+    divisor = artigo_de_configuracao(config)["pecas"][1]
+
+    assert (divisor["comp"], divisor["larg"]) == (962, 578)
+
+
+def test_divisor_virtual_nao_precisa_de_peca() -> None:
+    config = _config(5)
+    config["arvore"]["divisor"] = "VIRTUAL"
+    config["divisores"] = {}
+
+    artigo = artigo_de_configuracao(config)
+
+    assert [peca["u"] for peca in artigo["pecas"]] == ["e1", "p1"]
+    assert artigo["zonas"][1]["larg"] == 481
+
+
+@pytest.mark.parametrize(
+    ("mudanca", "mensagem"),
+    [
+        ({"H": None}, "H"),
+        ({"L": 0}, "maior do que zero"),
+        ({"divisores": {}}, "divisor"),
+        ({"pecas": [{"u": "p9", "zona": "xpto", "peca_id": 5}]}, "zona que não existe"),
+        ({"estrutura": [{"u": "e9"}]}, "não tem peça"),
+        ({"arvore": {"id": "g", "sentido": "V", "divisao": "abc", "filhos": [{"id": "a"}, {"id": "b"}]}}, "não percebo"),
+    ],
+)
+def test_configuracoes_invalidas(mudanca: dict, mensagem: str) -> None:
+    with pytest.raises(ConfiguracaoInvalida, match=mensagem):
+        artigo_de_configuracao(_config(5, **mudanca))
+
+
+# ---------- custeio: configurado = feito à mão ----------
+
+def _linhas(session: Session, item_id: int) -> list[tuple]:
+    linhas = OrcamentoItemCusteioLinhaService(session).repository.list_active_by_orcamento_item(item_id)
+    return [
+        (l.tipo_linha, l.codigo, l.comp_real, l.larg_real, l.esp_real, l.quantidade, l.ref_le, l.custo_total)
+        for l in linhas
+    ]
+
+
+def _feito_a_mao(base) -> int:  # noqa: F811
+    """O mesmo roupeiro montado com os botões do custeio, sem configurador."""
+    with Session(base.engine) as s:
+        custeio = OrcamentoItemCusteioLinhaService(s)
+        itens = OrcamentoItemService(s)
+        item_id = itens.criar_item_simples(
+            CriarOrcamentoItemSimplesData(
+                orcamento_versao_id=base.versao, codigo="R1", item="R1", descricao=None,
+                altura=Decimal("2500"), largura=Decimal("1000"), profundidade=Decimal("600"),
+                quantidade=Decimal("1"), unidade="un", preco_unitario=Decimal("0"),
+                tipo_item="ROUPEIRO_ABRIR", preco_manual=False,
+            )  # fmt: skip
+        ).id
+        OrcamentoItemValuesetLinhaService(s).criar_a_partir_do_orcamento(item_id)
+
+        def divisao(nome, comp, larg, esp) -> None:
+            linha = custeio.inserir_divisao_independente(item_id)
+            custeio.atualizar_medidas_linha(
+                linha.id, qt_mod=linha.qt_mod, qt_und=linha.qt_und, comp=comp, larg=larg, esp=esp,
+                descricao=nome, propagar_item=False,
+            )  # fmt: skip
+
+        def peca(qt, comp, larg) -> None:
+            antes = {l.id for l in custeio.repository.list_active_by_orcamento_item(item_id)}
+            custeio.adicionar_pecas_da_biblioteca(item_id, [base.peca])
+            nova = next(l for l in custeio.repository.list_active_by_orcamento_item(item_id) if l.id not in antes)
+            custeio.atualizar_medidas_linha(
+                nova.id, qt_mod=nova.qt_mod, qt_und=Decimal(qt), comp=comp, larg=larg, esp=nova.esp,
+                propagar_item=False,
+            )  # fmt: skip
+
+        divisao("Corpo", "H", "L", "P")
+        peca("2", "HM", "PM")
+        peca("1", "2362", "578")
+        divisao("Zona 1", "2362", "471.5", "578")
+        peca("3", "LM", "PM")
+        custeio.recalcular_item_completo(item_id)
+        itens.recalcular_preco_item(item_id)
+        s.commit()
+        return item_id
+
+
+def test_artigo_configurado_da_as_mesmas_linhas_e_o_mesmo_preco_que_feito_a_mao(base) -> None:  # noqa: F811
+    servico = OrcamentoPassosService(base.engine)
+    configurado = servico.criar(base.versao, artigo_de_configuracao(_config(base.peca)))
+    a_mao = _feito_a_mao(base)
+
+    with Session(base.engine) as s:
+        linhas_configurado = _linhas(s, configurado.item_id)
+        assert linhas_configurado == _linhas(s, a_mao)
+        assert s.get(OrcamentoItem, configurado.item_id).preco_unitario == s.get(OrcamentoItem, a_mao).preco_unitario
+    assert configurado.preco_unitario > 0
+    assert [(l[0], l[2], l[3], l[5]) for l in linhas_configurado] == [
+        ("DIVISAO_INDEPENDENTE", Decimal("2500"), Decimal("1000"), Decimal("1")),
+        ("PECA", Decimal("2500"), Decimal("600"), Decimal("2")),
+        ("PECA", Decimal("2362"), Decimal("578"), Decimal("1")),
+        ("DIVISAO_INDEPENDENTE", Decimal("2362"), Decimal("471.5"), Decimal("1")),
+        ("PECA", Decimal("471.5"), Decimal("578"), Decimal("3")),
+    ]
+
+
+def test_simular_um_artigo_configurado_nao_grava_nada(base) -> None:  # noqa: F811
+    montado = OrcamentoPassosService(base.engine).simular(base.versao, artigo_de_configuracao(_config(base.peca)))
+
+    assert montado.preco_unitario > 0
+    assert [linha["u"] for linha in montado.linhas] == ["corpo", "e1", "d-g-0", "z-a", "p1"]
+    for modelo in (OrcamentoItem, OrcamentoItemCusteioLinha):
+        assert _contar(base, modelo) == 0
+
+
+def test_artigo_sem_zonas_continua_igual_ao_que_era(base) -> None:  # noqa: F811
+    artigo = {"codigo": "R1", "nome": "R1", "qt": 1, "H": 2500, "L": 1000, "P": 600,
+              "mods": [{"u": "m1", "modulo_id": base.modulo, "comp": "H", "larg": "L", "esp": "P"}]}  # fmt: skip
+
+    montado = OrcamentoPassosService(base.engine).simular(base.versao, artigo)
+
+    assert [linha["tipo"] for linha in montado.linhas] == ["DIVISAO_INDEPENDENTE", "PECA"]

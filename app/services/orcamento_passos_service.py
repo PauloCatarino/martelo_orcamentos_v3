@@ -20,10 +20,16 @@ Formato de um artigo (tudo o que não vier fica como está na biblioteca)::
      "vs": {"MATERIAL_PORTAS": {"op": "opção do ValueSet", "ref": "PLC0056"}},
      "mods": [{"u": "m1", "modulo_id": 12, "comp": "H", "larg": "L/2",
                "esp": "P", "nome": "Módulo 1", "qts": {"LATERAL_ACABAMENTO": 1}}],
+     "zonas": [{"u": "z1", "nome": "Zona 1", "comp": 2462, "larg": 471.5,
+                "esp": 578}],
      "pecas": [{"u": "p1", "mod": "m1", "peca_id": 5 | "ref": "FER0094",
                 "qt": 1, "comp": "LM"}],
      "aj": {"m1:4:VARAO": {"qt": 2, "op": "...", "ref": "FER0092",
                            "comp": "LM", "larg": "PM", "fora": True}}}
+
+``zonas`` vem do configurador 3D (``app/domain/configurador_traducao.py``): cada
+zona é uma divisão independente com as medidas dela, sem módulo da biblioteca; as
+peças com ``mod`` igual ao ``u`` da zona ficam dentro dela. Só em artigos novos.
 
 Um material é sempre a opção do ValueSet (``op``) quando existe, ou então a
 referência das Matérias-Primas (``ref``).
@@ -224,11 +230,27 @@ class _Montagem:
                 if peca.get("mod") == modulo["u"]:
                     self._peca(item_id, peca)
         blocos = {modulo["u"] for modulo in artigo.get("mods") or []}
+        # Zonas do configurador 3D: uma divisão com as medidas da zona (sem módulo
+        # da biblioteca) e, a seguir, as peças que ficam dentro dela.
+        for zona in artigo.get("zonas") or []:
+            self._zona(item_id, zona)
+            blocos.add(zona["u"])
+            for peca in pecas:
+                if peca.get("mod") == zona["u"]:
+                    self._peca(item_id, peca)
         for peca in pecas:
             if peca.get("mod") not in blocos:
                 self._peca(item_id, peca)
 
         return self._acabar(item_id, artigo)
+
+    def _zona(self, item_id: int, zona: dict) -> None:
+        """One independent division with the zone measures (HM, LM, PM)."""
+        antes = self._ids(item_id)
+        self.custeio.inserir_divisao_independente(item_id)
+        novas = self._numerar(item_id, antes, zona["u"])
+        if novas:
+            self._medidas(novas[0], zona, descricao=zona.get("nome"))
 
     def _acabar(self, item_id: int, artigo: dict) -> ArtigoMontado:
         self._ajustes(item_id, artigo.get("aj") or {})
