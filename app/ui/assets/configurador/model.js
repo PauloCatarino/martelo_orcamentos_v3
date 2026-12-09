@@ -235,7 +235,9 @@ const Model = (() => {
     const unPes = !pes && fundo && (fundo.un || []).some(u => u.k === "pes" || (MP[u.ref] || {}).tipo === "PES") ? 100 : 0;
     // rodapé «à frente dos pés»: não levanta a caixa, só tapa os pés (dos módulos lá dentro ou do próprio artigo)
     const rodB = rod && rod.p.frente_pes !== "S" ? rod : null, pvcB = rodPvc && rodPvc.p.frente_pes !== "S" ? rodPvc : null;
-    const ROD = rodB ? +rodB.p.alt : pvcB ? +pvcB.p.alt : 0, PES = !rodB && !pvcB ? (pes ? +pes.p.alt : unPes) : 0, BASE = Math.max(ROD, PES, pes ? +pes.p.alt : 0);
+    // rodapé subido do chão: o móvel começa por cima dele; pés «por fora»: ficam abaixo do volume e a caixa não sobe
+    const altRod = o => +o.p.alt + (+o.p.sobe || 0), pesIn = pes && pes.p.fora !== "S" ? pes : null;
+    const ROD = rodB ? altRod(rodB) : pvcB ? altRod(pvcB) : 0, PES = !rodB && !pvcB ? (pesIn ? +pesIn.p.alt : unPes) : 0, BASE = Math.max(ROD, PES, pesIn ? +pesIn.p.alt : 0);
     const cT = espOf(costas, "costas"), inset = costas && costas.p.tipo !== "onset";
     const zb = costas && !inset ? cT : 0, zi0 = costas ? (inset ? (+costas.p.recuo || 0) + cT : cT) : 0;
     const eLE = espOf(latE, "corpo"), eLD = espOf(latD, "corpo");
@@ -395,7 +397,7 @@ const Model = (() => {
         const n = hw[0] ? Math.max(2, Math.round(hw[0].q)) : 4, half = Math.ceil(n / 2), alt = +o.p.alt, LB = bx1 - bx0;
         for (let i = 0; i < n; i++) {
           const k = i % half, fx = bx0 + (half > 1 ? 50 + k * (LB - 100) / (half - 1) : LB / 2), fz = i < half ? CD - 60 : 60;
-          parts.push({key: o.id + ":pe" + i, tipo: "pes", name: "Pé", role: "estrutura", kind: "pe", desenho: "pe", mod: m.id, inst: o.id, x: X + fx - 20, y: Y0, z: Z0 + fz - 20, w: 40, h: alt, d: 40, hw: i ? [] : hw, sel: {type: "peca", mod: m.id, inst: o.id}});
+          parts.push({key: o.id + ":pe" + i, tipo: "pes", name: "Pé", role: "estrutura", kind: "pe", desenho: "pe", mod: m.id, inst: o.id, x: X + fx - 20, y: Y0 - (o.p.fora === "S" ? alt : 0), z: Z0 + fz - 20, w: 40, h: alt, d: 40, hw: i ? [] : hw, sel: {type: "peca", mod: m.id, inst: o.id}});
         }
       }
     }
@@ -616,6 +618,7 @@ const Model = (() => {
       if (i && m.x < end - 1) W("erro", `${m.name} sobrepõe-se ao artigo anterior (${Math.round(end - m.x)} mm)`, {type: "module", mod: m.id});
       end = Math.max(end, m.x + m.w);
     });
+    for (const m of p.modules) { const pf = m.estrutura.find(i => i.tipo === "pes" && i.p.fora === "S"); if (pf && m.elev < +pf.p.alt) W("aviso", `${m.name}: pés «por fora» ficam abaixo do chão — suba o artigo ${+pf.p.alt} mm (base a ${+pf.p.alt} mm do chão) ou ponha os pés «dentro do volume»`, {type: "module", mod: m.id}); }
     for (const m of p.modules) if (p.wall.show && m.elev + m.h > p.wall.h - 10) W("erro", `${m.name}: altura ${m.elev + m.h} mm não cabe no pé-direito (${p.wall.h} mm, folga mín. 10 mm)`, {type: "module", mod: m.id});
     for (const {m, L, top} of fl) {
       const nome = top === m ? m.name : `${top.name} › ${m.name}`, sm = {type: "module", mod: m.id};

@@ -646,6 +646,14 @@ window.CATALOGO_PECAS = {
         "alt": {
           "n": "Altura",
           "def": 100
+        },
+        "fora": {
+          "n": "Posição",
+          "op": {
+            "N": "Dentro do volume",
+            "S": "Por fora (abaixo)"
+          },
+          "def": "N"
         }
       },
       "medidas": {
@@ -662,7 +670,7 @@ window.CATALOGO_PECAS = {
         }
       ],
       "desenho": "pe",
-      "ajuda": "Pés por baixo do fundo; a quantidade segue a regra (4 até 1000 mm, depois 6)"
+      "ajuda": "Pés por baixo do fundo; a quantidade segue a regra (4 até 1000 mm, depois 6). «Dentro do volume»: a caixa sobe a altura dos pés. «Por fora»: a caixa ocupa o volume todo e os pés ficam abaixo dele"
     },
     "rodateto": {
       "n": "Rodateto",
