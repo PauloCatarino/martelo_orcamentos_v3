@@ -439,3 +439,22 @@ def _count_by_versao(session: Session, model, versao_id: int) -> int:
             ).scalars()
         )
     )
+
+
+def test_duplicar_versao_e_item_levam_o_desenho_3d(session: Session) -> None:
+    """A versão nova e o item duplicado ficam com o desenho do «Configurar 3D» (261226_02, 10-12-2026)."""
+    from app.models import OrcamentoItemConfiguracao
+    from app.repositories.orcamento_item_repository import OrcamentoItemRepository
+
+    origem = _criar_orcamento_profundo(session)
+    item = _items_da_versao(session, origem.id)[0]
+    session.add(OrcamentoItemConfiguracao(orcamento_item_id=item.id, versao_formato=1, config_json='{"H": 2400}'))
+    session.flush()
+
+    criada = OrcamentoRepository(session).duplicar_versao_profunda(origem.id)
+    copia = OrcamentoItemRepository(session).duplicar_item_profundo(item.id)
+    session.flush()
+
+    novo = _items_da_versao(session, criada.orcamento_versao_id)[0]
+    desenhos = {d.orcamento_item_id: d.config_json for d in session.query(OrcamentoItemConfiguracao).all()}
+    assert desenhos == {item.id: '{"H": 2400}', novo.id: '{"H": 2400}', copia.id: '{"H": 2400}'}

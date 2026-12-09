@@ -599,6 +599,9 @@ class OrcamentoItemRepository:
             novo_pai = map_linha.get(old_linha_pai_id)
             if novo_pai is not None:
                 map_linha[old_linha_id].linha_pai_id = novo_pai.id
+        from app.repositories.orcamento_repository import _copiar_desenho_3d
+
+        _copiar_desenho_3d(self.session, origem.id, novo_item.id)
         self.session.flush()
 
         return self._to_resumo(novo_item)

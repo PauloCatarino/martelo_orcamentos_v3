@@ -527,6 +527,7 @@ class OrcamentoRepository:
             self.session.add(novo_item)
             self.session.flush()
             map_item[item.id] = novo_item.id
+            _copiar_desenho_3d(self.session, item.id, novo_item.id)
 
             variaveis = self.session.execute(
                 select(OrcamentoItemVariavel)
@@ -971,4 +972,31 @@ class OrcamentoRepository:
             pasta_manual=row["pasta_manual"],
             pasta_manual_por_versao=bool(row["pasta_manual_por_versao"]),
             tempo_ativo_segundos=int(row["tempo_ativo_segundos"] or 0),
+        )
+
+
+def _copiar_desenho_3d(session: Session, item_id: int, novo_item_id: int) -> None:
+    """Copy the 3D configurator drawing of one item to its copy.
+
+    Sem isto, a versão nova (ou o item duplicado) ficava com o custeio mas sem o desenho
+    do «Configurar 3D» (visto no 261226_02, a 10-12-2026). Bases sem a tabela: não faz nada.
+    """
+    from sqlalchemy import inspect as inspecionar
+
+    from app.models import OrcamentoItemConfiguracao
+
+    if not inspecionar(session.connection()).has_table(OrcamentoItemConfiguracao.__tablename__):
+        return
+    desenho = session.execute(
+        select(OrcamentoItemConfiguracao).where(
+            OrcamentoItemConfiguracao.orcamento_item_id == item_id
+        )
+    ).scalar_one_or_none()
+    if desenho is not None:
+        session.add(
+            OrcamentoItemConfiguracao(
+                orcamento_item_id=novo_item_id,
+                versao_formato=desenho.versao_formato,
+                config_json=desenho.config_json,
+            )
         )
