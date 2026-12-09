@@ -680,6 +680,7 @@ const Model = (() => {
   }
   function reid(m) {
     m.id = uid("m"); delete m.dentro; delete m.zin;
+    delete m.martelo; delete m.martelo_preco; delete m.pedido; delete m.refaz;
     m.estrutura.forEach(i => { i.id = uid("e"); });
     walk(m.root, n => { n.id = uid("v"); if (n.items) n.items.forEach(i => { i.id = uid("p"); }); if (n.sub) reid(n.sub); });
     return m;

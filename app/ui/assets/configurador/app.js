@@ -776,13 +776,35 @@
       change(() => { const right = m.x + Model.foot(m).w; if (Model.inRow(m)) P.modules.forEach(o => { if (Model.inRow(o) && o.x >= right - 1) o.x += m.w; }); c.x = right; P.modules.push(c); sel = {type: "module", mod: c.id}; });
     }
   }
+  // Biblioteca do utilizador. Um artigo que veio de um modelo lembra-se dele (m.libId): «Gravar na biblioteca»
+  // pergunta se é para ATUALIZAR esse modelo ou para gravar um modelo novo. Os artigos já inseridos não mudam.
+  function copiaParaLib(m, nome) {
+    const c = clone(m); c.name = nome; c.x = 0; c.z = 0; c.rot = 0; c.elev = c.dentro ? 0 : c.elev;
+    ["dentro", "zin", "martelo", "martelo_preco", "pedido", "refaz", "libId", "orig"].forEach(k => delete c[k]);
+    return c;
+  }
   function saveToLib(m) {
-    ask("Nome do artigo na biblioteca:", m.name, name => {
+    const gravarNovo = () => ask("Nome do modelo na biblioteca:", m.name, name => {
       if (!name.trim()) return;
-      const c = clone(m); c.name = name; c.x = 0; c.z = 0; c.rot = 0; delete c.dentro; delete c.zin;
-      lib.push({id: Model.uid("L"), code: "MOD-" + String(lib.length + 1).padStart(3, "0"), n: name, cat: "Os meus módulos", m: c, date: new Date().toLocaleDateString("pt-PT")});
-      save(); ui.left = "lib"; render(); toast(`Gravado na biblioteca: ${name}`);
+      const L = {id: Model.uid("L"), code: "MOD-" + String(lib.length + 1).padStart(3, "0"), n: name.trim(), cat: "Os meus módulos", m: copiaParaLib(m, name.trim()), date: new Date().toLocaleDateString("pt-PT")};
+      lib.push(L); m.libId = L.id;
+      save(); ui.left = "lib"; render(); toast(`Gravado na biblioteca: ${L.n}`);
     });
+    const antigo = lib.find(x => x.id === m.libId) || lib.find(x => x.n.toLowerCase() === String(m.name).toLowerCase());
+    if (!antigo) return gravarNovo();
+    escolher(`Já existe o modelo «${antigo.n}» na biblioteca. O que quer fazer com este artigo?`, [
+      [`Atualizar «${antigo.n}»`, () => {
+        antigo.m = copiaParaLib(m, antigo.n); antigo.date = new Date().toLocaleDateString("pt-PT"); m.libId = antigo.id;
+        save(); ui.left = "lib"; render(); toast(`Modelo «${antigo.n}» atualizado. Os artigos onde já estava inserido não mudam.`);
+      }, "primary"],
+      ["Gravar como modelo novo", gravarNovo, ""],
+    ]);
+  }
+  // abre um modelo da biblioteca como artigo solto, para o alterar e voltar a gravar
+  function editarModelo(L) {
+    const m = clone(L.m); insertModule(m, null);
+    const novo = P.modules[P.modules.length - 1]; novo.libId = L.id; save(); render();
+    toast(`«${L.n}» aberto para alterar. No fim: «Gravar na biblioteca» › Atualizar.`);
   }
   function runFix(fx) {
     if (fx.act === "fit") change(() => Model.fitWall(P));
@@ -860,13 +882,14 @@
       body.append(h("p", {class: "muted"}, "Arraste um artigo para o 3D: entra na fila onde o largar. Se o largar em cima de uma zona do artigo escolhido, entra dentro dessa zona e toma as medidas dela (ex.: um bloco de gavetas)."));
       const groups = {};
       for (const [, t] of Object.entries(Model.TEMPLATES)) (groups[t.cat] = groups[t.cat] || []).push({n: t.n, make: t.make, m: t.make()});
-      for (const L of lib) (groups[L.cat] = groups[L.cat] || []).push({n: L.n, code: L.code, make: () => clone(L.m), m: L.m, id: L.id});
+      for (const L of lib) (groups[L.cat] = groups[L.cat] || []).push({n: L.n, code: L.code, make: () => Object.assign(clone(L.m), {libId: L.id}), m: L.m, id: L.id, L});
       for (const [cat, list] of Object.entries(groups)) {
         body.append(h("div", {class: "sec-title"}, cat, h("span", {class: "count"}, list.length)));
         const grid = h("div", {class: "libgrid"});
         list.forEach(t => {
           const c = h("div", {class: "libcard", title: "Arraste para o 3D ou clique. Com uma zona escolhida, o clique mete-o dentro da zona", onclick: () => { const lf = sel && sel.type === "leaf" && leafById(sel.leaf); if (lf) insertInZone(t.make(), lf); else insertModule(t.make(), null); }},
             h("div", {class: "thumb", html: svgFront(t.m)}), h("b", {}, t.n), h("small", {}, dims3(t.m) + (t.code ? ` · ${t.code}` : "")),
+            t.id ? h("button", {class: "x", style: "right:26px", title: "Alterar este modelo: abre-o como artigo solto; no fim, «Gravar na biblioteca» › Atualizar", onclick: ev => { ev.stopPropagation(); editarModelo(t.L); }}, "✎") : null,
             t.id ? h("button", {class: "x", title: "Tirar da biblioteca", onclick: ev => { ev.stopPropagation(); ask(`Tirar «${t.n}» da biblioteca deste navegador?`, null, () => { lib = lib.filter(x => x.id !== t.id); save(); renderLeft(); }); }}, "×") : null);
           makeDraggable(c, {kind: "module", make: t.make});
           grid.append(c);
@@ -992,6 +1015,14 @@
   const mpDlg = h("dialog", {id: "mpdlg"}); document.body.append(mpDlg);
   const askDlg = h("dialog", {id: "askdlg"}); document.body.append(askDlg);
   // def = texto por defeito (pergunta com caixa de texto) ou null (só confirmar); cb recebe o texto, ou true
+  // pergunta com vários botões (cada um: [texto, função, classe])
+  function escolher(msg, botoes) {
+    askDlg.innerHTML = "";
+    askDlg.append(h("div", {class: "dbody"}, h("p", {}, msg), h("div", {class: "row wrap", style: "justify-content:flex-end;margin-top:12px"},
+      h("button", {class: "btn small ghost", onclick: () => askDlg.close()}, "Cancelar"),
+      ...botoes.map(([txt, fn, cls]) => h("button", {class: "btn small " + (cls || ""), onclick: () => { askDlg.close(); fn(); }}, txt)))));
+    askDlg.showModal();
+  }
   function ask(msg, def, cb) {
     askDlg.innerHTML = "";
     const inp = def == null ? null : h("input", {type: "text", value: def, "aria-label": msg});
@@ -1263,7 +1294,7 @@
       const libOpts = {"": "escolher…"}; const makers = {};
       for (const o of P.modules) if (o.id !== topId(m.id)) libOpts["p:" + o.id] = `${o.name} (já está no ambiente: passa para aqui)`;
       for (const [k, t] of Object.entries(Model.TEMPLATES)) { libOpts["t:" + k] = t.n; makers["t:" + k] = t.make; }
-      for (const Lb of lib) { libOpts["l:" + Lb.id] = Lb.n + " (meu)"; makers["l:" + Lb.id] = () => clone(Lb.m); }
+      for (const Lb of lib) { libOpts["l:" + Lb.id] = Lb.n + " (meu)"; makers["l:" + Lb.id] = () => Object.assign(clone(Lb.m), {libId: Lb.id}); }
       const ls = h("select", {"aria-label": "Módulo da biblioteca"}, ...Object.entries(libOpts).map(([k, v]) => h("option", {value: k}, v)));
       ls.addEventListener("change", () => { if (/^p:/.test(ls.value)) moveIntoZone(modOf(ls.value.slice(2)), lf); else if (ls.value) insertInZone(makers[ls.value](), lf); });
       box.append(ls, h("p", {class: "muted"}, "O módulo toma as medidas da zona (ex.: bloco de gavetas, bloco de 2 portas). Também pode arrastá-lo da Biblioteca para cima da zona, ou escolher um artigo do ambiente › «Meter numa zona…» e clicar aqui."));
