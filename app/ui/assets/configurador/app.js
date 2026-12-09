@@ -827,7 +827,7 @@
     const gravarNovo = () => ask("Nome do modelo na biblioteca:", m.name, name => {
       if (!name.trim()) return;
       escolherGrupo(`Em que grupo fica «${name.trim()}»?`, grupo => {
-        const L = {id: Model.uid("L"), code: "MOD-" + String(lib.length + 1).padStart(3, "0"), n: name.trim(), cat: grupo, m: copiaParaLib(m, name.trim()), date: new Date().toLocaleDateString("pt-PT")};
+        const L = {id: Model.uid("L"), code: "MOD-" + String(Math.max(0, ...lib.map(x => +String(x.code || "").replace(/\D/g, "") || 0)) + 1).padStart(3, "0"), n: name.trim(), cat: grupo, m: copiaParaLib(m, name.trim()), date: new Date().toLocaleDateString("pt-PT")};
         lib.push(L); m.libId = L.id;
         save(); ui.left = "lib"; render(); toast(`Gravado na biblioteca: ${L.n} (${grupo})`);
       });
@@ -1334,7 +1334,7 @@
       else {
         box.append(h("div", {class: "grid3"}, field("Altura A", num(m.h, v => m.h = clamp(v, 150, 3400))), field("Largura L", num(m.w, v => setWidth(m, v))), field("Profund. P", num(m.d, v => m.d = clamp(v, 150, 1200)))));
         box.append(h("div", {class: "grid3"}, field("Quantidade", num(m.qty, v => m.qty = Math.max(1, Math.round(v)))), field("Elevação", num(m.elev, v => m.elev = clamp(v, 0, 2500)), "suspensos"), field("Da parede", num(m.z || 0, v => m.z = Math.max(0, v)), "para a frente")));
-        box.append(h("div", {class: "row wrap"}, btn(`⟳ Rodar 90° (${m.rot || 0}°)`, rotateSel, "ghost"), btn("Meter numa zona…", () => startPickZone(m), "ghost"), btn(ui.isolate === m.id ? "Mostrar todos" : "Isolar", () => toggleIsolate(m.id), "ghost")),
+        box.append(h("div", {class: "row wrap"}, btn(`⟳ Rodar 90° (${m.rot || 0}°)`, rotateSel, "ghost"), btn("Meter numa zona…", () => startPickZone(m), "ghost"), btn(ui.isolate === m.id ? "Mostrar todos" : "Isolar", () => toggleIsolate(m.id), "ghost"), btn("Gravar na biblioteca", () => saveToLib(m))),
           h("p", {class: "muted"}, "Pegas vermelhas: medidas nos 6 lados · azul em baixo: mover no chão · azul em cima: subir/descer. O íman encosta aos lados, à frente, atrás e por cima dos outros artigos."));
       }
       // janela das peças da estrutura
