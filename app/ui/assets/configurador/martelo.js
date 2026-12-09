@@ -68,7 +68,7 @@
 
   function configDe(m) {
     const fl = S.layouts.find(l => l.m === m); if (!fl) throw new Error("artigo sem desenho");
-    const L = fl.L, avisos = [], estrutura = [], pecas = [], divisores = {};
+    const L = fl.L, avisos = [], estrutura = [], pecas = [], divisores = {}, extras = [];
     let n = 0;
     const id = cod => { if (IDS[cod] == null) { avisos.push(`«${cod}» não existe na Biblioteca de peças do Martelo`); return null; } return IDS[cod]; };
     const fora = txt => avisos.push(txt + ": fora da biblioteca, falta orçamentar à mão");
@@ -106,37 +106,60 @@
     // árvore de zonas
     function no(node, layout) {
       if (!node.kids) {
-        const zona = node.id;
-        if (node.sub) { const sl = S.layouts.find(l => l.m === node.sub); if (sl) { estruturaDe(node.sub, sl.L, pecas, {zona}); itensDe(node.sub.root, sl.L, zona, true); } }
-        else itensDe(node, layout, zona, false);
+        if (node.sub) { // um bloco na zona: a divisão dele leva as medidas do próprio bloco (com as portas, pode ser mais fundo do que a zona)
+          const zid = "b" + node.sub.id;
+          extras.push({id: zid, nome: node.sub.name, comp: Math.round(node.sub.h), larg: Math.round(node.sub.w), esp: Math.round(node.sub.d)});
+          blocoDe(node.sub, zid);
+        } else itensFolha(node, node.id);
         return {id: node.id};
       }
       const divisor = node.virt ? "VIRTUAL" : node.dir === "h" ? (PT[node.pt] || "PRATELEIRA_FIXA") : DIVISOR[node.dir];
-      const info = layout.nodes[node.id];
       const divisao = node.kids.map((_, i) => { const z = node.sizes[i]; return z ? (z < 0.5 ? "0" : r1(z) + "mm") : String((node.ratio || [])[i] || 1); }).join(":");
       if (divisor !== "VIRTUAL") node.kids.slice(0, -1).forEach((_, i) => {
         const sx = (node.sx || {})[i] || {}, tp = TIPO_DIV[divisor], v = variante({orla: sx.orla, vm: sx.vm}, tp);
         const pid = v && id(v.cod); if (pid) divisores[node.id + ":" + i] = {peca_id: pid};
       });
-      void info;
       return {id: node.id, sentido: {v: "V", h: "H", d: "P"}[node.dir], divisao, divisor, filhos: node.kids.map(k => no(k, layout))};
     }
-    // peças do interior de uma zona; num bloco, todas as zonas do bloco contam para a zona de fora
-    function itensDe(node, layout, zona, dentroDeBloco) {
-      const folhas = []; M.walk(node, x => { if (x.items) folhas.push(x); });
-      for (const f of folhas) {
-        const z = dentroDeBloco ? zona : f.id, conta = {};
-        for (const it of f.items) {
-          const t = T[it.tipo];
-          if (it.tipo === "prateleira") { const v = variante(it, "prateleira"); conta[v.cod] = (conta[v.cod] || 0) + 1; }
-          else if (it.tipo === "varao") junta(pecas, "VARAO+SUPORTES", {zona: z, qt: 1, comp: "LM", trocas: trocasDe(it, m)});
-          else if (it.tipo === "gaveta_int") { const v = variante(it, "gaveta_int"); junta(pecas, (v && v.cod) || "GAVETA_CAIXA_MADEIRA", {zona: z, qt: 1, comp: Math.round(+it.p.alt || 180), larg: "LM", trocas: trocasDe(it, m)}); }
-          else if (it.tipo === "led") { junta(pecas, "CALHA_LED", {zona: z, qt: it.p.orient === "V" && it.p.lado === "A" ? 2 : 1, comp: it.p.orient === "V" ? "HM" : "LM"}); avisos.push("Fita LED: só entrou a calha; transformador, cabos e sensor juntam-se no custeio (módulo «SISTEMA ILUMINACAO LED»)"); }
-          else if (it.tipo === "calceiro") junta(pecas, "ACESSORIOS_PORTA_CALCAS", {zona: z, qt: 1});
-          else fora(t ? t.n : it.tipo);
+    // Um bloco dentro de uma zona (e os blocos dentro dele, a qualquer profundidade). As peças de estrutura do bloco
+    // entram na zona «zonaBloco»; cada zona interior com peças e cada bloco lá dentro ganham a sua própria zona
+    // (zonas_extra), com as medidas certas, para as fórmulas LM / PM / HM darem a medida verdadeira.
+    const TIPO_SEP = {divisoria: "divisoria", prateleira_fixa: "prateleira_fixa", prateleira: "prateleira", divisao_p: "painel", teto: "teto", fundo: "fundo"};
+    function blocoDe(sub, zonaBloco) {
+      const sl = S.layouts.find(l => l.m === sub); if (!sl) return;
+      estruturaDe(sub, sl.L, pecas, {zona: zonaBloco});
+      // divisores dentro do bloco (prateleira fixa, divisória…): peças com a medida que têm
+      sl.L.parts.filter(p => p.sel && p.sel.type === "sep" && p.cut).forEach(p => {
+        const fn = M.findNode(sub, p.sel.node), sx = fn ? ((fn.node.sx || {})[p.sel.index] || {}) : {}, tp = TIPO_SEP[p.tipo], v = tp && variante({orla: sx.orla, vm: sx.vm, p: sx.p}, tp);
+        if (v) junta(pecas, v.cod, {zona: zonaBloco, qt: 1, comp: Math.round(p.cut.L), larg: Math.round(p.cut.W)});
+      });
+      M.walk(sub.root, n => {
+        if (n.kids) return;
+        if (n.sub) { // bloco dentro do bloco
+          const zid = "b" + n.sub.id;
+          extras.push({id: zid, nome: n.sub.name, comp: Math.round(n.sub.h), larg: Math.round(n.sub.w), esp: Math.round(n.sub.d)});
+          blocoDe(n.sub, zid); return;
         }
-        for (const [cod, q] of Object.entries(conta)) junta(pecas, cod, {zona: z, qt: q});
+        if (!(n.items || []).length) return;
+        const lf = sl.L.leaves.find(l => l.id === n.id); if (!lf) return;
+        const zid = "z" + n.id;
+        extras.push({id: zid, nome: sub.name + " · interior", comp: Math.round(lf.h), larg: Math.round(lf.w), esp: Math.round(lf.d)});
+        itensFolha(n, zid);
+      });
+    }
+    // peças do interior de uma zona final
+    function itensFolha(folha, z) {
+      const conta = {};
+      for (const it of folha.items || []) {
+        const t = T[it.tipo];
+        if (it.tipo === "prateleira") { const v = variante(it, "prateleira"); conta[v.cod] = (conta[v.cod] || 0) + 1; }
+        else if (it.tipo === "varao") junta(pecas, "VARAO+SUPORTES", {zona: z, qt: 1, comp: "LM", trocas: trocasDe(it, m)});
+        else if (it.tipo === "gaveta_int") { const v = variante(it, "gaveta_int"); junta(pecas, (v && v.cod) || "GAVETA_CAIXA_MADEIRA", {zona: z, qt: 1, comp: Math.round(+it.p.alt || 180), larg: "LM", trocas: trocasDe(it, m)}); }
+        else if (it.tipo === "led") { junta(pecas, "CALHA_LED", {zona: z, qt: it.p.orient === "V" && it.p.lado === "A" ? 2 : 1, comp: it.p.orient === "V" ? "HM" : "LM"}); avisos.push("Fita LED: só entrou a calha; transformador, cabos e sensor juntam-se no custeio (módulo «SISTEMA ILUMINACAO LED»)"); }
+        else if (it.tipo === "calceiro") junta(pecas, "ACESSORIOS_PORTA_CALCAS", {zona: z, qt: 1});
+        else fora(t ? t.n : it.tipo);
       }
+      for (const [cod, q] of Object.entries(conta)) junta(pecas, cod, {zona: z, qt: q});
     }
     // materiais do artigo diferentes dos do orçamento: vão para o ValueSet do item, nas chaves do Martelo
     const vs = {};
@@ -154,7 +177,7 @@
         descricao: m.note ? m.name.toUpperCase() + "\n- " + m.note : m.name.toUpperCase(),
         interior: temInterior ? {x: r1(r.x), y: r1(r.y), z: r1(r.z), largura: r1(r.w), altura: r1(r.h), profundidade: r1(r.d)} : undefined,
         espessura_divisor: M.esp(M.vsGet(S.P, m, "corpo")),
-        vs, arvore, estrutura, divisores, pecas,
+        vs, arvore, estrutura, divisores, pecas, zonas_extra: extras,
         desenho: JSON.parse(JSON.stringify(m)), // o desenho completo, para o reabrir mais tarde tal como estava
       },
       avisos: [...new Set(avisos)], resumo: linhas,

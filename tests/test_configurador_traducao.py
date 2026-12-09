@@ -198,3 +198,34 @@ def test_artigo_sem_zonas_continua_igual_ao_que_era(base) -> None:  # noqa: F811
     montado = OrcamentoPassosService(base.engine).simular(base.versao, artigo)
 
     assert [linha["tipo"] for linha in montado.linhas] == ["DIVISAO_INDEPENDENTE", "PECA"]
+
+
+# ---------- blocos dentro de blocos (zonas_extra) ----------
+
+def test_zonas_extra_viram_divisoes_com_as_suas_pecas() -> None:
+    config = _config(5)
+    config["zonas_extra"] = [
+        {"id": "bX", "nome": "Bloco de gavetas", "comp": 610, "larg": 837, "esp": 600},
+        {"id": "vazia", "nome": "Sem peças", "comp": 100, "larg": 100, "esp": 100},
+    ]
+    config["pecas"].append({"u": "g1", "zona": "bX", "peca_id": 5, "qt": 3, "comp": 180, "larg": "LM"})
+
+    artigo = artigo_de_configuracao(config)
+
+    assert artigo["zonas"][-1] == {"u": "x-bX", "nome": "Bloco de gavetas", "comp": 610, "larg": 837, "esp": 600}
+    assert "x-vazia" not in [zona["u"] for zona in artigo["zonas"]]
+    assert artigo["pecas"][-1] == {"u": "g1", "mod": "x-bX", "peca_id": 5, "qt": 3, "comp": 180, "larg": "LM"}
+
+
+def test_bloco_dentro_de_bloco_entra_no_custeio(base) -> None:  # noqa: F811
+    servico = OrcamentoPassosService(base.engine)
+    sem = servico.simular(base.versao, artigo_de_configuracao(_config(base.peca)))
+    config = _config(base.peca)
+    config["zonas_extra"] = [{"id": "bX", "nome": "Bloco de gavetas", "comp": 610, "larg": 837, "esp": 600}]
+    config["pecas"].append({"u": "g1", "zona": "bX", "peca_id": base.peca, "qt": 2, "comp": "HM", "larg": "PM"})
+
+    com = servico.simular(base.versao, artigo_de_configuracao(config))
+
+    bloco = [linha for linha in com.linhas if linha["u"] in ("x-bX", "g1")]
+    assert [(l["tipo"], l["c"], l["l"]) for l in bloco] == [("DIVISAO_INDEPENDENTE", 610, 837), ("PECA", 610, 600)]
+    assert com.preco_unitario > sem.preco_unitario

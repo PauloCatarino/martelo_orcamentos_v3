@@ -18,7 +18,10 @@ Formato da configuração (tudo em mm)::
                     "trocas": {"*MATERIAL": "PLC0020", "FERRAGEM_PUXADOR": "FER0104"}}],
      "divisores": {"g:0": {"peca_id": 9}},
      "pecas": [{"u": "p1", "zona": "a", "peca_id": 7, "qt": 3},
-               {"u": "p2", "zona": "a", "ref": "FER0094"}]}
+               {"u": "p2", "zona": "a", "ref": "FER0094"},
+               {"u": "p3", "zona": "bX", "peca_id": 8}],
+     "zonas_extra": [{"id": "bX", "nome": "Bloco de gavetas",
+                      "comp": 610, "larg": 837, "esp": 600}]}
 
 Como fica no custeio:
 
@@ -27,6 +30,8 @@ Como fica no custeio:
   dos divisores;
 - uma divisão por cada zona final que tenha peças, com ``HM`` / ``LM`` / ``PM``
   iguais às medidas da zona;
+- uma divisão por cada ``zonas_extra`` com peças: são os blocos dentro de blocos e as
+  zonas interiores dos blocos, que a árvore do artigo não conhece;
 - a peça de um divisor leva as medidas em número (as da caixa do divisor), porque
   pertence ao grupo e não a uma zona final.
 
@@ -123,8 +128,11 @@ def artigo_de_configuracao(config: dict) -> dict[str, Any]:
 
     zonas_finais = {zona.id: zona for zona in resolucao.zonas}
     pecas_zona = list(config.get("pecas") or [])
+    # Zonas que a árvore do artigo não dá: os blocos dentro de blocos e as zonas interiores dos blocos.
+    # Vêm já com as medidas (o desenho é que as sabe) e cada uma vira uma divisão própria.
+    extras = {str(zona["id"]): zona for zona in config.get("zonas_extra") or []}
     for peca in pecas_zona:
-        if str(peca.get("zona")) not in zonas_finais:
+        if str(peca.get("zona")) not in zonas_finais and str(peca.get("zona")) not in extras:
             raise ConfiguracaoInvalida(f"a peça «{peca.get('u', '?')}» está numa zona que não existe ({peca.get('zona')!r})")
 
     zonas: list[dict[str, Any]] = [{"u": CORPO, "nome": "Corpo", "comp": "H", "larg": "L", "esp": "P"}]
@@ -146,13 +154,29 @@ def artigo_de_configuracao(config: dict) -> dict[str, Any]:
         pecas.append(_peca({"u": _u("d", divisor.zona_id, divisor.indice), **escolha}, CORPO, comp=_limpo(comp), larg=_limpo(larg)))
 
     ordem = {zona.id: indice for indice, zona in enumerate(resolucao.zonas)}
-    com_pecas = sorted({str(peca["zona"]) for peca in pecas_zona}, key=ordem.__getitem__)
+    com_pecas = sorted({str(peca["zona"]) for peca in pecas_zona if str(peca["zona"]) in ordem}, key=ordem.__getitem__)
     for numero, zona_id in enumerate(com_pecas, start=1):
         zona = zonas_finais[zona_id]
         zonas.append(
             {"u": _u("z", zona_id), "nome": f"Zona {numero}", "comp": _limpo(zona.hm), "larg": _limpo(zona.lm), "esp": _limpo(zona.pm)}
         )
         pecas.extend(_peca(peca, _u("z", zona_id)) for peca in pecas_zona if str(peca["zona"]) == zona_id)
+
+    for zona_id, extra in extras.items():
+        dela = [peca for peca in pecas_zona if str(peca["zona"]) == zona_id]
+        if not dela:
+            continue
+        bloco = _u("x", zona_id)
+        zonas.append(
+            {
+                "u": bloco,
+                "nome": str(extra.get("nome") or "Bloco"),
+                "comp": _limpo(_numero(extra.get("comp"), f"zonas_extra[{zona_id}].comp")),
+                "larg": _limpo(_numero(extra.get("larg"), f"zonas_extra[{zona_id}].larg")),
+                "esp": _limpo(_numero(extra.get("esp"), f"zonas_extra[{zona_id}].esp")),
+            }
+        )
+        pecas.extend(_peca(peca, bloco) for peca in dela)
 
     artigo: dict[str, Any] = {
         "H": _limpo(altura), "L": _limpo(largura), "P": _limpo(profundidade),
