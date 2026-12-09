@@ -4971,3 +4971,43 @@ Por baixo (ainda sem ecrã novo), a base do configurador 3D:
    mais usado com o cliente vem assinalado. **Usar** grava-o no ValueSet do orçamento.
 5. Criar um item na janela (**Criar no Martelo**): a lista de itens do Martelo, por trás, atualiza-se sozinha.
 6. Fechar o Martelo com a janela aberta: a janela fecha também.
+
+### Orçamentos: «Configurador 3D novo (ensaio)» dentro da janela «Configurar 3D» — fase D, primeira parte (2026-12-09, POR TESTAR)
+
+Pedido do Paulo (09-12): avançar para o ecrã 3D dentro do Martelo, para testar.
+
+A janela «Configurar 3D» continua a abrir nos passos de sempre. No canto de baixo, à direita, há o botão
+**Configurador 3D novo (ensaio) ›**, que passa para o ecrã novo: é o simulador (zonas, divisão linear, pegas, íman,
+esconder, isolar, gavetas, LED…), agora ligado ao Martelo.
+
+- A página está em `app/ui/assets/configurador/`. **É gerada**: a fonte é o simulador
+  (`LE_CLAUDE\01_MARTELO\TEMAS\01_Orcamentos_Custeio\SIMULADOR_3D\`, script `construir_martelo.py`). Não editar no Martelo.
+- `martelo.js` traduz o desenho de cada artigo para peças da **Biblioteca de peças** (pelo código da variante) dentro de
+  zonas, e pede o preço ao custeio (`cfg_simular`) ou cria o item (`cfg_criar`). A página não faz contas de preço.
+- O que não existe na Biblioteca (portas de correr, sapateira, recortes…) aparece como aviso «fora da biblioteca, falta
+  orçamentar à mão». Nunca se inventa preço.
+- O desenho a meio fica num rascunho neste computador, por orçamento. Ao criar, o desenho fica guardado com o item
+  (tabela `orcamento_item_configuracoes`, se a migração `20261209_123` já estiver aplicada).
+- `scripts/atualizar_base_real.py`: aplica as migrações pendentes na base real (pede a password do root no momento).
+
+**Limites desta primeira parte**
+
+- Só cria artigos novos. Reabrir no 3D um item já criado ainda não está feito.
+- Os materiais são os do orçamento (ValueSet). Mudar o material no ecrã 3D ainda não passa para o Martelo.
+- A fita LED só leva a calha; transformador, cabos e sensor juntam-se no custeio.
+- A estimativa da barra de baixo é do simulador; o preço que vale é o do botão «Preço do Martelo».
+
+**Guião de teste**
+
+1. Orçamentos › abrir um orçamento **com ValueSet** (ex.: 261168_01) › Itens › **Configurar 3D**.
+2. Canto de baixo, à direita › **Configurador 3D novo (ensaio) ›**. Em cima, ao centro, a barra escura diz o código do
+   orçamento e quantas peças da Biblioteca conhece.
+3. Aba **Biblioteca** › clicar em «Roupeiro 3 vãos»: aparece no 3D.
+4. **Preço do Martelo**: abre um quadro com o artigo, o número de linhas e o preço do custeio. Nada fica gravado.
+5. Mudar a largura do artigo (pega vermelha ou campo «Largura L») e pedir outra vez o preço: muda.
+6. Juntar uma «Sapateira» a uma zona e pedir o preço: aparece o aviso «fora da biblioteca».
+7. **Criar no Martelo**: o quadro diz «criado (item N)». Na lista de itens do Martelo, por trás, aparece o item novo.
+   Abrir o **Custeio do Item**: há uma divisão «Corpo», as peças da estrutura e uma divisão por zona.
+8. Carregar outra vez em **Criar no Martelo**: o artigo já criado não é criado segunda vez.
+9. Fechar a janela e voltar a abrir no mesmo orçamento › ecrã novo: o desenho está lá como ficou.
+10. **‹ Passos e materiais** volta ao ecrã dos passos (leitura do desenho com IA, materiais do orçamento).

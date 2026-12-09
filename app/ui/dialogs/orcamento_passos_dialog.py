@@ -39,9 +39,12 @@ from app.db.session import SessionLocal
 from app.repositories.def_modulo_repository import DefModuloRepository
 from app.services import desenho_ia_service, desenho_local_service
 from app.services import orcamento_passos_dados_service as dados_passos
+from app.services.configurador_service import ConfiguradorService
 from app.services.orcamento_passos_service import OrcamentoPassosService
 
 PAGINA = Path(__file__).resolve().parents[1] / "assets" / "passos" / "passos.html"
+#: Ecrã novo do configurador 3D (gerado a partir do simulador; ver o cabeçalho dos ficheiros).
+PAGINA_3D = Path(__file__).resolve().parents[1] / "assets" / "configurador" / "index.html"
 
 
 class PedidosPassos:
@@ -55,6 +58,9 @@ class PedidosPassos:
         self.rascunho = dados_passos.caminho_rascunho(
             engine.url.database or "", orcamento_versao_id
         )
+        self.configurador = ConfiguradorService(engine)
+        #: Rascunho do ecrã 3D novo: o projeto inteiro do configurador, por orçamento.
+        self.rascunho_3d = self.rascunho.with_name(self.rascunho.stem + "_3d.json")
         #: Só se abrem ficheiros que a própria listagem mostrou.
         self._desenhos: set[str] = set()
         #: A leitura no PC demora minutos: diz em que ponto vai e pára se fecharem.
@@ -77,6 +83,10 @@ class PedidosPassos:
             "ia_estado": lambda _dados: desenho_ia_service.estado(),
             "ia_chave": self._ia_chave,
             "ia_ler": self._ia_ler,
+            "cfg_inicio": self._cfg_inicio,
+            "cfg_simular": self._cfg_simular,
+            "cfg_criar": self._cfg_criar,
+            "cfg_guardar": self._cfg_guardar,
         }
         return acoes[acao](dados)
 
@@ -85,6 +95,32 @@ class PedidosPassos:
             saida = dados_passos.dados_iniciais(session, self.versao_id, self.user_id)
         saida["rascunho"] = dados_passos.ler_rascunho(self.rascunho)
         return saida
+
+    # ---- ecrã 3D novo (configurador) --------------------------------------
+    def _cfg_inicio(self, _dados: dict) -> dict:
+        with SessionLocal() as session:
+            return {
+                **dados_passos.dados_configurador(session, self.versao_id),
+                "rascunho": dados_passos.ler_rascunho(self.rascunho_3d),
+            }
+
+    def _cfg_simular(self, dados: dict) -> dict:
+        return _resposta(self.configurador.simular(self.versao_id, dados["config"]))
+
+    def _cfg_criar(self, dados: dict) -> dict:
+        config = dados["config"]
+        montado = self.configurador.criar(self.versao_id, config)
+        diario_bordo.registar_acao(
+            "Configurar 3D: item criado", f"versão {self.versao_id}, {config.get('nome')}"
+        )
+        saida = _resposta(montado)
+        saida["desenho_guardado"] = self.configurador.ler(montado.item_id) is not None
+        return saida
+
+    def _cfg_guardar(self, dados: dict) -> bool:
+        if dados.get("projeto"):
+            dados_passos.guardar_rascunho(self.rascunho_3d, dados)
+        return True
 
     def _simular(self, dados: dict) -> dict:
         return _resposta(
@@ -223,7 +259,7 @@ def _jpeg(imagem: QImage) -> bytes:
 
 
 #: Pedidos da página que deixam alguma coisa gravada no orçamento.
-_ACOES_QUE_GRAVAM = ("criar", "valueset", "modelo")
+_ACOES_QUE_GRAVAM = ("criar", "valueset", "modelo", "cfg_criar")
 #: Janelas abertas, uma por versão de orçamento.
 _JANELAS: dict[int, "OrcamentoPassosDialog"] = {}
 
@@ -342,6 +378,7 @@ class OrcamentoPassosDialog(QDialog):
         canal = QWebChannel(self.vista.page())
         canal.registerObject("martelo", self.ponte)
         self.vista.page().setWebChannel(canal)
+        self._injetar_materias_primas()
 
         self.status_label = QLabel(self.AJUDA)
         self.status_label.setObjectName("orcamentoPassosStatus")
@@ -361,6 +398,30 @@ class OrcamentoPassosDialog(QDialog):
         layout.addWidget(self.status_label)
 
         self.vista.load(QUrl.fromLocalFile(str(PAGINA)))
+
+    def _injetar_materias_primas(self) -> None:
+        """Give the 3D page the raw materials straight from the database.
+
+        Vão num script que corre antes dos da página (``window.MATERIAS_PRIMAS``): assim
+        os preços são os de agora e não ficam em nenhum ficheiro do programa.
+        """
+        from PySide6.QtWebEngineCore import QWebEngineScript
+
+        try:
+            with SessionLocal() as session:
+                materias = dados_passos.materias_para_configurador(session)
+        except Exception as erro:  # noqa: BLE001 -- sem materiais a página abre na mesma
+            diario_bordo.registar_erro("Configurar 3D", f"matérias-primas: {erro}", erro=erro)
+            materias = {}
+        script = QWebEngineScript()
+        script.setName("martelo-materias-primas")
+        script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
+        script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
+        script.setRunsOnSubFrames(False)
+        script.setSourceCode(
+            "window.MATERIAS_PRIMAS = " + json.dumps(materias, ensure_ascii=False, default=str) + ";"
+        )
+        self.vista.page().scripts().insert(script)
 
     def _acordar_imagem(self) -> None:
         """Make the browser draw again after a long reading.

@@ -85,3 +85,69 @@ def test_desenho_de_uma_versao_mais_recente_nao_abre(base) -> None:  # noqa: F81
 
     with pytest.raises(ValueError, match="mais recente"):
         servico.ler(item_id)
+
+
+# ---------- pedidos da página 3D (janela «Configurar 3D») ----------
+
+def _pedidos(base, monkeypatch, tmp_path):  # noqa: F811
+    from sqlalchemy.orm import sessionmaker
+
+    from app.ui.dialogs import orcamento_passos_dialog as janela
+
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(janela, "SessionLocal", sessionmaker(bind=base.engine, future=True))
+    return janela.PedidosPassos(base.engine, base.versao, 7)
+
+
+def test_pagina_3d_arranca_com_os_codigos_da_biblioteca(base, monkeypatch, tmp_path) -> None:  # noqa: F811
+    pedidos = _pedidos(base, monkeypatch, tmp_path)
+
+    inicio = pedidos.responder("cfg_inicio", {})
+
+    assert inicio["codigo"] == "269999_01"
+    assert inicio["cliente"] == "Cliente de teste"
+    assert inicio["pecas"] == {"LATERAL": base.peca}
+    assert inicio["rascunho"] is None
+
+
+def test_pagina_3d_simula_cria_e_guarda_o_rascunho(base, monkeypatch, tmp_path) -> None:  # noqa: F811
+    from app.ui.dialogs.orcamento_passos_dialog import _ACOES_QUE_GRAVAM, PAGINA_3D
+
+    pedidos = _pedidos(base, monkeypatch, tmp_path)
+    config = _config(base.peca)
+
+    simulado = pedidos.responder("cfg_simular", {"config": config})
+    assert simulado["preco"] > 0
+    assert _contar(base, OrcamentoItem) == 0
+
+    criado = pedidos.responder("cfg_criar", {"config": config})
+    assert criado["preco"] == simulado["preco"]
+    assert criado["desenho_guardado"] is True
+    assert _contar(base, OrcamentoItem) == 1
+    assert "cfg_criar" in _ACOES_QUE_GRAVAM
+
+    assert pedidos.responder("cfg_guardar", {"projeto": {"modules": [], "title": "x"}}) is True
+    assert pedidos.responder("cfg_inicio", {})["rascunho"]["projeto"]["title"] == "x"
+    assert pedidos.rascunho_3d != pedidos.rascunho
+    assert PAGINA_3D.exists()
+
+
+def test_materias_primas_para_a_pagina_3d(base) -> None:  # noqa: F811
+    from app.services.orcamento_passos_dados_service import materias_para_configurador
+
+    with Session(base.engine) as s:
+        materias = materias_para_configurador(s)
+
+    assert set(materias) == {"PLC1", "PLC2", "FER1"}
+    assert materias["PLC1"]["preco"] == 6.0
+    assert (materias["PLC1"]["un"], materias["PLC1"]["esp"]) == ("M2", 19.0)
+
+
+def test_os_ficheiros_da_pagina_3d_nao_levam_precos() -> None:
+    """O repositório é público: preços e tarifas só chegam à página vindos da base."""
+    from app.ui.dialogs.orcamento_passos_dialog import PAGINA_3D
+
+    pasta = PAGINA_3D.parent
+    assert "window.MATERIAS_PRIMAS || {}" in (pasta / "materias_primas.js").read_text(encoding="utf-8")
+    assert '"preco"' not in (pasta / "materias_primas.js").read_text(encoding="utf-8")
+    assert "materials: {}" in (pasta / "catalogo.js").read_text(encoding="utf-8")

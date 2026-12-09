@@ -23,6 +23,9 @@ from app.domain.modulo_categorias import ROUPEIROS
 from app.domain.peca_biblioteca import texto_biblioteca_peca
 from app.domain.valueset_types import normalize_valueset_key
 from app.models import (
+    Cliente,
+    DefMateriaPrima,
+    DefPeca,
     Orcamento,
     OrcamentoItem,
     OrcamentoItemCusteioLinha,
@@ -75,6 +78,66 @@ def dados_iniciais(
         "remates": next((m["id"] for m in modulos if m["remates"]), None),
         "led": next((m["id"] for m in modulos if m["led"]), None),
         "modelos": _modelos_valueset(session, orcamento_versao_id, user_id),
+    }
+
+
+def materias_para_configurador(session: Session) -> dict[str, dict[str, Any]]:
+    """Active raw materials in the shape the 3D configurator page reads (by ``ref_le``).
+
+    Vão da base para a página quando a janela abre e nunca ficam em ficheiro: os preços
+    não podem ir parar ao repositório nem a uma pasta.
+    """
+
+    def numero(valor) -> float | None:
+        return None if valor is None else round(float(valor), 4)
+
+    saida: dict[str, dict[str, Any]] = {}
+    for mp in session.scalars(
+        select(DefMateriaPrima).where(
+            DefMateriaPrima.ativo.is_(True), DefMateriaPrima.ref_le.is_not(None)
+        )
+    ):
+        ref = (mp.ref_le or "").strip()
+        if not ref:
+            continue
+        desperdicio = numero(mp.desperdicio_percentagem) or 0
+        if desperdicio > 1:  # guardado em % (ex.: 15) -> fração
+            desperdicio = round(desperdicio / 100, 4)
+        preco = mp.preco_liquido if mp.preco_liquido is not None else mp.preco_tabela
+        saida[ref] = {
+            "d": (mp.descricao or "").strip(),
+            "tipo": mp.tipo_martelo or mp.tipo_original_excel,
+            "fam": mp.familia_martelo or mp.familia_original_excel,
+            "un": (mp.unidade or "").upper(),
+            "preco": numero(preco),
+            "desp": desperdicio,
+            "comp": numero(mp.comprimento),
+            "larg": numero(mp.largura),
+            "esp": numero(mp.espessura),
+            "orla04": mp.coresp_orla_0_4,
+            "orla10": mp.coresp_orla_1_0,
+            "cor": mp.cor,
+            "fab": mp.nome_fabricante,
+            "data": mp.data_ultimo_preco.isoformat() if mp.data_ultimo_preco else None,
+        }
+    return saida
+
+
+def dados_configurador(session: Session, orcamento_versao_id: int) -> dict[str, Any]:
+    """What the 3D configurator page needs to start: the budget and the library codes."""
+    versao = session.get(OrcamentoVersao, orcamento_versao_id)
+    orcamento = session.get(Orcamento, versao.orcamento_id) if versao else None
+    cliente = session.get(Cliente, orcamento.cliente_id) if orcamento else None
+    return {
+        "codigo": versao.codigo_versao if versao else "",
+        "cliente": cliente.nome if cliente else "",
+        # código da peça na Biblioteca -> id (é pelo código que o desenho escolhe a variante)
+        "pecas": {
+            codigo: peca_id
+            for codigo, peca_id in session.execute(
+                select(DefPeca.codigo, DefPeca.id).where(DefPeca.ativo.is_(True))
+            )
+        },
     }
 
 

@@ -1,0 +1,1460 @@
+// GERADO por LE_CLAUDE\...\SIMULADOR_3D\construir_martelo.py — não editar aqui: a fonte é o simulador.
+"use strict";
+// Interface do simulador (v3): artigo = volume geral + peças do catálogo. Estado, desfazer, painéis, paleta gerada
+// pelo catálogo, arrastar e largar, cotas editáveis, recuos/aumentos nas 4 arestas, ValueSet em 3 níveis, ferragens e custeio.
+
+(() => {
+  const $ = s => document.querySelector(s);
+  const h = (tag, attrs = {}, ...kids) => {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (k === "class") e.className = v; else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+      else if (k === "html") e.innerHTML = v; else if (v !== false && v != null) e.setAttribute(k, v === true ? "" : v);
+    }
+    for (const k of kids.flat()) if (k != null && k !== false) e.append(k.nodeType ? k : document.createTextNode(k));
+    return e;
+  };
+  const eur = v => (v || 0).toLocaleString("pt-PT", {minimumFractionDigits: 2, maximumFractionDigits: 2}) + " €";
+  const mm = v => Math.round(v).toLocaleString("pt-PT");
+  const {clone, clamp, T, MP, CAT} = Model;
+  const KEY = "martelo-sim3d-v3";
+  const tName = t => (T[t] || {}).n || t;
+  const mpName = r => r ? (MP[r] ? `${r} · ${MP[r].d}` : r + " (não existe)") : "sem referência";
+  const AXN = {x: ["Esquerda", "Direita"], y: ["Baixo", "Cima"], z: ["Trás", "Frente"]};
+  // tipos de divisor, como o «Tipo» do imos
+  const PT_H = ["prateleira", "teto", "fundo"];
+  const DIVT = {h: {prateleira: "Prateleira amovível", fixa: "Prateleira fixa", fundo: "Fundo", teto: "Teto (topo)", virt: "Virtual (só zonas)"}, v: {fixa: "Divisória", virt: "Virtual (só zonas)"}, d: {fixa: "Painel", virt: "Virtual (só zonas)"}};
+  const dims3 = o => `${mm(o.h)} × ${mm(o.w)} × ${mm(o.d)}`; // sempre Altura × Largura × Profundidade
+  // famílias de peças que se podem esconder no 3D (menu «Ver» e botão direito do rato)
+  const CATS = {laterais: "Laterais", teto: "Teto", fundo: "Fundo", costas: "Costas", prateleiras: "Prateleiras", divisorias: "Divisórias", gavetas: "Gavetas", remates: "Rodapé, rodateto, remates e pés", interior: "Varões, LED e acessórios"};
+  const catOf = p => p.role === "door" || p.role === "void" ? "" : (p.role === "front" || p.role === "drawerbox" || p.tipo === "gaveta_int") ? "gavetas" : (p.tipo === "lateral" || p.tipo === "lateral_acab") ? "laterais"
+    : p.tipo === "teto" ? "teto" : p.tipo === "fundo" ? "fundo" : p.tipo === "costas" ? "costas" : ["prateleira", "prateleira_fixa", "sapateira"].includes(p.tipo) ? "prateleiras"
+    : p.role === "divider" ? "divisorias" : ["rodape", "rodape_pvc", "rodateto", "remate_v", "pes"].includes(p.tipo) ? "remates" : p.role === "item" ? "interior" : "";
+
+  // ---------- Estado ----------
+  let P = Model.migrate(load(KEY + "-proj") || Model.newProject());
+  let lib = load(KEY + "-lib") || [];
+  let variants = load(KEY + "-var") || [];
+  let sel = null, hover = null, hist = [], redo = [];
+  const ui = {doorMode: "open", cotas: true, snap: true, view: "orbit", left: "proj", lastTotal: null, drag: null, hideFronts: false,
+    wire: false, hideWall: false, isolate: null, hidden: new Set(), hideCat: new Set(), shelfSplit: true, pickZone: null,
+    div: {dir: "v", expr: "1:1", tipo: "fixa"}, cfgChips: false, modalFn: null};
+  function load(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
+  const CHIPS0 = ["prateleira", "prateleira_fixa", "divisoria", "gaveta_int", "varao", "led", "sapateira", "cesto", "calceiro"];
+  let zoneChips = load(KEY + "-chips") || CHIPS0;
+  function save() { try { localStorage.setItem(KEY + "-chips", JSON.stringify(zoneChips)); localStorage.setItem(KEY + "-proj", JSON.stringify(P)); localStorage.setItem(KEY + "-lib", JSON.stringify(lib)); localStorage.setItem(KEY + "-var", JSON.stringify(variants)); } catch (e) {} if (window.SIM_ON_SAVE) window.SIM_ON_SAVE(); }
+  function snap() { hist.push(JSON.stringify(P)); if (hist.length > 120) hist.shift(); redo = []; }
+  function change(fn) { snap(); fn(); save(); render(); }
+  function undo() { if (!hist.length) return toast("Nada para desfazer"); redo.push(JSON.stringify(P)); P = JSON.parse(hist.pop()); validateSel(); save(); render(); toast("Desfeito"); }
+  function redoIt() { if (!redo.length) return; hist.push(JSON.stringify(P)); P = JSON.parse(redo.pop()); validateSel(); save(); render(); }
+  // artigo pelo id: do projeto ou dentro de uma zona (sub-artigo); topId = o artigo do projeto a que pertence
+  const modOf = id => (Model.findMod(P, id) || {}).m;
+  const topId = id => { const f = Model.findMod(P, id); return f ? f.top.id : null; };
+  const isSub = m => { const f = m && Model.findMod(P, m.id); return !!(f && f.host); };
+  function validateSel() {
+    if (!sel) return;
+    const m = modOf(sel.mod); if (!m) { sel = null; return; }
+    if (sel.type === "item" && !Model.findItem(P, sel.item)) sel = {type: "module", mod: m.id};
+    if (sel.type === "peca" && !Model.findInst(m, sel.inst)) sel = {type: "module", mod: m.id};
+    if ((sel.type === "leaf" || sel.type === "sep") && !Model.findNode(m, sel.leaf || sel.node)) sel = {type: "module", mod: m.id};
+  }
+  // objeto editável da seleção (instância da estrutura, peça do vão ou divisão)
+  function target(s, create) {
+    if (!s) return null; const m = modOf(s.mod); if (!m) return null;
+    if (s.type === "peca") { const o = Model.findInst(m, s.inst); return o && {m, o, tipo: o.tipo}; }
+    if (s.type === "item") { const f = Model.findItem(P, s.item); return f && {m, o: f.item, tipo: f.item.tipo, leaf: f.leaf}; }
+    if (s.type === "sep") {
+      const f = Model.findNode(m, s.node); if (!f) return null; const node = f.node;
+      let adj = node.adj && node.adj[s.index];
+      if (!adj && create) { node.adj = node.adj || {}; adj = node.adj[s.index] = {}; }
+      const tp = node.dir === "v" ? "divisoria" : node.dir === "d" ? "divisao_p" : PT_H.includes(node.pt) ? node.pt : "prateleira_fixa";
+      node.sx = node.sx || {}; const x = node.sx[s.index] = node.sx[s.index] || {};
+      x.p = {...Model.defaults(tp), ...(x.p || {})}; x.ferr = x.ferr || {}; x.adj = adj || {};
+      return {m, o: x, tipo: node.dir === "v" ? "divisoria" : node.dir === "d" ? "divisao_p" : PT_H.includes(node.pt) ? node.pt : "prateleira_fixa", sep: node};
+    }
+    return null;
+  }
+
+  // ---------- Vista ----------
+  const view = new View3D($("#viewport"));
+  let layouts = [], costNow = null, warns = [];
+  function compute() {
+    layouts = Model.flat(P); // artigos do projeto + os que estão dentro de zonas
+    costNow = Model.cost(P, layouts);
+    const seen = new Map(); warns = [];
+    for (const w of Model.check(P, layouts)) { const k = w.level + w.text; if (seen.has(k)) seen.get(k).n++; else { const c = {...w, n: 1}; seen.set(k, c); warns.push(c); } }
+    warns.forEach(w => { if (w.n > 1) w.text += ` (×${w.n})`; });
+    const order = {erro: 0, aviso: 1, info: 2}; warns.sort((a, b) => order[a.level] - order[b.level]);
+  }
+  function matches(p, s) {
+    const q = p.sel || {}; if (!s) return false;
+    if (s.type === "peca") return q.type === "peca" && q.inst === s.inst;
+    if (s.type === "item") return q.type === "item" && q.item === s.item;
+    if (s.type === "sep") return q.type === "sep" && q.node === s.node && q.index === s.index;
+    return false;
+  }
+  const partsOf = s => { const out = []; for (const {L} of layouts) for (const p of L.parts) if (matches(p, s)) out.push(p); return out; };
+  function partKeysFor(s) { return new Set(partsOf(s).map(p => p.key)); }
+  function edgePart() {
+    if (!sel || !["peca", "item", "sep"].includes(sel.type)) return null;
+    const ps = partsOf(sel).filter(p => p.w && p.kind !== "none" && p.role !== "drawerbox" && p.kind !== "pe");
+    return ps.find(p => p.key === sel.key) || ps.find(p => p.cut) || ps[0] || null;
+  }
+  function build3d(extra = {}) {
+    const openSlides = new Set();
+    if (sel && sel.type === "item") { const f = Model.findItem(P, sel.item); if (f && f.item.tipo === "gaveta_int") openSlides.add(f.item.id); }
+    const m = selMod(), gx = m && m.estrutura.find(i => i.tipo === "gavetas_ext");
+    if (gx && ui.doorMode === "open" && (sel.type === "module" || (sel.type === "peca" && sel.inst === gx.id))) for (let i = 0; i < +gx.p.n; i++) openSlides.add(m.id + ":gx" + i);
+    const t = target(sel);
+    // porta escolhida: fechar as portas para as pegas das arestas ficarem em cima da porta
+    view.doorMode = t && ["portas", "portas_correr"].includes(t.tipo) && ui.doorMode !== "hidden" ? "closed" : ui.doorMode;
+    view.build(P, layouts, {
+      sel, selKeys: partKeysFor(sel), hoverKeys: partKeysFor(hover && hover.sel), hoverLeaf: hover && hover.leaf,
+      edgePart: edgePart(), edgeAdj: t && t.o.adj, hideFronts: ui.hideFronts, wire: ui.wire, hideWall: ui.hideWall, isolate: ui.isolate, hide: isHidden,
+      openSlides, labels: ui.cotas ? cotas() : [], dimLines: ui.cotas ? dimLines() : null, ...extra,
+    });
+  }
+  const isHidden = p => ui.hidden.has(p.key) || ui.hideCat.has(catOf(p));
+  function render() { if (ui.isolate && !P.modules.some(m => m.id === ui.isolate)) ui.isolate = null; compute(); build3d(); renderLeft(); renderInspector(); renderPrice(); renderWarnings(); renderTop(); if (ui.modalFn && $("#modal").open) ui.modalFn(); }
+  function renderLive(extra) { compute(); build3d(extra); renderPrice(); }
+
+  // ---------- Cotas ----------
+  function selMod() { return sel && modOf(sel.mod); }
+  const hasDoors = m => m.estrutura.some(i => i.tipo === "portas" || i.tipo === "portas_correr");
+  function cotas() {
+    const out = [], sm = selMod();
+    const floor = P.modules.filter(Model.inRow);
+    const fr = ui.view === "front", yW = fr ? -110 : 0;
+    for (const m of P.modules) out.push({mod: m.id, p: [m.x + m.w / 2, m.elev < 1 ? yW : m.elev - 60, m.d + 170], text: mm(m.w), value: m.w, cls: "w", edit: v => change(() => setWidth(m, v))});
+    if (floor.length) {
+      const x0 = Math.min(...floor.map(m => m.x)), x1 = Math.max(...floor.map(m => m.x + m.w)), d = Math.max(...floor.map(m => m.d));
+      out.push({p: [(x0 + x1) / 2, fr ? -280 : 0, d + 420], text: `Total ${mm(x1 - x0)}` + (P.wall.show ? ` · parede ${mm(P.wall.len)}` : ""), cls: "total" + (P.wall.show && Math.abs(x1 - x0 - P.wall.len) > 1 ? " bad" : "")});
+    }
+    const m = (sm && modOf(topId(sm.id))) || P.modules[0];
+    if (m) {
+      out.push({mod: m.id, p: [m.x - 140, m.elev + m.h / 2, m.d], text: mm(m.h), value: m.h, cls: "hgt", edit: v => change(() => { m.h = clamp(Math.round(v), 300, 3400); })});
+      if (!fr) out.push({mod: m.id, p: [m.x + m.w + 120, m.elev, m.d / 2], text: "P " + mm(m.d), value: m.d, cls: "dep", edit: v => change(() => { m.d = clamp(Math.round(v), 250, 1200); })});
+    }
+    // recorte escolhido: medidas do pilar / da viga, editáveis com duplo clique
+    const tr = target(sel);
+    if (tr && /^recorte/.test(tr.tipo)) {
+      const v = partsOf(sel).find(p => p.role === "void"), o = tr.o, pil = tr.tipo === "recorte_pilar";
+      if (v) {
+        const yy = pil ? v.y + Math.min(1300, v.h / 2) : v.y + v.h / 2, set = (k, lo, hi) => val => change(() => { o.p[k] = clamp(Math.round(val), lo, hi); });
+        if (pil) out.push({mod: v.mod, p: [v.x + v.w / 2, yy + 90, v.z + v.d + 15], text: "Pilar L " + mm(v.w), value: v.w, cls: "lw", edit: set("lx", 30, 1500)});
+        else out.push({mod: v.mod, p: [v.x + v.w / 2, yy, v.z + v.d + 15], text: "Viga A " + mm(v.h), value: v.h, cls: "lw", edit: set("ay", 30, 1500)});
+        out.push({mod: v.mod, p: [v.x + v.w / 2, yy - (pil ? 30 : 110), v.z + v.d / 2], text: (pil ? "Pilar" : "Viga") + " P " + mm(v.d), value: v.d, cls: "lw", edit: set("pz", 30, 1000)});
+      }
+    }
+    // medida da peça escolhida (comprimento × largura de corte)
+    const ep = edgePart();
+    if (ep && ep.cut) out.push({mod: ep.mod, p: [ep.x + ep.w / 2, ep.y + ep.h + 40, ep.z + ep.d], text: `${mm(ep.cut.L)} × ${mm(ep.cut.W)}`, cls: "lw"});
+    if (sm && !(ui.doorMode === "closed" && ui.view === "orbit" && hasDoors(sm))) {
+      const L = layouts.find(l => l.m === sm).L;
+      for (const lf of L.leaves) {
+        const its = [...lf.node.items].sort((a, b) => a.y - b.y);
+        let prevTop = 0, prev = null;
+        const z = lf.z + lf.d, gaps = [];
+        its.forEach(it => { gaps.push({a: prevTop, b: it.y, it, prev}); prevTop = it.y + Model.itemH(it); prev = it; });
+        gaps.push({a: prevTop, b: lf.h, it: null, prev});
+        for (const g of gaps) {
+          const gap = g.b - g.a; if (gap < 40) continue;
+          out.push({mod: sm.id, p: [lf.x + lf.w - Math.min(70, lf.w / 4), lf.y + (g.a + g.b) / 2, z], text: mm(gap), value: Math.round(gap), cls: "gap",
+            edit: v => change(() => {
+              if (g.it) g.it.y = Math.max(0, g.a + v);
+              else if (g.prev) g.prev.y = Math.max(0, lf.h - v - Model.itemH(g.prev));
+            })});
+        }
+        const f = Model.findNode(sm, lf.id);
+        if (f && f.parent && f.parent.dir === "v") out.push({mod: sm.id, p: [lf.x + lf.w / 2, lf.y + 60, z], text: "↔ " + mm(lf.w), value: Math.round(lf.w), cls: "lw", edit: v => change(() => setKidSize(sm, f.parent, f.index, v))});
+        if (f && f.parent && f.parent.dir === "h") out.push({mod: sm.id, p: [lf.x + 50, lf.y + lf.h / 2, z], text: "↕ " + mm(lf.h), value: Math.round(lf.h), cls: "lw", edit: v => change(() => setKidSize(sm, f.parent, f.index, v))});
+        if (f && f.parent && f.parent.dir === "d") out.push({mod: sm.id, p: [lf.x + lf.w / 2, lf.y + 30, lf.z + lf.d / 2], text: "⤢ " + mm(lf.d), value: Math.round(lf.d), cls: "lw", edit: v => change(() => setKidSize(sm, f.parent, f.index, v))});
+      }
+    }
+    return out;
+  }
+  function dimLines() {
+    const out = [];
+    for (const m of P.modules) {
+      const y = m.elev < 1 ? (ui.view === "front" ? -110 : 0) : m.elev - 60, z = m.d + 170;
+      out.push({mod: m.id, a: [m.x + 4, y, z], b: [m.x + m.w - 4, y, z], ticks: [0, 0, 40]});
+    }
+    const sm = selMod(), m = (sm && modOf(topId(sm.id))) || P.modules[0];
+    if (m) out.push({mod: m.id, a: [m.x - 140, m.elev, m.d], b: [m.x - 140, m.elev + m.h, m.d], ticks: [40, 0, 0]});
+    return out;
+  }
+  function setWidth(m, v) {
+    v = clamp(Math.round(v), 150, 3500);
+    const d = v - m.w, right = m.x + m.w;
+    if (Model.inRow(m)) P.modules.forEach(o => { if (o !== m && Model.inRow(o) && o.x >= right - 1) o.x += d; });
+    m.w = v;
+  }
+  function setKidSize(m, parent, index, v) {
+    const L = Model.layout(P, m), info = L.nodes[parent.id]; if (!info) return;
+    const sizes = info.sizes.slice(), n = sizes.length;
+    v = Math.max(40, Math.round(v));
+    let j = parent.sizes.findIndex((s, k) => k !== index && !s);
+    if (j < 0) j = index < n - 1 ? index + 1 : index - 1;
+    const delta = v - sizes[index];
+    if (sizes[j] - delta < 60) return toast("Não cabe: o vão vizinho ficaria com menos de 60 mm");
+    parent.sizes[index] = v;
+    if (parent.sizes[j]) parent.sizes[j] = Math.round(sizes[j] - delta);
+  }
+  const espBody = m => Model.esp(Model.vsGet(P, m, "corpo"));
+
+  // ---------- Inserir peças ----------
+  const probeH = tipo => Model.itemH(Model.item(tipo, 0));
+  function fits(tipo, lf) {
+    const t = T[tipo];
+    if (!t || t.coloc !== "vao") return {ok: true};
+    const need = Math.max(t.minVao || 0, probeH(tipo));
+    if (lf.h < need) return {ok: false, why: `vão com ${mm(lf.h)} mm de altura (mín. ${need})`};
+    if (t.minW && lf.w < t.minW) return {ok: false, why: `vão com ${mm(lf.w)} mm de largura (mín. ${t.minW})`};
+    if (t.maxW && lf.w > t.maxW) return {ok: false, why: `vão com ${mm(lf.w)} mm de largura (máx. ${t.maxW})`};
+    return {ok: true};
+  }
+  function bestY(tipo, lf) {
+    const H = probeH(tipo), items = [...lf.node.items].sort((a, b) => a.y - b.y);
+    if (tipo === "led") return Math.max(0, lf.h - H - 2);
+    if (tipo === "varao") { const top = items.filter(i => i.tipo === "prateleira").map(i => i.y).filter(y => y > 900).sort((a, b) => a - b)[0]; return (top || lf.h) - 70; }
+    if (tipo === "gaveta_int") { let y = 0; for (const it of items) if (it.y < y + H + 4 && it.y + Model.itemH(it) > y) y = it.y + Model.itemH(it) + 4; return y; }
+    let best = {a: 0, b: lf.h}, prev = 0, bestLen = -1;
+    for (const it of items) { if (it.y - prev > bestLen) { bestLen = it.y - prev; best = {a: prev, b: it.y}; } prev = it.y + Model.itemH(it); }
+    if (lf.h - prev > bestLen) best = {a: prev, b: lf.h};
+    return snapY((best.a + best.b) / 2 - H / 2);
+  }
+  function snapY(y) { return ui.snap ? Math.round(y / 32) * 32 : Math.round(y); }
+  function leafById(id) { for (const {L} of layouts) { const l = L.leaves.find(x => x.id === id); if (l) return l; } return null; }
+  function addItem(tipo, leafId, y) {
+    const lf = leafById(leafId); if (!lf) return;
+    // divisória, prateleira fixa e painel dividem sempre a zona; a prateleira amovível também (pode desligar-se no painel da zona)
+    if (tipo === "divisoria" || tipo === "prateleira_fixa" || tipo === "divisao_p" || (tipo === "prateleira" && ui.shelfSplit)) return splitAt(lf, tipo, y);
+    const f = fits(tipo, lf); if (!f.ok) return toast(`${tName(tipo)} não cabe: ${f.why}`);
+    change(() => {
+      const it = Model.item(tipo, 0);
+      it.y = clamp(y == null ? bestY(tipo, lf) : y, 0, Math.max(0, lf.h - Model.itemH(it)));
+      lf.node.items.push(it); sel = {type: "item", mod: lf.mod, leaf: lf.id, item: it.id};
+    });
+  }
+  function addStruct(m, tipo) {
+    if (!m) return toast("Escolha primeiro um artigo (clique no móvel) ou arraste a peça para cima dele");
+    const t = T[tipo], par = {};
+    if (t.unico_por) { // lateral, remate vertical, recorte de pilar: entra no lado que ainda está livre
+      const k = t.unico_por, free = Object.keys(t.params[k].op).find(v => !m.estrutura.some(i => i.tipo === tipo && i.p[k] === v));
+      if (!free) return toast(`${t.n}: já existem os dois lados`);
+      par[k] = free;
+    }
+    let r;
+    change(() => { r = Model.addInst(m, tipo, par); if (r.inst) sel = {type: "peca", mod: m.id, inst: r.inst.id}; });
+    toast(r.erro ? r.erro : `${tName(tipo)} inserido em ${m.name}`);
+  }
+  function splitAt(lf, tipo, pos) {
+    const m = modOf(lf.mod), t = espBody(m);
+    change(() => {
+      const dir = tipo === "divisoria" ? "v" : tipo === "divisao_p" ? "d" : "h";
+      const node = Model.splitLeaf(m, lf.id, dir, 2);
+      if (tipo === "prateleira") node.pt = "prateleira"; // amovível: leva suportes em vez de ligadores
+      const along = dir === "v" ? lf.w : dir === "h" ? lf.h : lf.d;
+      if (dir === "d" && pos != null) pos = along - t - pos; // o sítio vem medido de trás; a divisão conta-se da frente
+      const first = pos == null ? null : clamp(Math.round(pos / 10) * 10, 60, along - t - 60);
+      if (first) node.sizes[0] = first;
+      if (dir === "h") {
+        const cut = first || (along - t) / 2;
+        const items = node.kids[0].items; node.kids[0].items = []; node.kids[1].items = [];
+        items.forEach(it => { if (it.y + Model.itemH(it) <= cut) node.kids[0].items.push(it); else if (it.y >= cut + t) { it.y -= cut + t; node.kids[1].items.push(it); } });
+      }
+      sel = {type: "sep", mod: m.id, node: node.id, index: 0};
+    });
+  }
+  // divisão linear ao estilo do imos («1:1», «500mm:1», «3{1}»): vertical, horizontal ou em profundidade
+  function divideLeaf(lf, dir, expr, tipo) { // tipo: «fixa», «virt», «prateleira», «teto», «fundo» (true = virtual)
+    const virt = tipo === true || tipo === "virt";
+    const m = modOf(lf.mod);
+    if (single(expr)) { const f = Model.findNode(m, lf.id); return f && f.parent ? joinZones(m, f.parent) : toast("Esta zona já é uma só"); }
+    if (!Model.parseDiv(expr)) return toast("Divisão inválida. Exemplos: 1:1 · 500mm:1 · 1:2:1 · 3{1}");
+    change(() => {
+      const node = Model.divide(m, lf.id, dir, expr, virt);
+      if (node && dir === "h" && PT_H.includes(tipo)) node.pt = tipo;
+      if (dir === "h" && node) { // as peças que já lá estavam ficam na zona de baixo se couberem
+        const en = Model.flat(P).find(x => x.m === m), info = en && en.L.nodes[node.id];
+        if (info) node.kids[0].items = node.kids[0].items.filter(it => it.y + Model.itemH(it) <= info.sizes[0]);
+      }
+      sel = {type: "leaf", mod: m.id, leaf: node.kids[0].id};
+    });
+  }
+  // ---------- Zonas: juntar, copiar e colar ----------
+  const single = v => /^\s*\d+([.,]\d+)?\s*(mm)?\s*$/i.test(String(v || ""));
+  const zoneInfo = (m, nodeId) => { const e = layouts.find(l => l.m === m); return e && e.L.nodes[nodeId]; };
+  const firstLeaf = n => { while (n.kids) n = n.kids[0]; return n; };
+  const selOfNode = (m, n) => { n = firstLeaf(n); return n.sub ? {type: "module", mod: n.sub.id} : {type: "leaf", mod: m.id, leaf: n.id}; };
+  function joinNow(m, par) { // sem «change»: para usar dentro de outra alteração
+    const info = zoneInfo(m, par.id); let offs = null;
+    if (info && par.dir === "h") { offs = []; let a = 0; info.sizes.forEach(z => { offs.push(a); a += z + info.sepT; }); }
+    const lf = Model.joinGroup(m, par.id, offs); if (lf) sel = selOfNode(m, lf);
+  }
+  function joinZones(m, par) { change(() => joinNow(m, par)); toast("As zonas deste grupo voltaram a ser uma só (Ctrl+Z desfaz)"); }
+  // a zona raiz de um bloco que está dentro de uma zona conta como a zona de fora (leva a estrutura do bloco atrás)
+  function outer(m, nodeId) {
+    const f = Model.findNode(m, nodeId), fm = Model.findMod(P, m.id);
+    return f && !f.parent && fm && fm.host ? {m: fm.host.m, id: fm.host.node.id} : {m, id: nodeId};
+  }
+  function copyZone(m0, nodeId0) {
+    const {m, id} = outer(m0, nodeId0), f = Model.findNode(m, id), info = zoneInfo(m, id); if (!f || !info) return;
+    let n = 0; Model.walk(f.node, x => { if (!x.kids) n++; });
+    ui.clip = {node: clone(f.node), w: info.r.w, h: info.r.h, d: info.r.d, n};
+    renderInspector(); toast(`Copiado: ${n > 1 ? n + " zonas" : "1 zona"} (${dims3(info.r)}). Escolha a zona de destino e «Colar» (Ctrl+V)`);
+  }
+  function pasteZone(m0, leafId0) {
+    const c = ui.clip; if (!c) return toast("Copie primeiro uma zona (Ctrl+C)");
+    const {m, id} = outer(m0, leafId0), f = Model.findNode(m, id), info = zoneInfo(m, id); if (!f || !info) return;
+    change(() => {
+      const node = clone(c.node), r = info.r, k = {v: r.w / c.w, h: r.h / c.h, d: r.d / c.d};
+      Model.walk(node, n => {
+        n.id = Model.uid("v");
+        if (n.kids) n.sizes = n.sizes.map(z => z >= 1 ? Math.max(40, Math.round(z * k[n.dir])) : z);
+        if (n.items) n.items.forEach(it => { it.id = Model.uid("p"); it.y = Math.max(0, Math.round(it.y * k.h)); });
+        if (n.sub) Model.reid(n.sub);
+      });
+      if (f.parent) f.parent.kids[f.index] = node; else m.root = node;
+      sel = selOfNode(m, node);
+    });
+    toast("Colado: a zona ficou igual à copiada, ajustada a estas medidas (Ctrl+Z desfaz)");
+  }
+  // peças de estrutura dentro de uma zona: a zona passa a ser um bloco com as suas próprias peças
+  const ZSLOTS = new Set(["lateral", "teto", "fundo", "costas", "rodape", "portas", "portas_correr", "gavetas_ext"]);
+  function zoneSlots(m, f) {
+    const host = isSub(m) && !f.parent ? m : null, wrap = h("div", {class: "slots"});
+    for (const [tipo, par, nome] of SLOTS.filter(x => ZSLOTS.has(x[0]))) {
+      const t = T[tipo], o = host && host.estrutura.find(i => i.tipo === tipo && (!par || i.p.lado === par.lado));
+      const open = () => { sel = {type: "peca", mod: host.id, inst: o.id}; render(); };
+      const cb = h("input", {type: "checkbox", checked: o ? true : null, "aria-label": nome, onchange: () => {
+        if (o) return change(() => { host.estrutura = host.estrutura.filter(i => i !== o); });
+        let r; change(() => {
+          let b = host;
+          if (!b) { b = Model.artigo({name: "Zona com peças", w: 600, h: 600, d: 500}); Model.putSub(f.node, b); sel = {type: "leaf", mod: b.id, leaf: b.root.id}; }
+          r = Model.addInst(b, tipo, par || {});
+        });
+        if (r && r.erro) toast(r.erro);
+      }});
+      wrap.append(h("div", {class: "slot" + (o ? "" : " off"), title: t.ajuda || ""}, cb, h("b", {onclick: () => { if (o) open(); else cb.click(); }}, nome),
+        o && (t.vm || t.variantes) ? orlaSelect(o, t) : h("span", {}), o ? h("button", {class: "x", title: "Abrir esta peça", onclick: open}, "›") : h("span", {})));
+    }
+    return wrap;
+  }
+
+  const PRESETS = {
+    longa: {n: "Roupa longa", make: H => [["prateleira", H - 380], ["varao", H - 450]]},
+    dupla: {n: "Roupa curta dupla", make: H => [["prateleira", H - 380], ["varao", H - 450], ["prateleira", Math.round(H / 2) - 50], ["varao", Math.round(H / 2) - 120]]},
+    prat: {n: "Prateleiras", make: H => { const n = Math.max(1, Math.round(H / 360) - 1); return Array.from({length: n}, (_, i) => ["prateleira", Math.round(H * (i + 1) / (n + 1)) - 9]); }},
+    gav: {n: "Gavetas + prateleiras", make: H => [["gaveta_int", 0], ["gaveta_int", 190], ["gaveta_int", 380], ...(n => Array.from({length: n}, (_, i) => ["prateleira", 600 + Math.round((H - 600) * (i + 1) / (n + 1))]))(Math.max(0, Math.round((H - 600) / 360)))]},
+    sapatos: {n: "Sapatos", make: H => Array.from({length: Math.max(1, Math.floor((H - 100) / 220))}, (_, i) => ["sapateira", 60 + i * 220])},
+  };
+  function fillLeaf(lf, key) {
+    const list = PRESETS[key].make(lf.h).filter(([t, y]) => y >= 0 && y + probeH(t) <= lf.h);
+    lf.node.items = list.map(([t, y]) => Model.item(t, Math.round(y)));
+  }
+
+  // ---------- Rato no 3D ----------
+  const vp = $("#viewport");
+  vp.addEventListener("contextmenu", e => e.preventDefault());
+  addEventListener("contextmenu", e => { if (e.target.closest && e.target.closest("#ctx, #viewport")) e.preventDefault(); }, true);
+  vp.addEventListener("wheel", e => { e.preventDefault(); view.zoom(e.deltaY > 0 ? 1.1 : 0.9); }, {passive: false});
+  vp.addEventListener("pointerdown", e => {
+    try { vp.setPointerCapture(e.pointerId); } catch (err) {}
+    const pk = e.button === 0 && !e.shiftKey ? view.pick(e.clientX, e.clientY) : null;
+    ui.drag = {x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, btn: e.button, shift: e.shiftKey, pk, moved: false, mode: null};
+    const d = ui.drag;
+    if (pk && pk.handle) d.mode = "handle";
+    else if (pk && pk.part) {
+      const q = pk.part.sel || {};
+      if (q.type === "item" && sel && sel.type === "item" && sel.item === q.item) d.mode = "item";
+      else if (q.type === "item") d.mode = "item-maybe";
+      else if (q.type === "sep") d.mode = "sep";
+      else if (sel && sel.type === "module" && sel.mod === topId(pk.part.mod)) d.mode = "module";
+    }
+  });
+  vp.addEventListener("pointermove", e => {
+    const d = ui.drag;
+    if (!d) { hoverAt(e); return; }
+    const dx = e.clientX - d.lx, dy = e.clientY - d.ly; d.lx = e.clientX; d.ly = e.clientY;
+    if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4) return;
+    if (!d.moved) { d.moved = true; startDrag(d, e); }
+    if (d.mode && d.mode !== "orbit") { dragMove(d, e); return; }
+    if (d.btn === 2 || d.btn === 1 || d.shift) view.panBy(dx, dy); else view.orbit(dx, dy);
+  });
+  vp.addEventListener("pointerup", e => {
+    const d = ui.drag; ui.drag = null; if (!d) return;
+    if (!d.moved) { if (d.btn === 2) openCtx(e); else if (d.btn === 0) clickAt(d.pk, e); return; }
+    if (d.mode && d.mode !== "orbit" && d.started) { save(); render(); }
+  });
+  vp.addEventListener("dblclick", e => {
+    const pk = view.pick(e.clientX, e.clientY);
+    if (pk && pk.handle && pk.handle.handle === "edge") return editEdge(pk.handle.axis, pk.handle.end);
+    const lf = view.pickLeaf(e.clientX, e.clientY);
+    if (lf) { sel = {type: "leaf", mod: lf.leaf.mod, leaf: lf.leaf.id}; render(); }
+  });
+  function editEdge(axis, end) {
+    const t = target(sel); if (!t) return;
+    const cur = t.o.adj[axis + end] || 0;
+    ask(`${AXN[axis][end]}: recuar (número negativo) ou aumentar (positivo), em mm`, String(cur), v => {
+      if (v.trim() === "") return;
+      const n = Math.round(+v.replace(",", ".")); if (!Number.isFinite(n)) return toast("Medida inválida");
+      change(() => { const tt = target(sel, true); if (n) tt.o.adj[axis + end] = n; else delete tt.o.adj[axis + end]; });
+    });
+  }
+  let hovT = 0;
+  function hoverAt(e) {
+    const now = performance.now(); if (now - hovT < 40) return; hovT = now;
+    const pk = view.pick(e.clientX, e.clientY);
+    let nh = null;
+    if (pk && pk.part && pk.part.sel && pk.part.sel.type !== "module" && (pk.part.sel.type !== "peca" || (sel && sel.mod === pk.part.mod))) nh = {sel: pk.part.sel};
+    else if (pk && pk.leaf) nh = {leaf: pk.leaf.id};
+    else if (pk && pk.part && sel && sel.mod === pk.part.mod && pk.leafHit) nh = {leaf: pk.leafHit.id};
+    const k = JSON.stringify(nh);
+    const hd = pk && pk.handle;
+    vp.style.cursor = hd ? (hd.handle === "edge" ? (hd.axis === "y" ? "ns-resize" : "ew-resize") : /^[hy]/.test(hd.handle) ? "ns-resize" : hd.handle === "x" ? "move" : "ew-resize") : nh && nh.sel && (nh.sel.type === "item" || nh.sel.type === "sep") ? "grab" : "";
+    if (hd && hd.handle === "edge") { const t = target(sel); hint(`${AXN[hd.axis][hd.end]}: ${(t && t.o.adj[hd.axis + hd.end]) || 0} mm · arrastar = recuar/aumentar · duplo clique = escrever`); }
+    if (k !== JSON.stringify(hover)) { hover = nh; build3d(); }
+  }
+  // zonas que ficam umas atrás das outras no sítio do clique (divisão em profundidade)
+  function behind(pk) {
+    const f = pk.leaf || pk.leafHit || (pk.leaves || [])[0]; if (!f) return [];
+    const ov = (a0, a1, b0, b1) => Math.min(a1, b1) - Math.max(a0, b0);
+    return (pk.leaves || []).filter(l => l === f || (topId(l.mod) === topId(f.mod) && Math.abs(l.z - f.z) > 1 && ov(l.x, l.x + l.w, f.x, f.x + f.w) > 0.5 * Math.min(l.w, f.w) && ov(l.y, l.y + l.h, f.y, f.y + f.h) > 0.5 * Math.min(l.h, f.h)));
+  }
+  function clickAt(pk, e) {
+    if (ui.pickZone) { // a escolher a zona de destino de um artigo que já está no ambiente
+      const mv = modOf(ui.pickZone), hit = e && view.pickLeaf(e.clientX, e.clientY); ui.pickZone = null;
+      if (mv && hit) return moveIntoZone(mv, hit.leaf);
+      toast("Cancelado: era preciso clicar dentro de uma zona de outro artigo"); render(); return;
+    }
+    if (!pk) { sel = null; render(); return; }
+    if (pk.handle) return;
+    if (pk.leaf) {
+      let lf = pk.leaf;
+      // clicar outra vez na zona já escolhida passa para a que está atrás dela
+      if (sel && sel.type === "leaf") { const ring = behind(pk), i = ring.findIndex(l => l.id === sel.leaf); if (i >= 0) lf = ring[(i + 1) % ring.length]; }
+      sel = {type: "leaf", mod: lf.mod, leaf: lf.id}; render(); return;
+    }
+    const p = pk.part, q = p.sel || {};
+    if (q.type === "item") sel = {type: "item", mod: q.mod, leaf: q.leaf, item: q.item, key: p.key};
+    else if (q.type === "sep") sel = {type: "sep", mod: q.mod, node: q.node, index: q.index, key: p.key};
+    else if (q.type === "peca") {
+      // 1.º clique escolhe o artigo; depois o bloco que está dentro da zona (se for o caso); depois a peça
+      const top = topId(q.mod);
+      if (!sel || topId(sel.mod) !== top) sel = {type: "module", mod: top};
+      else if (q.mod !== top && sel.mod !== q.mod) sel = {type: "module", mod: q.mod};
+      else sel = {type: "peca", mod: q.mod, inst: q.inst, key: p.key};
+    } else sel = {type: "module", mod: topId(p.mod) || p.mod};
+    render();
+  }
+  function startDrag(d, e) {
+    if (d.mode === "item-maybe") { d.mode = "item"; const q = d.pk.part.sel; sel = {type: "item", mod: q.mod, leaf: q.leaf, item: q.item, key: d.pk.part.key}; }
+    if (!d.mode) { d.mode = "orbit"; return; }
+    snap(); d.started = true;
+    if (d.mode === "item") {
+      const f = Model.findItem(P, sel.item); const lf = leafById(f.leaf.id);
+      const pt = view.planeZ(e.clientX, e.clientY, lf.z + lf.d, lf.mod);
+      d.grab = pt ? pt.y - (lf.y + f.item.y) : 0;
+    }
+    const grabFloor = m => { const pt = view.planeY(e.clientX, e.clientY, 0); d.grab = pt ? {x: pt.x - m.x, z: pt.z - (m.z || 0)} : {x: 0, z: 0}; d.m = m; d.elev0 = m.elev; };
+    if (d.mode === "module") grabFloor(modOf(sel.mod));
+    if (d.mode === "handle") {
+      const hd = d.pk.handle;
+      if (hd.handle === "edge") {
+        d.mode = "edge"; d.axis = hd.axis; d.end = hd.end; d.part = hd.part;
+        const t = target(sel, true); d.adj = t.o.adj; d.base = d.adj[d.axis + d.end] || 0; d.start = edgeCoord(d, e);
+      } else {
+        d.m = modOf(hd.mod); d.kind = hd.handle; if (d.kind === "x") grabFloor(d.m);
+        if (d.kind === "y") { const pt = view.planeZ(e.clientX, e.clientY, d.m.d / 2, d.m.id); d.grabY = pt ? pt.y - d.m.elev : d.m.h; }
+      }
+    }
+    if (d.mode === "sep") { const q = d.pk.part.sel; sel = {type: "sep", mod: q.mod, node: q.node, index: q.index, key: d.pk.part.key}; }
+  }
+  function edgeCoord(d, e) {
+    const p = d.part;
+    const pt = d.axis === "z" ? view.planeY(e.clientX, e.clientY, p.y + p.h, p.mod) : view.planeZ(e.clientX, e.clientY, p.z + p.d, p.mod);
+    return pt ? pt[d.axis] : null;
+  }
+  function dragMove(d, e) {
+    if (d.mode === "edge") {
+      const c = edgeCoord(d, e); if (c == null || d.start == null) return;
+      let v = d.base + (d.end ? 1 : -1) * (c - d.start);
+      v = e.altKey ? Math.round(v) : Math.round(v / 5) * 5;
+      if (v) d.adj[d.axis + d.end] = v; else delete d.adj[d.axis + d.end];
+      renderLive(); hint(`${AXN[d.axis][d.end]}: ${v > 0 ? "+" : ""}${v} mm (${v < 0 ? "recuo" : v > 0 ? "aumento" : "sem alteração"}) · passo 5 mm, Alt = 1 mm`);
+    } else if (d.mode === "item") {
+      const f = Model.findItem(P, sel.item); if (!f) return;
+      let lf = leafById(f.leaf.id);
+      const other = view.pickLeaf(e.clientX, e.clientY);
+      if (other && other.leaf.id !== lf.id && fits(f.item.tipo, other.leaf).ok) {
+        f.leaf.items = f.leaf.items.filter(i => i !== f.item);
+        other.leaf.node.items.push(f.item);
+        sel = {type: "item", mod: other.leaf.mod, leaf: other.leaf.id, item: f.item.id};
+        compute(); lf = leafById(other.leaf.id);
+      }
+      const pt = view.planeZ(e.clientX, e.clientY, lf.z + lf.d, lf.mod); if (!pt) return;
+      let y = pt.y - lf.y - d.grab;
+      y = e.altKey ? Math.round(y) : snapY(y);
+      f.item.y = clamp(y, 0, Math.max(0, lf.h - Model.itemH(f.item)));
+      renderLive(); hint(`${tName(f.item.tipo)}: ${mm(f.item.y)} mm do fundo do vão · Alt = sem grelha`);
+    } else if (d.mode === "sep") {
+      const m = modOf(sel.mod), L = layouts.find(l => l.m === m).L, info = L.nodes[sel.node], node = Model.findNode(m, sel.node).node, t = info.sepT;
+      const dir = info.dir, z0 = isSub(m) ? (m.zin || 0) : 0;
+      const pt = dir === "d" ? view.planeY(e.clientX, e.clientY, m.elev + info.r.y + 20, m.id) : view.planeZ(e.clientX, e.clientY, z0 + info.r.z + info.r.d, m.id); if (!pt) return;
+      const sizes = info.sizes, i = sel.index, pair = sizes[i] + sizes[i + 1];
+      let start = dir === "v" ? info.r.x : dir === "h" ? info.r.y : info.r.z;
+      for (let k = 0; k < i; k++) start += sizes[k] + t;
+      const local = dir === "d" ? (info.r.z + info.r.d - (pt.z - z0)) - (start - info.r.z) : (dir === "v" ? pt.x - m.x : pt.y - m.elev) - start, step = dir === "h" ? 32 : 10;
+      let a = e.altKey ? Math.round(local) : Math.round(local / step) * step;
+      a = clamp(a, 60, pair - 60);
+      node.sizes[i] = a; node.sizes[i + 1] = pair - a;
+      renderLive(); hint(`${dir === "v" ? "Divisória" : dir === "h" ? "Prateleira fixa" : "Divisor em profundidade"}: zonas ${mm(a)} | ${mm(pair - a)} mm`);
+    } else if (d.mode === "module" || (d.mode === "handle" && d.kind === "x")) {
+      // mover o artigo no chão, com íman nos 6 lados: esquerda/direita, frente/trás e por cima dos outros artigos
+      const m = d.m, pt = view.planeY(e.clientX, e.clientY, 0); if (!pt) return;
+      let x = Math.round(pt.x - d.grab.x), z = Math.round(pt.z - d.grab.z), elev = d.elev0, em = null;
+      const f = Model.foot(m);
+      if (!e.altKey) {
+        const cx = [0, P.wall.len - f.w], cz = [0];
+        P.modules.forEach(o => { if (o === m) return; const g = Model.foot(o); cx.push(g.x + g.w, g.x - f.w, g.x, g.x + g.w - f.w); cz.push(g.z + g.d, g.z, g.z - f.d, g.z + g.d - f.d); });
+        const near = (v, list) => { let b = null; for (const c of list) if (Math.abs(c - v) < 60 && (b == null || Math.abs(c - v) < Math.abs(b - v))) b = c; return b == null ? Math.round(v / 10) * 10 : b; };
+        x = near(x, cx); z = Math.max(0, near(z, cz));
+        // por cima: se ficar em cima da pegada de outro artigo e chocasse com ele, pousa no topo dele
+        for (const o of P.modules) {
+          if (o === m) continue;
+          const g = Model.foot(o), ox = Math.min(x + f.w, g.x + g.w) - Math.max(x, g.x), oz = Math.min(z + f.d, g.z + g.d) - Math.max(z, g.z);
+          if (ox > 0 && oz > 0 && ox * oz > 0.5 * Math.min(f.w * f.d, g.w * g.d) && o.elev < elev + m.h && o.elev + o.h > elev) { elev = o.elev + o.h; em = o; }
+        }
+      }
+      m.x = x; m.z = Math.max(0, z); m.elev = elev;
+      renderLive(); hint(em ? `${m.name}: pousado em cima de «${em.name}» (a ${mm(elev)} mm do chão) · Alt = livre` : `${m.name}: X = ${mm(m.x)} · afastado da parede ${mm(m.z)} mm · íman ligado (Alt = livre)`);
+    } else if (d.mode === "handle") {
+      const m = d.m, rot = !!m.rot, r10 = v => Math.round(v / 10) * 10;
+      if (d.kind === "y") { // subir / descer, com íman: chão, topo e base dos outros artigos, teto da sala
+        const pt = view.planeZ(e.clientX, e.clientY, m.d / 2, m.id); if (!pt) return;
+        let v = r10(pt.y - d.grabY);
+        if (!e.altKey) {
+          const c = [0, P.wall.h - m.h]; P.modules.forEach(o => { if (o !== m) c.push(o.elev + o.h, o.elev - m.h, o.elev, o.elev + o.h - m.h); });
+          let b = null; for (const k of c) if (Math.abs(k - v) < 60 && (b == null || Math.abs(k - v) < Math.abs(b - v))) b = k; if (b != null) v = b;
+        }
+        m.elev = clamp(v, 0, 3400); renderLive(); hint(`${m.name}: base a ${mm(m.elev)} mm do chão · íman em altura (Alt = livre)`); return;
+      }
+      if (d.kind === "w" || d.kind === "wl" || d.kind === "h" || d.kind === "hb") {
+        const pt = view.planeZ(e.clientX, e.clientY, m.d / 2, m.id); if (!pt) return;
+        if (d.kind === "w") { setWidth(m, r10(pt.x - m.x)); hint(`Largura ${mm(m.w)} mm (as peças acompanham o volume)`); }
+        if (d.kind === "wl") { // lado esquerdo: o direito fica onde está
+          const right = m.x + m.w, w = clamp(r10(right - pt.x), 150, 3500);
+          if (!rot) m.x = right - w; m.w = w; hint(`Largura ${mm(m.w)} mm (pelo lado esquerdo)`);
+        }
+        if (d.kind === "h") { m.h = clamp(r10(pt.y - m.elev), 150, 3400); hint(`Altura ${mm(m.h)} mm`); }
+        if (d.kind === "hb") { const top = m.elev + m.h, e0 = clamp(r10(pt.y), 0, top - 150); m.elev = e0; m.h = top - e0; hint(`Base a ${mm(m.elev)} mm do chão · altura ${mm(m.h)} mm`); }
+      } else {
+        const pt = view.planeY(e.clientX, e.clientY, m.elev + m.h / 2, m.id); if (!pt) return;
+        if (d.kind === "d") { m.d = clamp(r10(pt.z), 150, 1200); hint(`Profundidade ${mm(m.d)} mm (pela frente)`); }
+        if (d.kind === "db") { // lado de trás: a frente fica onde está
+          const nd = clamp(r10(m.d - pt.z), 150, 1200), dif = m.d - nd;
+          if (!rot) m.z = Math.max(0, (m.z || 0) + dif); m.d = nd; hint(`Profundidade ${mm(m.d)} mm (por trás) · afastado da parede ${mm(m.z || 0)} mm`);
+        }
+      }
+      renderLive();
+    }
+  }
+
+  // ---------- Arrastar da paleta / biblioteca ----------
+  let dragPayload = null;
+  function makeDraggable(el, payload) {
+    el.draggable = true;
+    el.addEventListener("dragstart", e => { dragPayload = payload; e.dataTransfer.setData("text/plain", "x"); e.dataTransfer.effectAllowed = "copy"; if (payload.kind === "item") showFitMap(payload.tipo); });
+    el.addEventListener("dragend", () => { dragPayload = null; build3d(); });
+  }
+  function fitMap(tipo) { const map = new Map(); for (const {L} of layouts) for (const lf of L.leaves) map.set(lf.id, fits(tipo, lf).ok); return map; }
+  function showFitMap(tipo) { build3d({highlightLeaves: fitMap(tipo)}); }
+  let dragT = 0;
+  vp.addEventListener("dragover", e => {
+    if (!dragPayload) return; e.preventDefault();
+    const now = performance.now(); if (now - dragT < 35) return; dragT = now;
+    const g = ghostFor(dragPayload, e);
+    build3d({ghost: g && g.box, dropLeaf: g && g.leaf, highlightLeaves: dragPayload.kind === "item" ? fitMap(dragPayload.tipo) : null});
+    if (g && g.msg) hint(g.msg);
+  });
+  vp.addEventListener("drop", e => {
+    e.preventDefault(); if (!dragPayload) return;
+    const pl = dragPayload; dragPayload = null;
+    const g = ghostFor(pl, e);
+    if (pl.kind === "item") { if (g && g.leaf && g.ok) addItem(pl.tipo, g.leaf, g.y); else { build3d(); toast(g && g.msg ? g.msg : "Largue dentro de um vão"); } }
+    else if (pl.kind === "peca") { if (g && g.mod) addStruct(modOf(g.mod), pl.tipo); else { build3d(); toast("Largue a peça em cima de um artigo"); } }
+    else if (pl.kind === "module") { if (g && g.zone) insertInZone(pl.make(), g.zone); else insertModule(pl.make(), g ? g.x : null); }
+  });
+  function ghostFor(pl, e) {
+    if (pl.kind === "peca") {
+      const pk = view.pick(e.clientX, e.clientY);
+      const mid = pk && (pk.part ? pk.part.mod : pk.leaf ? pk.leaf.mod : null), m = mid && modOf(mid);
+      if (!m) return {msg: `Leve «${tName(pl.tipo)}» até cima de um artigo`};
+      return {mod: m.id, box: {mod: m.id, x: m.x, y: m.elev, z: isSub(m) ? (m.zin || 0) : 0, w: m.w, h: m.h, d: m.d, ok: true}, msg: `${tName(pl.tipo)} → ${m.name}`};
+    }
+    if (pl.kind === "item") {
+      const hit = view.pickLeaf(e.clientX, e.clientY); if (!hit) return {msg: "Leve a peça até dentro de um vão"};
+      const lf = hit.leaf, pt = hit.lp, t = espBody(modOf(lf.mod));
+      if (pl.tipo === "divisoria") {
+        const x = clamp(Math.round((pt.x - lf.x) / 10) * 10, 80, lf.w - 80 - t);
+        return {leaf: lf.id, ok: true, y: x, box: {mod: lf.mod, x: lf.x + x, y: lf.y, z: lf.z, w: t, h: lf.h, d: lf.d, ok: true}, msg: `Divisória: zonas ${mm(x)} | ${mm(lf.w - x - t)} mm`};
+      }
+      if (pl.tipo === "divisao_p") {
+        const z = clamp(Math.round((pt.z - lf.z) / 10) * 10, 60, lf.d - 60 - t);
+        return {leaf: lf.id, ok: true, y: z, box: {mod: lf.mod, x: lf.x, y: lf.y, z: lf.z + z, w: lf.w, h: lf.h, d: t, ok: true}, msg: `Divisor em profundidade: atrás ${mm(z)} | à frente ${mm(lf.d - z - t)} mm`};
+      }
+      if (pl.tipo === "prateleira_fixa") {
+        const y = clamp(snapY(pt.y - lf.y), 80, lf.h - 80 - t);
+        return {leaf: lf.id, ok: true, y, box: {mod: lf.mod, x: lf.x, y: lf.y + y, z: lf.z, w: lf.w, h: t, d: lf.d, ok: true}, msg: `Prateleira fixa a ${mm(y)} mm: divide a zona em duas`};
+      }
+      const H = probeH(pl.tipo), f = fits(pl.tipo, lf);
+      const y = clamp(snapY(pt.y - lf.y - H / 2), 0, Math.max(0, lf.h - H));
+      return {leaf: lf.id, ok: f.ok, y, box: {mod: lf.mod, x: lf.x + 2, y: lf.y + y, z: lf.z + 10, w: lf.w - 4, h: Math.max(H, 12), d: lf.d - 20, ok: f.ok},
+        msg: f.ok ? `${tName(pl.tipo)} a ${mm(y)} mm do fundo da zona (${mm(lf.w)} × ${mm(lf.h)})` : `${tName(pl.tipo)} não cabe: ${f.why}`};
+    }
+    const m = pl.preview || (pl.preview = pl.make());
+    // por cima de uma zona do artigo escolhido: o módulo entra na zona e toma as medidas dela
+    const zh = !e.shiftKey && sel && view.pickLeaf(e.clientX, e.clientY);
+    if (zh && topId(zh.leaf.mod) === topId(sel.mod)) {
+      const lf = zh.leaf;
+      return {zone: lf, box: {mod: lf.mod, x: lf.x, y: lf.y, z: lf.z, w: lf.w, h: lf.h, d: lf.d, ok: true}, msg: `${m.name} → dentro desta zona (fica com ${dims3(lf)}) · Shift = pôr na fila`};
+    }
+    const pt = view.planeY(e.clientX, e.clientY, 0); if (!pt) return null;
+    const x = Math.round(pt.x - m.w / 2);
+    return {x, box: {x, y: m.elev, z: 0, w: m.w, h: m.h, d: m.d, ok: true}, msg: `${m.name} ${dims3(m)} (A × L × P) — largar para inserir na fila`};
+  }
+  function insertModule(m, x) {
+    change(() => {
+      Model.reid(m); Model.migrate({modules: [m]}); m.z = 0; m.rot = 0;
+      if (m.elev > 0) { m.x = x != null ? Math.max(0, Math.round(x / 10) * 10) : 0; P.modules.push(m); }
+      else {
+        const floor = P.modules.filter(Model.inRow).sort((a, b) => a.x - b.x);
+        let idx = floor.length;
+        if (x != null) { idx = floor.findIndex(o => x + m.w / 2 < o.x + o.w / 2); if (idx < 0) idx = floor.length; }
+        floor.splice(idx, 0, m); P.modules.push(m);
+        let cx = Math.max(0, floor.length ? Math.min(0, ...floor.map(o => o.x)) : 0);
+        floor.forEach(o => { o.x = cx; cx += o.w; });
+      }
+      sel = {type: "module", mod: m.id};
+    });
+    toast(`${m.name} inserido`);
+  }
+  // módulo da biblioteca dentro de uma zona: toma as medidas da zona (e volta a tomá-las quando ela muda)
+  function insertInZone(sub, lf) {
+    const host = modOf(lf.mod), f = host && Model.findNode(host, lf.id); if (!f) return;
+    change(() => { Model.reid(sub); Model.migrate({modules: [sub]}); Model.putSub(f.node, sub); sel = {type: "module", mod: sub.id}; });
+    toast(`${sub.name} inserido na zona (${mm(lf.h)} × ${mm(lf.w)} mm)`);
+  }
+  // artigo que já está no ambiente → para dentro de uma zona de outro artigo (fica com as medidas da zona)
+  function moveIntoZone(mv, lf) {
+    const host = modOf(lf.mod), f = host && Model.findNode(host, lf.id);
+    if (!f || !mv) return;
+    if (isSub(mv) || topId(lf.mod) === mv.id) { render(); return toast("Escolha uma zona de outro artigo"); }
+    change(() => { P.modules = P.modules.filter(o => o !== mv); mv.orig = {w: mv.w, h: mv.h, d: mv.d}; mv.elev = 0; Model.putSub(f.node, mv); sel = {type: "module", mod: mv.id}; });
+    toast(`${mv.name} passou para dentro de «${modOf(topId(lf.mod)).name}» (${dims3(lf)})`);
+  }
+  function startPickZone(m) {
+    if (!m || isSub(m)) return toast("Escolha primeiro um artigo solto do ambiente");
+    if (P.modules.length < 2) return toast("É preciso haver outro artigo com uma zona livre");
+    ui.pickZone = m.id; sel = null; render(); toast(`Clique agora na zona de destino para «${m.name}» (Esc cancela)`);
+  }
+  // o contrário: tira o bloco da zona e deixa-o solto no ambiente, com as medidas que tinha
+  function extractSub(m) {
+    const f = Model.findMod(P, m.id); if (!f || !f.host) return;
+    change(() => {
+      delete f.host.node.sub; delete m.dentro; delete m.zin;
+      if (m.orig) { Object.assign(m, m.orig); delete m.orig; } // volta às medidas que tinha antes de entrar na zona
+      const fs = P.modules.map(Model.foot); m.x = fs.length ? Math.max(...fs.map(g => g.x + g.w)) + 100 : 0; m.z = 0; m.elev = 0; m.rot = 0;
+      P.modules.push(m); sel = {type: "module", mod: m.id};
+    });
+    toast(`${m.name} ficou solto no ambiente`);
+  }
+
+  // ---------- Menus: botão direito do rato e «Ver» ----------
+  const ctx = h("div", {id: "ctx"}); document.body.append(ctx);
+  function closeMenu() { ctx.classList.remove("show"); ctx._re = null; }
+  function menu(x, y, items) {
+    ctx.innerHTML = "";
+    for (const it of items) {
+      if (it === "-") { ctx.append(h("hr")); continue; }
+      ctx.append(h("button", {onclick: ev => { ev.stopPropagation(); const re = it.keep && ctx._re; if (!it.keep) closeMenu(); it.on(); if (re) re(); }}, h("span", {class: "ck"}, it.check ? "✓" : ""), it.label));
+    }
+    ctx.classList.add("show");
+    const r = ctx.getBoundingClientRect();
+    ctx.style.left = Math.max(6, Math.min(x, innerWidth - r.width - 6)) + "px"; ctx.style.top = Math.max(6, Math.min(y, innerHeight - r.height - 6)) + "px";
+  }
+  addEventListener("pointerdown", e => { if (ctx.classList.contains("show") && !ctx.contains(e.target) && e.target.id !== "t-ver") closeMenu(); }, true);
+  const anyHidden = () => ui.hidden.size || ui.hideCat.size || ui.isolate || ui.hideWall;
+  function showAll() { ui.hidden.clear(); ui.hideCat.clear(); ui.isolate = null; ui.hideWall = false; render(); toast("Tudo à vista"); }
+  function toggleIsolate(id) {
+    const t = id || (selMod() && topId(selMod().id));
+    if (ui.isolate && (!t || ui.isolate === t)) { ui.isolate = null; render(); return toast("Todos os artigos à vista"); }
+    if (!t) return toast("Escolha primeiro o artigo a isolar");
+    ui.isolate = t; render(); toast(`Só «${modOf(t).name}» à vista (I ou «Isolar» para voltar)`);
+  }
+  function viewItems() {
+    const tog = k => () => { ui.hideCat.has(k) ? ui.hideCat.delete(k) : ui.hideCat.add(k); render(); };
+    return [{label: "Linhas (wireframe), para ver o interior", check: ui.wire, keep: true, on: () => { ui.wire = !ui.wire; render(); }},
+      {label: "Paredes", check: !ui.hideWall, keep: true, on: () => { ui.hideWall = !ui.hideWall; render(); }},
+      {label: "Frentes de gaveta", check: !ui.hideFronts, keep: true, on: () => { ui.hideFronts = !ui.hideFronts; render(); }}, "-",
+      ...Object.entries(CATS).map(([k, n]) => ({label: n, check: !ui.hideCat.has(k), keep: true, on: tog(k)})), "-",
+      {label: "Mostrar tudo" + (ui.hidden.size ? ` (${ui.hidden.size} peça(s) escondida(s))` : ""), on: showAll}];
+  }
+  function openCtx(e) {
+    const pk = view.pick(e.clientX, e.clientY) || {}, p = pk.part, lf = pk.leaf || pk.leafHit;
+    const mid = p ? p.mod : lf ? lf.mod : null, top = mid && modOf(topId(mid)), items = [];
+    if (p && p.role !== "void") {
+      items.push({label: `Esconder esta peça (${p.name})`, on: () => { ui.hidden.add(p.key); if (sel && sel.type !== "module") sel = top ? {type: "module", mod: top.id} : null; render(); }});
+      const c = catOf(p); if (c) items.push({label: `Esconder: ${CATS[c].toLowerCase()}`, on: () => { ui.hideCat.add(c); render(); }});
+    }
+    if (p && p.sel && p.sel.type !== "module") items.push({label: `Escolher esta peça (${p.name})`, on: () => { sel = {...p.sel, key: p.key}; render(); }});
+    const ring = behind(pk);
+    (ring.length > 1 ? ring : lf ? [lf] : []).forEach((l, i) => items.push({label: (ring.length > 1 ? `Escolher a zona ${i + 1} (da frente para trás) · ` : "Escolher esta zona · ") + dims3(l), on: () => { sel = {type: "leaf", mod: l.mod, leaf: l.id}; render(); }}));
+    if (lf) {
+      items.push({label: "Copiar esta zona", on: () => copyZone(modOf(lf.mod), lf.id)});
+      if (ui.clip) items.push({label: `Colar aqui a zona copiada (${ui.clip.n} zona${ui.clip.n > 1 ? "s" : ""})`, on: () => pasteZone(modOf(lf.mod), lf.id)});
+    }
+    if (top) {
+      if (items.length) items.push("-");
+      items.push({label: `Escolher o artigo «${top.name}»`, on: () => { sel = {type: "module", mod: top.id}; render(); }},
+        {label: ui.isolate === top.id ? "Mostrar todos os artigos" : "Isolar este artigo", on: () => toggleIsolate(top.id)},
+        {label: "Rodar 90°", on: () => { sel = {type: "module", mod: top.id}; rotateSel(); }},
+        {label: "Meter dentro de uma zona de outro artigo…", on: () => startPickZone(top)},
+        {label: "Duplicar", on: () => { sel = {type: "module", mod: top.id}; duplicateSel(); }});
+    }
+    if (items.length) items.push("-");
+    ctx._re = null; menu(e.clientX, e.clientY, items.concat(viewItems().map(it => it === "-" ? it : {...it, keep: false})));
+  }
+  function openVer() {
+    if (ctx.classList.contains("show")) return closeMenu();
+    const r = $("#t-ver").getBoundingClientRect(), open = () => menu(r.left, r.bottom + 4, viewItems());
+    open(); ctx._re = open;
+  }
+
+  // ---------- Ações ----------
+  function removeSel() {
+    if (!sel) return;
+    const m = modOf(sel.mod);
+    if (sel.type === "item") change(() => { const f = Model.findItem(P, sel.item); f.leaf.items = f.leaf.items.filter(i => i !== f.item); sel = {type: "leaf", mod: m.id, leaf: f.leaf.id}; });
+    else if (sel.type === "peca") change(() => { m.estrutura = m.estrutura.filter(i => i.id !== sel.inst); sel = {type: "module", mod: m.id}; });
+    else if (sel.type === "sep") change(() => { Model.mergeAt(m, sel.node, sel.index); sel = {type: "module", mod: m.id}; });
+    else if (sel.type === "leaf") change(() => { const f = Model.findNode(m, sel.leaf); f.node.items = []; });
+    else if (sel.type === "module") {
+      const f = Model.findMod(P, m.id);
+      if (f.host) return change(() => { Model.takeSub(f.host.node); sel = {type: "leaf", mod: f.host.m.id, leaf: f.host.node.id}; });
+      change(() => { const right = m.x + m.w, row = Model.inRow(m); P.modules = P.modules.filter(o => o !== m); if (row) P.modules.forEach(o => { if (Model.inRow(o) && o.x >= right - 1) o.x -= m.w; }); sel = null; });
+    }
+  }
+  function duplicateSel() {
+    if (!sel) return;
+    const m = modOf(sel.mod);
+    if (sel.type === "item") return change(() => {
+      const f = Model.findItem(P, sel.item), lf = leafById(f.leaf.id), it = clone(f.item), H = Model.itemH(it); it.id = Model.uid("p");
+      it.y = clamp(f.item.y + H + (it.tipo === "prateleira" ? 320 : 4), 0, lf.h - H); f.leaf.items.push(it); sel = {...sel, item: it.id, key: null};
+    });
+    if (sel.type === "peca") { const o = Model.findInst(m, sel.inst); if (T[o.tipo].coloc !== "painel") return toast("Só os painéis livres se duplicam; as outras peças da estrutura são únicas"); return change(() => { const c = clone(o); c.id = Model.uid("e"); c.p.x = (+c.p.x || 0) + 50; m.estrutura.push(c); sel = {type: "peca", mod: m.id, inst: c.id}; }); }
+    if (sel.type === "module") {
+      if (isSub(m)) return toast("Este bloco está dentro de uma zona: grave-o na biblioteca e arraste-o para outra zona");
+      const c = Model.reid(clone(m)); c.name = m.name + " (cópia)";
+      change(() => { const right = m.x + Model.foot(m).w; if (Model.inRow(m)) P.modules.forEach(o => { if (Model.inRow(o) && o.x >= right - 1) o.x += m.w; }); c.x = right; P.modules.push(c); sel = {type: "module", mod: c.id}; });
+    }
+  }
+  function saveToLib(m) {
+    ask("Nome do artigo na biblioteca:", m.name, name => {
+      if (!name.trim()) return;
+      const c = clone(m); c.name = name; c.x = 0; c.z = 0; c.rot = 0; delete c.dentro; delete c.zin;
+      lib.push({id: Model.uid("L"), code: "MOD-" + String(lib.length + 1).padStart(3, "0"), n: name, cat: "Os meus módulos", m: c, date: new Date().toLocaleDateString("pt-PT")});
+      save(); ui.left = "lib"; render(); toast(`Gravado na biblioteca: ${name}`);
+    });
+  }
+  function runFix(fx) {
+    if (fx.act === "fit") change(() => Model.fitWall(P));
+    if (fx.act === "split2") { const m = modOf(fx.mod); change(() => { const node = Model.splitLeaf(m, fx.leaf, "v", 2); node.kids[1].items = node.kids[0].items.map(i => ({...clone(i), id: Model.uid("p")})); }); }
+    if (fx.act === "door+") { const m = modOf(fx.mod), o = m.estrutura.find(i => i.tipo === "portas"); if (o) change(() => { o.p.n = +o.p.n + 1; }); }
+  }
+
+  // ---------- Teclado ----------
+  addEventListener("keydown", e => {
+    if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
+    const k = e.key.toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && k === "z") { e.preventDefault(); e.shiftKey ? redoIt() : undo(); }
+    else if ((e.ctrlKey || e.metaKey) && k === "y") { e.preventDefault(); redoIt(); }
+    else if ((e.ctrlKey || e.metaKey) && k === "c") { if (sel && sel.type === "leaf") { e.preventDefault(); copyZone(modOf(sel.mod), sel.leaf); } }
+    else if ((e.ctrlKey || e.metaKey) && k === "v") { if (sel && sel.type === "leaf" && ui.clip) { e.preventDefault(); pasteZone(modOf(sel.mod), sel.leaf); } }
+    else if ((e.ctrlKey || e.metaKey) && k === "d") { e.preventDefault(); duplicateSel(); }
+    else if (k === "delete" || k === "backspace") { e.preventDefault(); removeSel(); }
+    else if (k === "escape") { closeMenu(); if (ui.pickZone) { ui.pickZone = null; return toast("Cancelado"); } if (!sel) return; sel = sel.type === "item" ? {type: "leaf", mod: sel.mod, leaf: sel.leaf} : sel.type === "module" ? null : {type: "module", mod: sel.mod}; render(); }
+    else if (k === "arrowup" || k === "arrowdown") {
+      if (sel && sel.type === "item") { e.preventDefault(); const f = Model.findItem(P, sel.item), lf = leafById(f.leaf.id), st = e.shiftKey ? 1 : 32; change(() => { f.item.y = clamp(f.item.y + (k === "arrowup" ? st : -st), 0, lf.h - Model.itemH(f.item)); }); }
+    }
+    else if (k === "f") view.fit();
+    else if (k === "r") rotateSel();
+    else if (k === "g") { ui.hideFronts = !ui.hideFronts; render(); }
+    else if (k === "w") { ui.wire = !ui.wire; render(); }
+    else if (k === "i") toggleIsolate();
+    else if (k === "h") { if (sel && sel.type !== "module" && sel.type !== "leaf") { partsOf(sel).forEach(p => ui.hidden.add(p.key)); sel = {type: "module", mod: sel.mod}; render(); toast("Peça escondida («Ver» › Mostrar tudo para a repor)"); } else toast("Escolha primeiro uma peça para esconder"); }
+    else if (k === "1") setView("orbit"); else if (k === "2") setView("front"); else if (k === "3") setView("plan");
+    else if (k === "o") { ui.doorMode = ui.doorMode === "open" ? "closed" : "open"; render(); }
+  });
+  function setView(v) { ui.view = v; view.setView(v); render(); view.fit(); }
+  function rotateSel() {
+    const m = selMod(), t = m && modOf(topId(m.id)); if (!t) return toast("Escolha primeiro um artigo");
+    change(() => { t.rot = ((t.rot || 0) + 90) % 360; });
+    toast(`${t.name} rodado ${t.rot}° (para construções em L ou em U)`);
+  }
+
+  // ---------- Painel esquerdo ----------
+  function svgFront(m, w = 92, hgt = 70) {
+    const L0 = Model.layout(P, {...clone(m), x: 0, elev: 0}), L = {parts: L0.parts.concat(...L0.subs.map(x => x.L.parts))};
+    const sc = Math.min(w / m.w, hgt / m.h), ox = (w - m.w * sc) / 2;
+    const Y = y => hgt - y * sc;
+    let s = `<svg viewBox="0 0 ${w} ${hgt}" width="${w}" height="${hgt}"><rect x="${ox}" y="${Y(m.h)}" width="${m.w * sc}" height="${m.h * sc}" fill="${m.estrutura.length ? Model.decor(Model.vsGet(P, m, "corpo")).c : "none"}" stroke="#6b5847" stroke-width=".8" ${m.estrutura.length ? "" : 'stroke-dasharray="3 2"'}/>`;
+    for (const p of L.parts) {
+      if (p.role === "door" || p.role === "drawerbox" || p.tipo === "costas" || !p.w || p.kind === "none") continue;
+      if (p.role === "front") { s += `<rect x="${ox + p.x * sc}" y="${Y(p.y + p.h)}" width="${p.w * sc}" height="${p.h * sc}" fill="${Model.decor(p.mat).c}" stroke="#6b5847" stroke-width=".5"/>`; continue; }
+      if (p.kind === "varao") { s += `<line x1="${ox + p.x * sc}" x2="${ox + (p.x + p.w) * sc}" y1="${Y(p.y + 15)}" y2="${Y(p.y + 15)}" stroke="#555" stroke-width="1.3"/>`; continue; }
+      if (p.kind === "led") { s += `<line x1="${ox + p.x * sc}" x2="${ox + (p.x + p.w) * sc}" y1="${Y(p.y)}" y2="${Y(p.y)}" stroke="#f0b33a" stroke-width="1.3"/>`; continue; }
+      s += `<rect x="${ox + p.x * sc}" y="${Y(p.y + p.h)}" width="${Math.max(.6, p.w * sc)}" height="${Math.max(.6, p.h * sc)}" fill="${p.role === "item" && p.kind !== "board" ? "#9b8f80" : "#6b5847"}" opacity=".85"/>`;
+    }
+    L.parts.filter(p => p.role === "door").forEach(p => { s += `<rect x="${ox + p.x * sc}" y="${Y(p.y + p.h)}" width="${p.w * sc}" height="${p.h * sc}" fill="none" stroke="#b0402f" stroke-width=".7" stroke-dasharray="2 1.5"/>`; });
+    return s + "</svg>";
+  }
+  function renderLeft() {
+    document.querySelectorAll("[data-left]").forEach(b => b.classList.toggle("on", b.dataset.left === ui.left));
+    const body = $("#left-body"); body.innerHTML = "";
+    if (ui.left === "proj") {
+      body.append(h("div", {class: "sec-title"}, "Artigos do projeto", h("span", {class: "count"}, P.modules.length)));
+      [...P.modules].sort((a, b) => a.elev - b.elev || a.x - b.x).forEach(m => {
+        const on = sel && sel.mod === m.id;
+        body.append(h("div", {class: "mcard" + (on ? " on" : ""), onclick: () => { sel = {type: "module", mod: m.id}; render(); }},
+          h("div", {class: "thumb", html: svgFront(m, 54, 46)}),
+          h("div", {class: "mc-txt"}, h("b", {}, m.name), h("small", {}, dims3(m) + (m.qty > 1 ? ` · ${m.qty} un.` : "") + ` · ${m.estrutura.length} peças`)),
+          h("div", {class: "mc-price"}, eur((costNow.perMod[m.id] || 0) * (1 + P.margin / 100)))));
+      });
+      body.append(h("button", {class: "add-dash", onclick: () => { ui.left = "lib"; renderLeft(); }}, "＋ Adicionar artigo da biblioteca"));
+      body.append(h("div", {class: "sec-title", style: "margin-top:16px"}, "Comando rápido"));
+      const inp = h("textarea", {class: "cmd", rows: 3, placeholder: "ex.: 2 roupeiros 2600x1200x600 3 portas 3 gavetas varão led"});
+      body.append(inp, h("div", {class: "row"},
+        h("button", {class: "btn small primary", onclick: () => runCommand(inp.value)}, "Inserir"),
+        h("button", {class: "btn small ghost", onclick: () => { inp.value = "estante 2200x800x350 5 prateleiras \"Estante escritório\""; }}, "Exemplo")));
+      body.append(h("p", {class: "muted"}, "Escreva como falaria ao telefone: tipo, Altura×Largura×Profundidade, n.º de portas, gavetas, prateleiras, vãos, varão, LED, correr, pés, rodateto, lacado. «vazio» cria um volume para construir peça a peça."));
+    }
+    if (ui.left === "lib") {
+      body.append(h("p", {class: "muted"}, "Arraste um artigo para o 3D: entra na fila onde o largar. Se o largar em cima de uma zona do artigo escolhido, entra dentro dessa zona e toma as medidas dela (ex.: um bloco de gavetas)."));
+      const groups = {};
+      for (const [, t] of Object.entries(Model.TEMPLATES)) (groups[t.cat] = groups[t.cat] || []).push({n: t.n, make: t.make, m: t.make()});
+      for (const L of lib) (groups[L.cat] = groups[L.cat] || []).push({n: L.n, code: L.code, make: () => clone(L.m), m: L.m, id: L.id});
+      for (const [cat, list] of Object.entries(groups)) {
+        body.append(h("div", {class: "sec-title"}, cat, h("span", {class: "count"}, list.length)));
+        const grid = h("div", {class: "libgrid"});
+        list.forEach(t => {
+          const c = h("div", {class: "libcard", title: "Arraste para o 3D ou clique. Com uma zona escolhida, o clique mete-o dentro da zona", onclick: () => { const lf = sel && sel.type === "leaf" && leafById(sel.leaf); if (lf) insertInZone(t.make(), lf); else insertModule(t.make(), null); }},
+            h("div", {class: "thumb", html: svgFront(t.m)}), h("b", {}, t.n), h("small", {}, dims3(t.m) + (t.code ? ` · ${t.code}` : "")),
+            t.id ? h("button", {class: "x", title: "Tirar da biblioteca", onclick: ev => { ev.stopPropagation(); ask(`Tirar «${t.n}» da biblioteca deste navegador?`, null, () => { lib = lib.filter(x => x.id !== t.id); save(); renderLeft(); }); }}, "×") : null);
+          makeDraggable(c, {kind: "module", make: t.make});
+          grid.append(c);
+        });
+        body.append(grid);
+      }
+      if (!lib.length) body.append(h("p", {class: "muted"}, "Ainda não há artigos seus. Escolha um artigo e carregue em «Gravar na biblioteca»."));
+    }
+    if (ui.left === "parts") {
+      const lf = sel && sel.type === "leaf" ? leafById(sel.leaf) : null, m = selMod();
+      body.append(h("p", {class: "muted"}, "Peças do catálogo (" + Object.keys(T).length + " tipos). Arraste para o 3D ou clique para inserir no artigo / vão escolhido."));
+      for (const [cat, catN] of Object.entries(CAT.categorias)) {
+        const list = Object.entries(T).filter(([, t]) => t.cat === cat);
+        if (!list.length) continue;
+        body.append(h("div", {class: "sec-title"}, catN, h("span", {class: "count"}, list.length)));
+        const grid = h("div", {class: "partgrid"});
+        list.forEach(([k, t]) => {
+          const interior = cat === "interior";
+          let f = {ok: true};
+          if (interior && lf) f = fits(k, lf);
+          let swap = "";
+          if (!interior && m) {
+            const ex = m.estrutura.some(i => i.tipo === k); if (ex && (t.unico && !t.unico_por)) f = {ok: false, why: "já existe neste artigo"};
+            const other = t.grupo_unico && m.estrutura.find(i => i.tipo !== k && T[i.tipo].grupo_unico === t.grupo_unico);
+            if (f.ok && other) swap = `troca: ${T[other.tipo].n.toLowerCase()}`;
+          }
+          const tip = f.ok ? (swap || t.ajuda || "") : f.why;
+          const c = h("div", {class: "part" + (f.ok ? "" : " off"), title: tip, onclick: () => {
+            if (!f.ok) return toast(f.why);
+            if (interior) { if (!lf) return toast("Escolha primeiro uma zona (clique dentro do móvel) ou arraste a peça"); addItem(k, lf.id); }
+            else addStruct(m, k);
+          }}, h("span", {class: "ico", html: ICONS[k] || ""}), h("b", {}, t.n), h("small", {}, tip));
+          makeDraggable(c, {kind: interior ? "item" : "peca", tipo: k});
+          grid.append(c);
+        });
+        body.append(grid);
+      }
+      body.append(h("div", {class: "sec-title", style: "margin-top:14px"}, "Encher o vão"));
+      const row = h("div", {class: "chips"});
+      for (const [k, pr] of Object.entries(PRESETS)) row.append(h("button", {class: "chip", onclick: () => { if (!lf) return toast("Escolha primeiro um vão"); change(() => fillLeaf(lf, k)); }}, pr.n));
+      body.append(row);
+      body.append(h("p", {class: "muted"}, "O catálogo (medidas por fórmula, material, ferragens e regras) está em catalogo_pecas.json: é a mesma fonte que a skill do Martelo vai usar."));
+    }
+    if (ui.left === "var") {
+      body.append(h("p", {class: "muted"}, "Guarde variantes para comparar soluções com o cliente (ex.: com e sem gavetas, carvalho vs branco)."));
+      body.append(h("button", {class: "btn primary block", onclick: () => {
+        ask("Nome da variante:", "Variante " + String.fromCharCode(65 + variants.length), n => {
+          if (!n.trim()) return;
+          variants.push({id: Model.uid("V"), n, p: clone(P), total: costNow.total, img: view.snapshot(), date: new Date().toLocaleTimeString("pt-PT", {hour: "2-digit", minute: "2-digit"})});
+          save(); renderLeft(); toast("Variante guardada");
+        });
+      }}, "＋ Guardar o projeto atual como variante"));
+      variants.forEach(v => {
+        const diff = costNow.total - v.total;
+        body.append(h("div", {class: "varcard"},
+          h("img", {src: v.img, alt: ""}),
+          h("div", {}, h("b", {}, v.n), h("small", {}, `${v.date} · ${v.p.modules.length} artigos`), h("div", {class: "vprice"}, eur(v.total), h("span", {class: "delta " + (diff > 0 ? "up" : diff < 0 ? "down" : "")}, diff ? (diff > 0 ? "atual +" : "atual −") + eur(Math.abs(diff)) : "igual ao atual"))),
+          h("div", {class: "vact"},
+            h("button", {class: "btn small", onclick: () => change(() => { P = clone(v.p); sel = null; })}, "Abrir"),
+            h("button", {class: "btn small ghost", onclick: () => { ask(`Tirar a variante «${v.n}»?`, null, () => { variants = variants.filter(x => x !== v); save(); renderLeft(); }); }}, "×"))));
+      });
+    }
+  }
+  function runCommand(txt) {
+    if (!txt.trim()) return;
+    const r = Model.parseCommand(txt);
+    change(() => {
+      let x = Math.max(0, ...P.modules.filter(o => o.elev < 1).map(o => o.x + o.w));
+      r.modules.forEach(m => { if (m.elev < 1) { m.x = x; x += m.w; } P.modules.push(m); });
+      sel = {type: "module", mod: r.modules[0].id};
+    });
+    toast(`${r.modules.length} artigo(s) criado(s) a partir do texto`);
+  }
+
+  // ---------- Inspetor ----------
+  const field = (label, input, hint) => h("label", {class: "fld"}, h("span", {}, label), input, hint ? h("small", {}, hint) : null);
+  const num = (val, onset, o = {}) => {
+    const i = h("input", {type: "number", value: Math.round(val * 10) / 10, step: o.step || 1, min: o.min, max: o.max, placeholder: o.ph});
+    if (o.empty) i.value = "";
+    i.addEventListener("change", () => { if (i.value !== "" || o.allowEmpty) change(() => onset(i.value === "" ? null : +i.value)); });
+    return i;
+  };
+  const txt = (val, onset) => { const i = h("input", {type: "text", value: val || ""}); i.addEventListener("change", () => change(() => onset(i.value))); return i; };
+  const selectBox = (val, opts, onset) => {
+    const s = h("select", {}, ...Object.entries(opts).map(([k, v]) => h("option", {value: k, selected: k === (val || "") ? true : null}, v)));
+    s.addEventListener("change", () => change(() => onset(s.value)));
+    return s;
+  };
+  const seg = (val, opts, onset) => h("div", {class: "seg"}, ...Object.entries(opts).map(([k, v]) => h("button", {class: String(val) === k ? "on" : "", onclick: () => change(() => onset(k))}, v)));
+  const btn = (label, fn, cls = "") => h("button", {class: "btn small " + cls, onclick: fn}, label);
+  const stepper = (val, onset, min, max) => h("div", {class: "stepper"}, h("button", {onclick: () => val > min && change(() => onset(val - 1))}, "−"), h("b", {}, val), h("button", {onclick: () => val < max && change(() => onset(val + 1))}, "+"));
+  // lista de referências de um tipo de Matéria-Prima (placas: só as com preço)
+  function refOpts(tipoMp, first) {
+    const list = tipoMp === "PLACAS" ? Model.boardsAll() : Model.mpByTipo(tipoMp);
+    const o = {}; if (first) Object.assign(o, first);
+    list.forEach(r => { const S = MP[r]; o[r] = `${r} · ${S.d}${S.preco ? ` · ${S.preco.toFixed(2)} €/${(S.un || "").toLowerCase()}` : " · sem preço"}`; });
+    return o;
+  }
+  // Lista curta (o que o orçamento já usa) + «Procurar nas Matérias-Primas…». O que se encontra fica na lista deste orçamento.
+  const okTipo = (r, tipoMp) => !!MP[r] && (tipoMp === "PLACAS" ? MP[r].fam === "PLACAS" : !tipoMp || MP[r].tipo === tipoMp);
+  const mpLine = r => { const S = MP[r]; return S ? `${r} · ${S.d}${S.preco ? ` · ${S.preco.toFixed(2)} €/${(S.un || "").toLowerCase()}` : " · sem preço"}` : r + " (não existe)"; };
+  function usedRefs(tipoMp) {
+    const out = new Set(), add = v => { if (typeof v === "string" && v[0] !== "=" && okTipo(v, tipoMp)) out.add(v); };
+    [CAT.valueset, P.vs].forEach(o => Object.values(o || {}).forEach(add));
+    Model.eachMod(P, m => { Object.values(m.vs || {}).forEach(add); m.estrutura.forEach(o => add(o.mat)); Model.walk(m.root, n => (n.items || []).forEach(o => add(o.mat))); });
+    (P.fav || []).forEach(add);
+    return [...out].sort();
+  }
+  function refPicker(tipoMp, cur, first, onset, aria) {
+    const all = tipoMp === "PLACAS" ? Model.boardsAll() : Model.mpByTipo(tipoMp || "FERRAGENS");
+    const list = tipoMp !== "PLACAS" && all.length <= 40 ? [...new Set([...all, ...usedRefs(tipoMp)])] : usedRefs(tipoMp);
+    const opts = {...(first || {})}; list.forEach(r => { opts[r] = mpLine(r); });
+    if (cur && !opts[cur]) opts[cur] = mpLine(cur);
+    opts["?"] = "🔍 Procurar nas Matérias-Primas…";
+    const sb = h("select", {"aria-label": aria || "Referência"}, ...Object.entries(opts).map(([k, v]) => h("option", {value: k, selected: k === (cur || "") ? true : null}, v)));
+    sb.addEventListener("change", () => {
+      if (sb.value !== "?") return change(() => onset(sb.value));
+      sb.value = cur || "";
+      searchMP(tipoMp, r => change(() => { P.fav = P.fav || []; if (!P.fav.includes(r)) P.fav.push(r); onset(r); }));
+    });
+    return sb;
+  }
+  const mpDlg = h("dialog", {id: "mpdlg"}); document.body.append(mpDlg);
+  const askDlg = h("dialog", {id: "askdlg"}); document.body.append(askDlg);
+  // def = texto por defeito (pergunta com caixa de texto) ou null (só confirmar); cb recebe o texto, ou true
+  function ask(msg, def, cb) {
+    askDlg.innerHTML = "";
+    const inp = def == null ? null : h("input", {type: "text", value: def, "aria-label": msg});
+    const ok = () => { const v = inp ? inp.value : true; askDlg.close(); cb(v); };
+    if (inp) inp.addEventListener("keydown", ev => { if (ev.key === "Enter") { ev.preventDefault(); ok(); } });
+    askDlg.append(h("div", {class: "dbody"}, h("p", {}, msg), inp, h("div", {class: "row", style: "justify-content:flex-end;margin-top:12px"},
+      h("button", {class: "btn small ghost", onclick: () => askDlg.close()}, "Cancelar"), h("button", {class: "btn small primary", onclick: ok}, inp ? "OK" : "Sim"))));
+    askDlg.showModal(); if (inp) { inp.focus(); inp.select(); }
+  }
+  function searchMP(tipoMp, pick) {
+    mpDlg.innerHTML = "";
+    const norm = t => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
+    const inp = h("input", {type: "search", placeholder: "ex.: carvalho 19 · branco mdf · FER0105 · puxador", "aria-label": "Procurar nas Matérias-Primas"});
+    const allCb = h("input", {type: "checkbox"}), res = h("div", {class: "mpres"}), info = h("small", {class: "muted"});
+    const run = () => {
+      const toks = norm(inp.value).split(/\s+/).filter(Boolean);
+      const pool = Object.keys(MP).filter(r => MP[r].fam !== "ORLA" && (allCb.checked || okTipo(r, tipoMp)));
+      const hit = pool.filter(r => { const t = norm(`${r} ${MP[r].d} ${MP[r].tipo || ""} ${MP[r].fam || ""} ${MP[r].esp ? MP[r].esp + "MM" : ""}`); return toks.every(k => t.includes(k)); });
+      res.innerHTML = ""; info.textContent = `${hit.length} de ${pool.length} referências` + (hit.length > 60 ? " · a mostrar as primeiras 60: escreva mais para afinar" : "");
+      hit.slice(0, 60).forEach(r => res.append(h("button", {class: "mprow", onclick: () => { mpDlg.close(); pick(r); }}, h("b", {}, r), h("span", {}, MP[r].d),
+        h("small", {}, (MP[r].tipo || MP[r].fam || "") + (MP[r].preco ? ` · ${MP[r].preco.toFixed(2)} €/${(MP[r].un || "").toLowerCase()}` : " · sem preço")))));
+      if (!hit.length) res.append(h("p", {class: "muted"}, "Nada encontrado. Experimente menos palavras ou ligue «todas as Matérias-Primas»."));
+    };
+    inp.addEventListener("input", run); allCb.addEventListener("change", run);
+    inp.addEventListener("keydown", ev => { if (ev.key === "Enter") { const b = res.querySelector("button"); if (b) b.click(); } });
+    mpDlg.append(h("div", {class: "dhead"}, h("h2", {}, "Procurar nas Matérias-Primas" + (tipoMp ? ` (${tipoMp === "PLACAS" ? "placas" : tipoMp.toLowerCase()})` : "")), h("button", {class: "hbtn", onclick: () => mpDlg.close()}, "Fechar")),
+      h("div", {class: "dbody"}, inp, h("div", {class: "row wrap"}, h("label", {class: "inc"}, allCb, "procurar em todas as Matérias-Primas (não só neste tipo)"), info), res,
+        h("p", {class: "muted"}, "Escreva várias palavras (ex.: «branco 19»). A referência escolhida fica na lista curta deste orçamento, para os outros artigos.")));
+    mpDlg.showModal(); run(); inp.focus();
+  }
+  // ValueSet: projeto (sem herança) ou artigo (herda do projeto)
+  const vsShow = v => typeof v === "string" && v[0] === "=" ? "= " + (CAT.valueset_nomes[v.slice(1)] || v.slice(1)) : mpName(v);
+  function vsEditor(obj, inheritFrom) {
+    const wrap = h("div", {});
+    for (const [k, n] of Object.entries(CAT.valueset_nomes)) {
+      const tipoMp = CAT.valueset_tipos[k], cur = obj[k] || "";
+      const first = inheritFrom ? {"": "herdar → " + vsShow(inheritFrom[k] || CAT.valueset[k])} : {};
+      // ligação a outra chave do mesmo tipo (ex.: frentes = material do corpo)
+      for (const [k2, n2] of Object.entries(CAT.valueset_nomes)) if (k2 !== k && CAT.valueset_tipos[k2] === tipoMp) first["=" + k2] = "= igual a «" + n2 + "»";
+      wrap.append(field(n, refPicker(tipoMp, cur || (inheritFrom ? "" : CAT.valueset[k]), first, v => { if (v) obj[k] = v; else delete obj[k]; }, n)));
+    }
+    return wrap;
+  }
+  // janela do ValueSet: orçamento (esquerda) e artigo escolhido (direita)
+  function showVS() {
+    const M = $("#modal-body"), m = selMod(); M.innerHTML = "";
+    $("#modal-title").textContent = "ValueSet: materiais e ferragens por defeito";
+    M.append(h("p", {class: "muted"}, "Ordem de prioridade: peça → artigo → orçamento. «= igual a…» liga uma linha a outra (ex.: frentes iguais ao corpo). Cada lista mostra só o que este orçamento já usa; «🔍 Procurar nas Matérias-Primas…» encontra qualquer outra referência e junta-a à lista deste orçamento."));
+    M.append(h("div", {class: "vs2"},
+      h("div", {}, h("h4", {}, "Orçamento (todos os artigos)"), vsEditor(P.vs, null)),
+      h("div", {}, h("h4", {}, m ? "Artigo: " + m.name : "Artigo"), m ? vsEditor(m.vs, P.vs) : h("p", {class: "muted"}, "Escolha um artigo no 3D para definir o ValueSet dele."))));
+    ui.modalFn = showVS; $("#modal").showModal();
+  }
+  // janela «Peças do artigo»: liga/desliga cada peça da estrutura e escolhe a variante de orla
+  const SLOTS = [["lateral", {lado: "E"}, "Lateral esquerda"], ["lateral", {lado: "D"}, "Lateral direita"], ["teto", null, "Teto"], ["fundo", null, "Fundo"], ["costas", null, "Costas"],
+    ["lateral_acab", {lado: "E"}, "Lateral de acabamento esq."], ["lateral_acab", {lado: "D"}, "Lateral de acabamento dir."],
+    ["rodape", null, "Rodapé (placa)"], ["rodape_pvc", null, "Rodapé PVC"], ["pes", null, "Pés"], ["rodateto", null, "Rodateto"], ["remate_v", {lado: "E"}, "Remate vertical esq."], ["remate_v", {lado: "D"}, "Remate vertical dir."],
+    ["portas", null, "Portas de abrir"], ["portas_correr", null, "Portas de correr"], ["gavetas_ext", null, "Gavetas exteriores"]];
+  // Variante da peça: as mesmas opções da Biblioteca de peças do Martelo (campo «vm» do catálogo). Uma variante pode mudar
+  // a orla, um parâmetro (costas inset/onset, caixa da gaveta), ligar/desligar ferragens da regra e juntar uniões (pés, pendurais).
+  function vmMatch(o, t, v) {
+    if (String(o.orla || t.orla || "0000") !== v.orla) return false;
+    for (const [k, x] of Object.entries(v.set || {})) if (o.p[k] !== x) return false;
+    for (const g of v.off || []) if (!((o.ferr || {})[g] || {}).off) return false;
+    for (const g of v.on || []) if (((o.ferr || {})[g] || {}).off) return false;
+    const has = k => (o.un || []).some(u => u.k === k);
+    for (const k of v.un || []) if (!has(k)) return false;
+    for (const k of new Set(t.vm.flatMap(x => x.un || []))) if (has(k) && !(v.un || []).includes(k)) return false;
+    return true;
+  }
+  function vmApply(o, t, v) {
+    o.vm = v.cod;
+    if (v.orla === String(t.orla)) delete o.orla; else o.orla = v.orla;
+    Object.assign(o.p, v.set || {});
+    o.ferr = o.ferr || {};
+    for (const g of v.off || []) (o.ferr[g] = o.ferr[g] || {}).off = true;
+    for (const g of v.on || []) if (o.ferr[g]) { delete o.ferr[g].off; if (!Object.keys(o.ferr[g]).length) delete o.ferr[g]; }
+    const all = new Set(t.vm.flatMap(x => x.un || []));
+    o.un = (o.un || []).filter(u => !all.has(u.k) || (v.un || []).includes(u.k));
+    for (const k of v.un || []) if (!o.un.some(u => u.k === k)) o.un.push({id: Model.uid("u"), k});
+  }
+  function orlaSelect(o, t) {
+    if (t.vm && t.vm.length && o.p) {
+      let i = t.vm.findIndex(v => v.cod === o.vm && vmMatch(o, t, v)); if (i < 0) i = t.vm.findIndex(v => vmMatch(o, t, v));
+      const opts = {};
+      if (i < 0) opts[""] = `(à medida) [${String(o.orla || t.orla || "0000")}]`;
+      t.vm.forEach((v, k) => { opts["v" + k] = v.n + (v.un || v.on && v.on.length || (v.set || {}).varao === "S" ? " (composta)" : ""); });
+      const sv = selectBox(i < 0 ? "" : "v" + i, opts, x => { if (x) vmApply(o, t, t.vm[+x.slice(1)]); });
+      sv.title = "As mesmas variantes da Biblioteca de peças do Martelo. Orlas [C1 C2 L1 L2]: 0 = sem orla, 1 = 0,4 mm, 2 = 1,0 mm"; sv.setAttribute("aria-label", "Variante da peça");
+      return sv;
+    }
+    const cur = String(o.orla || t.orla || "0000"), opts = {};
+    for (const c of [...new Set([...(t.variantes || []), String(t.orla || "0000"), cur])]) opts[c] = `[${c}]` + (c === String(t.orla) ? " normal" : "");
+    const s = selectBox(cur, opts, v => { if (v === String(t.orla)) delete o.orla; else o.orla = v; });
+    s.title = "Orlas [C1 C2 L1 L2]: 0 = sem orla, 1 = 0,4 mm, 2 = 1,0 mm"; s.setAttribute("aria-label", "Variante de orla");
+    return s;
+  }
+  function slotsTable(m) {
+    const wrap = h("div", {class: "slots"});
+    for (const [tipo, par, nome] of SLOTS) {
+      const t = T[tipo], o = m.estrutura.find(i => i.tipo === tipo && (!par || i.p.lado === par.lado));
+      const cb = h("input", {type: "checkbox", checked: o ? true : null, "aria-label": nome, onchange: () => {
+        if (o) change(() => { m.estrutura = m.estrutura.filter(i => i !== o); });
+        else { let r; change(() => { r = Model.addInst(m, tipo, par || {}); }); if (r.erro) toast(r.erro); }
+      }});
+      const extra = !o ? h("span", {}) : t.vm || t.variantes ? orlaSelect(o, t) : h("small", {class: "muted"}, o.p.alt != null ? `${o.p.alt} mm` : "");
+      wrap.append(h("div", {class: "slot" + (o ? "" : " off"), title: t.ajuda || ""}, cb,
+        h("b", {onclick: () => { if (o) { sel = {type: "peca", mod: m.id, inst: o.id}; render(); } else cb.click(); }}, nome),
+        extra, o ? h("button", {class: "x", title: "Abrir esta peça", onclick: () => { sel = {type: "peca", mod: m.id, inst: o.id}; render(); }}, "›") : h("span", {})));
+    }
+    return wrap;
+  }
+  function biggestLeaf(m) { const L = (layouts.find(l => l.m === m) || {}).L; return L && [...L.leaves].sort((a, b) => b.w * b.h - a.w * a.h)[0]; }
+
+  function renderInspector() {
+    const box = $("#inspector"); box.innerHTML = "";
+    const crumbs = h("div", {class: "crumbs"});
+    const m = selMod();
+    crumbs.append(h("a", {onclick: () => { sel = null; render(); }}, "Projeto"));
+    if (m) crumbs.append(" › ", h("a", {onclick: () => { sel = {type: "module", mod: m.id}; render(); }}, m.name));
+    if (sel && (sel.type === "leaf" || sel.type === "item")) crumbs.append(" › ", h("a", {onclick: () => { sel = {type: "leaf", mod: m.id, leaf: sel.leaf}; render(); }}, "Zona"));
+    const tg = target(sel);
+    if (tg) crumbs.append(" › ", h("span", {}, tName(tg.tipo)));
+    box.append(crumbs);
+
+    if (!sel) {
+      box.append(h("h3", {}, "Projeto"));
+      box.append(field("Título", txt(P.title, v => P.title = v)), field("Cliente / obra", txt(P.client, v => P.client = v)));
+      box.append(h("div", {class: "grid3"}, field("Parede (mm)", num(P.wall.len, v => P.wall.len = v)), field("Pé-direito", num(P.wall.h, v => P.wall.h = v)),
+        field("Mostrar", selectBox(P.wall.show ? "1" : "", {"1": "Sim", "": "Não"}, v => P.wall.show = !!v))));
+      box.append(h("div", {class: "row"}, btn("Ajustar larguras à parede", () => change(() => Model.fitWall(P))), btn("Encostar artigos", () => change(() => Model.repack(P)), "ghost")));
+      box.append(h("h4", {}, "ValueSet do orçamento"), h("p", {class: "muted"}, "Materiais e ferragens por defeito. Mudam todos os artigos e peças que estão a «herdar». O botão «ValueSet» por cima do 3D mostra o do orçamento e o do artigo lado a lado."));
+      box.append(vsEditor(P.vs, null));
+      box.append(h("h4", {}, "Preço"));
+      box.append(h("div", {class: "grid2"}, field("Margem %", num(P.margin, v => P.margin = v)), field("Ajuste manual €", num(P.adjust || 0, v => P.adjust = v), "desconto (−) ou extra (+)")));
+      box.append(h("div", {class: "row"}, btn("Exportar JSON", exportJSON, "ghost"), btn("Importar JSON", importJSON, "ghost"), btn("Projeto de exemplo", () => { ask("Trocar o projeto atual pelo exemplo? (pode desfazer com Ctrl+Z)", null, () => change(() => { P = Model.newProject(); sel = null; })); }, "ghost")));
+      return;
+    }
+    if (!m) return;
+    const L = layouts.find(l => l.m === m).L;
+    const modPrice = (costNow.perMod[m.id] || 0) * (1 + P.margin / 100);
+
+    if (sel.type === "module") {
+      const sub = isSub(m), host = sub && Model.findMod(P, m.id).host;
+      box.append(h("div", {class: "insp-head"}, h("div", {class: "thumb", html: svgFront(m, 64, 56)}), h("div", {}, h("h3", {}, m.name), h("small", {}, `A × L × P: ${dims3(m)} · ${eur(modPrice)}`))));
+      box.append(field("Nome", txt(m.name, v => m.name = v)));
+      if (sub) box.append(h("p", {class: "note"}, `Está dentro de uma zona de «${host.m.name}»: as medidas vêm da zona e mudam com ela.`),
+        h("div", {class: "row wrap"}, btn("Ir para a zona", () => { sel = {type: "leaf", mod: m.id, leaf: (biggestLeaf(m) || {}).id}; if (!sel.leaf) sel = {type: "module", mod: host.m.id}; render(); }, "ghost"), btn("Pôr solto no ambiente", () => extractSub(m), "ghost"), btn("Gravar na biblioteca", () => saveToLib(m)), btn("Tirar da zona", removeSel, "danger")));
+      else {
+        box.append(h("div", {class: "grid3"}, field("Altura A", num(m.h, v => m.h = clamp(v, 150, 3400))), field("Largura L", num(m.w, v => setWidth(m, v))), field("Profund. P", num(m.d, v => m.d = clamp(v, 150, 1200)))));
+        box.append(h("div", {class: "grid3"}, field("Quantidade", num(m.qty, v => m.qty = Math.max(1, Math.round(v)))), field("Elevação", num(m.elev, v => m.elev = clamp(v, 0, 2500)), "suspensos"), field("Da parede", num(m.z || 0, v => m.z = Math.max(0, v)), "para a frente")));
+        box.append(h("div", {class: "row wrap"}, btn(`⟳ Rodar 90° (${m.rot || 0}°)`, rotateSel, "ghost"), btn("Meter numa zona…", () => startPickZone(m), "ghost"), btn(ui.isolate === m.id ? "Mostrar todos" : "Isolar", () => toggleIsolate(m.id), "ghost")),
+          h("p", {class: "muted"}, "Pegas vermelhas: medidas nos 6 lados · azul em baixo: mover no chão · azul em cima: subir/descer. O íman encosta aos lados, à frente, atrás e por cima dos outros artigos."));
+      }
+      // janela das peças da estrutura
+      box.append(h("h4", {}, `Peças do artigo (${m.estrutura.length})`));
+      if (!m.estrutura.length) box.append(h("p", {class: "muted"}, "Volume vazio. Ligue as peças uma a uma ou comece com a caixa completa:"),
+        h("div", {class: "row"}, btn("Caixa completa", () => change(() => { m.estrutura = Model.caixa({}); })), btn("Caixa sem rodapé", () => change(() => { m.estrutura = Model.caixa({rod: 0}); }), "ghost")));
+      box.append(slotsTable(m));
+      const slotTypes = new Set(SLOTS.map(x => x[0]));
+      m.estrutura.filter(o => !slotTypes.has(o.tipo)).forEach(o => {
+        const t = T[o.tipo], sum = o.tipo === "painel" ? `${t.params.orient.op[o.p.orient].split(" ")[0]} · ${o.p.dim_c} × ${o.p.dim_l}` : Object.entries(t.params || {}).map(([k, d]) => d.op ? d.op[o.p[k]] : `${o.p[k]}`).join(" · ");
+        box.append(h("div", {class: "inst", onclick: () => { sel = {type: "peca", mod: m.id, inst: o.id}; render(); }},
+          h("span", {class: "ico", html: ICONS[o.tipo] || ""}), h("b", {}, t.n), h("small", {}, sum),
+          h("button", {class: "x", title: "Tirar esta peça", onclick: ev => { ev.stopPropagation(); change(() => { m.estrutura = m.estrutura.filter(i => i !== o); }); }}, "×")));
+      });
+      box.append(h("div", {class: "chips"}, ...["painel", "recorte_pilar", "recorte_viga"].map(k => h("button", {class: "chip", title: T[k].ajuda, onclick: () => addStruct(m, k)}, "+ " + T[k].n))));
+      box.append(h("h4", {}, "Interior"));
+      const big = biggestLeaf(m);
+      if (big) box.append(h("div", {class: "chips"}, ...zoneChips.filter(k => T[k]).slice(0, 6).map(k => h("button", {class: "chip", title: "Na zona maior deste artigo: " + (T[k].ajuda || ""), onclick: () => addItem(k, big.id)}, "+ " + T[k].n)),
+        h("button", {class: "chip", onclick: () => { sel = {type: "leaf", mod: m.id, leaf: big.id}; render(); }}, "Abrir a zona ›")));
+      box.append(h("div", {class: "row"}, h("span", {class: "muted"}, "Dividir em colunas:"), ...[1, 2, 3, 4].map(n => btn(String(n), () => change(() => {
+        const items = Model.collectItems(m.root);
+        m.root = n === 1 ? Model.leaf(items) : Model.cols(n, i => i === 0 ? items : []);
+        const po = m.estrutura.find(i => i.tipo === "portas"); if (po && n > 1) po.p.dist = "vao";
+      }), "ghost"))));
+      box.append(h("details", {class: "ptable"}, h("summary", {}, "ValueSet do artigo (materiais e ferragens)"), h("p", {class: "muted"}, "Vazio = herda do orçamento."), vsEditor(m.vs, P.vs),
+        field("Lacagem das frentes", selectBox(m.lacagem, Object.assign({"": "Sem lacagem"}, refOpts("LACAR"), ...Object.keys(MP).filter(r => /^ACB/.test(r)).map(r => ({[r]: mpName(r)}))), v => m.lacagem = v))));
+      box.append(avulsasEditor(m));
+      if (!sub) box.append(h("div", {class: "row wrap"}, btn("Duplicar", duplicateSel), btn("Gravar na biblioteca", () => saveToLib(m)), btn("Espelhar", () => change(() => mirror(m)), "ghost"), btn("Remover", removeSel, "danger")));
+      box.append(partsTable(L));
+      return;
+    }
+    if (sel.type === "leaf") {
+      const lf = leafById(sel.leaf); if (!lf) return;
+      const f = Model.findNode(m, lf.id), par = f.parent, DIRN = {v: "largura", h: "altura", d: "profundidade"};
+      box.append(h("h3", {}, "Zona"), h("p", {class: "muted"}, `A × L × P: ${dims3(lf)} mm (interior: HM × LM × PM)`));
+      if (par) {
+        box.append(h("div", {class: "row wrap"}, h("span", {class: "muted"}, par.dir === "d" ? "Zonas deste grupo (frente → trás):" : par.dir === "h" ? "Zonas deste grupo (baixo → cima):" : "Zonas deste grupo (esq. → dir.):"),
+          ...par.kids.map((k, i) => par.sizes[i] && par.sizes[i] < 0.5 ? h("span", {class: "muted", title: "zona «0»: encostada"}, "0") : btn(String(i + 1), () => { const n = firstLeaf(k); sel = n.sub ? {type: "module", mod: n.sub.id} : {type: "leaf", mod: m.id, leaf: n.id}; render(); }, i === f.index ? "primary" : "ghost"))));
+        box.append(field(`Divisão linear do grupo (${DIRN[par.dir]})`, txt(Model.divExpr(par), v => { if (single(v)) joinNow(m, par); else if (!Model.redivide(m, par.id, v)) toast("Divisão inválida. Exemplos: 1:1 · 500mm:1 · 1:2:1 · 1 = voltar a uma só zona"); }), (par.dir === "v" ? "da esquerda para a direita" : par.dir === "h" ? "de baixo para cima" : "da frente para trás") + " · «1» = voltar a uma só zona"));
+        box.append(h("div", {class: "grid2"}, field(`${DIRN[par.dir][0].toUpperCase() + DIRN[par.dir].slice(1)} desta zona`, h("div", {class: "row"},
+          num(par.dir === "v" ? lf.w : par.dir === "h" ? lf.h : lf.d, v => setKidSize(m, par, f.index, v)),
+          btn(par.sizes[f.index] ? "Automática" : "é automática", () => change(() => { par.sizes[f.index] = null; }), "ghost"))),
+          field("Divisor do grupo (tipo)", selectBox(par.virt ? "virt" : par.dir === "h" && PT_H.includes(par.pt) ? par.pt : "fixa", DIVT[par.dir], v => { par.virt = v === "virt"; if (PT_H.includes(v)) par.pt = v; else delete par.pt; }))));
+        box.append(h("div", {class: "row wrap"}, btn(`Juntar as ${par.kids.length} zonas numa só`, () => joinZones(m, par), "ghost")));
+      }
+      // copiar e colar: esta zona ou um dos grupos a que pertence
+      const chain = []; { let q = f; while (q && q.parent && chain.length < 3) { chain.push(q.parent); q = Model.findNode(m, q.parent.id); } }
+      const cnt = n => { let c = 0; Model.walk(n, x => { if (!x.kids) c++; }); return c; };
+      box.append(h("h4", {}, "Copiar e colar"), h("div", {class: "row wrap"}, btn("Copiar esta zona", () => copyZone(m, lf.id)),
+        ...chain.map(g => btn(`Copiar o grupo de ${cnt(g)} zonas`, () => copyZone(m, g.id), "ghost")),
+        ui.clip ? btn(`Colar aqui (${ui.clip.n} zona${ui.clip.n > 1 ? "s" : ""})`, () => pasteZone(m, lf.id), "primary") : null),
+        h("p", {class: "muted"}, ui.clip ? "Colar substitui o que está nesta zona e ajusta as medidas. Ctrl+C / Ctrl+V também funcionam." : "Copie uma zona (ou o grupo: a coluna toda com as prateleiras) e cole noutra zona. Ctrl+C / Ctrl+V."));
+      box.append(h("h4", {}, "Dividir esta zona"));
+      const dv = ui.div, exprIn = h("input", {type: "text", value: dv.expr, "aria-label": "Divisão linear", placeholder: "1:1"});
+      exprIn.addEventListener("input", () => { dv.expr = exprIn.value; });
+      if (!DIVT[dv.dir][dv.tipo]) dv.tipo = "fixa";
+      exprIn.addEventListener("keydown", ev => { if (ev.key === "Enter") divideLeaf(lf, dv.dir, dv.expr, dv.tipo); });
+      const segUi = (val, opts, set) => h("div", {class: "seg"}, ...Object.entries(opts).map(([k, v]) => h("button", {class: String(val) === k ? "on" : "", onclick: () => { set(k); renderInspector(); }}, v)));
+      box.append(field("Sentido", segUi(dv.dir, {v: "‖ Vertical", h: "═ Horizontal", d: "⤢ Profundidade"}, k => dv.dir = k)));
+      const tipoSel = h("select", {"aria-label": "Tipo de divisor"}, ...Object.entries(DIVT[dv.dir]).map(([k, v]) => h("option", {value: k, selected: k === dv.tipo ? true : null}, v)));
+      tipoSel.addEventListener("change", () => { dv.tipo = tipoSel.value; });
+      box.append(field("Tipo de divisor", tipoSel));
+      box.append(field("Divisão linear", h("div", {class: "row"}, exprIn, btn("Dividir", () => divideLeaf(lf, dv.dir, dv.expr, dv.tipo), "primary")), "1 = parte do espaço que sobra · mm = medida fixa · 0 = encostado desse lado, sem folga · só «1» = sem divisão" + (dv.dir === "d" ? " · em profundidade conta-se da frente («75mm:1» = recua 75 mm da frente)" : dv.dir === "h" ? " · de baixo para cima" : " · da esquerda para a direita")));
+      box.append(h("div", {class: "chips"}, ...["1", "1:1", "1:1:1", "75mm:1"].map(x => h("button", {class: "chip", onclick: () => divideLeaf(lf, dv.dir, x, dv.tipo)}, x))));
+      box.append(h("h4", {}, "Módulo nesta zona (do ambiente ou da biblioteca)"));
+      const libOpts = {"": "escolher…"}; const makers = {};
+      for (const o of P.modules) if (o.id !== topId(m.id)) libOpts["p:" + o.id] = `${o.name} (já está no ambiente: passa para aqui)`;
+      for (const [k, t] of Object.entries(Model.TEMPLATES)) { libOpts["t:" + k] = t.n; makers["t:" + k] = t.make; }
+      for (const Lb of lib) { libOpts["l:" + Lb.id] = Lb.n + " (meu)"; makers["l:" + Lb.id] = () => clone(Lb.m); }
+      const ls = h("select", {"aria-label": "Módulo da biblioteca"}, ...Object.entries(libOpts).map(([k, v]) => h("option", {value: k}, v)));
+      ls.addEventListener("change", () => { if (/^p:/.test(ls.value)) moveIntoZone(modOf(ls.value.slice(2)), lf); else if (ls.value) insertInZone(makers[ls.value](), lf); });
+      box.append(ls, h("p", {class: "muted"}, "O módulo toma as medidas da zona (ex.: bloco de gavetas, bloco de 2 portas). Também pode arrastá-lo da Biblioteca para cima da zona, ou escolher um artigo do ambiente › «Meter numa zona…» e clicar aqui."));
+      box.append(h("h4", {}, "Peças de estrutura nesta zona"), h("p", {class: "muted"}, isSub(m) && !f.parent ? `Esta zona é o bloco «${m.name}»: ligue ou desligue as peças dele.` : "Teto, fundo, laterais, costas, portas ou gavetas só para esta zona: ao ligar a primeira, a zona passa a ser um bloco com as suas próprias peças."), zoneSlots(m, f));
+      box.append(h("h4", {}, "Encher automaticamente"));
+      box.append(h("div", {class: "chips"}, ...Object.entries(PRESETS).map(([k, pr]) => h("button", {class: "chip", onclick: () => change(() => fillLeaf(lf, k))}, pr.n))));
+      box.append(h("h4", {}, "Peças nesta zona", h("button", {class: "cfg", title: "Escolher as peças que aparecem aqui", onclick: () => { ui.cfgChips = !ui.cfgChips; renderInspector(); }}, "⚙ configurar")));
+      const its = [...lf.node.items].sort((a, b) => b.y - a.y);
+      if (!its.length) box.append(h("p", {class: "muted"}, "Vazia. Arraste peças da aba «Peças» ou use os botões abaixo."));
+      its.forEach(it => box.append(h("div", {class: "irow", onclick: () => { sel = {type: "item", mod: m.id, leaf: lf.id, item: it.id}; render(); }},
+        h("span", {class: "ico", html: ICONS[it.tipo] || ""}), h("b", {}, tName(it.tipo)), h("small", {}, `a ${mm(it.y)} mm`),
+        h("button", {class: "x", onclick: ev => { ev.stopPropagation(); change(() => { lf.node.items = lf.node.items.filter(i => i !== it); }); }}, "×"))));
+      const inner = Object.entries(T).filter(([, t]) => t.cat === "interior");
+      if (ui.cfgChips) box.append(h("div", {class: "cfgbox"}, h("p", {class: "muted"}, "Peças que aparecem como botão quando uma zona está escolhida:"),
+        ...inner.map(([k, t]) => h("label", {class: "inc"}, h("input", {type: "checkbox", checked: zoneChips.includes(k) ? true : null, onchange: ev => { zoneChips = ev.target.checked ? [...zoneChips, k] : zoneChips.filter(x => x !== k); save(); renderInspector(); }}), t.n))));
+      box.append(h("label", {class: "inc"}, h("input", {type: "checkbox", checked: ui.shelfSplit ? true : null, onchange: ev => { ui.shelfSplit = ev.target.checked; }}), "A prateleira amovível também divide a zona em duas (como a fixa e a divisória)"));
+      box.append(h("div", {class: "chips"}, ...inner.filter(([k]) => zoneChips.includes(k)).map(([k, t]) => { const ft = fits(k, lf); return h("button", {class: "chip" + (ft.ok ? "" : " off"), title: ft.ok ? t.ajuda : ft.why, onclick: () => addItem(k, lf.id)}, "+ " + t.n); })));
+      box.append(h("div", {class: "row wrap"}, btn("Distribuir prateleiras por igual", () => change(() => {
+        const sh = lf.node.items.filter(i => i.tipo === "prateleira").sort((a, b) => a.y - b.y), n = sh.length; sh.forEach((s, i) => s.y = snapY(lf.h * (i + 1) / (n + 1) - 9));
+      }), "ghost"), btn("Esvaziar zona", removeSel, "danger")));
+      return;
+    }
+    if (tg) inspectPiece(box, tg, m, L);
+  }
+
+  // Inspetor de uma peça (da estrutura, do vão ou divisão)
+  function inspectPiece(box, tg, m, L) {
+    const {o, tipo} = tg, t = T[tipo], parts = partsOf(sel), main = parts.find(p => p.cut) || parts[0];
+    box.append(h("div", {class: "insp-head"}, h("span", {class: "ico big", html: ICONS[tipo] || ""}), h("div", {}, h("h3", {}, t.n + (sel.type === "peca" && o.p.lado ? ` ${t.params.lado.op[o.p.lado].toLowerCase()}` : "")), h("small", {}, t.ajuda || ""))));
+    if (sel.type === "item") {
+      const lf = leafById(tg.leaf.id), H = Model.itemH(o);
+      box.append(h("div", {class: "grid2"}, field("Altura do fundo do vão", num(o.y, v => o.y = clamp(v, 0, lf.h - H)))));
+      box.append(h("div", {class: "row"}, btn("▲ 32", () => change(() => o.y = clamp(o.y + 32, 0, lf.h - H)), "ghost"), btn("▼ 32", () => change(() => o.y = clamp(o.y - 32, 0, lf.h - H)), "ghost"), btn("Topo", () => change(() => o.y = lf.h - H), "ghost"), btn("Fundo", () => change(() => o.y = 0), "ghost")));
+    }
+    if (tg.sep) {
+      const info = L.nodes[sel.node], node = tg.sep;
+      box.append(h("p", {class: "muted"}, `Separa duas zonas: ${mm(info.sizes[sel.index])} | ${mm(info.sizes[sel.index + 1])} mm. Arraste no 3D para mudar.`));
+      box.append(field("Divisão linear do grupo", txt(Model.divExpr(node), v => { if (!Model.redivide(m, node.id, v)) toast("Divisão inválida. Exemplos: 1:1 · 500mm:1"); })));
+      box.append(h("div", {class: "grid2"},
+        field(info.dir === "v" ? "Zona à esquerda" : info.dir === "h" ? "Zona de baixo" : "Zona da frente", num(info.sizes[sel.index], v => setKidSize(m, node, sel.index, v))),
+        field(info.dir === "v" ? "Zona à direita" : info.dir === "h" ? "Zona de cima" : "Zona de trás", num(info.sizes[sel.index + 1], v => setKidSize(m, node, sel.index + 1, v)))));
+      box.append(h("div", {class: "row"}, btn("Zonas iguais", () => change(() => { node.sizes = node.sizes.map(() => null); node.ratio = node.sizes.map(() => 1); }), "ghost"), btn("Tornar virtual (sem peça)", () => change(() => { node.virt = true; sel = {type: "module", mod: m.id}; }), "ghost")));
+    }
+    // parâmetros do catálogo
+    const pars = Object.entries(t.params || {});
+    if (pars.length) {
+      box.append(h("h4", {}, "Parâmetros"));
+      const g = h("div", {class: "grid2"});
+      pars.forEach(([k, d]) => {
+        if (d.op) g.append(field(d.n, seg(o.p[k], d.op, v => { if (k === t.unico_por && sel.type === "peca" && m.estrutura.some(i => i !== o && i.tipo === tipo && i.p[k] === v)) return toast("Já existe uma peça igual nessa posição"); o.p[k] = v; })));
+        else if (d.txt) g.append(h("div", {}, field(d.n, txt(o.p[k], v => { o.p[k] = v.trim() || d.def; }), d.ajuda),
+          d.atalhos ? h("div", {class: "chips"}, ...d.atalhos.map(x => h("button", {class: "chip" + (o.p[k] === x ? " on" : ""), onclick: () => change(() => { o.p[k] = x; })}, x))) : null));
+        else if (d.min != null && d.max != null && d.max - d.min <= 10) g.append(field(d.n, stepper(+o.p[k], v => o.p[k] = v, d.min, d.max)));
+        else g.append(field(d.n + " (mm)", num(+o.p[k], v => o.p[k] = v, {step: d.def % 1 ? 0.5 : 1})));
+      });
+      box.append(g);
+    }
+    // medidas e fórmulas
+    if (main && main.cut) box.append(h("h4", {}, "Medida de corte"), h("p", {}, h("b", {}, `${mm(main.cut.L)} × ${mm(main.cut.W)} × ${main.cut.T} mm`), parts.filter(p => p.cut && p.role !== "drawerbox").length > 1 ? ` (${parts.filter(p => p.cut && p.role !== "drawerbox").length} peças)` : ""),
+      h("div", {class: "formula"}, `COMP = ${t.medidas.COMP} · LARG = ${t.medidas.LARG || "—"}`));
+    else if (main) box.append(h("div", {class: "formula"}, `COMP = ${t.medidas.COMP} → ${mm(main.w)} mm`));
+    // variante de orla (como na biblioteca de peças do Martelo: Lateral [2000], [2222]…)
+    if (main && main.cut) box.append(h("h4", {}, t.vm ? "Variante (Biblioteca de peças do Martelo)" : "Variante (orlas)"), field(`${t.n} [C1 C2 L1 L2]`, orlaSelect(o, t), "0 = sem orla · 1 = orla 0,4 mm · 2 = orla 1,0 mm; pesa no custo" + (t.vm ? " · «composta» junta ferragens (pés, pendurais, suportes, dobradiças…)" : "")));
+    // material (3 níveis)
+    if (t.material && !tg.sep) {
+      const her = Model.vsGet(P, m, t.material), lvl = m.vs[t.material] ? "do artigo" : "do orçamento";
+      const first = {"": `herdar ${lvl} → ${mpName(her)}`};
+      for (const [k2, n2] of Object.entries(CAT.valueset_nomes)) if (CAT.valueset_tipos[k2] === "PLACAS" && k2 !== t.material) first["=" + k2] = `igual a «${n2}» → ${mpName(Model.vsGet(P, m, k2))}`;
+      box.append(h("h4", {}, "Material da peça"), field(`${CAT.valueset_nomes[t.material]} (ValueSet ${lvl})`, refPicker("PLACAS", o.mat || "", first, v => { o.mat = v || null; }, "Material da peça"),
+        "Pode ficar igual a outra linha do ValueSet (ex.: corpo) ou levar qualquer placa das Matérias-Primas (🔍)."));
+    }
+    // 4 arestas
+    if (main && main.w && main.kind !== "pe") {
+      const ax = main.eixos || t.eixos || "xzy";
+      box.append(h("h4", {}, "Arestas: recuar (−) ou aumentar (+)"), h("p", {class: "muted"}, "Também no 3D: arraste as pegas azuis da peça; duplo clique para escrever."));
+      const g = h("div", {class: "edges"});
+      for (const a of [ax[0], ax[1]]) for (const end of [0, 1]) {
+        const k = a + end;
+        g.append(field(AXN[a][end], num(o.adj[k] || 0, v => { const tt = target(sel, true); if (v) tt.o.adj[k] = Math.round(v); else delete tt.o.adj[k]; })));
+      }
+      box.append(g);
+      if (Object.keys(o.adj || {}).length) box.append(btn("Repor arestas", () => change(() => { const tt = target(sel, true); Object.keys(tt.o.adj).forEach(k => delete tt.o.adj[k]); }), "ghost"));
+    }
+    // ferragens por regra
+    if ((t.ferragens || []).length) {
+      box.append(h("h4", {}, "Ferragens (pela regra, editáveis)"));
+      const got = {};
+      for (const {L: LL} of layouts) for (const p of LL.parts) if (p.inst === o.id || matches(p, sel)) for (const x of p.hw || []) if (x.inst === o.id) { const g = got[x.grupo] = got[x.grupo] || {q: 0, ref: x.ref}; g.q += x.q; g.ref = x.ref; }
+      t.ferragens.forEach(a => {
+        const ov = o.ferr[a.grupo] || {}, cur = got[a.grupo];
+        const first = {"": "pela regra" + (cur && cur.ref && !ov.ref ? ` → ${cur.ref}` : a.ref ? ` → ${a.ref}` : a.vs ? ` → ValueSet` : "")};
+        const conf = !(cur && cur.ref && MP[cur.ref] && MP[cur.ref].preco);
+        const setOv = fn => { const x = o.ferr[a.grupo] = o.ferr[a.grupo] || {}; fn(x); Object.keys(x).forEach(k => (x[k] == null || x[k] === "" || x[k] === false) && delete x[k]); if (!Object.keys(x).length) delete o.ferr[a.grupo]; };
+        const S = cur && cur.ref && MP[cur.ref];
+        const qi = num(ov.q != null ? ov.q : 0, v => setOv(x => x.q = v), {step: 0.1, ph: "regra", empty: ov.q == null, allowEmpty: true}); qi.setAttribute("aria-label", "Quantidade de " + a.n); qi.title = "Quantidade (vazio = pela regra)";
+        const rs = refPicker(a.tipo_mp, ov.ref || "", first, v => setOv(x => x.ref = v || null), "Referência de " + a.n);
+        box.append(h("div", {class: "frow" + (ov.off ? " off" : "")},
+          h("div", {class: "fn"}, h("b", {}, a.n, h("span", {class: "fq"}, ov.off ? "tirada" : cur ? ` ${Math.round(cur.q * 100) / 100} ${S ? (S.un || "").toLowerCase() : "un"}` : " 0 pela regra")),
+            h("small", {}, ov.off ? "" : S ? `${cur.ref} · ${S.d}${S.preco ? ` · ${S.preco.toFixed(2)} €` : ""}` : cur ? "sem referência" : "", !ov.off && cur && conf ? h("span", {class: "conf"}, " · a confirmar") : null),
+            h("span", {class: "formula"}, "regra: " + (a.por === "artigo" ? "1 por artigo" : a.por === "conjunto" ? `${a.qtd} (por conjunto)` : a.qtd))),
+          rs, qi,
+          h("label", {class: "inc"}, h("input", {type: "checkbox", checked: ov.off ? null : true, onchange: ev => change(() => setOv(x => x.off = !ev.target.checked))}), "incluir")));
+      });
+    }
+    if ((t.ferragens || []).length && !tg.sep) box.append(h("div", {class: "row"}, btn("Peça simples (sem ferragens)", () => change(() => { t.ferragens.forEach(a => { (o.ferr[a.grupo] = o.ferr[a.grupo] || {}).off = true; }); }), "ghost"), btn("Repor as da regra", () => change(() => { o.ferr = {}; }), "ghost")));
+    unioesEditor(box, o, tipo);
+    if (t.componentes) box.append(h("p", {class: "muted"}, "Componentes: " + CAT.componentes[t.componentes].map(c => `${c.q}× ${c.n} (${c.COMP} × ${c.LARG})${c.se ? " [se " + c.se + "]" : ""}`).join(" · ")));
+    const acts = [btn("Remover", removeSel, "danger")];
+    if (sel.type === "item" || (sel.type === "peca" && t.coloc === "painel")) acts.unshift(btn("Duplicar", duplicateSel));
+    box.append(h("div", {class: "row wrap"}, ...acts));
+  }
+  // «Situação de união» (como no imos): juntar ferragens a esta peça (pés no fundo, fechadura na porta…)
+  function unioesEditor(box, o, tipo) {
+    o.un = o.un || [];
+    box.append(h("h4", {}, "Uniões: ferragens juntas a esta peça"));
+    o.un.forEach((u, i) => {
+      const a = CAT.unioes[u.k] || {n: (MP[u.ref] || {}).d || u.ref, tipo_mp: (MP[u.ref] || {}).tipo};
+      const rs = refPicker(a.tipo_mp || "FERRAGENS", u.ref || "", {"": a.vs ? "do ValueSet" : a.ref ? "normal → " + a.ref : "sem referência"}, v => { u.ref = v || null; }, "Referência de " + a.n);
+      const qi = num(u.q != null ? u.q : 0, v => u.q = v, {step: 0.1, ph: "regra", empty: u.q == null, allowEmpty: true}); qi.title = "Quantidade (vazio = pela regra" + (a.qtd ? ": " + a.qtd : "") + ")";
+      box.append(h("div", {class: "frow"}, h("div", {class: "fn"}, h("b", {}, a.n), a.qtd ? h("span", {class: "formula"}, "regra: " + a.qtd + " por peça") : null), rs, qi,
+        h("button", {class: "x", title: "Tirar esta união", onclick: () => change(() => o.un.splice(i, 1))}, "×")));
+    });
+    const ops = {"": "＋ juntar união…"};
+    for (const [k, a] of Object.entries(CAT.unioes)) if ((a.aplica || []).includes(tipo)) ops[k] = a.n;
+    for (const [k, a] of Object.entries(CAT.unioes)) if (!ops[k]) ops[k] = a.n + " (outras peças)";
+    const us = h("select", {"aria-label": "Juntar união"}, ...Object.entries(ops).map(([k, v]) => h("option", {value: k}, v)));
+    us.addEventListener("change", () => { if (us.value) change(() => o.un.push({id: Model.uid("u"), k: us.value})); });
+    const inp = h("input", {type: "text", list: "mp-list", placeholder: "ou ref. das Matérias-Primas", "aria-label": "Referência das Matérias-Primas"});
+    box.append(h("div", {class: "row wrap unadd"}, us, inp, btn("Juntar", () => {
+      let r = inp.value.trim().toUpperCase(); if (!MP[r]) { const fnd = Object.keys(MP).find(k => r && (MP[k].d || "").toUpperCase().includes(r)); if (fnd) r = fnd; }
+      if (!MP[r]) return toast("Referência não encontrada nas Matérias-Primas");
+      change(() => o.un.push({id: Model.uid("u"), ref: r, q: 1}));
+    })));
+    if (!document.getElementById("mp-list")) box.append(h("datalist", {id: "mp-list"}, ...Object.keys(MP).filter(r => MP[r].fam !== "PLACAS" && MP[r].fam !== "ORLA").map(r => h("option", {value: r}, `${MP[r].d} (${MP[r].tipo || "—"})`))));
+  }
+  function avulsasEditor(m) {
+    const d = h("details", {class: "ptable", open: m.avulsas.length ? true : null}, h("summary", {}, `Ferragens soltas do artigo (${m.avulsas.length})`));
+    m.avulsas.forEach((a, i) => d.append(h("div", {class: "frow"}, h("div", {class: "fn"}, h("b", {}, a.ref), h("small", {}, (MP[a.ref] || {}).d || "")), h("span", {}, MP[a.ref] && MP[a.ref].preco ? eur(MP[a.ref].preco) : h("span", {class: "conf"}, "sem preço")),
+      num(a.q, v => a.q = v, {step: 0.1}), h("button", {class: "x", onclick: () => change(() => m.avulsas.splice(i, 1))}, "×"))));
+    const dl = h("datalist", {id: "mp-list"}, ...Object.keys(MP).filter(r => MP[r].fam !== "PLACAS" && MP[r].fam !== "ORLA").map(r => h("option", {value: r}, `${MP[r].d} (${MP[r].tipo || "—"})`)));
+    const inp = h("input", {type: "text", list: "mp-list", placeholder: "Ref. ou descrição (ex.: FER0058 pé)"});
+    const q = h("input", {type: "number", value: 1, step: 0.1, style: "width:70px"});
+    d.append(dl, h("div", {class: "row"}, inp, q, btn("Juntar", () => {
+      let r = inp.value.trim().toUpperCase(); if (!MP[r]) { const f = Object.keys(MP).find(k => (MP[k].d || "").toUpperCase().includes(r)); if (f) r = f; }
+      if (!MP[r]) return toast("Referência não encontrada nas Matérias-Primas");
+      change(() => m.avulsas.push({ref: r, q: +q.value || 1}));
+    })));
+    d.append(h("p", {class: "muted"}, "Ex.: um fundo sem pés → junte os pés que quiser (tipo PES). Também pode usar a peça «Pés» da Estrutura."));
+    return d;
+  }
+  function mirror(m) {
+    Model.walk(m.root, n => { if (n.kids && n.dir === "v") { n.kids.reverse(); n.sizes.reverse(); } });
+    m.estrutura.forEach(o => { if (o.tipo === "portas") o.p.dob = o.p.dob === "E" ? "D" : "E"; });
+  }
+  function partsTable(L) {
+    const rows = L.parts.filter(p => p.cut);
+    const t = h("details", {class: "ptable"}, h("summary", {}, `Lista de peças deste artigo (${rows.length})`));
+    const tb = h("table", {}, h("tr", {}, h("th", {}, "Peça"), h("th", {}, "C × L × E"), h("th", {}, "Mat.")));
+    rows.forEach(p => tb.append(h("tr", {}, h("td", {}, p.name + (p.cut.o && p.cut.o !== "0000" ? ` [${p.cut.o}]` : "")), h("td", {}, `${mm(p.cut.L)} × ${mm(p.cut.W)} × ${p.cut.T}`), h("td", {title: mpName(p.mat)}, p.mat))));
+    const hw = {}; L.parts.forEach(p => (p.hw || []).forEach(x => { const k = (x.ref || "?") + "|" + x.n; hw[k] = hw[k] || {n: x.n, ref: x.ref, q: 0}; hw[k].q += x.q; }));
+    if (Object.keys(hw).length) {
+      tb.append(h("tr", {}, h("th", {}, "Ferragem"), h("th", {}, "Qt"), h("th", {}, "Ref.")));
+      Object.values(hw).forEach(x => tb.append(h("tr", {}, h("td", {}, x.n), h("td", {}, Math.round(x.q * 100) / 100), h("td", {class: x.ref && MP[x.ref] && MP[x.ref].preco ? "" : "conf"}, x.ref || "a confirmar"))));
+    }
+    t.append(tb); return t;
+  }
+
+  // ---------- Preço ----------
+  let shownTotal = 0, animT = null;
+  function renderPrice() {
+    const c = costNow, bar = $("#price-parts");
+    bar.innerHTML = "";
+    const parts = [["Placas", c.tot.placas], ["Orlas", c.tot.orlas], ["Ferragens", c.tot.ferragens], ["Acabamentos", c.tot.acabamentos], ["Produção", c.tot.producao], ["Margem " + P.margin + "%", c.margem]];
+    if (P.adjust) parts.push(["Ajuste", +P.adjust]);
+    parts.forEach(([n, v]) => bar.append(h("div", {class: "pp"}, h("small", {}, n), h("b", {}, eur(v)))));
+    const conf = c.manual.length;
+    $("#price-sub").textContent = `${P.modules.reduce((s, m) => s + (m.qty || 1), 0)} artigos · ${c.lines.length} peças · ${conf ? conf + " a confirmar" : "tudo com referência"}`;
+    const prev = ui.lastTotal; ui.lastTotal = c.total;
+    if (prev != null && Math.abs(prev - c.total) > 0.005) {
+      const d = c.total - prev, el = $("#delta");
+      el.textContent = (d > 0 ? "+" : "−") + eur(Math.abs(d)); el.className = "delta show " + (d > 0 ? "up" : "down");
+      clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove("show"), 1800);
+    }
+    const from = shownTotal, to = c.total, t0 = performance.now();
+    cancelAnimationFrame(animT);
+    const step = now => { const k = Math.min(1, (now - t0) / 380); shownTotal = from + (to - from) * (1 - Math.pow(1 - k, 3)); $("#total").textContent = eur(shownTotal); if (k < 1) animT = requestAnimationFrame(step); };
+    animT = requestAnimationFrame(step);
+  }
+  function showCost() {
+    const c = costNow, M = $("#modal-body"); M.innerHTML = "";
+    $("#modal-title").textContent = "Custeio e lista de peças";
+    const t = h("table", {class: "big"}, h("tr", {}, ...["Artigo", "Peça", "Material", "Comp.", "Larg.", "Esp.", "Orlas", "Qt", "€"].map(x => h("th", {}, x))));
+    c.lines.forEach(l => t.append(h("tr", {}, h("td", {}, l.mod), h("td", {}, l.name), h("td", {title: mpName(l.mat)}, l.mat), h("td", {}, l.L), h("td", {}, l.W), h("td", {}, l.T), h("td", {}, `[${l.o}]`), h("td", {}, l.q), h("td", {}, eur(l.c * l.q)))));
+    const hw = h("table", {class: "big"}, h("tr", {}, ...["Ferragem", "Ref.", "Usada em", "Qt", "Un.", "€"].map(x => h("th", {}, x))));
+    Object.values(c.hw).forEach(x => { const S = MP[x.ref]; hw.append(h("tr", {}, h("td", {}, S.d), h("td", {}, x.ref), h("td", {}, [...x.grupos].join(", ")), h("td", {}, (Math.round(x.q * 100) / 100).toLocaleString("pt-PT")), h("td", {}, S.un), h("td", {}, eur(x.q * S.preco * (1 + (S.desp || 0)))))); });
+    M.append(h("div", {class: "kpis"}, ...[["Custo", c.custo], ["Margem", c.margem], ["Ajuste", +P.adjust || 0], ["Total s/ IVA", c.total]].map(([n, v]) => h("div", {}, h("small", {}, n), h("b", {}, eur(v))))));
+    if (c.manual.length) M.append(h("div", {class: "warnbox"}, h("b", {}, "A confirmar (sem referência ou sem preço; preço à mão no custeio): "), c.manual.map(x => `${x.mod}: ${x.name}` + (x.q > 1 ? ` (×${Math.round(x.q * 100) / 100})` : "")).join(" · ")));
+    M.append(h("h4", {}, "Ferragens"), hw, h("h4", {}, "Peças (placa)"), t);
+    M.append(h("div", {class: "row"}, btn("Copiar peças para Excel", () => {
+      const tsv = ["Artigo\tPeça\tMaterial\tComp\tLarg\tEsp\tOrla\tQt"].concat(c.lines.map(l => [l.mod, l.name, l.mat, l.L, l.W, l.T, "[" + l.o + "]", l.q].join("\t"))).join("\n");
+      navigator.clipboard.writeText(tsv).then(() => toast("Copiado: cole no Excel"));
+    }), h("span", {class: "muted"}, `Estimativa de ensaio com ${Object.keys(MP).length} Matérias-Primas ativas do Martelo. Não substitui o custeio do Martelo.`)));
+    ui.modalFn = null; $("#modal").showModal();
+  }
+
+  // ---------- Avisos ----------
+  function renderWarnings() {
+    const w = $("#warn"), n = warns.filter(x => x.level !== "info").length;
+    w.innerHTML = "";
+    w.append(h("button", {class: "wchip " + (warns.some(x => x.level === "erro") ? "err" : n ? "warn" : "ok"), onclick: () => w.classList.toggle("open")},
+      warns.length ? `${warns.some(x => x.level === "erro") ? "⛔" : "⚠"} ${warns.length} ${warns.length === 1 ? "aviso" : "avisos"}` : "✓ Sem avisos"));
+    const list = h("div", {class: "wlist"});
+    warns.forEach(x => list.append(h("div", {class: "witem " + x.level, onclick: () => { if (x.sel) { sel = x.sel; render(); } }},
+      h("span", {}, x.text), x.fix ? h("button", {class: "btn small", onclick: ev => { ev.stopPropagation(); runFix(x.fix); }}, x.fix.label) : null)));
+    w.append(list);
+  }
+  function renderTop() {
+    document.querySelectorAll("[data-view]").forEach(b => b.classList.toggle("on", b.dataset.view === ui.view));
+    document.querySelectorAll("[data-doors]").forEach(b => b.classList.toggle("on", b.dataset.doors === ui.doorMode));
+    $("#t-cotas").classList.toggle("on", ui.cotas); $("#t-snap").classList.toggle("on", ui.snap); $("#t-fronts").classList.toggle("on", ui.hideFronts);
+    $("#t-wire").classList.toggle("on", ui.wire); $("#t-iso").classList.toggle("on", !!ui.isolate); $("#t-ver").classList.toggle("on", !!anyHidden());
+    $("#t-undo").disabled = !hist.length; $("#t-redo").disabled = !redo.length;
+    $("#ptitle").textContent = P.title; $("#pclient").textContent = P.client;
+  }
+
+  // ---------- Diversos ----------
+  let hintT;
+  function hint(t) { const e = $("#hint"); e.textContent = t; e.classList.add("show"); clearTimeout(hintT); hintT = setTimeout(() => e.classList.remove("show"), 1600); }
+  let toastT;
+  function toast(t) { const e = $("#toast"); e.textContent = t; e.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove("show"), 2200); }
+  function exportJSON() { const a = h("a", {href: URL.createObjectURL(new Blob([JSON.stringify({projeto: P, biblioteca: lib}, null, 1)], {type: "application/json"})), download: "SIMULADOR_" + P.title.replace(/\W+/g, "_") + ".json"}); a.click(); }
+  function importJSON() {
+    const i = h("input", {type: "file", accept: ".json"});
+    i.onchange = () => i.files[0].text().then(t => { const o = JSON.parse(t), pr = o.projeto || o; if (![2, 3, 4, 5].includes(pr.versao)) return toast("Ficheiro da v1: o formato mudou, não dá para abrir aqui"); change(() => { P = Model.migrate(pr); if (o.biblioteca) lib = o.biblioteca; sel = null; }); toast("Importado"); });
+    i.click();
+  }
+
+  document.querySelectorAll("[data-left]").forEach(b => b.onclick = () => { ui.left = b.dataset.left; renderLeft(); });
+  document.querySelectorAll("[data-view]").forEach(b => b.onclick = () => setView(b.dataset.view));
+  document.querySelectorAll("[data-doors]").forEach(b => b.onclick = () => { ui.doorMode = b.dataset.doors; render(); });
+  $("#t-cotas").onclick = () => { ui.cotas = !ui.cotas; render(); };
+  $("#t-snap").onclick = () => { ui.snap = !ui.snap; renderTop(); toast(ui.snap ? "Grelha de 32 mm ligada" : "Grelha desligada (posições ao mm)"); };
+  $("#t-undo").onclick = undo; $("#t-redo").onclick = redoIt;
+  $("#t-fronts").onclick = () => { ui.hideFronts = !ui.hideFronts; render(); toast(ui.hideFronts ? "Frentes de gaveta escondidas: vê-se a caixa da gaveta" : "Frentes de gaveta à vista"); };
+  $("#t-vs").onclick = showVS; $("#t-rot").onclick = rotateSel;
+  $("#t-wire").onclick = () => { ui.wire = !ui.wire; render(); toast(ui.wire ? "Só linhas: vê-se o interior (W)" : "Peças cheias"); };
+  $("#t-iso").onclick = () => toggleIsolate(); $("#t-ver").onclick = openVer;
+  $("#t-fit").onclick = () => view.fit();
+  $("#t-zin").onclick = () => view.zoom(0.85); $("#t-zout").onclick = () => view.zoom(1.18);
+  $("#t-photo").onclick = () => { const a = h("a", {href: view.snapshot(), download: "SIMULADOR_vista.png"}); a.click(); };
+  $("#cost-btn").onclick = showCost;
+  $("#modal-close").onclick = () => $("#modal").close();
+  $("#help").onclick = () => $("#helpdlg").showModal();
+  $("#help-close").onclick = () => $("#helpdlg").close();
+
+  const ICONS = window.SIM_ICONS || {}; ICONS.lateral_acab = ICONS.lateral_acab || ICONS.lateral;
+  render(); view.fit();
+  if (!localStorage.getItem(KEY + "-seen")) { setTimeout(() => $("#helpdlg").showModal(), 500); localStorage.setItem(KEY + "-seen", "1"); }
+  window.SIM = {get P() { return P; }, set P(v) { P = Model.migrate(v); sel = null; }, get sel() { return sel; }, set sel(v) { sel = v; }, get layouts() { return layouts; }, get cost() { return costNow; }, get warns() { return warns; },
+    view, render, Model, target, partsOf, addItem, addStruct, divideLeaf, insertInZone, insertModule, leafById, ui, moveIntoZone, extractSub, openCtx, clickAt, copyZone, pasteZone, joinZones, searchMP};
+})();
