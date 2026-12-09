@@ -21,7 +21,9 @@ Formato da configuração (tudo em mm)::
                {"u": "p2", "zona": "a", "ref": "FER0094"},
                {"u": "p3", "zona": "bX", "peca_id": 8}],
      "zonas_extra": [{"id": "bX", "nome": "Bloco de gavetas",
-                      "comp": 610, "larg": 837, "esp": 600}]}
+                      "comp": 610, "larg": 837, "esp": 600}],
+     "modulos": [{"u": "1", "modulo_id": 13, "nome": "MODULO 2 PORTAS + 3 GAVETAS",
+                  "comp": 2400, "larg": 1005, "esp": 700}]}
 
 Como fica no custeio:
 
@@ -178,12 +180,28 @@ def artigo_de_configuracao(config: dict) -> dict[str, Any]:
         )
         pecas.extend(_peca(peca, bloco) for peca in dela)
 
+    # Módulos da Biblioteca de Módulos do Martelo postos no desenho: entram tal como estão na biblioteca,
+    # com as medidas do sítio onde ficaram (o desenho 3D deles é só aproximado).
+    mods = [
+        {
+            "u": _u("m", mod["u"]),
+            "modulo_id": int(mod["modulo_id"]),
+            "comp": mod.get("comp", "H"),
+            "larg": mod.get("larg", "L"),
+            "esp": mod.get("esp", "P"),
+            **({"nome": str(mod["nome"])} if mod.get("nome") else {}),
+        }
+        for mod in config.get("modulos") or []
+    ]
+
     artigo: dict[str, Any] = {
         "H": _limpo(altura), "L": _limpo(largura), "P": _limpo(profundidade),
         "qt": config.get("qt") or 1,
         "zonas": zonas,
         "pecas": pecas,
     }  # fmt: skip
+    if mods:
+        artigo["mods"] = mods
     for campo in ("codigo", "nome", "descricao", "tipo", "vs", "preco_manual"):
         if config.get(campo) not in (None, ""):
             artigo[campo] = config[campo]

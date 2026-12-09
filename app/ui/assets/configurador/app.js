@@ -1260,6 +1260,7 @@
       const sub = isSub(m), host = sub && Model.findMod(P, m.id).host;
       box.append(h("div", {class: "insp-head"}, h("div", {class: "thumb", html: svgFront(m, 64, 56)}), h("div", {}, h("h3", {}, m.name), h("small", {}, `A × L × P: ${dims3(m)} · ${eur(modPrice)}`))));
       box.append(field("Nome", txt(m.name, v => m.name = v)));
+      if (m.mmod) box.append(h("p", {class: "note"}, `Módulo do Martelo «${m.mmod.nome}»: o desenho é aproximado. O custo vem do módulo da Biblioteca de Módulos, com as medidas deste bloco; as peças mudadas aqui não mudam o custo.`));
       if (sub) box.append(h("p", {class: "note"}, `Está dentro de uma zona de «${host.m.name}»: as medidas vêm da zona e mudam com ela.`),
         h("div", {class: "row wrap"}, btn("Ir para a zona", () => { sel = {type: "leaf", mod: m.id, leaf: (biggestLeaf(m) || {}).id}; if (!sel.leaf) sel = {type: "module", mod: host.m.id}; render(); }, "ghost"), btn("Pôr solto no ambiente", () => extractSub(m), "ghost"), btn("Gravar na biblioteca", () => saveToLib(m)), btn("Tirar da zona", removeSel, "danger")));
       else {

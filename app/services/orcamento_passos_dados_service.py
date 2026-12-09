@@ -326,6 +326,11 @@ def _chaves_valueset(session: Session, opcoes) -> dict[str, Any]:
     return chaves
 
 
+def modulos_para_configurador(session: Session, user_id: int | None) -> list[dict[str, Any]]:
+    """Biblioteca de Módulos (os do utilizador e os globais) para o configurador 3D."""
+    return _modulos(session, user_id)
+
+
 def _modulos(session: Session, user_id: int | None) -> list[dict[str, Any]]:
     repositorio = DefModuloRepository(session)
     proprios, globais = DefModuloService(session).listar_modulos_para_dialogo(user_id)

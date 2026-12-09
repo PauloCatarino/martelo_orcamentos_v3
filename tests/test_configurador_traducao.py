@@ -229,3 +229,18 @@ def test_bloco_dentro_de_bloco_entra_no_custeio(base) -> None:  # noqa: F811
     bloco = [linha for linha in com.linhas if linha["u"] in ("x-bX", "g1")]
     assert [(l["tipo"], l["c"], l["l"]) for l in bloco] == [("DIVISAO_INDEPENDENTE", 610, 837), ("PECA", 610, 600)]
     assert com.preco_unitario > sem.preco_unitario
+
+
+# ---------- módulos da Biblioteca de Módulos do Martelo ----------
+
+def test_modulo_do_martelo_entra_com_as_medidas_do_sitio(base) -> None:  # noqa: F811
+    config = {"codigo": "R9", "nome": "R9", "H": 2500, "L": 2000, "P": 600,
+              "modulos": [{"u": "1", "modulo_id": base.modulo, "nome": "Roupeiro", "comp": 2400, "larg": 900, "esp": 580}]}  # fmt: skip
+
+    artigo = artigo_de_configuracao(config)
+    montado = OrcamentoPassosService(base.engine).simular(base.versao, artigo)
+
+    assert artigo["mods"] == [{"u": "m-1", "modulo_id": base.modulo, "comp": 2400, "larg": 900, "esp": 580, "nome": "Roupeiro"}]
+    lateral = next(linha for linha in montado.linhas if linha["cod"] == "LATERAL")
+    assert (lateral["c"], lateral["l"], lateral["qt"]) == (2400, 580, 2)   # HM × PM do sítio, 2 laterais do módulo
+    assert montado.preco_unitario > 0
