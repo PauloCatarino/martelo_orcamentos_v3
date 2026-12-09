@@ -27,6 +27,21 @@
   const dims3 = o => `${mm(o.h)} × ${mm(o.w)} × ${mm(o.d)}`; // sempre Altura × Largura × Profundidade
   // famílias de peças que se podem esconder no 3D (menu «Ver» e botão direito do rato)
   const CATS = {laterais: "Laterais", teto: "Teto", fundo: "Fundo", costas: "Costas", prateleiras: "Prateleiras", divisorias: "Divisórias", gavetas: "Gavetas", remates: "Rodapé, rodateto, remates e pés", interior: "Varões, LED e acessórios"};
+  const NA_BIBLIOTECA = ["vazio", "caixa"]; // modelos de fábrica que aparecem na Biblioteca; os outros são os do utilizador
+  // coluna da esquerda com largura ajustável (arrastar a borda direita)
+  (function () {
+    const g = document.querySelector("#left-grip"), main = document.querySelector("main"); if (!g || !main) return;
+    const poe = w => { main.style.setProperty("--lw", Math.max(200, Math.min(700, Math.round(w))) + "px"); window.dispatchEvent(new Event("resize")); };
+    try { const w = +localStorage.getItem("cfg3d_lw"); if (w) poe(w); } catch (e) { /* sem memória local */ }
+    g.addEventListener("pointerdown", ev => {
+      ev.preventDefault(); g.setPointerCapture(ev.pointerId); g.style.background = "rgba(180,60,50,.35)";
+      const x0 = ev.clientX, w0 = g.parentElement.getBoundingClientRect().width; let w = w0;
+      const move = e => { w = w0 + e.clientX - x0; poe(w); };
+      const up = () => { g.removeEventListener("pointermove", move); g.removeEventListener("pointerup", up); g.style.background = ""; try { localStorage.setItem("cfg3d_lw", String(Math.round(w))); } catch (e) { /* idem */ } };
+      g.addEventListener("pointermove", move); g.addEventListener("pointerup", up);
+    });
+    g.addEventListener("dblclick", () => { main.style.removeProperty("--lw"); window.dispatchEvent(new Event("resize")); try { localStorage.removeItem("cfg3d_lw"); } catch (e) { /* idem */ } });
+  })();
   const catOf = p => p.role === "door" || p.role === "void" ? "" : (p.role === "front" || p.role === "drawerbox" || p.tipo === "gaveta_int") ? "gavetas" : (p.tipo === "lateral" || p.tipo === "lateral_acab") ? "laterais"
     : p.tipo === "teto" ? "teto" : p.tipo === "fundo" ? "fundo" : p.tipo === "costas" ? "costas" : ["prateleira", "prateleira_fixa", "sapateira"].includes(p.tipo) ? "prateleiras"
     : p.role === "divider" ? "divisorias" : ["rodape", "rodape_pvc", "rodateto", "remate_v", "pes"].includes(p.tipo) ? "remates" : p.role === "item" ? "interior" : "";
@@ -881,7 +896,7 @@
     if (ui.left === "lib") {
       body.append(h("p", {class: "muted"}, "Arraste um artigo para o 3D: entra na fila onde o largar. Se o largar em cima de uma zona do artigo escolhido, entra dentro dessa zona e toma as medidas dela (ex.: um bloco de gavetas)."));
       const groups = {};
-      for (const [, t] of Object.entries(Model.TEMPLATES)) (groups[t.cat] = groups[t.cat] || []).push({n: t.n, make: t.make, m: t.make()});
+      for (const [k, t] of Object.entries(Model.TEMPLATES)) if (NA_BIBLIOTECA.includes(k)) (groups[t.cat] = groups[t.cat] || []).push({n: t.n, make: t.make, m: t.make()});
       for (const L of lib) (groups[L.cat] = groups[L.cat] || []).push({n: L.n, code: L.code, make: () => Object.assign(clone(L.m), {libId: L.id}), m: L.m, id: L.id, L});
       for (const [cat, list] of Object.entries(groups)) {
         body.append(h("div", {class: "sec-title"}, cat, h("span", {class: "count"}, list.length)));
@@ -1335,7 +1350,7 @@
       box.append(h("h4", {}, "Módulo nesta zona (do ambiente ou da biblioteca)"));
       const libOpts = {"": "escolher…"}; const makers = {};
       for (const o of P.modules) if (o.id !== topId(m.id)) libOpts["p:" + o.id] = `${o.name} (já está no ambiente: passa para aqui)`;
-      for (const [k, t] of Object.entries(Model.TEMPLATES)) { libOpts["t:" + k] = t.n; makers["t:" + k] = t.make; }
+      for (const [k, t] of Object.entries(Model.TEMPLATES)) if (NA_BIBLIOTECA.includes(k)) { libOpts["t:" + k] = t.n; makers["t:" + k] = t.make; }
       for (const Lb of lib) { libOpts["l:" + Lb.id] = Lb.n + " (meu)"; makers["l:" + Lb.id] = () => Object.assign(clone(Lb.m), {libId: Lb.id}); }
       const ls = h("select", {"aria-label": "Módulo da biblioteca"}, ...Object.entries(libOpts).map(([k, v]) => h("option", {value: k}, v)));
       ls.addEventListener("change", () => { if (/^p:/.test(ls.value)) moveIntoZone(modOf(ls.value.slice(2)), lf); else if (ls.value) insertInZone(makers[ls.value](), lf); });

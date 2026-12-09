@@ -244,3 +244,11 @@ def test_modulo_do_martelo_entra_com_as_medidas_do_sitio(base) -> None:  # noqa:
     lateral = next(linha for linha in montado.linhas if linha["cod"] == "LATERAL")
     assert (lateral["c"], lateral["l"], lateral["qt"]) == (2400, 580, 2)   # HM × PM do sítio, 2 laterais do módulo
     assert montado.preco_unitario > 0
+
+
+def test_modulo_leva_as_quantidades_pedidas() -> None:
+    """Recorte de pilar: a operação de CNC do módulo conta as peças que o pilar toca."""
+    config = {"codigo": "R9", "nome": "R9", "H": 2500, "L": 2000, "P": 600,
+              "modulos": [{"u": "1", "modulo_id": 10, "comp": 2400, "larg": 250, "esp": 250, "qts": {"OPERACAO_MANUAL": 4}}]}  # fmt: skip
+
+    assert artigo_de_configuracao(config)["mods"][0]["qts"] == {"OPERACAO_MANUAL": 4}

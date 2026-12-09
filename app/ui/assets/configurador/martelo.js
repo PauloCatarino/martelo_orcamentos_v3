@@ -11,7 +11,7 @@
     return;
   }
   const S = window.SIM, M = S.Model, T = M.T;
-  let B = null, nid = 0, IDS = {}, CODIGO = "", gT = null;
+  let B = null, nid = 0, IDS = {}, CODIGO = "", gT = null, MODS = []; // MODS: Biblioteca de Módulos do Martelo
   const pend = {};
   const pede = (acao, dados = {}) => new Promise((ok, no) => { const id = ++nid; pend[id] = [ok, no]; B.pedir(id, acao, JSON.stringify(dados)); });
   function resposta(id, texto) {
@@ -106,7 +106,26 @@
           const p = layout.parts.find(x => x.inst === o.id && x.w);
           const tr = {...(extra.trocas || {})}; if (!tr.FERRAGEM_RODAPE_PVC_ALUM && art.vs && art.vs.rodape_pvc) tr.FERRAGEM_RODAPE_PVC_ALUM = art.vs.rodape_pvc;
           if (p) junta(lista, IDS["RODAPE_PVC/ALUM+GRAMPAS"] != null ? "RODAPE_PVC/ALUM+GRAMPAS" : "RODAPE_PVC/ALUM", {...extra, qt: 1, comp: IDS["RODAPE_PVC/ALUM+GRAMPAS"] != null ? undefined : Math.round(p.w), trocas: Object.keys(tr).length ? tr : undefined});
-        } else if (["portas_correr", "recorte_pilar", "recorte_viga"].includes(o.tipo)) fora(t.n);
+        } else if (o.tipo === "recorte_pilar" || o.tipo === "recorte_viga") {
+          // recorte de pilar / viga = módulo «RECORTE…» da Biblioteca de Módulos (2 peças em «L» + operação de CNC);
+          // a operação conta as peças que o pilar ou a viga atravessam (as que aparecem recortadas no 3D)
+          const viga = o.tipo === "recorte_viga", N = x => String(x || "").toUpperCase();
+          const cand = MODS.filter(md => /RECORTE/.test(N(md.codigo) + " " + N(md.nome)));
+          const md = cand.find(x => viga === /VIGA/.test(N(x.nome)) ) || cand[0];
+          const pa = layout.parts.find(p => p.key === o.id + ":a" && p.cut), pb = layout.parts.find(p => p.key === o.id + ":b" && p.cut), vz = layout.parts.find(p => p.inst === o.id && p.role === "void");
+          if (!md || !pa || !pb) fora(t.n);
+          else {
+            const todas = [layout, ...((layout.subs || []).map(x => x.L))].flatMap(l => l.parts);
+            // só conta como CNC o recorte em «L» (o pilar/viga apanha só parte do comprimento E parte da largura da peça);
+            // quando atravessa a peça de ponta a ponta é um corte direito (peça mais estreita), sem CNC
+            const emL = p => { const ax = [["x", "w"], ["y", "h"], ["z", "d"]].sort((u, v) => p[u[1]] - p[v[1]]).slice(1);
+              return ax.every(([k, t]) => !(vz[k] <= p[k] + 1 && vz[k] + vz[t] >= p[k] + p[t] - 1)); };
+            const toca = !vz ? [] : todas.filter(p => (p.holes || []).some(hh => hh.x === vz.x && hh.y === vz.y && hh.z === vz.z && hh.w === vz.w && hh.h === vz.h) && emL(p));
+            modulos.push({u: "r" + o.id, modulo_id: md.id, nome: (viga ? "RECORTE VIGA" : "RECORTE PILAR 'L'") + (toca.length ? ` (${toca.length} peças na CNC)` : ""),
+              comp: Math.round(pa.cut.L), larg: Math.round(pb.cut.W), esp: Math.round(pa.cut.W), qts: {OPERACAO_MANUAL: toca.length}});
+            if (!toca.length) avisos.push(t.n + ": não toca em nenhuma peça, por isso não leva operação de CNC");
+          }
+        } else if (o.tipo === "portas_correr") fora(t.n);
         else if (cod) junta(lista, cod, {...extra, qt: 1});
         else fora(t ? t.n : o.tipo);
       }
@@ -196,7 +215,7 @@
     };
   }
 
-  window.MARTELO_CFG = {configDe, ids: mapa => { IDS = mapa; }, vs: mapa => { ORC_VS = mapa || {}; }};
+  window.MARTELO_CFG = {configDe, ids: mapa => { IDS = mapa; }, vs: mapa => { ORC_VS = mapa || {}; }, mods: lista => { MODS = lista || []; }};
   if (!(window.qt && window.QWebChannel)) return; // fora do Martelo (HTML aberto à mão): só fica a tradução, para testes
 
   // ---------- ecrã ----------
@@ -284,7 +303,6 @@
   }
 
   // ---------- Biblioteca de Módulos do Martelo ----------
-  let MODS = [];
   const norm = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
   const resumoMod = md => [md.portas && `${md.portas} porta${md.portas > 1 ? "s" : ""}`, md.gavetas && `${md.gavetas} gaveta${md.gavetas > 1 ? "s" : ""}`, md.prateleiras && `${md.prateleiras} prateleira${md.prateleiras > 1 ? "s" : ""}`,
     md.varoes && `${md.varoes} ${md.varoes > 1 ? "varões" : "varão"}`, md.remates && "remates", md.led && "LED", md.corpos > 1 && `${md.corpos} corpos`].filter(Boolean).join(" · ");

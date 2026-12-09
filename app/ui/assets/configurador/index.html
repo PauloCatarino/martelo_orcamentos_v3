@@ -17,7 +17,7 @@ header{display:flex;align-items:center;gap:14px;padding:10px 18px;background:var
 .ptitle{border-left:1px solid var(--line);padding-left:14px}.ptitle b{display:block;font-size:15px}.ptitle small{color:var(--mut)}
 .tag{margin-left:auto;background:#eef6ef;color:#2b6b45;border-radius:99px;padding:4px 10px;font-size:12px}
 .hbtn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 10px}
-main{flex:1;display:grid;grid-template-columns:290px 1fr 330px;gap:10px;padding:10px;min-height:0}
+main{flex:1;display:grid;grid-template-columns:var(--lw,290px) 1fr 330px;gap:10px;padding:10px;min-height:0}
 .panel{background:var(--card);border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
 .tabs{display:flex;border-bottom:1px solid var(--line);padding:0 6px}
 .tabs button{border:0;background:none;padding:11px 9px;color:var(--mut);font-weight:600;border-bottom:2px solid transparent}
@@ -168,7 +168,7 @@ dialog::backdrop{background:#2b241f66}
   <button class="hbtn" id="help">? Ajuda e atalhos</button>
 </header>
 <main>
-  <aside class="panel">
+  <aside class="panel" id="left-panel" style="position:relative"><div id="left-grip" title="Arraste para alargar ou estreitar esta coluna (duplo clique: largura normal)" style="position:absolute;top:0;right:0;width:7px;height:100%;cursor:col-resize;z-index:5"></div>
     <div class="tabs"><button data-left="proj">Projeto</button><button data-left="lib">Biblioteca</button><button data-left="parts">Peças</button><button data-left="var">Variantes</button></div>
     <div class="pbody" id="left-body"></div>
   </aside>

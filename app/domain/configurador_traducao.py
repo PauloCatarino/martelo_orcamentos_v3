@@ -190,6 +190,8 @@ def artigo_de_configuracao(config: dict) -> dict[str, Any]:
             "larg": mod.get("larg", "L"),
             "esp": mod.get("esp", "P"),
             **({"nome": str(mod["nome"])} if mod.get("nome") else {}),
+            # quantidades por código de linha (ex.: a operação de CNC de um recorte = n.º de peças tocadas)
+            **({"qts": dict(mod["qts"])} if mod.get("qts") else {}),
         }
         for mod in config.get("modulos") or []
     ]
