@@ -323,6 +323,12 @@ class View3D {
         const g = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(m.w * S, m.h * S, m.d * S)), new THREE.LineDashedMaterial({color: 0x8a6d55, dashSize: 0.03, gapSize: 0.02, transparent: true, opacity: 0.8}));
         g.computeLineDistances(); g.position.set((m.x + m.w / 2) * S, (m.elev + m.h / 2) * S, m.d / 2 * S); G.add(g);
       }
+      // grupo de zonas escolhido (um nível da árvore): o contorno do grupo todo
+      if (ui.sel && ui.sel.type === "grupo" && ui.sel.mod === m.id && L.nodes[ui.sel.node]) {
+        const r = L.nodes[ui.sel.node].r, z0 = m.dentro ? (m.zin || 0) : 0;
+        boxLines(G, m.x + r.x, m.elev + r.y, z0 + r.z, r.w, r.h, r.d, red, 0.9);
+        fillBox(G, m.x + r.x, m.elev + r.y, z0 + r.z + r.d - 2, r.w, r.h, 2, red, 0.06);
+      }
       for (const lf of L.leaves) {
         const isSel = ui.sel && ui.sel.type === "leaf" && ui.sel.leaf === lf.id;
         const isDrop = ui.dropLeaf === lf.id;

@@ -56,7 +56,8 @@
     const m = modOf(sel.mod); if (!m) { sel = null; return; }
     if (sel.type === "item" && !Model.findItem(P, sel.item)) sel = {type: "module", mod: m.id};
     if (sel.type === "peca" && !Model.findInst(m, sel.inst)) sel = {type: "module", mod: m.id};
-    if ((sel.type === "leaf" || sel.type === "sep") && !Model.findNode(m, sel.leaf || sel.node)) sel = {type: "module", mod: m.id};
+    if ((sel.type === "leaf" || sel.type === "sep" || sel.type === "grupo") && !Model.findNode(m, sel.leaf || sel.node)) sel = {type: "module", mod: m.id};
+    if (sel.type === "grupo" && !Model.findNode(m, sel.node).node.kids) sel = {type: "leaf", mod: m.id, leaf: sel.node};
   }
   // objeto editável da seleção (instância da estrutura, peça do vão ou divisão)
   function target(s, create) {
@@ -1090,16 +1091,62 @@
   }
   function biggestLeaf(m) { const L = (layouts.find(l => l.m === m) || {}).L; return L && [...L.leaves].sort((a, b) => b.w * b.h - a.w * a.h)[0]; }
 
+  // ---------- Caminho na árvore de zonas (como no imos): todos os níveis, cada um clicável ----------
+  const DIRI = {v: "‖", h: "═", d: "⤢"}, DIRT = {v: "dividido na largura (esquerda → direita)", h: "dividido na altura (baixo → cima)", d: "dividido em profundidade (frente → trás)"};
+  function pathIn(m, id) { // nós desde a raiz do artigo até ao nó «id»
+    const out = [];
+    (function rec(n, parent, index) { out.push({node: n, parent, index}); if (n.id === id) return true; for (let i = 0; n.kids && i < n.kids.length; i++) if (rec(n.kids[i], n, i)) return true; out.pop(); return false; })(m.root, null, 0);
+    return out;
+  }
+  const selDoNo = (m, n) => n.kids ? {type: "grupo", mod: m.id, node: n.id} : n.sub ? {type: "module", mod: n.sub.id} : {type: "leaf", mod: m.id, leaf: n.id};
+  function caminho(tg) {
+    const cr = h("div", {class: "crumbs"}), go = s => () => { sel = s; render(); };
+    cr.append(h("a", {onclick: go(null)}, "Projeto"));
+    if (!sel) return cr;
+    const chain = []; let f = Model.findMod(P, sel.mod);
+    while (f) { chain.unshift(f); f = f.host ? Model.findMod(P, f.host.m.id) : null; } // do artigo do projeto até ao bloco escolhido
+    chain.forEach((c, k) => {
+      const a = c.m, next = chain[k + 1];
+      cr.append(" › ", h("a", {class: "art", title: k ? "Bloco dentro de uma zona" : "Artigo", onclick: go({type: "module", mod: a.id})}, (k ? "▣ " : "") + a.name));
+      const alvo = next ? next.host.node.id : sel.type === "leaf" || sel.type === "item" ? sel.leaf : sel.type === "grupo" || sel.type === "sep" ? sel.node : null;
+      if (!alvo) return;
+      for (const st of pathIn(a, alvo)) {
+        const n = st.node;
+        if (st.parent) cr.append(" › ", h("a", {title: n.kids ? "Esta zona está dividida: abre o grupo" : n.sub ? "Zona com um bloco lá dentro" : "Zona", onclick: go(selDoNo(a, n))}, `zona ${st.index + 1}/${st.parent.kids.length}`));
+        else if (!n.kids && !n.sub) cr.append(" › ", h("a", {onclick: go(selDoNo(a, n))}, "zona"));
+        if (n.kids) cr.append(" › ", h("a", {class: "cgr", title: `Grupo de ${n.kids.length} zonas, ${DIRT[n.dir]}: abre o divisor`, onclick: go({type: "grupo", mod: a.id, node: n.id})}, `${DIRI[n.dir]} ${Model.divExpr(n)}`));
+      }
+    });
+    if (tg) cr.append(" › ", h("span", {}, tName(tg.tipo)));
+    if (cr.lastElementChild) cr.lastElementChild.classList.add("aqui");
+    return cr;
+  }
+  // painel de um grupo de zonas: o divisor, as medidas de cada zona e a entrada em cada uma
+  function grupoPanel(box, m, L) {
+    const f = Model.findNode(m, sel.node), node = f.node, info = L.nodes[node.id], DIRN = {v: "largura", h: "altura", d: "profundidade"}; if (!info) return;
+    const r = info.r, n = node.kids.length;
+    box.append(h("h3", {}, "Grupo de zonas"), h("p", {class: "muted"}, `A × L × P: ${dims3(r)} mm · ${n} zonas, ${DIRT[node.dir]}`));
+    box.append(field(`Divisão linear (${DIRN[node.dir]})`, txt(Model.divExpr(node), v => { if (single(v)) joinNow(m, node); else if (!Model.redivide(m, node.id, v)) toast("Divisão inválida. Exemplos: 1:1 · 500mm:1 · 1:2:1 · 1 = voltar a uma só zona"); }),
+      "1 = parte do espaço que sobra · mm = medida fixa · 0 = encostado · só «1» = desfazer a divisão"));
+    box.append(field("Tipo de divisor", selectBox(node.virt ? "virt" : node.dir === "h" && PT_H.includes(node.pt) ? node.pt : "fixa", DIVT[node.dir], v => { node.virt = v === "virt"; if (PT_H.includes(v)) node.pt = v; else delete node.pt; })));
+    box.append(h("h4", {}, "Zonas deste grupo"));
+    node.kids.forEach((k, i) => {
+      const zero = node.sizes[i] && node.sizes[i] < 0.5, que = k.kids ? `dividida (${DIRI[k.dir]} ${Model.divExpr(k)})` : k.sub ? `bloco «${k.sub.name}»` : (k.items || []).length ? `${k.items.length} peça(s)` : "vazia";
+      box.append(h("div", {class: "frow"}, h("div", {class: "fn"}, h("b", {}, `Zona ${i + 1}`), h("small", {}, zero ? "encostada (0)" : que)),
+        zero ? h("span", {}) : num(info.sizes[i], v => setKidSize(m, node, i, v)),
+        zero ? h("span", {}) : btn("Abrir ›", () => { sel = selDoNo(m, k); render(); }, "ghost")));
+    });
+    box.append(h("div", {class: "row wrap"}, btn("Zonas iguais", () => change(() => { node.sizes = node.sizes.map(() => null); node.ratio = node.sizes.map(() => 1); }), "ghost"),
+      btn(`Copiar o grupo (${n} zonas)`, () => copyZone(m, node.id), "ghost"), btn(`Juntar as ${n} zonas numa só`, () => joinZones(m, node), "danger")));
+    if (f.parent) box.append(h("div", {class: "row"}, btn("‹ Subir um nível", () => { sel = {type: "grupo", mod: m.id, node: f.parent.id}; render(); }, "ghost")));
+    box.append(h("p", {class: "muted"}, "O caminho em cima mostra todos os níveis: clique em qualquer um para lá ir."));
+  }
+
   function renderInspector() {
     const box = $("#inspector"); box.innerHTML = "";
-    const crumbs = h("div", {class: "crumbs"});
     const m = selMod();
-    crumbs.append(h("a", {onclick: () => { sel = null; render(); }}, "Projeto"));
-    if (m) crumbs.append(" › ", h("a", {onclick: () => { sel = {type: "module", mod: m.id}; render(); }}, m.name));
-    if (sel && (sel.type === "leaf" || sel.type === "item")) crumbs.append(" › ", h("a", {onclick: () => { sel = {type: "leaf", mod: m.id, leaf: sel.leaf}; render(); }}, "Zona"));
     const tg = target(sel);
-    if (tg) crumbs.append(" › ", h("span", {}, tName(tg.tipo)));
-    box.append(crumbs);
+    box.append(caminho(tg));
 
     if (!sel) {
       box.append(h("h3", {}, "Projeto"));
@@ -1159,6 +1206,7 @@
       box.append(partsTable(L));
       return;
     }
+    if (sel.type === "grupo") return grupoPanel(box, m, L);
     if (sel.type === "leaf") {
       const lf = leafById(sel.leaf); if (!lf) return;
       const f = Model.findNode(m, lf.id), par = f.parent, DIRN = {v: "largura", h: "altura", d: "profundidade"};
@@ -1171,7 +1219,7 @@
           num(par.dir === "v" ? lf.w : par.dir === "h" ? lf.h : lf.d, v => setKidSize(m, par, f.index, v)),
           btn(par.sizes[f.index] ? "Automática" : "é automática", () => change(() => { par.sizes[f.index] = null; }), "ghost"))),
           field("Divisor do grupo (tipo)", selectBox(par.virt ? "virt" : par.dir === "h" && PT_H.includes(par.pt) ? par.pt : "fixa", DIVT[par.dir], v => { par.virt = v === "virt"; if (PT_H.includes(v)) par.pt = v; else delete par.pt; }))));
-        box.append(h("div", {class: "row wrap"}, btn(`Juntar as ${par.kids.length} zonas numa só`, () => joinZones(m, par), "ghost")));
+        box.append(h("div", {class: "row wrap"}, btn("Abrir o grupo (divisor) ›", () => { sel = {type: "grupo", mod: m.id, node: par.id}; render(); }, "ghost"), btn(`Juntar as ${par.kids.length} zonas numa só`, () => joinZones(m, par), "ghost")));
       }
       // copiar e colar: esta zona ou um dos grupos a que pertence
       const chain = []; { let q = f; while (q && q.parent && chain.length < 3) { chain.push(q.parent); q = Model.findNode(m, q.parent.id); } }
