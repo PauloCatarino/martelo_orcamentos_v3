@@ -37,7 +37,7 @@
   let variants = load(KEY + "-var") || [];
   let sel = null, hover = null, hist = [], redo = [];
   const ui = {doorMode: "open", cotas: true, snap: true, view: "orbit", left: "proj", lastTotal: null, drag: null, hideFronts: false,
-    wire: false, hideWall: false, isolate: null, hidden: new Set(), hideCat: new Set(), shelfSplit: true, pickZone: null,
+    pick: "auto", wire: false, hideWall: false, isolate: null, hidden: new Set(), hideCat: new Set(), shelfSplit: true, pickZone: null,
     div: {dir: "v", expr: "1:1", tipo: "fixa"}, cfgChips: false, modalFn: null};
   function load(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
   const CHIPS0 = ["prateleira", "prateleira_fixa", "divisoria", "gaveta_int", "varao", "led", "sapateira", "cesto", "calceiro"];
@@ -337,8 +337,8 @@
         });
         if (r && r.erro) toast(r.erro);
       }});
-      wrap.append(h("div", {class: "slot" + (o ? "" : " off"), title: t.ajuda || ""}, cb, h("b", {onclick: () => { if (o) open(); else cb.click(); }}, nome),
-        o && (t.vm || t.variantes) ? orlaSelect(o, t) : h("span", {}), o ? h("button", {class: "x", title: "Abrir esta peça", onclick: open}, "›") : h("span", {})));
+      wrap.append(h("div", {class: "slot" + (o ? "" : " off"), title: t.ajuda || ""}, cb, h("b", {onclick: () => { if (o) open(); else cb.click(); }}, nome, o && o.como ? h("small", {class: "muted"}, " → " + COMO_N[o.como].toLowerCase()) : null),
+        o && ((T[o.como] || t).vm || t.variantes) ? orlaSelect(o, T[o.como] || t) : h("span", {}), o ? h("button", {class: "x", title: "Abrir esta peça (para mudar o tipo de peça, o material ou as arestas)", onclick: open}, "›") : h("span", {})));
     }
     return wrap;
   }
@@ -435,6 +435,17 @@
     }
     if (!pk) { sel = null; render(); return; }
     if (pk.handle) return;
+    // «Escolher»: ir direto ao artigo, à zona ou à peça, sem ter de clicar várias vezes
+    if (ui.pick === "zona") {
+      const ring = pk.leaves && pk.leaves.length ? pk.leaves : pk.leaf ? [pk.leaf] : [];
+      if (ring.length) { const i = sel && sel.type === "leaf" ? ring.findIndex(l => l.id === sel.leaf) : -1, lf = ring[(i + 1) % ring.length]; sel = {type: "leaf", mod: lf.mod, leaf: lf.id}; render(); return; }
+    } else if (ui.pick === "peca" && pk.part) {
+      const q0 = pk.part.sel || {};
+      if (["peca", "item", "sep"].includes(q0.type)) { sel = {...q0, key: pk.part.key}; render(); return; }
+    } else if (ui.pick === "artigo") {
+      const mid = pk.part ? pk.part.mod : pk.leaf ? pk.leaf.mod : null;
+      if (mid) { const top = topId(mid); sel = {type: "module", mod: sel && sel.type === "module" && sel.mod === top && mid !== top ? mid : top}; render(); return; }
+    }
     if (pk.leaf) {
       let lf = pk.leaf;
       // clicar outra vez na zona já escolhida passa para a que está atrás dela
@@ -1035,6 +1046,9 @@
     ui.modalFn = showVS; $("#modal").showModal();
   }
   // janela «Peças do artigo»: liga/desliga cada peça da estrutura e escolhe a variante de orla
+  // tipos de peça que cada posição aceita em vez do normal (o «Tipo de peça» do imos)
+  const COMO = {lateral: ["portas", "costas"], costas: ["lateral", "portas"], portas: ["lateral", "costas"], teto: ["lateral", "costas"], fundo: ["lateral", "costas"]};
+  const COMO_N = {lateral: "Lateral", costas: "Costas", portas: "Porta"};
   const SLOTS = [["lateral", {lado: "E"}, "Lateral esquerda"], ["lateral", {lado: "D"}, "Lateral direita"], ["teto", null, "Teto"], ["fundo", null, "Fundo"], ["costas", null, "Costas"],
     ["lateral_acab", {lado: "E"}, "Lateral de acabamento esq."], ["lateral_acab", {lado: "D"}, "Lateral de acabamento dir."],
     ["rodape", null, "Rodapé (placa)"], ["rodape_pvc", null, "Rodapé PVC"], ["pes", null, "Pés"], ["rodateto", null, "Rodateto"], ["remate_v", {lado: "E"}, "Remate vertical esq."], ["remate_v", {lado: "D"}, "Remate vertical dir."],
@@ -1086,9 +1100,10 @@
         if (o) change(() => { m.estrutura = m.estrutura.filter(i => i !== o); });
         else { let r; change(() => { r = Model.addInst(m, tipo, par || {}); }); if (r.erro) toast(r.erro); }
       }});
-      const extra = !o ? h("span", {}) : t.vm || t.variantes ? orlaSelect(o, t) : h("small", {class: "muted"}, o.p.alt != null ? `${o.p.alt} mm` : "");
+      const tx = (o && o.como && T[o.como]) || t;
+      const extra = !o ? h("span", {}) : tx.vm || tx.variantes ? orlaSelect(o, tx) : h("small", {class: "muted"}, o.p.alt != null ? `${o.p.alt} mm` : "");
       wrap.append(h("div", {class: "slot" + (o ? "" : " off"), title: t.ajuda || ""}, cb,
-        h("b", {onclick: () => { if (o) { sel = {type: "peca", mod: m.id, inst: o.id}; render(); } else cb.click(); }}, nome),
+        h("b", {onclick: () => { if (o) { sel = {type: "peca", mod: m.id, inst: o.id}; render(); } else cb.click(); }}, nome, o && o.como ? h("small", {class: "muted"}, " → " + COMO_N[o.como].toLowerCase()) : null),
         extra, o ? h("button", {class: "x", title: "Abrir esta peça", onclick: () => { sel = {type: "peca", mod: m.id, inst: o.id}; render(); }}, "›") : h("span", {})));
     }
     return wrap;
@@ -1277,7 +1292,13 @@
   // Inspetor de uma peça (da estrutura, do vão ou divisão)
   function inspectPiece(box, tg, m, L) {
     const {o, tipo} = tg, t = T[tipo], parts = partsOf(sel), main = parts.find(p => p.cut) || parts[0];
+    const tv = (o.como && T[o.como]) || t; // tipo que manda na variante, no material e nas ferragens
     box.append(h("div", {class: "insp-head"}, h("span", {class: "ico big", html: ICONS[tipo] || ""}), h("div", {}, h("h3", {}, t.n + (sel.type === "peca" && o.p.lado ? ` ${t.params.lado.op[o.p.lado].toLowerCase()}` : "")), h("small", {}, t.ajuda || ""))));
+    if (sel.type === "peca" && COMO[tipo]) {
+      const ops = {"": `${t.n} (normal)`}; COMO[tipo].forEach(k => { ops[k] = COMO_N[k]; });
+      box.append(h("h4", {}, "Tipo de peça"), field("Nesta posição fica", selectBox(o.como || "", ops, v => { if (v) o.como = v; else delete o.como; delete o.orla; delete o.vm; o.mat = null; o.ferr = {}; }),
+        "Como no imos: a posição é a mesma, a peça é que muda (ex.: uma porta no sítio da lateral, ou um painel fixo no sítio da porta). Material, variante e ferragens passam a ser os desse tipo."));
+    }
     if (sel.type === "item") {
       const lf = leafById(tg.leaf.id), H = Model.itemH(o);
       box.append(h("div", {class: "grid2"}, field("Altura do fundo do vão", num(o.y, v => o.y = clamp(v, 0, lf.h - H)))));
@@ -1311,13 +1332,13 @@
       h("div", {class: "formula"}, `COMP = ${t.medidas.COMP} · LARG = ${t.medidas.LARG || "—"}`));
     else if (main) box.append(h("div", {class: "formula"}, `COMP = ${t.medidas.COMP} → ${mm(main.w)} mm`));
     // variante de orla (como na biblioteca de peças do Martelo: Lateral [2000], [2222]…)
-    if (main && main.cut) box.append(h("h4", {}, t.vm ? "Variante (Biblioteca de peças do Martelo)" : "Variante (orlas)"), field(`${t.n} [C1 C2 L1 L2]`, orlaSelect(o, t), "0 = sem orla · 1 = orla 0,4 mm · 2 = orla 1,0 mm; pesa no custo" + (t.vm ? " · «composta» junta ferragens (pés, pendurais, suportes, dobradiças…)" : "")));
+    if (main && main.cut) box.append(h("h4", {}, tv.vm ? "Variante (Biblioteca de peças do Martelo)" : "Variante (orlas)"), field(`${tv.n} [C1 C2 L1 L2]`, orlaSelect(o, tv), "0 = sem orla · 1 = orla 0,4 mm · 2 = orla 1,0 mm; pesa no custo" + (t.vm ? " · «composta» junta ferragens (pés, pendurais, suportes, dobradiças…)" : "")));
     // material (3 níveis)
-    if (t.material && !tg.sep) {
-      const her = Model.vsGet(P, m, t.material), lvl = m.vs[t.material] ? "do artigo" : "do orçamento";
+    if (tv.material && !tg.sep) {
+      const her = Model.vsGet(P, m, tv.material), lvl = m.vs[tv.material] ? "do artigo" : "do orçamento";
       const first = {"": `herdar ${lvl} → ${mpName(her)}`};
-      for (const [k2, n2] of Object.entries(CAT.valueset_nomes)) if (CAT.valueset_tipos[k2] === "PLACAS" && k2 !== t.material) first["=" + k2] = `igual a «${n2}» → ${mpName(Model.vsGet(P, m, k2))}`;
-      box.append(h("h4", {}, "Material da peça"), field(`${CAT.valueset_nomes[t.material]} (ValueSet ${lvl})`, refPicker("PLACAS", o.mat || "", first, v => { o.mat = v || null; }, "Material da peça"),
+      for (const [k2, n2] of Object.entries(CAT.valueset_nomes)) if (CAT.valueset_tipos[k2] === "PLACAS" && k2 !== tv.material) first["=" + k2] = `igual a «${n2}» → ${mpName(Model.vsGet(P, m, k2))}`;
+      box.append(h("h4", {}, "Material da peça"), field(`${CAT.valueset_nomes[tv.material]} (ValueSet ${lvl})`, refPicker("PLACAS", o.mat || "", first, v => { o.mat = v || null; }, "Material da peça"),
         "Pode ficar igual a outra linha do ValueSet (ex.: corpo) ou levar qualquer placa das Matérias-Primas (🔍)."));
     }
     // 4 arestas
@@ -1333,11 +1354,11 @@
       if (Object.keys(o.adj || {}).length) box.append(btn("Repor arestas", () => change(() => { const tt = target(sel, true); Object.keys(tt.o.adj).forEach(k => delete tt.o.adj[k]); }), "ghost"));
     }
     // ferragens por regra
-    if ((t.ferragens || []).length) {
+    if ((tv.ferragens || []).length) {
       box.append(h("h4", {}, "Ferragens (pela regra, editáveis)"));
       const got = {};
       for (const {L: LL} of layouts) for (const p of LL.parts) if (p.inst === o.id || matches(p, sel)) for (const x of p.hw || []) if (x.inst === o.id) { const g = got[x.grupo] = got[x.grupo] || {q: 0, ref: x.ref}; g.q += x.q; g.ref = x.ref; }
-      t.ferragens.forEach(a => {
+      tv.ferragens.forEach(a => {
         const ov = o.ferr[a.grupo] || {}, cur = got[a.grupo];
         const first = {"": "pela regra" + (cur && cur.ref && !ov.ref ? ` → ${cur.ref}` : a.ref ? ` → ${a.ref}` : a.vs ? ` → ValueSet` : "")};
         const conf = !(cur && cur.ref && MP[cur.ref] && MP[cur.ref].preco);
@@ -1353,7 +1374,7 @@
           h("label", {class: "inc"}, h("input", {type: "checkbox", checked: ov.off ? null : true, onchange: ev => change(() => setOv(x => x.off = !ev.target.checked))}), "incluir")));
       });
     }
-    if ((t.ferragens || []).length && !tg.sep) box.append(h("div", {class: "row"}, btn("Peça simples (sem ferragens)", () => change(() => { t.ferragens.forEach(a => { (o.ferr[a.grupo] = o.ferr[a.grupo] || {}).off = true; }); }), "ghost"), btn("Repor as da regra", () => change(() => { o.ferr = {}; }), "ghost")));
+    if ((tv.ferragens || []).length && !tg.sep) box.append(h("div", {class: "row"}, btn("Peça simples (sem ferragens)", () => change(() => { tv.ferragens.forEach(a => { (o.ferr[a.grupo] = o.ferr[a.grupo] || {}).off = true; }); }), "ghost"), btn("Repor as da regra", () => change(() => { o.ferr = {}; }), "ghost")));
     unioesEditor(box, o, tipo);
     if (t.componentes) box.append(h("p", {class: "muted"}, "Componentes: " + CAT.componentes[t.componentes].map(c => `${c.q}× ${c.n} (${c.COMP} × ${c.LARG})${c.se ? " [se " + c.se + "]" : ""}`).join(" · ")));
     const acts = [btn("Remover", removeSel, "danger")];
@@ -1473,6 +1494,7 @@
     document.querySelectorAll("[data-view]").forEach(b => b.classList.toggle("on", b.dataset.view === ui.view));
     document.querySelectorAll("[data-doors]").forEach(b => b.classList.toggle("on", b.dataset.doors === ui.doorMode));
     $("#t-cotas").classList.toggle("on", ui.cotas); $("#t-snap").classList.toggle("on", ui.snap); $("#t-fronts").classList.toggle("on", ui.hideFronts);
+    document.querySelectorAll("[data-pick]").forEach(b => b.classList.toggle("on", b.dataset.pick === ui.pick));
     $("#t-wire").classList.toggle("on", ui.wire); $("#t-iso").classList.toggle("on", !!ui.isolate); $("#t-ver").classList.toggle("on", !!anyHidden());
     $("#t-undo").disabled = !hist.length; $("#t-redo").disabled = !redo.length;
     $("#ptitle").textContent = P.title; $("#pclient").textContent = P.client;
@@ -1493,6 +1515,8 @@
   document.querySelectorAll("[data-left]").forEach(b => b.onclick = () => { ui.left = b.dataset.left; renderLeft(); });
   document.querySelectorAll("[data-view]").forEach(b => b.onclick = () => setView(b.dataset.view));
   document.querySelectorAll("[data-doors]").forEach(b => b.onclick = () => { ui.doorMode = b.dataset.doors; render(); });
+  const PICKN = {auto: "automático: artigo, depois bloco, depois peça", artigo: "o clique escolhe o artigo (outra vez: o bloco)", zona: "o clique escolhe a zona (outra vez: a que está atrás)", peca: "o clique escolhe logo a peça"};
+  document.querySelectorAll("[data-pick]").forEach(b => b.onclick = () => { ui.pick = b.dataset.pick; renderTop(); toast("Escolher: " + PICKN[ui.pick]); });
   $("#t-cotas").onclick = () => { ui.cotas = !ui.cotas; render(); };
   $("#t-snap").onclick = () => { ui.snap = !ui.snap; renderTop(); toast(ui.snap ? "Grelha de 32 mm ligada" : "Grelha desligada (posições ao mm)"); };
   $("#t-undo").onclick = undo; $("#t-redo").onclick = redoIt;

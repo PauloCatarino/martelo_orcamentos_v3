@@ -278,7 +278,9 @@ const Model = (() => {
     }
     // coloca uma placa (ou barra) do catálogo; origin(s) devolve [x0,y0,z0] relativos ao artigo
     function piece(o, tipoKey, ctx0, origin, extra = {}) {
-      const t = T[tipoKey], material = t.material ? matFor(p, m, o, t.material) : null;
+      // «Tipo de peça» (como no imos): a posição é a mesma, mas a peça pode ser de outro tipo
+      // (uma porta no sítio da lateral, um painel fixo no sítio da porta…). Material, orla e ferragens seguem esse tipo.
+      const t = T[tipoKey], tk = (o.como && T[o.como]) || t, material = tk.material ? matFor(p, m, o, tk.material) : null;
       const Esp = t.forma === "placa" ? esp(material) : (t.h || 20);
       const ctx = {...S, ...params(o), ...ctx0, ESP: Esp};
       const med = extra.medidas || t.medidas;
@@ -292,8 +294,9 @@ const Model = (() => {
       const rctx = {...ctx, COMP: cutL, LARG: cutW};
       const part = {key: extra.key || o.id, tipo: tipoKey, name: extra.name || t.n, role: extra.role || t.cat, kind: t.forma === "placa" ? (t.desenho === "sapateira" ? "sapateira" : "board") : t.desenho || t.forma,
         desenho: t.desenho, eixos, mod: m.id, inst: extra.instId || o.id, x: X + b.x0, y: Y0 + b.y0, z: Z0 + b.z0, w: ext(b, "x"), h: ext(b, "y"), d: ext(b, "z"), mat: material,
-        cut: t.forma === "placa" ? {L: cutL, W: cutW, T: Esp, o: String(o.orla || t.orla || "0000")} : null,
-        hw: extra.noHw ? [] : ferragens(o, t, rctx, "peca"), sel: extra.sel || {type: "peca", mod: m.id, inst: o.id}, ctx: rctx, ...extra.part};
+        cut: t.forma === "placa" ? {L: cutL, W: cutW, T: Esp, o: String(o.orla || tk.orla || "0000")} : null,
+        como: o.como || undefined,
+        hw: extra.noHw ? [] : ferragens(o, tk, rctx, "peca"), sel: extra.sel || {type: "peca", mod: m.id, inst: o.id}, ctx: rctx, ...extra.part};
       parts.push(part);
       return part;
     }
@@ -509,9 +512,11 @@ const Model = (() => {
         piece(o, o.tipo, {HF, LF, LV: s.w, N: spans.length, FB: fb, FC: fc}, sz => sliding
           ? [fx0 + i * (sz[0] - 30), y0 + 5, CD + 8 + (i % 2) * 28]
           : [s.x + fl, y0 + fb, CD + 1],
-        {key: o.id + ":po" + i, name: "Porta " + (i + 1), role: "door", part: {door: {hinge, sliding, i}}, sel: {type: "peca", mod: m.id, inst: o.id, door: i}});
+        // com outro tipo de peça no sítio da porta (lateral, costas) fica um painel fixo: não abre nem leva dobradiças
+        o.como ? {key: o.id + ":po" + i, name: T[o.como].n + " (frente) " + (i + 1), role: "estrutura", sel: {type: "peca", mod: m.id, inst: o.id, door: i}}
+          : {key: o.id + ":po" + i, name: "Porta " + (i + 1), role: "door", part: {door: {hinge, sliding, i}}, sel: {type: "peca", mod: m.id, inst: o.id, door: i}});
       });
-      conjunto(o, o.tipo, {HF, LF, N: spans.length});
+      if (!o.como) conjunto(o, o.tipo, {HF, LF, N: spans.length});
     }
     for (const o of E) if (o.tipo === "pes" || o.tipo === "gavetas_ext") continue; else if (T[o.tipo] && (T[o.tipo].ferragens || []).some(a => a.por === "conjunto" || a.por === "artigo") && !FRONT.has(o.tipo)) conjunto(o, o.tipo, {});
     // ferragens «por artigo» das peças do interior (ex.: transformador LED)

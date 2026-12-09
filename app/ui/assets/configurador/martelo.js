@@ -67,8 +67,12 @@
     // peças de estrutura de um artigo (o próprio, ou um bloco dentro de uma zona)
     function estruturaDe(art, layout, lista, extra) {
       for (const o of art.estrutura) {
-        const t = T[o.tipo], v = variante(o, o.tipo), cod = v && v.cod;
-        if (o.tipo === "portas") {
+        const t = T[o.tipo], v = variante(o, o.como || o.tipo), cod = v && v.cod;
+        if (o.como) { // «tipo de peça» trocado: vai a peça desse tipo, com as medidas do sítio onde está
+          const grupos = {};
+          layout.parts.filter(p => p.inst === o.id && p.cut).forEach(p => { const k = Math.round(p.cut.L) + "x" + Math.round(p.cut.W); (grupos[k] = grupos[k] || {c: Math.round(p.cut.L), l: Math.round(p.cut.W), q: 0}).q++; });
+          Object.values(grupos).forEach(g => junta(lista, cod, {...extra, qt: g.q, comp: g.c, larg: g.l}));
+        } else if (o.tipo === "portas") {
           const portas = layout.parts.filter(p => p.role === "door" && p.inst === o.id && p.cut), grupos = {};
           portas.forEach(p => { const k = Math.round(p.cut.L) + "x" + Math.round(p.cut.W); (grupos[k] = grupos[k] || {c: Math.round(p.cut.L), l: Math.round(p.cut.W), q: 0}).q++; });
           Object.values(grupos).forEach(g => junta(lista, cod || "PORTA_SIMPLES+DOBRADICA+PUXADOR", {...extra, qt: g.q, comp: g.c, larg: g.l}));
