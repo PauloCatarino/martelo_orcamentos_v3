@@ -1015,6 +1015,47 @@
   const mpDlg = h("dialog", {id: "mpdlg"}); document.body.append(mpDlg);
   const askDlg = h("dialog", {id: "askdlg"}); document.body.append(askDlg);
   // def = texto por defeito (pergunta com caixa de texto) ou null (só confirmar); cb recebe o texto, ou true
+  // ---------- «Quer mudar também nas outras?» ----------
+  // Ao trocar o material ou uma ferragem de uma peça, o resto do artigo que usava o mesmo fica para trás com
+  // facilidade (outras portas, remates, laterais de acabamento; os outros pés ou puxadores). Aqui pergunta-se.
+  function todasAsPecas(top) { // [{o, mod}] de todo o artigo: o próprio e os blocos dentro das zonas
+    const out = [];
+    Model.eachMod(P, (mm, t) => { if (t.id !== top.id) return; mm.estrutura.forEach(o => out.push({o, mod: mm})); Model.walk(mm.root, n => (n.items || []).forEach(o => out.push({o, mod: mm}))); });
+    return out;
+  }
+  function perguntarOutras(titulo, texto, grupos, aplicar) {
+    askDlg.innerHTML = "";
+    const cbs = grupos.map(g => h("input", {type: "checkbox", checked: true}));
+    askDlg.append(h("div", {class: "dbody"}, h("h3", {style: "margin:0 0 6px"}, titulo), h("p", {}, texto),
+      ...grupos.map((g, i) => h("label", {class: "inc", style: "display:flex;gap:8px;padding:3px 0"}, cbs[i], `${g.nome} (${g.itens.length})`)),
+      h("div", {class: "row wrap", style: "justify-content:flex-end;margin-top:12px"},
+        h("button", {class: "btn small ghost", onclick: () => askDlg.close()}, "Não, só esta"),
+        h("button", {class: "btn small primary", onclick: () => { askDlg.close(); const esc = grupos.filter((g, i) => cbs[i].checked).flatMap(g => g.itens); if (esc.length) change(() => esc.forEach(aplicar)); toast(`Mudado em mais ${esc.length} peça(s)`); }}, "Mudar também nas escolhidas"))));
+    askDlg.showModal();
+  }
+  const agrupar = (lista, nomeDe) => { const g = {}; lista.forEach(x => { const n = nomeDe(x); (g[n] = g[n] || {nome: n, itens: []}).itens.push(x); }); return Object.values(g); };
+  function sugerirMaterial(o, m, antes, depois, valor) {
+    const top = modOf(topId(m.id)); if (!top) return;
+    const outras = todasAsPecas(top).filter(x => { if (x.o === o) return false; const t2 = T[x.o.como] || T[x.o.tipo]; return t2 && t2.material && Model.matFor(P, x.mod, x.o, t2.material) === antes; });
+    if (!outras.length) return;
+    perguntarOutras("Mudar também nas outras peças?", `Trocou ${mpName(antes)} por ${mpName(depois)}. Neste artigo há mais peças com o material anterior:`,
+      agrupar(outras, x => tName(x.o.tipo) + (x.o.como ? " → " + COMO_N[x.o.como].toLowerCase() : "")), x => { x.o.mat = valor || depois; });
+  }
+  function sugerirFerragem(o, m, tipoMp, nome, antes, depois) {
+    const top = modOf(topId(m.id)); if (!top) return;
+    const porId = new Map(todasAsPecas(top).map(x => [x.o.id, x])), vistos = new Set(), outras = [];
+    for (const {L, top: t} of layouts) if (t.id === top.id) for (const p of L.parts) for (const x of p.hw || []) {
+      if (x.ref !== antes || (tipoMp && x.tipo_mp !== tipoMp) || !porId.has(x.inst)) continue;
+      const k = x.inst + "|" + x.grupo; if (vistos.has(k)) continue; vistos.add(k);
+      outras.push({o: porId.get(x.inst).o, grupo: x.grupo, un: x.un});
+    }
+    if (!outras.length) return;
+    perguntarOutras("Mudar também nas outras?", `Trocou «${nome}»: ${mpName(antes)} por ${mpName(depois)}. Neste artigo há mais peças com a ferragem anterior:`,
+      agrupar(outras, x => tName(x.o.tipo)), x => {
+        if (x.un) { const u = (x.o.un || []).find(z => z.id === x.un); if (u) u.ref = depois; }
+        else { x.o.ferr = x.o.ferr || {}; (x.o.ferr[x.grupo] = x.o.ferr[x.grupo] || {}).ref = depois; }
+      });
+  }
   // pergunta com vários botões (cada um: [texto, função, classe])
   function escolher(msg, botoes) {
     askDlg.innerHTML = "";
@@ -1369,7 +1410,10 @@
       const her = Model.vsGet(P, m, tv.material), lvl = m.vs[tv.material] ? "do artigo" : "do orçamento";
       const first = {"": `herdar ${lvl} → ${mpName(her)}`};
       for (const [k2, n2] of Object.entries(CAT.valueset_nomes)) if (CAT.valueset_tipos[k2] === "PLACAS" && k2 !== tv.material) first["=" + k2] = `igual a «${n2}» → ${mpName(Model.vsGet(P, m, k2))}`;
-      box.append(h("h4", {}, "Material da peça"), field(`${CAT.valueset_nomes[tv.material]} (ValueSet ${lvl})`, refPicker("PLACAS", o.mat || "", first, v => { o.mat = v || null; }, "Material da peça"),
+      box.append(h("h4", {}, "Material da peça"), field(`${CAT.valueset_nomes[tv.material]} (ValueSet ${lvl})`, refPicker("PLACAS", o.mat || "", first, v => {
+        const antes = Model.matFor(P, m, o, tv.material); o.mat = v || null; const depois = Model.matFor(P, m, o, tv.material);
+        if (antes !== depois) setTimeout(() => sugerirMaterial(o, m, antes, depois, v || null), 0);
+      }, "Material da peça"),
         "Pode ficar igual a outra linha do ValueSet (ex.: corpo) ou levar qualquer placa das Matérias-Primas (🔍)."));
     }
     // 4 arestas
@@ -1396,7 +1440,10 @@
         const setOv = fn => { const x = o.ferr[a.grupo] = o.ferr[a.grupo] || {}; fn(x); Object.keys(x).forEach(k => (x[k] == null || x[k] === "" || x[k] === false) && delete x[k]); if (!Object.keys(x).length) delete o.ferr[a.grupo]; };
         const S = cur && cur.ref && MP[cur.ref];
         const qi = num(ov.q != null ? ov.q : 0, v => setOv(x => x.q = v), {step: 0.1, ph: "regra", empty: ov.q == null, allowEmpty: true}); qi.setAttribute("aria-label", "Quantidade de " + a.n); qi.title = "Quantidade (vazio = pela regra)";
-        const rs = refPicker(a.tipo_mp, ov.ref || "", first, v => setOv(x => x.ref = v || null), "Referência de " + a.n);
+        const rs = refPicker(a.tipo_mp, ov.ref || "", first, v => {
+          const antes = cur && cur.ref; setOv(x => x.ref = v || null);
+          if (v && antes && v !== antes) setTimeout(() => sugerirFerragem(o, m, a.tipo_mp, a.n, antes, v), 0);
+        }, "Referência de " + a.n);
         box.append(h("div", {class: "frow" + (ov.off ? " off" : "")},
           h("div", {class: "fn"}, h("b", {}, a.n, h("span", {class: "fq"}, ov.off ? "tirada" : cur ? ` ${Math.round(cur.q * 100) / 100} ${S ? (S.un || "").toLowerCase() : "un"}` : " 0 pela regra")),
             h("small", {}, ov.off ? "" : S ? `${cur.ref} · ${S.d}${S.preco ? ` · ${S.preco.toFixed(2)} €` : ""}` : cur ? "sem referência" : "", !ov.off && cur && conf ? h("span", {class: "conf"}, " · a confirmar") : null),
@@ -1418,7 +1465,10 @@
     box.append(h("h4", {}, "Uniões: ferragens juntas a esta peça"));
     o.un.forEach((u, i) => {
       const a = CAT.unioes[u.k] || {n: (MP[u.ref] || {}).d || u.ref, tipo_mp: (MP[u.ref] || {}).tipo};
-      const rs = refPicker(a.tipo_mp || "FERRAGENS", u.ref || "", {"": a.vs ? "do ValueSet" : a.ref ? "normal → " + a.ref : "sem referência"}, v => { u.ref = v || null; }, "Referência de " + a.n);
+      const rs = refPicker(a.tipo_mp || "FERRAGENS", u.ref || "", {"": a.vs ? "do ValueSet" : a.ref ? "normal → " + a.ref : "sem referência"}, v => {
+        const antes = refU; u.ref = v || null;
+        if (v && antes && v !== antes) setTimeout(() => sugerirFerragem(o, mU, a.tipo_mp, a.n, antes, v), 0);
+      }, "Referência de " + a.n);
       const qi = num(u.q != null ? u.q : 0, v => u.q = v, {step: 0.1, ph: "regra", empty: u.q == null, allowEmpty: true}); qi.title = "Quantidade (vazio = pela regra" + (a.qtd ? ": " + a.qtd : "") + ")";
       const mU = selMod(), refU = u.ref || (a.vs && mU && Model.vsGet(P, mU, a.vs)) || a.ref, SU = refU && MP[refU];
       box.append(h("div", {class: "frow"}, h("div", {class: "fn"}, h("b", {}, a.n), a.qtd ? h("span", {class: "formula"}, "regra: " + a.qtd + " por peça") : null,

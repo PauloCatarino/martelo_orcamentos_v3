@@ -337,6 +337,7 @@ class _Montagem:
             )
             self.avisos.extend(resultado.avisos)
         novas = self._numerar(item_id, antes, peca["u"])
+        self._trocas(item_id, novas, peca.get("trocas"))
         principal = next((l for l in novas if l.linha_pai_id is None), None)
         if principal is None:
             return
@@ -348,6 +349,29 @@ class _Montagem:
             dados["comp"] = "LM" if peca.get("mod") else "L"
         if any(dados.get(campo) not in (None, "") for campo in ("qt", "comp", "larg")):
             self._medidas(principal, dados)
+
+    def _trocas(self, item_id: int, novas: list, trocas: dict | None) -> None:
+        """Material or hardware chosen for this piece only (3D configurator).
+
+        ``{"*MATERIAL": "PLC0020"}`` muda a placa da peça; ``{"FERRAGEM_PUXADOR": "FER0104"}``
+        muda as linhas dessa chave do ValueSet que a peça trouxe (dobradiças, puxador, pés…).
+        """
+        for chave, ref in (trocas or {}).items():
+            alvo = normalize_valueset_key(chave) if chave != "*MATERIAL" else chave
+            for linha in novas:
+                da_linha = normalize_valueset_key(linha.chave_valueset) if linha.chave_valueset else ""
+                if alvo == "*MATERIAL":
+                    serve = linha.tipo_linha == "PECA" and da_linha.startswith("MATERIAL")
+                else:
+                    serve = bool(da_linha) and da_linha == alvo
+                if not serve:
+                    continue
+                try:
+                    self._material_da_linha(
+                        item_id, self.custeio.repository.get_by_id(linha.id), {"ref": ref}
+                    )
+                except ValueError as erro:
+                    self.avisos.append(f"{linha.codigo or 'peça'}: {erro}")
 
     def _materia_prima_solta(self, item_id: int, ref: str) -> None:
         """One hardware line straight from the raw materials (no library piece)."""

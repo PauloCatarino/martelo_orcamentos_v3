@@ -51,7 +51,17 @@
     suporte_varao: ["FERRAGEM_SUPORTE_VARAO"], suporte_prateleira: ["FERRAGEM_SUPORTE_PRATELEIRA"],
   };
   let ORC_VS = {}, ORC_VS_SIM = {}; // ValueSet do orçamento: pelas chaves do Martelo e pelas do desenho
-  const pecasComMaterial = m => { let n = m.estrutura.some(o => o.mat); M.walk(m.root, x => { if ((x.items || []).some(o => o.mat)) n = true; }); return n; };
+  // material ou ferragem escolhidos só para uma peça: vão para o Martelo como «trocas» dessa peça
+  const CHV = {dobradica: "FERRAGEM_DOBRADICA", puxador: "FERRAGEM_PUXADOR", pe: "FERRAGEM_PE_NIVELADOR", pes: "FERRAGEM_PE_NIVELADOR", suporte: "FERRAGEM_SUPORTE_PRATELEIRA",
+    corredica: "FERRAGEM_CORREDICA", varao: "FERRAGEM_VARAO", suporte_varao: "FERRAGEM_SUPORTE_VARAO"};
+  function trocasDe(o, art) {
+    const t = {};
+    if (o.mat) { const ref = o.mat[0] === "=" ? M.vsGet(S.P, art, o.mat.slice(1)) : o.mat; if (ref) t["*MATERIAL"] = ref; }
+    for (const [g, x] of Object.entries(o.ferr || {})) if (x && x.ref && CHV[g]) t[CHV[g]] = x.ref;
+    for (const u of o.un || []) if (u.ref && CHV[u.k]) t[CHV[u.k]] = u.ref;
+    return Object.keys(t).length ? t : undefined;
+  }
+  const pecasComMaterial = m => { let n = false; M.walk(m.root, x => { if ((x.items || []).some(o => o.mat && o.tipo === "prateleira")) n = true; }); return n; };
   const DIVISOR = {v: "DIVISORIA", d: "PAINEL"};
   const PT = {prateleira: "PRATELEIRA_AMOVIVEL", teto: "TETO", fundo: "FUNDO"};
   const TIPO_DIV = {DIVISORIA: "divisoria", PAINEL: "painel", PRATELEIRA_AMOVIVEL: "prateleira", PRATELEIRA_FIXA: "prateleira_fixa", TETO: "teto", FUNDO: "fundo"};
@@ -65,9 +75,10 @@
     const junta = (lista, cod, extra = {}) => { const pid = cod && id(cod); if (pid) lista.push({u: "c" + (++n), peca_id: pid, ...extra}); };
 
     // peças de estrutura de um artigo (o próprio, ou um bloco dentro de uma zona)
-    function estruturaDe(art, layout, lista, extra) {
+    function estruturaDe(art, layout, lista, extra0) {
       for (const o of art.estrutura) {
         const t = T[o.tipo], v = variante(o, o.como || o.tipo), cod = v && v.cod;
+        const extraO = {...extra0, trocas: trocasDe(o, art)}, extra = extraO;
         if (o.como) { // «tipo de peça» trocado: vai a peça desse tipo, com as medidas do sítio onde está
           const grupos = {};
           layout.parts.filter(p => p.inst === o.id && p.cut).forEach(p => { const k = Math.round(p.cut.L) + "x" + Math.round(p.cut.W); (grupos[k] = grupos[k] || {c: Math.round(p.cut.L), l: Math.round(p.cut.W), q: 0}).q++; });
@@ -118,8 +129,8 @@
         for (const it of f.items) {
           const t = T[it.tipo];
           if (it.tipo === "prateleira") { const v = variante(it, "prateleira"); conta[v.cod] = (conta[v.cod] || 0) + 1; }
-          else if (it.tipo === "varao") junta(pecas, "VARAO+SUPORTES", {zona: z, qt: 1, comp: "LM"});
-          else if (it.tipo === "gaveta_int") { const v = variante(it, "gaveta_int"); junta(pecas, (v && v.cod) || "GAVETA_CAIXA_MADEIRA", {zona: z, qt: 1, comp: Math.round(+it.p.alt || 180), larg: "LM"}); }
+          else if (it.tipo === "varao") junta(pecas, "VARAO+SUPORTES", {zona: z, qt: 1, comp: "LM", trocas: trocasDe(it, m)});
+          else if (it.tipo === "gaveta_int") { const v = variante(it, "gaveta_int"); junta(pecas, (v && v.cod) || "GAVETA_CAIXA_MADEIRA", {zona: z, qt: 1, comp: Math.round(+it.p.alt || 180), larg: "LM", trocas: trocasDe(it, m)}); }
           else if (it.tipo === "led") { junta(pecas, "CALHA_LED", {zona: z, qt: it.p.orient === "V" && it.p.lado === "A" ? 2 : 1, comp: it.p.orient === "V" ? "HM" : "LM"}); avisos.push("Fita LED: só entrou a calha; transformador, cabos e sensor juntam-se no custeio (módulo «SISTEMA ILUMINACAO LED»)"); }
           else if (it.tipo === "calceiro") junta(pecas, "ACESSORIOS_PORTA_CALCAS", {zona: z, qt: 1});
           else fora(t ? t.n : it.tipo);
@@ -133,7 +144,7 @@
       if (typeof ref !== "string" || ref[0] === "=" || ref === ORC_VS_SIM[k]) continue;
       (VSMAP[k] || []).filter(ch => ORC_VS[ch] != null).forEach(ch => { vs[ch] = {ref}; });
     }
-    if (pecasComMaterial(m)) avisos.push("Há peças com material próprio: esse material ainda não passa para o Martelo (mude-o no custeio)");
+    if (pecasComMaterial(m)) avisos.push("Há prateleiras com material próprio: nas prateleiras esse material ainda não passa para o Martelo (mude-o no custeio)");
     const r = L.rect, temInterior = r.w >= 1 && r.h >= 1 && r.d >= 1; // ex.: um gaveteiro não tem interior livre
     const arvore = temInterior ? no(m.root, L) : undefined;
     const linhas = [m.name.toUpperCase(), ...new Set(avisos)].join("\n- ");

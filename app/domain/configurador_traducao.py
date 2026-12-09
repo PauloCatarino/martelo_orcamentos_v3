@@ -14,7 +14,8 @@ Formato da configuração (tudo em mm)::
      "espessura_divisor": 19,
      "arvore": {"id": "g", "sentido": "V", "divisao": "1:1",
                 "divisor": "DIVISORIA", "filhos": [{"id": "a"}, {"id": "b"}]},
-     "estrutura": [{"u": "e1", "peca_id": 5, "qt": 2}],
+     "estrutura": [{"u": "e1", "peca_id": 5, "qt": 2,
+                    "trocas": {"*MATERIAL": "PLC0020", "FERRAGEM_PUXADOR": "FER0104"}}],
      "divisores": {"g:0": {"peca_id": 9}},
      "pecas": [{"u": "p1", "zona": "a", "peca_id": 7, "qt": 3},
                {"u": "p2", "zona": "a", "ref": "FER0094"}]}
@@ -98,7 +99,7 @@ def _peca(origem: dict, bloco: str, **medidas) -> dict[str, Any]:
     if not origem.get("peca_id") and not origem.get("ref"):
         raise ConfiguracaoInvalida(f"a peça «{origem.get('u', '?')}» não tem peça da biblioteca nem referência")
     peca: dict[str, Any] = {"u": _u(origem["u"]), "mod": bloco}
-    for campo in ("peca_id", "ref", "qt", "comp", "larg"):
+    for campo in ("peca_id", "ref", "qt", "comp", "larg", "trocas"):
         if origem.get(campo) not in (None, ""):
             peca[campo] = origem[campo]
     peca.update(medidas)

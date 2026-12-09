@@ -250,3 +250,28 @@ def test_pagina_3d_atualiza_e_devolve_o_aviso(base, monkeypatch, tmp_path) -> No
     assert inicio["biblioteca"] is None
     pedidos.responder("cfg_guardar", {"biblioteca": [{"id": "L1", "n": "Meu módulo"}]})
     assert pedidos.responder("cfg_inicio", {})["biblioteca"] == [{"id": "L1", "n": "Meu módulo"}]
+
+
+# ---------- material ou ferragem escolhidos só para uma peça ----------
+
+def test_troca_de_material_numa_so_peca(base) -> None:  # noqa: F811
+    servico = ConfiguradorService(base.engine)
+    config = _config(base.peca)
+    config["estrutura"][0]["trocas"] = {"*MATERIAL": "PLC2"}
+
+    normal = servico.simular(base.versao, _config(base.peca))
+    trocado = servico.simular(base.versao, config)
+
+    por_u = {linha["u"]: linha["ref"] for linha in trocado.linhas if linha["tipo"] == "PECA"}
+    assert por_u["e1"] == "PLC2"          # só a peça escolhida muda
+    assert por_u["p1"] == "PLC1" and por_u["d-g-0"] == "PLC1"
+    assert trocado.preco_unitario > normal.preco_unitario  # o PLC2 é mais caro
+
+
+def test_troca_com_referencia_que_nao_existe_avisa(base) -> None:  # noqa: F811
+    config = _config(base.peca)
+    config["estrutura"][0]["trocas"] = {"*MATERIAL": "NAO_EXISTE"}
+
+    montado = ConfiguradorService(base.engine).simular(base.versao, config)
+
+    assert any("LATERAL" in aviso for aviso in montado.avisos)
