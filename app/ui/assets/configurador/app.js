@@ -798,12 +798,21 @@
     ["dentro", "zin", "martelo", "martelo_preco", "pedido", "refaz", "libId", "orig"].forEach(k => delete c[k]);
     return c;
   }
+  // grupos da biblioteca do utilizador: os de base e os que ele for criando
+  const GRUPOS_LIB = ["Roupeiros", "Cozinhas", "Lavandarias", "WC", "Blocos para zonas", "Outros"];
+  function escolherGrupo(msg, feito) {
+    const todos = [...new Set([...GRUPOS_LIB, ...lib.map(x => x.cat).filter(Boolean)])];
+    setTimeout(() => escolher(msg, [...todos.map(g => [g, () => feito(g), ""]),
+      ["Grupo novo…", () => setTimeout(() => ask("Nome do grupo novo:", "", g => { if (g.trim()) feito(g.trim()); }), 60), "primary"]]), 60);
+  }
   function saveToLib(m) {
     const gravarNovo = () => ask("Nome do modelo na biblioteca:", m.name, name => {
       if (!name.trim()) return;
-      const L = {id: Model.uid("L"), code: "MOD-" + String(lib.length + 1).padStart(3, "0"), n: name.trim(), cat: "Os meus módulos", m: copiaParaLib(m, name.trim()), date: new Date().toLocaleDateString("pt-PT")};
-      lib.push(L); m.libId = L.id;
-      save(); ui.left = "lib"; render(); toast(`Gravado na biblioteca: ${L.n}`);
+      escolherGrupo(`Em que grupo fica «${name.trim()}»?`, grupo => {
+        const L = {id: Model.uid("L"), code: "MOD-" + String(lib.length + 1).padStart(3, "0"), n: name.trim(), cat: grupo, m: copiaParaLib(m, name.trim()), date: new Date().toLocaleDateString("pt-PT")};
+        lib.push(L); m.libId = L.id;
+        save(); ui.left = "lib"; render(); toast(`Gravado na biblioteca: ${L.n} (${grupo})`);
+      });
     });
     const antigo = lib.find(x => x.id === m.libId) || lib.find(x => x.n.toLowerCase() === String(m.name).toLowerCase());
     if (!antigo) return gravarNovo();
@@ -895,22 +904,48 @@
     }
     if (ui.left === "lib") {
       body.append(h("p", {class: "muted"}, "Arraste um artigo para o 3D: entra na fila onde o largar. Se o largar em cima de uma zona do artigo escolhido, entra dentro dessa zona e toma as medidas dela (ex.: um bloco de gavetas)."));
-      const groups = {};
-      for (const [k, t] of Object.entries(Model.TEMPLATES)) if (NA_BIBLIOTECA.includes(k)) (groups[t.cat] = groups[t.cat] || []).push({n: t.n, make: t.make, m: t.make()});
-      for (const L of lib) (groups[L.cat] = groups[L.cat] || []).push({n: L.n, code: L.code, make: () => Object.assign(clone(L.m), {libId: L.id}), m: L.m, id: L.id, L});
-      for (const [cat, list] of Object.entries(groups)) {
-        body.append(h("div", {class: "sec-title"}, cat, h("span", {class: "count"}, list.length)));
-        const grid = h("div", {class: "libgrid"});
-        list.forEach(t => {
-          const c = h("div", {class: "libcard", title: "Arraste para o 3D ou clique. Com uma zona escolhida, o clique mete-o dentro da zona", onclick: () => { const lf = sel && sel.type === "leaf" && leafById(sel.leaf); if (lf) insertInZone(t.make(), lf); else insertModule(t.make(), null); }},
-            h("div", {class: "thumb", html: svgFront(t.m)}), h("b", {}, t.n), h("small", {}, dims3(t.m) + (t.code ? ` · ${t.code}` : "")),
-            t.id ? h("button", {class: "x", style: "right:26px", title: "Alterar este modelo: abre-o como artigo solto; no fim, «Gravar na biblioteca» › Atualizar", onclick: ev => { ev.stopPropagation(); editarModelo(t.L); }}, "✎") : null,
-            t.id ? h("button", {class: "x", title: "Tirar da biblioteca", onclick: ev => { ev.stopPropagation(); ask(`Tirar «${t.n}» da biblioteca deste navegador?`, null, () => { lib = lib.filter(x => x.id !== t.id); save(); renderLeft(); }); }}, "×") : null);
-          makeDraggable(c, {kind: "module", make: t.make});
-          grid.append(c);
-        });
-        body.append(grid);
-      }
+      // pesquisa: nome, código, grupo ou medidas, por qualquer ordem
+      const semAc = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+      const busca = h("input", {type: "search", value: ui.libQ || "", placeholder: "Procurar na biblioteca…", "aria-label": "Procurar na biblioteca", style: "width:100%;margin:0 0 8px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit"});
+      const zonaLib = h("div", {});
+      body.append(busca, zonaLib);
+      const desenhaLib = () => {
+        zonaLib.innerHTML = "";
+        const toks = semAc(ui.libQ).split(/\s+/).filter(Boolean), serve = (...txt) => { const t = semAc(txt.join(" ")); return toks.every(k => t.includes(k)); };
+        const groups = {};
+        for (const [k, t] of Object.entries(Model.TEMPLATES)) if (NA_BIBLIOTECA.includes(k) && serve(t.n, t.cat)) (groups[t.cat] = groups[t.cat] || []).push({n: t.n, make: t.make, m: t.make()});
+        // recortes: não são artigos, entram no artigo escolhido (as peças tocadas ficam recortadas e contam para a CNC)
+        for (const k of ["recorte_pilar", "recorte_viga"]) if (T[k] && serve(T[k].n, "recortes pilar viga")) (groups["Recortes (pilar / viga)"] = groups["Recortes (pilar / viga)"] || []).push({n: T[k].n, peca: k});
+        for (const g of GRUPOS_LIB) if (!toks.length) groups[g] = groups[g] || [];
+        for (const L of lib) if (serve(L.n, L.code, L.cat, dims3(L.m))) (groups[L.cat] = groups[L.cat] || []).push({n: L.n, code: L.code, make: () => Object.assign(clone(L.m), {libId: L.id}), m: L.m, id: L.id, L});
+        let total = 0;
+        for (const [cat, list] of Object.entries(groups)) {
+          if (!list.length && !GRUPOS_LIB.includes(cat)) continue;
+          total += list.length;
+          zonaLib.append(h("div", {class: "sec-title"}, cat, h("span", {class: "count"}, list.length)));
+          if (!list.length) { zonaLib.append(h("p", {class: "muted", style: "margin:0 0 10px"}, "Vazio. Grave aqui um artigo com «Gravar na biblioteca».")); continue; }
+          const grid = h("div", {class: "libgrid"});
+          list.forEach(t => {
+            if (t.peca) {
+              const c = h("div", {class: "libcard", title: T[t.peca].ajuda + ". Clique para o pôr no artigo escolhido, ou arraste para cima do artigo", onclick: () => addStruct(selMod() ? modOf(topId(selMod().id)) : (P.modules.length === 1 ? P.modules[0] : null), t.peca)},
+                h("div", {class: "thumb", style: "display:grid;place-items:center;font-size:30px"}, t.peca === "recorte_pilar" ? "▛" : "▀"), h("b", {}, t.n), h("small", {}, "entra no artigo escolhido"));
+              makeDraggable(c, {kind: "peca", tipo: t.peca});
+              return grid.append(c);
+            }
+            const c = h("div", {class: "libcard", title: "Arraste para o 3D ou clique. Com uma zona escolhida, o clique mete-o dentro da zona", onclick: () => { const lf = sel && sel.type === "leaf" && leafById(sel.leaf); if (lf) insertInZone(t.make(), lf); else insertModule(t.make(), null); }},
+              h("div", {class: "thumb", html: svgFront(t.m)}), h("b", {}, t.n), h("small", {}, dims3(t.m) + (t.code ? ` · ${t.code}` : "")),
+              t.id ? h("button", {class: "x", style: "right:50px", title: "Mudar de grupo", onclick: ev => { ev.stopPropagation(); escolherGrupo(`Em que grupo fica «${t.n}»?`, g => { t.L.cat = g; save(); renderLeft(); }); }}, "▤") : null,
+              t.id ? h("button", {class: "x", style: "right:26px", title: "Alterar este modelo: abre-o como artigo solto; no fim, «Gravar na biblioteca» › Atualizar", onclick: ev => { ev.stopPropagation(); editarModelo(t.L); }}, "✎") : null,
+              t.id ? h("button", {class: "x", title: "Tirar da biblioteca", onclick: ev => { ev.stopPropagation(); ask(`Tirar «${t.n}» da biblioteca deste navegador?`, null, () => { lib = lib.filter(x => x.id !== t.id); save(); renderLeft(); }); }}, "×") : null);
+            makeDraggable(c, {kind: "module", make: t.make});
+            grid.append(c);
+          });
+          zonaLib.append(grid);
+        }
+        if (toks.length && !total) zonaLib.append(h("p", {class: "muted"}, "Nada na biblioteca com essas palavras."));
+      };
+      busca.addEventListener("input", () => { ui.libQ = busca.value; desenhaLib(); });
+      desenhaLib();
       if (!lib.length) body.append(h("p", {class: "muted"}, "Ainda não há artigos seus. Escolha um artigo e carregue em «Gravar na biblioteca»."));
     }
     if (ui.left === "parts") {
