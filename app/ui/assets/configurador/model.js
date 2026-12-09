@@ -475,7 +475,7 @@ const Model = (() => {
       // o sub-artigo toma as medidas da zona (valores escritos no próprio objeto para o resto do ecrã os ler)
       sub.x = X + r.x; sub.elev = Y0 + r.y; sub.w = r.w; sub.h = r.h; sub.d = r.d + (ovl ? ESPf + 2 : 0); sub.zin = Z0 + r.z; sub.dentro = env.top || m.id; sub.qty = 1;
       const pp = Object.assign({}, p, {vs: {...p.vs, ...m.vs}});
-      const SL = layout(pp, sub, {sub: true, z: Z0 + r.z, over: ovl ? r.o : null, top: env.top || m.id});
+      const SL = layout(pp, sub, {sub: true, z: Z0 + r.z, over: ovl ? {...r.o, B: r.o.nb ? r.o.b : r.y + (isSub ? ov.B || 0 : 0), T: r.o.nt ? r.o.t : m.h - (r.y + r.h) + (isSub ? ov.T || 0 : 0)} : null, top: env.top || m.id});
       subs.push({m: sub, L: SL, host: node.id, parent: m}, ...SL.subs);
       SL.errs.forEach(e => errs.push(sub.name + ": " + e));
     }
@@ -514,8 +514,10 @@ const Model = (() => {
       // «Em baixo / Em cima»: acima do rodapé (ou dos pés) e abaixo do rodateto, ou a cobri-los. Num bloco dentro de
       // uma zona vale o mesmo para o rodapé e o rodateto do próprio bloco.
       const cobreB = !!portas && o.p.cobre_b === "S", cobreC = !!portas && o.p.cobre_c === "S";
-      const y0 = gx ? fyB + zone : isSub ? (cobreB || !(BASE > 0) ? fyB : BASE) : (cobreB ? 0 : fyB);
-      const y1 = isSub ? (cobreC || !(RT > 0) ? fyT : yTop) : (cobreC ? m.h : fyT);
+      // B / T: do fundo (ou do topo) da zona até ao chão (ou ao cimo) do artigo de fora: é o que a porta cobre quando
+      // «cobre o rodapé / rodateto» e esses são do conjunto onde o módulo está metido
+      const y0 = gx ? fyB + zone : isSub ? (cobreB ? -(ov.B != null ? ov.B : ov.b) : !(BASE > 0) ? fyB : BASE) : (cobreB ? 0 : fyB);
+      const y1 = isSub ? (cobreC ? m.h + (ov.T != null ? ov.T : ov.t) : !(RT > 0) ? fyT : yTop) : (cobreC ? m.h : fyT);
       // num bloco dentro de uma zona, do lado em que há outra zona a folga é só 1,5 mm (metade da junta entre frentes)
       // só quando há MESMO outra zona desse lado (frentes empilhadas); na borda do artigo valem as folgas da porta
       const fl = +o.p.fl || 0, fb = isSub && ov.nb ? 1.5 : (+o.p.fb || 0), fc = isSub && ov.nt ? 1.5 : (+o.p.fc || 0);
