@@ -316,6 +316,13 @@
     const f = Model.findNode(m, nodeId), fm = Model.findMod(P, m.id);
     return f && !f.parent && fm && fm.host ? {m: fm.host.m, id: fm.host.node.id} : {m, id: nodeId};
   }
+  // os módulos (blocos metidos em zonas) à volta de uma zona, de dentro para fora: para copiar o módulo inteiro
+  // e não só a zona interior onde se clicou
+  function blocosAVolta(modId) {
+    const out = []; let fm = Model.findMod(P, modId);
+    while (fm && fm.host && out.length < 3) { out.push({sub: fm.m, m: fm.host.m, id: fm.host.node.id}); fm = Model.findMod(P, fm.host.m.id); }
+    return out;
+  }
   function copyZone(m0, nodeId0) {
     const {m, id} = outer(m0, nodeId0), f = Model.findNode(m, id), info = zoneInfo(m, id); if (!f || !info) return;
     let n = 0; Model.walk(f.node, x => { if (!x.kids) n++; });
@@ -745,7 +752,8 @@
     const ring = behind(pk);
     (ring.length > 1 ? ring : lf ? [lf] : []).forEach((l, i) => items.push({label: (ring.length > 1 ? `Escolher a zona ${i + 1} (da frente para trás) · ` : "Escolher esta zona · ") + dims3(l), on: () => { sel = {type: "leaf", mod: l.mod, leaf: l.id}; render(); }}));
     if (lf) {
-      items.push({label: "Copiar esta zona", on: () => copyZone(modOf(lf.mod), lf.id)});
+      items.push({label: `Copiar esta zona · ${dims3(lf)}`, on: () => copyZone(modOf(lf.mod), lf.id)});
+      blocosAVolta(lf.mod).forEach(b => items.push({label: `Copiar o módulo inteiro «${b.sub.name}» · ${dims3(b.sub)}`, on: () => copyZone(b.m, b.id)}));
       if (ui.clip) items.push({label: `Colar aqui a zona copiada (${ui.clip.n} zona${ui.clip.n > 1 ? "s" : ""})`, on: () => pasteZone(modOf(lf.mod), lf.id)});
     }
     if (top) {
@@ -1394,8 +1402,9 @@
       const cnt = n => { let c = 0; Model.walk(n, x => { if (!x.kids) c++; }); return c; };
       box.append(h("h4", {}, "Copiar e colar"), h("div", {class: "row wrap"}, btn("Copiar esta zona", () => copyZone(m, lf.id)),
         ...chain.map(g => btn(`Copiar o grupo de ${cnt(g)} zonas`, () => copyZone(m, g.id), "ghost")),
+        ...blocosAVolta(m.id).map(b => btn(`Copiar o módulo inteiro «${b.sub.name}»`, () => copyZone(b.m, b.id), "ghost")),
         ui.clip ? btn(`Colar aqui (${ui.clip.n} zona${ui.clip.n > 1 ? "s" : ""})`, () => pasteZone(m, lf.id), "primary") : null),
-        h("p", {class: "muted"}, ui.clip ? "Colar substitui o que está nesta zona e ajusta as medidas. Ctrl+C / Ctrl+V também funcionam." : "Copie uma zona (ou o grupo: a coluna toda com as prateleiras) e cole noutra zona. Ctrl+C / Ctrl+V."));
+        h("p", {class: "muted"}, ui.clip ? "Colar substitui o que está nesta zona e ajusta as medidas. Ctrl+C / Ctrl+V também funcionam." : "Copie uma zona (ou o grupo: a coluna toda com as prateleiras; ou o módulo inteiro, com portas e laterais) e cole noutra zona, deste ou de outro artigo. Ctrl+C / Ctrl+V."));
       box.append(h("h4", {}, "Dividir esta zona"));
       const dv = ui.div, exprIn = h("input", {type: "text", value: dv.expr, "aria-label": "Divisão linear", placeholder: "1:1"});
       exprIn.addEventListener("input", () => { dv.expr = exprIn.value; });
