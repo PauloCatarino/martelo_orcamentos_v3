@@ -89,6 +89,13 @@ from app.services.orcamento_valueset_linha_service import (
     OrcamentoValuesetLinhaService,
 )
 
+#: Peças da caixa da gaveta: não seguem o material trocado na gaveta (que é o da frente).
+_CHAVES_CAIXA_GAVETA = (
+    "MATERIAL_LADOS_GAVETA",
+    "MATERIAL_TRASEIRA_GAVETA",
+    "MATERIAL_FUNDO_GAVETA",
+)
+
 #: Dentro do programa, uma montagem (simular ou criar) de cada vez.
 _UMA_DE_CADA_VEZ = threading.Lock()
 #: MySQL: 1213 deadlock, 1205 espera por bloqueio esgotada, 1305 savepoint perdido depois de um deadlock.
@@ -395,7 +402,13 @@ class _Montagem:
             for linha in novas:
                 da_linha = normalize_valueset_key(linha.chave_valueset) if linha.chave_valueset else ""
                 if alvo == "*MATERIAL":
-                    serve = linha.tipo_linha == "PECA" and da_linha.startswith("MATERIAL")
+                    # numa gaveta, o material escolhido é o da frente: lados, traseira e fundo da
+                    # caixa continuam a vir do ValueSet (têm outra espessura)
+                    serve = (
+                        linha.tipo_linha == "PECA"
+                        and da_linha.startswith("MATERIAL")
+                        and da_linha not in _CHAVES_CAIXA_GAVETA
+                    )
                 else:
                     serve = bool(da_linha) and da_linha == alvo
                 if not serve:

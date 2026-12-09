@@ -334,3 +334,28 @@ def test_pedidos_em_simultaneo_nao_se_atropelam(base) -> None:  # noqa: F811
 
     assert erros == [] and len(set(precos)) == 1 and len(precos) == 4
     assert _contar(base, OrcamentoItem) == 0
+
+
+def test_material_trocado_numa_gaveta_nao_muda_a_caixa(base) -> None:  # noqa: F811
+    """O material escolhido numa gaveta é o da frente: lados, traseira e fundo continuam no ValueSet."""
+    from types import SimpleNamespace as Linha
+
+    from app.services.orcamento_passos_service import _Montagem
+
+    linhas = [
+        Linha(id=1, tipo_linha="PECA_COMPOSTA", chave_valueset=None, codigo="GAVETA_CAIXA_MADEIRA"),
+        Linha(id=2, tipo_linha="PECA", chave_valueset="MATERIAL_LADOS_GAVETA", codigo="LADO_GAVETA"),
+        Linha(id=3, tipo_linha="PECA", chave_valueset="MATERIAL_TRASEIRA_GAVETA", codigo="TRASEIRA_GAVETA"),
+        Linha(id=4, tipo_linha="PECA", chave_valueset="MATERIAL_FUNDO_GAVETA", codigo="FUNDO_GAVETA"),
+        Linha(id=5, tipo_linha="PECA", chave_valueset="MATERIAL_FRENTES_GAVETA", codigo="FRENTE_GAVETA"),
+        Linha(id=6, tipo_linha="FERRAGEM", chave_valueset="FERRAGEM_CORREDICA", codigo="CORREDICA"),
+    ]
+    with Session(base.engine) as s:
+        montagem = _Montagem(s, base.versao)
+        mudadas = []
+        montagem.custeio.repository.get_by_id = lambda linha_id: linha_id
+        montagem._material_da_linha = lambda _item, linha_id, escolha: mudadas.append((linha_id, escolha["ref"]))
+
+        montagem._trocas(1, linhas, {"*MATERIAL": "PLC2", "FERRAGEM_CORREDICA": "FER9"})
+
+    assert mudadas == [(5, "PLC2"), (6, "FER9")]

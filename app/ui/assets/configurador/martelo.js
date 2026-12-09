@@ -96,7 +96,11 @@
         } else if (o.tipo === "pes") {
           const fundo = art.estrutura.find(x => x.tipo === "fundo"), vf = fundo && variante(fundo, "fundo");
           if (!(vf && /\+PES/.test(vf.cod))) { const q = layout.parts.flatMap(p => p.hw || []).find(x => x.grupo === "pe"); junta(lista, "PES", {...extra, qt: q ? Math.round(q.q) : 4}); }
-        } else if (["portas_correr", "rodape_pvc", "recorte_pilar", "recorte_viga"].includes(o.tipo)) fora(t.n);
+        } else if (o.tipo === "rodape_pvc") {
+          const p = layout.parts.find(x => x.inst === o.id && x.w);
+          const tr = {...(extra.trocas || {})}; if (!tr.FERRAGEM_RODAPE_PVC_ALUM && art.vs && art.vs.rodape_pvc) tr.FERRAGEM_RODAPE_PVC_ALUM = art.vs.rodape_pvc;
+          if (p) junta(lista, "RODAPE_PVC/ALUM", {...extra, qt: 1, comp: Math.round(p.w), trocas: Object.keys(tr).length ? tr : undefined});
+        } else if (["portas_correr", "recorte_pilar", "recorte_viga"].includes(o.tipo)) fora(t.n);
         else if (cod) junta(lista, cod, {...extra, qt: 1});
         else fora(t ? t.n : o.tipo);
       }
@@ -347,9 +351,23 @@
 
   // ---------- barra de baixo: o preço do Martelo, sempre atualizado ----------
   document.head.append(h("style", {html: `.price .tot,.price #price-parts{display:none!important}
+#mt-det{display:flex;gap:18px;flex:1;min-width:0;overflow:hidden;white-space:nowrap}#mt-det div{line-height:1.25}#mt-det small{display:block;opacity:.7;font-size:11px}#mt-det b{font-size:14px}
 #mt-preco{margin-left:auto;text-align:right;line-height:1.2}#mt-preco small{display:block;opacity:.75}#mt-preco b{font-size:24px}#mt-preco.velho b{opacity:.45}`}));
   const elPreco = h("div", {id: "mt-preco"}, h("small", {}, "Preço do Martelo"), h("b", {}, "—"));
-  document.querySelector(".price #cost-btn").before(elPreco);
+  const elDet = h("div", {id: "mt-det"});
+  document.querySelector(".price #cost-btn").before(elDet, elPreco);
+  // detalhe do preço do item: custo, margem e de onde vem o custo (tudo do custeio do Martelo)
+  function poeDetalhe(m, r) {
+    elDet.innerHTML = ""; if (!r) return;
+    const soma = tipos => r.linhas.filter(l => tipos.includes(l.tipo)).reduce((s, l) => s + (l.custo || 0), 0);
+    const pecas = soma(["PECA"]), ferr = soma(["FERRAGEM", "ACESSORIO"]), outros = Math.max(0, (r.custo || 0) - pecas - ferr), marg = (r.preco || 0) - (r.custo || 0);
+    const q = m.qty || 1, cel = (rot, val, tit) => h("div", {title: tit || ""}, h("small", {}, rot), h("b", {}, val));
+    elDet.append(cel("Peças", eur(pecas), "Custo das linhas de peça no custeio (placa, orlas e o que a peça leva)"), cel("Ferragens", eur(ferr), "Custo das linhas de ferragem e acessórios"),
+      outros > 0.005 ? cel("Outros", eur(outros), "Operações, mão de obra e outras linhas") : null,
+      cel("Custo", eur(r.custo), "Custo produzido do item"), cel(`Margens (${r.custo ? Math.round(marg / r.custo * 100) : 0} %)`, eur(marg), "Preço menos custo: margens e custos administrativos do orçamento"),
+      cel("Linhas", String(r.linhas.length), "Linhas de custeio que o item vai ter"),
+      q > 1 ? cel(`Total × ${q}`, eur((r.preco || 0) * q), "Preço unitário vezes a quantidade") : null);
+  }
   { const lb = document.querySelector(".price .lbl b"); if (lb) lb.textContent = "Preço do custeio do Martelo"; }
   let pT = null, pN = 0;
   function poePreco(rotulo, valor, velho) { elPreco.firstChild.textContent = rotulo; elPreco.lastChild.textContent = valor == null ? "—" : eur(valor); elPreco.classList.toggle("velho", !!velho); }
@@ -358,17 +376,18 @@
     const m = artigoDe(ativo), n = ++pN;
     if (!m) { // «Todos»: a soma do que já se sabe
       const tot = S.P.modules.reduce((s, x) => s + ((x.martelo && x.martelo.preco) || x.martelo_preco || 0) * (x.qty || 1), 0) + semDesenho().reduce((s, it) => s + (it.preco || 0) * (it.qt || 1), 0);
+      elDet.innerHTML = ""; elDet.append(h("div", {}, h("small", {}, "Itens"), h("b", {}, String(S.P.modules.length + semDesenho().length))));
       return poePreco("Soma dos itens (preço do Martelo)", tot, false);
     }
     poePreco(`${m.name} · a calcular…`, m.martelo_preco || (m.martelo && m.martelo.preco), true);
     try {
       const r = await pede("cfg_simular", {config: configDe(m).config});
       if (n !== pN) return; // entretanto houve outra alteração
-      m.martelo_preco = r.preco;
+      m.martelo_preco = r.preco; poeDetalhe(m, r);
       const gravado = m.martelo && m.martelo.item_id ? m.martelo.preco : null;
       poePreco(`${m.name} · preço do Martelo` + (gravado != null && Math.abs(gravado - r.preco) > 0.005 ? ` (no orçamento: ${eur(gravado)} — por atualizar)` : ""), r.preco, false);
       tabsTxt = ""; desenhaTabs();
-    } catch (e) { if (n === pN) poePreco(`${m.name} · sem preço: ${e.message}`, null, true); }
+    } catch (e) { if (n === pN) { poePreco(`${m.name} · sem preço: ${e.message}`, null, true); elDet.innerHTML = ""; } }
   }
   setInterval(desenhaTabs, 700); // nomes e medidas mudam no painel: os separadores acompanham
 
