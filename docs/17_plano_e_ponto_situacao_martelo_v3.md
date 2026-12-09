@@ -4942,3 +4942,32 @@ janela passa a redesenhar-se quando a leitura acaba. Confirmar:
 2. Passar para outro programa enquanto lê e voltar no fim: a proposta «O que a IA leu» está à vista.
 3. O orçamento não tem materiais: a proposta pede o modelo de ValueSet. **Usar este modelo** grava-o no orçamento
    e aparecem os materiais do desenho (lacado, linho, DTC).
+
+### Orçamentos: «Configurar 3D» em janela própria e base do configurador (2026-12-09, POR TESTAR)
+
+Pedido do Paulo (09-12). O botão «Montar por passos» passa a chamar-se **Configurar 3D**, com ícone próprio, e abre
+numa **janela independente** (como a Lista Material Integrada): pode continuar a usar o Martelo com ela aberta. Há uma
+janela por orçamento; carregar outra vez no botão traz a que já está aberta para a frente. A lista de itens atualiza-se
+quando a janela grava alguma coisa e quando fecha. Ao sair do Martelo, as janelas fecham com ele.
+
+Em «Materiais do orçamento», o modelo de ValueSet escolhe-se numa **tabela** (Código, Nome, Descrição, Observações,
+Tipo), com os separadores **Utilizador** e **Global**, em vez da lista curta.
+
+Por baixo (ainda sem ecrã novo), a base do configurador 3D:
+
+- Fase A — `app/domain/configurador_zonas.py`: divisão linear e árvore de zonas.
+- Fase B — `app/domain/configurador_traducao.py` e `zonas` no `orcamento_passos_service.py`: da configuração para o custeio.
+- Fase C — tabela nova `orcamento_item_configuracoes` (migração `20261209_123`), modelo e `app/services/configurador_service.py`:
+  guarda o desenho de cada item. **Sem a migração aplicada o Martelo funciona como sempre** (só não guarda o desenho).
+  Na base real, a migração tem de ser aplicada pelo Paulo (precisa da conta root, por causa das permissões).
+
+**Guião de teste**
+
+1. Orçamentos › abrir um orçamento › Itens: o botão chama-se **Configurar 3D** e tem um cubo como ícone.
+2. Carregar no botão: abre uma janela à parte, com o seu botão na barra de tarefas. Voltar ao Martelo e mudar de
+   menu: a janela continua aberta.
+3. Carregar outra vez em **Configurar 3D** no mesmo orçamento: não abre segunda janela, vem a primeira para a frente.
+4. Na janela › **Materiais do orçamento**: à direita há a tabela dos modelos, com **Utilizador** e **Global**. O modelo
+   mais usado com o cliente vem assinalado. **Usar** grava-o no ValueSet do orçamento.
+5. Criar um item na janela (**Criar no Martelo**): a lista de itens do Martelo, por trás, atualiza-se sozinha.
+6. Fechar o Martelo com a janela aberta: a janela fecha também.

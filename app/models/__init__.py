@@ -30,6 +30,7 @@ from app.models.orcamento_item import OrcamentoItem
 from app.models.orcamento_item_custeio_linha import OrcamentoItemCusteioLinha
 from app.models.orcamento_item_custeio_linha_operacao import OrcamentoItemCusteioLinhaOperacao
 from app.models.orcamento_item_modulo import OrcamentoItemModulo
+from app.models.orcamento_item_configuracao import OrcamentoItemConfiguracao
 from app.models.orcamento_item_variavel import OrcamentoItemVariavel
 from app.models.orcamento_item_valueset_linha import OrcamentoItemValuesetLinha
 from app.models.orcamento_item_valueset_linha_operacao import (
@@ -98,6 +99,7 @@ __all__ = [
     "OrcamentoItemCusteioLinha",
     "OrcamentoItemCusteioLinhaOperacao",
     "OrcamentoItemModulo",
+    "OrcamentoItemConfiguracao",
     "OrcamentoItemVariavel",
     "OrcamentoItemValuesetLinha",
     "OrcamentoItemValuesetLinhaOperacao",

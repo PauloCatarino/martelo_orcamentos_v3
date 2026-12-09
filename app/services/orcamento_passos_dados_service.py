@@ -113,6 +113,12 @@ def _modelos_valueset(
             {
                 "id": modelo.id,
                 "nome": f"{modelo.codigo} · {modelo.nome}",
+                "codigo": modelo.codigo,
+                "titulo": modelo.nome,
+                "descricao": modelo.descricao or "",
+                "observacoes": modelo.observacoes or "",
+                "tipo": modelo.tipo or "",
+                "ambito": "Global" if modelo in globais else "Utilizador",
                 "preferido": modelo.id == preferido,
             }
             for modelo in [*proprios, *globais]

@@ -1094,6 +1094,13 @@ class MainWindow(QMainWindow):
         if callable(fechar_listas) and not fechar_listas():
             event.ignore()
             return
+        # As janelas «Configurar 3D» também são independentes (só existem se foram abertas).
+        import sys  # noqa: PLC0415
+
+        passos = sys.modules.get("app.ui.dialogs.orcamento_passos_dialog")
+        if passos is not None and not passos.fechar_janelas_passos():
+            event.ignore()
+            return
         for nome in ("_tempo_orcamento_tracker", "_tempo_programas_tracker"):
             tracker = getattr(self, nome, None)
             if tracker is not None:

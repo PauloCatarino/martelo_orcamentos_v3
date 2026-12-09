@@ -172,10 +172,11 @@ class OrcamentoItemsPage(QWidget):
         self.item_custeio_button = QPushButton("Custeio do Item")
         self.item_custeio_button.clicked.connect(self.abrir_custeio_item_selecionado)
 
-        self.passos_button = QPushButton("Montar por passos")
+        self.passos_button = QPushButton("Configurar 3D")
         self.passos_button.setToolTip(
-            "Montar roupeiros a partir do desenho do cliente, passo a passo, com "
-            "3D e o preço do custeio à vista. Cria items normais neste orçamento."
+            "Configurar roupeiros a partir do desenho do cliente, com 3D e o preço do "
+            "custeio à vista. Abre numa janela própria: pode continuar a usar o Martelo. "
+            "Cria items normais neste orçamento."
         )
         self.passos_button.clicked.connect(self.abrir_passos)
 
@@ -773,10 +774,16 @@ class OrcamentoItemsPage(QWidget):
         """Open the step-by-step window and show what it created."""
         from app.ui.dialogs.orcamento_passos_dialog import abrir_orcamento_passos
 
-        if not abrir_orcamento_passos(
-            self.orcamento_versao_id, self.orcamento_codigo, self
-        ):
-            return
+        # Janela independente (o Paulo, 09-12-2026): a lista de itens atualiza-se
+        # sempre que a janela grava alguma coisa e quando fecha.
+        abrir_orcamento_passos(
+            self.orcamento_versao_id,
+            self.orcamento_codigo,
+            self,
+            ao_mudar=self._passos_mudou,
+        )
+
+    def _passos_mudou(self) -> None:
         self.carregar_items()
         self._notify_items_changed()
 

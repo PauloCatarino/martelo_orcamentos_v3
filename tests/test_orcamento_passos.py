@@ -327,12 +327,15 @@ def test_botao_na_pagina_de_items_abre_e_atualiza(monkeypatch) -> None:
         lambda self: chamadas.append("carregar"),
     )
     monkeypatch.setattr(
-        janela, "abrir_orcamento_passos", lambda v, c, p: chamadas.append((v, c)) or True
+        janela,
+        "abrir_orcamento_passos",
+        lambda v, c, p, ao_mudar=None: (chamadas.append((v, c)), ao_mudar(), True)[-1],
     )
     pagina = pagina_mod.OrcamentoItemsPage(
         7, "269999_01", on_items_changed=lambda: chamadas.append("mudou")
     )
     assert pagina.passos_button.toolTip()
+    assert pagina.passos_button.text() == "Configurar 3D"
     chamadas.clear()
 
     pagina.passos_button.click()

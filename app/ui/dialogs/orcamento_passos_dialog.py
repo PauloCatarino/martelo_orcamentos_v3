@@ -1,4 +1,7 @@
-"""Janela «Montar por passos»: o orçamento montado com desenho 3D e preço à vista.
+"""Janela «Configurar 3D» (antes «Montar por passos»): desenho 3D e preço à vista.
+
+Abre numa janela independente, sem pai, com o seu botão na barra de tarefas, para o
+utilizador continuar a usar o Martelo com ela aberta ao lado (uma por orçamento).
 
 O ecrã é uma página local (``app/ui/assets/passos``) e só guarda escolhas. Tudo o
 que tem a ver com dados passa por aqui: cada pedido da página corre fora da
@@ -219,6 +222,12 @@ def _jpeg(imagem: QImage) -> bytes:
     return bytes(memoria.data())
 
 
+#: Pedidos da página que deixam alguma coisa gravada no orçamento.
+_ACOES_QUE_GRAVAM = ("criar", "valueset", "modelo")
+#: Janelas abertas, uma por versão de orçamento.
+_JANELAS: dict[int, "OrcamentoPassosDialog"] = {}
+
+
 class _Tarefa(QRunnable):
     def __init__(self, ponte: "PontePassos", pedido: int, acao: str, dados: str):
         super().__init__()
@@ -228,6 +237,8 @@ class _Tarefa(QRunnable):
         ponte, pedido, acao, dados = self._args
         try:
             saida = {"ok": ponte.pedidos.responder(acao, json.loads(dados))}
+            if acao in _ACOES_QUE_GRAVAM:
+                ponte.gravou.emit()
         except Exception as erro:  # noqa: BLE001 -- a página mostra o motivo
             diario_bordo.registar_erro("Montar por passos", f"{acao}: {erro}", erro=erro)
             saida = {"erro": _mensagem(erro)}
@@ -252,6 +263,7 @@ class PontePassos(QObject):
     texto = Signal(str)
     pedir_fecho = Signal()
     pedir_imagem = Signal()
+    gravou = Signal()
 
     def __init__(self, pedidos: PedidosPassos, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -302,16 +314,17 @@ class OrcamentoPassosDialog(QDialog):
         self, orcamento_versao_id: int, orcamento_codigo: str | None = None, parent=None
     ) -> None:
         super().__init__(parent)
+        self.orcamento_versao_id = orcamento_versao_id
         # O navegador interno só é carregado aqui: quem não abrir esta janela
         # não fica com o Martelo mais lento a arrancar.
         from PySide6.QtWebChannel import QWebChannel
         from PySide6.QtWebEngineWidgets import QWebEngineView
 
-        self.setWindowTitle(f"Montar por passos — {orcamento_codigo or ''}".rstrip(" —"))
+        self.setWindowTitle(f"Configurar 3D — {orcamento_codigo or ''}".rstrip(" —"))
         self.setWindowFlags(
-            self.windowFlags()
-            | Qt.WindowType.WindowMaximizeButtonHint
-            | Qt.WindowType.WindowMinimizeButtonHint
+            Qt.WindowType.Window
+            | Qt.WindowType.WindowMinMaxButtonsHint
+            | Qt.WindowType.WindowCloseButtonHint
         )
         self.resize(1500, 900)
 
@@ -391,22 +404,57 @@ class OrcamentoPassosDialog(QDialog):
 
 
 def abrir_orcamento_passos(
-    orcamento_versao_id: int, orcamento_codigo: str | None, parent=None
+    orcamento_versao_id: int,
+    orcamento_codigo: str | None,
+    parent=None,
+    ao_mudar: Callable[[], None] | None = None,
 ) -> bool:
-    """Open the window; False when this computer cannot show it."""
+    """Open the window on its own (not modal); False when this computer cannot show it.
+
+    ``ao_mudar`` is called every time the window saves something in the budget and
+    once more when it closes, so the page behind can refresh its list.
+    """
+    aberta = _JANELAS.get(orcamento_versao_id)
+    if aberta is not None:
+        # Já está aberta: traz essa para a frente.
+        aberta.showNormal() if aberta.isMinimized() else aberta.show()
+        aberta.raise_()
+        aberta.activateWindow()
+        return True
+
+    def avisar(*_args) -> None:
+        if ao_mudar is None:
+            return
+        try:
+            ao_mudar()
+        except RuntimeError:
+            pass  # a página que abriu a janela já foi fechada
+
     try:
-        dialogo = OrcamentoPassosDialog(orcamento_versao_id, orcamento_codigo, parent)
+        dialogo = OrcamentoPassosDialog(orcamento_versao_id, orcamento_codigo, None)
     except ImportError as erro:
         diario_bordo.registar_erro("Montar por passos", str(erro), erro=erro)
         QMessageBox.warning(
             parent,
-            "Montar por passos",
+            "Configurar 3D",
             "Esta janela não abre neste computador porque falta um componente do "
             "Martelo. O resto do orçamento funciona como sempre.",
         )
         return False
-    diario_bordo.registar_acao("Montar por passos", orcamento_codigo or "")
+    diario_bordo.registar_acao("Configurar 3D", orcamento_codigo or "")
+    dialogo.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+    _JANELAS[orcamento_versao_id] = dialogo
+    dialogo.ponte.gravou.connect(avisar)
+    dialogo.finished.connect(lambda _r=0, v=orcamento_versao_id: _JANELAS.pop(v, None))
+    dialogo.finished.connect(avisar)
     dialogo.setWindowState(Qt.WindowState.WindowMaximized)
-    dialogo.exec()
-    dialogo.deleteLater()
+    dialogo.show()
+    return True
+
+
+def fechar_janelas_passos() -> bool:
+    """Ao sair do Martelo: fecha as janelas «Configurar 3D» que estiverem abertas."""
+    for janela in list(_JANELAS.values()):
+        if not janela.close():
+            return False
     return True
