@@ -807,7 +807,23 @@
     setTimeout(() => escolher(msg, [...todos.map(g => [g, () => feito(g), ""]),
       ["Grupo novo…", () => setTimeout(() => ask("Nome do grupo novo:", "", g => { if (g.trim()) feito(g.trim()); }), 60), "primary"]]), 60);
   }
-  function saveToLib(m) {
+  // Um bloco dentro de um volume vazio que só serve para o posicionar (ex.: divisão em profundidade «75mm:1» para o
+  // recuar da frente): ao gravar, pergunta se o modelo leva esse volume, senão o recuo perde-se.
+  function volumeAVolta(m) {
+    let fora = null, f = Model.findMod(P, m.id);
+    while (f && f.host && f.host.m && !(f.host.m.estrutura || []).length) {
+      let subs = 0, pecas = 0; Model.walk(f.host.m.root, n => { if (n.sub) subs++; pecas += (n.items || []).length; });
+      if (subs !== 1 || pecas || !f.host.m.root.kids) break;
+      fora = f.host.m; f = Model.findMod(P, fora.id);
+    }
+    return fora;
+  }
+  function saveToLib(m, semPergunta) {
+    const fora = !semPergunta && volumeAVolta(m);
+    if (fora) return escolher(`«${m.name}» está dentro de um volume que o posiciona (recuo da frente ou folgas). O que quer gravar?`, [
+      ["Com o volume à volta (leva o recuo)", () => setTimeout(() => saveToLib(fora, true), 60), "primary"],
+      ["Só este bloco (sem o recuo)", () => setTimeout(() => saveToLib(m, true), 60), ""],
+    ]);
     const gravarNovo = () => ask("Nome do modelo na biblioteca:", m.name, name => {
       if (!name.trim()) return;
       escolherGrupo(`Em que grupo fica «${name.trim()}»?`, grupo => {
