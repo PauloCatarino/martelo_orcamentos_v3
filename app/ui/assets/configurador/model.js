@@ -233,7 +233,9 @@ const Model = (() => {
     const RT = rt ? +rt.p.alt : 0, yTop = m.h - RT;
     // pés juntos ao fundo como união (sem a peça «Pés»): também levantam a caixa 100 mm quando não há rodapé
     const unPes = !pes && fundo && (fundo.un || []).some(u => u.k === "pes" || (MP[u.ref] || {}).tipo === "PES") ? 100 : 0;
-    const ROD = rod ? +rod.p.alt : rodPvc ? +rodPvc.p.alt : 0, PES = !rod && !rodPvc ? (pes ? +pes.p.alt : unPes) : 0, BASE = Math.max(ROD, PES, pes ? +pes.p.alt : 0);
+    // rodapé «à frente dos pés»: não levanta a caixa, só tapa os pés (dos módulos lá dentro ou do próprio artigo)
+    const rodB = rod && rod.p.frente_pes !== "S" ? rod : null, pvcB = rodPvc && rodPvc.p.frente_pes !== "S" ? rodPvc : null;
+    const ROD = rodB ? +rodB.p.alt : pvcB ? +pvcB.p.alt : 0, PES = !rodB && !pvcB ? (pes ? +pes.p.alt : unPes) : 0, BASE = Math.max(ROD, PES, pes ? +pes.p.alt : 0);
     const cT = espOf(costas, "costas"), inset = costas && costas.p.tipo !== "onset";
     const zb = costas && !inset ? cT : 0, zi0 = costas ? (inset ? (+costas.p.recuo || 0) + cT : cT) : 0;
     const eLE = espOf(latE, "corpo"), eLD = espOf(latD, "corpo");
@@ -318,7 +320,7 @@ const Model = (() => {
       x: X + x, y: Y0 + y, z: Z0 + z, w, h, d, hw: [], sel: {type: "peca", mod: m.id, inst: o.id}});
     // caixa da gaveta (componentes do catálogo). x, y já em coordenadas do artigo; zFace = face de trás da frente:
     // a caixa encosta à frente. «Caixa»: madeira, madeira + frente intermédia, ou lateral metálica (vem com a corrediça).
-    function caixaGaveta(o, tipoKey, ctx, x, y, zFace, frenteW, alt, sel, slide, comCorr) {
+    function caixaGaveta(o, tipoKey, ctx, x, y, zFace, frenteW, alt, sel, slide, comCorr, ordem) {
       const comp = CAT.componentes[T[tipoKey].componentes] || [];
       const c = {...S, ...params(o), ...ctx, ALT: alt, PAI_COMP: frenteW, PAI_LARG: alt};
       const metal = c.CAIXA_M === 1, ladoE = metal ? 13 : esp(matFor(p, m, null, "gaveta"));
@@ -341,6 +343,16 @@ const Model = (() => {
             x: bx.x, y: bx.y, z: bx.z, w: bx.w, h: bx.h, d: bx.d, cut: {L: C, W, T: e, o: String(k.orla || "0000")}, hw: []});
         }
       }
+      // acessórios dentro da gaveta (grelha de veludo, porta-talheres…): preço fixo da Matéria-Prima, por unidade.
+      // «gav» = em que gaveta do bloco (1 = a de cima; 0 = em todas)
+      for (const a of o.acess || []) {
+        if (!a.ref || (+a.gav > 0 && +a.gav !== (ordem || 1))) continue;
+        const mp = MP[a.ref] || {}, q = +a.q > 0 ? +a.q : 1, nome = mp.d || a.ref;
+        const forma = a.forma || (/GRELHA|VELUDO/i.test(nome) ? "grelha" : /TALHER/i.test(nome) ? "talheres" : "tabuleiro");
+        parts.push({key: o.id + ":ac" + a.id + (slide || ""), name: "Acessório de gaveta: " + nome, role: "drawerbox", kind: "acess", forma, mod: m.id, inst: o.id, slide, sel,
+          x: x + ladoE + 2, y: y + 14, z: z + 20, w: Math.max(40, inner - 2 * ladoE - 4), h: Math.max(20, Math.min(45, alt - 95)), d: Math.max(40, depth - 40),
+          hw: [{grupo: "ac:" + a.id, n: nome, ref: a.ref, q, tipo_mp: mp.tipo, inst: o.id, ac: a.id}]});
+      }
       const hLat = Math.max(50, alt - 70);
       if (metal) for (const i of [0, 1]) extra("lm" + i, "Lateral metálica (da corrediça)", {x: i ? x + inner - ladoE : x, y, z, w: ladoE, h: hLat, d: depth}, true);
       else if (comCorr) for (const i of [0, 1]) extra("cr" + i, "Corrediça", {x: i ? x + inner + 0.5 : x - 12.5, y: y + 12, z, w: 12, h: 36, d: depth}, false);
@@ -357,13 +369,13 @@ const Model = (() => {
       else if (col === "rodape" || col === "rodateto") {
         // à frente (normal), num dos lados ou atrás; «deitado» roda a placa 90°
         const pos = o.p.pos || "F", lado = pos === "E" || pos === "D", deit = o.p.deitado === "S", cima = col === "rodateto";
-        const x0 = cima ? bx0 : xi0, x1 = cima ? bx1 : xi1, y = cima ? yTop : 0, len = lado ? CD - zb : x1 - x0;
+        const frP = !cima && o.p.frente_pes === "S", x0 = cima || frP ? bx0 : xi0, x1 = cima || frP ? bx1 : xi1, y = cima ? yTop : (+o.p.sobe || 0), len = lado ? CD - zb : x1 - x0;
         piece(o, col, {LM: len, LB: len}, s => pos === "F" ? [x0, y, CD - (+o.p.recuo || 0) - s[2]] : pos === "D" ? [x1 - s[0], y, zb] : [x0, y, zb],
           {eixos: lado ? (deit ? "zxy" : "zyx") : (deit ? "xzy" : "xyz")});
       }
-      else if (col === "rodape_pvc") { const pt = piece(o, "rodape_pvc", {}, () => [bx0, 0, CD - (+o.p.recuo || 0) - 12]); if (pt) { pt.h = +o.p.alt; pt.d = 12; } }
-      else if (col === "remate_v") piece(o, "remate_v", {}, s => [o.p.lado === "D" ? ax1 - s[0] : ax0, 0, m.d - (+o.p.recuo || 0) - s[2]], o.p.rodar === "S" ? {eixos: "yzx"} : {});
-      else if (col === "lateral_acab") piece(o, "lateral_acab", {}, s => [o.p.lado === "D" ? m.w - s[0] : 0, 0, 0]);
+      else if (col === "rodape_pvc") { const pt = piece(o, "rodape_pvc", {}, () => [bx0, +o.p.sobe || 0, CD - (+o.p.recuo || 0) - 12]); if (pt) { pt.h = +o.p.alt; pt.d = 12; } }
+      else if (col === "remate_v") piece(o, "remate_v", {}, s => [o.p.lado === "D" ? ax1 - s[0] : ax0, +o.p.sobe || 0, m.d - (+o.p.recuo || 0) - s[2]], o.p.rodar === "S" ? {eixos: "yzx"} : {});
+      else if (col === "lateral_acab") piece(o, "lateral_acab", {}, s => [o.p.lado === "D" ? m.w - s[0] : 0, +o.p.sobe || 0, 0]);
       else if (col === "painel") {
         const ax = {V: "yzx", H: "xzy", F: "yxz"}[o.p.orient] || "yzx";
         piece(o, "painel", {}, () => [+o.p.x || 0, +o.p.y || 0, +o.p.z || 0], {eixos: ax});
@@ -400,7 +412,7 @@ const Model = (() => {
       for (let i = 0; i < n; i++) {
         const slide = m.id + ":gx" + i, sel = {type: "peca", mod: m.id, inst: gx.id};
         const f = piece(gx, "gavetas_ext", {N: n, LF: fx1 - fx0, ALT: alt}, () => [fx0 + fl, fyB + i * alt + fv / 2, CD + 1], {key: gx.id + ":f" + i, name: "Frente gaveta " + (i + 1), role: "front", part: {slide}});
-        caixaGaveta(gx, "gavetas_ext", {LM: xi1 - xi0, PM: CD - 30}, X + xi0 + 13, Y0 + yBox + 20 + i * alt, f ? f.z : Z0 + CD + 1, f ? f.w : 0, alt, sel, slide, !!f && f.hw.some(x => x.grupo === "corredica"));
+        caixaGaveta(gx, "gavetas_ext", {LM: xi1 - xi0, PM: CD - 30}, X + xi0 + 13, Y0 + yBox + 20 + i * alt, f ? f.z : Z0 + CD + 1, f ? f.w : 0, alt, sel, slide, !!f && f.hw.some(x => x.grupo === "corredica"), n - i);
       }
       if (fundo && yF + zone + tBody < yT - 40) // travessa por cima das gavetas
         piece({id: gx.id + "tr", p: {}, adj: {}}, "prateleira_fixa", {LM: xi1 - xi0, PM: CD - zi0}, () => [xi0, yF + zone, zi0], {name: "Travessa (gavetas)", role: "estrutura", noHw: true, sel: {type: "peca", mod: m.id, inst: gx.id}, instId: gx.id, key: gx.id + ":tr"});

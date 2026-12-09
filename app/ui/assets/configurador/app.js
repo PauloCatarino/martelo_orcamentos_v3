@@ -261,6 +261,8 @@
       par[k] = free;
     }
     let r;
+    // rodapé num volume cujos módulos já têm pés: entra «à frente dos pés», a tapar todos os módulos
+    if (tipo === "rodape" || tipo === "rodape_pvc") { let comPes = false; Model.walk(m.root, x => { if (x.sub && (x.sub.estrutura || []).some(i => i.tipo === "pes")) comPes = true; }); if (comPes) par.frente_pes = "S"; }
     change(() => { r = Model.addInst(m, tipo, par); if (r.inst) sel = {type: "peca", mod: m.id, inst: r.inst.id}; });
     toast(r.erro ? r.erro : `${tName(tipo)} inserido em ${m.name}`);
   }
@@ -1504,11 +1506,38 @@
       });
     }
     if ((tv.ferragens || []).length && !tg.sep) box.append(h("div", {class: "row"}, btn("Peça simples (sem ferragens)", () => change(() => { tv.ferragens.forEach(a => { (o.ferr[a.grupo] = o.ferr[a.grupo] || {}).off = true; }); }), "ghost"), btn("Repor as da regra", () => change(() => { o.ferr = {}; }), "ghost")));
+    if (tipo === "gavetas_ext" || tipo === "gaveta_int") acessoriosEditor(box, o, tipo);
     unioesEditor(box, o, tipo);
     if (t.componentes) box.append(h("p", {class: "muted"}, "Componentes: " + CAT.componentes[t.componentes].map(c => `${c.q}× ${c.n} (${c.COMP} × ${c.LARG})${c.se ? " [se " + c.se + "]" : ""}`).join(" · ")));
     const acts = [btn("Remover", removeSel, "danger")];
     if (sel.type === "item" || (sel.type === "peca" && t.coloc === "painel")) acts.unshift(btn("Duplicar", duplicateSel));
     box.append(h("div", {class: "row wrap"}, ...acts));
+  }
+  // Acessórios dentro da gaveta: grelha de veludo, porta-talheres… (preço fixo da Matéria-Prima, por unidade)
+  function acessoriosEditor(box, o, tipo) {
+    o.acess = o.acess || [];
+    const n = tipo === "gavetas_ext" ? Math.max(1, +o.p.n || 1) : 1;
+    box.append(h("h4", {}, "Acessórios dentro da gaveta"));
+    o.acess.forEach((a, i) => {
+      const mp = MP[a.ref];
+      const linha = h("div", {class: "frow"}, h("div", {class: "fn"}, h("b", {}, mp ? mp.d : a.ref),
+        h("small", {}, a.ref + (mp && mp.preco ? ` · ${mp.preco.toFixed(2)} € cada` : " · sem preço nas Matérias-Primas"))));
+      const ctl = h("div", {class: "row wrap"});
+      if (n > 1) {
+        const ops = {0: "todas as gavetas"}; for (let k = 1; k <= n; k++) ops[k] = k === 1 ? "1.ª de cima" : k === n ? `${k}.ª (a de baixo)` : `${k}.ª a contar de cima`;
+        const sg = h("select", {"aria-label": "Em que gaveta", title: "Em que gaveta do bloco entra"}, ...Object.entries(ops).map(([k, v]) => h("option", {value: k, selected: +k === (+a.gav || 0) ? true : null}, v)));
+        sg.addEventListener("change", () => change(() => { a.gav = +sg.value; })); ctl.append(sg);
+      }
+      const des = {"": "desenho automático", grelha: "grelha (quadrículas)", talheres: "porta-talheres", tabuleiro: "tabuleiro simples"};
+      const sd = h("select", {"aria-label": "Desenho no 3D", title: "Como aparece desenhado no 3D"}, ...Object.entries(des).map(([k, v]) => h("option", {value: k, selected: k === (a.forma || "") ? true : null}, v)));
+      sd.addEventListener("change", () => change(() => { a.forma = sd.value || undefined; }));
+      const qi = num(a.q != null ? a.q : 1, v => a.q = v, {step: 1}); qi.title = "Quantidade por gaveta";
+      linha.append(h("button", {class: "x", title: "Tirar este acessório", onclick: () => change(() => o.acess.splice(i, 1))}, "×"));
+      qi.style.maxWidth = "70px"; ctl.append(sd, qi);
+      box.append(linha, ctl);
+    });
+    box.append(h("div", {class: "row wrap"}, btn("🔍 Juntar acessório das Matérias-Primas…", () => searchMP("", r => change(() => o.acess.push({id: Model.uid("a"), ref: r, q: 1, gav: n > 1 ? 1 : 0}))))),
+      h("p", {class: "muted"}, "Ex.: grelha de veludo, porta-talheres. Entra no custeio com o preço da Matéria-Prima" + (n > 1 ? "; num bloco de gavetas escolhe-se em qual entra (por defeito, a 1.ª de cima)" : "") + ". Abra a gaveta no 3D para o ver."));
   }
   // «Situação de união» (como no imos): juntar ferragens a esta peça (pés no fundo, fechadura na porta…)
   function unioesEditor(box, o, tipo) {

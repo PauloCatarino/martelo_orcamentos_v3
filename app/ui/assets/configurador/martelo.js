@@ -78,6 +78,12 @@
     let n = 0;
     const id = cod => { if (IDS[cod] == null) { avisos.push(`«${cod}» não existe na Biblioteca de peças do Martelo`); return null; } return IDS[cod]; };
     const fora = txt => avisos.push(txt + ": fora da biblioteca, falta orçamentar à mão");
+    // matéria-prima solta (sem peça da biblioteca): acessórios de gaveta, uniões de referência livre, ferragens soltas
+    const solta = (lista, ref, extra = {}) => { if (ref && extra.qt > 0) lista.push({u: "c" + (++n), ref, ...extra, qt: Math.round(extra.qt * 1000) / 1000}); };
+    const soltasDe = (o, lista, extra, vezes) => {
+      for (const a of o.acess || []) if (a.ref) solta(lista, a.ref, {...extra, qt: (+a.q > 0 ? +a.q : 1) * (+a.gav > 0 ? 1 : vezes)});
+      for (const u of o.un || []) if (u.ref && !u.k) solta(lista, u.ref, {...extra, qt: (+u.q > 0 ? +u.q : 1) * vezes});
+    };
     const junta = (lista, cod, extra = {}) => { const pid = cod && id(cod); if (pid) lista.push({u: "c" + (++n), peca_id: pid, ...extra}); };
 
     // peças de estrutura de um artigo (o próprio, ou um bloco dentro de uma zona)
@@ -85,6 +91,7 @@
       for (const o of art.estrutura) {
         const t = T[o.tipo], v = variante(o, o.como || o.tipo), cod = v && v.cod;
         const extraO = {...extra0, trocas: trocasDe(o, art)}, extra = extraO;
+        soltasDe(o, lista, extra0, Math.max(1, layout.parts.filter(p => p.inst === o.id && p.cut && p.role !== "drawerbox").length));
         if (o.como) { // «tipo de peça» trocado: vai a peça desse tipo, com as medidas do sítio onde está
           const grupos = {};
           layout.parts.filter(p => p.inst === o.id && p.cut).forEach(p => { const k = Math.round(p.cut.L) + "x" + Math.round(p.cut.W); (grupos[k] = grupos[k] || {c: Math.round(p.cut.L), l: Math.round(p.cut.W), q: 0}).q++; });
@@ -126,11 +133,16 @@
             if (!toca.length) avisos.push(t.n + ": não toca em nenhuma peça, por isso não leva operação de CNC");
           }
         } else if (o.tipo === "portas_correr") fora(t.n);
+        else if ((o.tipo === "remate_v" || o.tipo === "lateral_acab") && cod && (+o.p.alt > 0 || +o.p.sobe > 0)) { // altura mudada à mão
+          const p = layout.parts.find(x => x.inst === o.id && x.cut);
+          junta(lista, cod, {...extra, qt: 1, comp: p ? Math.round(p.cut.L) : undefined});
+        }
         else if (cod) junta(lista, cod, {...extra, qt: 1});
         else fora(t ? t.n : o.tipo);
       }
     }
     estruturaDe(m, L, estrutura, {});
+    for (const a of m.avulsas || []) solta(estrutura, a.ref, {qt: +a.q || 0}); // «Ferragens soltas do artigo»
 
     // árvore de zonas
     function no(node, layout) {
@@ -183,6 +195,7 @@
       const conta = {};
       for (const it of folha.items || []) {
         const t = T[it.tipo];
+        soltasDe(it, pecas, {zona: z}, 1);
         if (it.tipo === "prateleira") { const v = variante(it, "prateleira"); conta[v.cod] = (conta[v.cod] || 0) + 1; }
         else if (it.tipo === "varao") junta(pecas, "VARAO+SUPORTES", {zona: z, qt: 1, comp: "LM", trocas: trocasDe(it, m)});
         else if (it.tipo === "gaveta_int") { const v = variante(it, "gaveta_int"); junta(pecas, (v && v.cod) || "GAVETA_CAIXA_MADEIRA", {zona: z, qt: 1, comp: Math.round(+it.p.alt || 180), larg: "LM", trocas: trocasDe(it, m)}); }

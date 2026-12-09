@@ -153,6 +153,18 @@ class View3D {
           mesh = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), this.material("", "rail"));
           mesh.position.set((p.x + p.w / 2) * S, (p.y + p.h / 2) * S, (p.z + p.d / 2) * S); mesh.castShadow = true;
           base = mesh.material;
+        } else if (p.kind === "acess") {
+          // acessório dentro da gaveta: grelha (quadrículas), porta-talheres (divisórias) ou tabuleiro simples
+          const am = Object.assign(new THREE.MeshStandardMaterial({color: p.forma === "grelha" ? 0x5a2f45 : p.forma === "talheres" ? 0xd8d5cd : 0xa9a49a, roughness: 0.92}), {_tmp: true});
+          mesh = new THREE.Mesh(new THREE.BoxGeometry(W, 0.004, D), am);
+          const nx = p.forma === "grelha" ? Math.max(2, Math.round(p.w / 90)) : p.forma === "talheres" ? Math.max(3, Math.round(p.w / 110)) : 1;
+          const nz = p.forma === "grelha" ? Math.max(2, Math.round(p.d / 90)) : 1;
+          const parede = (w, d, x, z) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, H, d), am); b.position.set(x, H / 2, z); b.userData = {part: p}; mesh.add(b); };
+          for (let i = 0; i <= nx; i++) parede(0.004, D, -W / 2 + i * W / nx, 0);
+          for (let j = 0; j <= nz; j++) parede(W, 0.004, 0, -D / 2 + j * D / nz);
+          if (p.forma === "talheres") parede(W * (1 - 1 / nx), 0.004, W / nx / 2, D * 0.18);
+          mesh.position.set((p.x + p.w / 2) * S, p.y * S + 0.002, (p.z + p.d / 2) * S);
+          base = am;
         } else if (p.kind === "pilar") {
           // pilar ou viga da casa (recorte): volume cinzento meio transparente
           mesh = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), Object.assign(new THREE.MeshStandardMaterial({color: 0x8f8f8f, roughness: 0.95, transparent: true, opacity: 0.6}), {_tmp: true}));

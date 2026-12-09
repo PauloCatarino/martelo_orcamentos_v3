@@ -236,10 +236,18 @@ window.CATALOGO_PECAS = {
         "recuo": {
           "n": "Recuo da frente",
           "def": 0
+        },
+        "alt": {
+          "n": "Altura (0 = altura total)",
+          "def": 0
+        },
+        "sobe": {
+          "n": "Subir do chão",
+          "def": 0
         }
       },
       "medidas": {
-        "COMP": "H",
+        "COMP": "H - SOBE if ALT == 0 else ALT",
         "LARG": "P - RECUO"
       },
       "material": "frente",
@@ -528,6 +536,18 @@ window.CATALOGO_PECAS = {
             "S": "Deitado"
           },
           "def": "N"
+        },
+        "frente_pes": {
+          "n": "Com pés por trás",
+          "op": {
+            "N": "Levanta o móvel",
+            "S": "À frente dos pés"
+          },
+          "def": "N"
+        },
+        "sobe": {
+          "n": "Subir do chão",
+          "def": 0
         }
       },
       "medidas": {
@@ -546,7 +566,7 @@ window.CATALOGO_PECAS = {
         }
       ],
       "desenho": "caixa",
-      "ajuda": "Placa por baixo do fundo, alinhada com a frente. Pode ir para um lado ou para trás (um por posição) e rodar 90°",
+      "ajuda": "Placa por baixo do fundo, alinhada com a frente. Pode ir para um lado ou para trás (um por posição) e rodar 90°. «À frente dos pés»: não levanta o móvel, fica só a tapar os pés dos módulos",
       "variantes": [
         "2000",
         "0000"
@@ -586,6 +606,18 @@ window.CATALOGO_PECAS = {
         "recuo": {
           "n": "Recuo da frente",
           "def": 0
+        },
+        "frente_pes": {
+          "n": "Com pés por trás",
+          "op": {
+            "N": "Levanta o móvel",
+            "S": "À frente dos pés"
+          },
+          "def": "N"
+        },
+        "sobe": {
+          "n": "Subir do chão",
+          "def": 0
         }
       },
       "medidas": {
@@ -601,7 +633,7 @@ window.CATALOGO_PECAS = {
         }
       ],
       "desenho": "barra_escura",
-      "ajuda": "Perfil PVC ao metro (ML)"
+      "ajuda": "Perfil PVC ao metro (ML). «À frente dos pés»: não levanta o móvel, fica só a tapar os pés dos módulos"
     },
     "pes": {
       "n": "Pés",
@@ -728,10 +760,18 @@ window.CATALOGO_PECAS = {
             "S": "Rodado 90° (de lado)"
           },
           "def": "S"
+        },
+        "alt": {
+          "n": "Altura (0 = altura total)",
+          "def": 0
+        },
+        "sobe": {
+          "n": "Subir do chão",
+          "def": 0
         }
       },
       "medidas": {
-        "COMP": "H",
+        "COMP": "H - SOBE if ALT == 0 else ALT",
         "LARG": "LR"
       },
       "material": "frente",
