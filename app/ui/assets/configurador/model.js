@@ -187,7 +187,10 @@ const Model = (() => {
     leafNode.sub = sub;
   }
   function takeSub(leafNode) { const s = leafNode.sub; if (!s) return; leafNode.items.push(...collectItems(s.root)); delete leafNode.sub; }
-  const zoneFronts = m => { let r = false; walk(m.root, n => { if (n.sub && n.sub.estrutura.some(i => FRONT.has(i.tipo))) r = true; }); return r; };
+  // um artigo «tem frentes» se as tiver ele próprio ou algum bloco lá dentro, a qualquer profundidade
+  // (um bloco só com laterais que leva dentro um módulo com portas também conta: senão o módulo ficava recuado)
+  const hasFronts = a => a.estrutura.some(i => FRONT.has(i.tipo)) || zoneFronts(a);
+  function zoneFronts(m) { let r = false; walk(m.root, n => { if (n.sub && hasFronts(n.sub)) r = true; }); return r; }
 
   // ---------- ValueSet em 3 níveis: orçamento → artigo → peça («=corpo» liga a outra chave) ----------
   function vsGet(p, m, key, n = 0) {
@@ -454,7 +457,7 @@ const Model = (() => {
       });
     }
     function laySub(node, r) {
-      const sub = node.sub, front = sub.estrutura.some(i => FRONT.has(i.tipo)), ovl = overlay && front;
+      const sub = node.sub, front = hasFronts(sub), ovl = overlay && front;
       // o sub-artigo toma as medidas da zona (valores escritos no próprio objeto para o resto do ecrã os ler)
       sub.x = X + r.x; sub.elev = Y0 + r.y; sub.w = r.w; sub.h = r.h; sub.d = r.d + (ovl ? ESPf + 2 : 0); sub.zin = Z0 + r.z; sub.dentro = env.top || m.id; sub.qty = 1;
       const pp = Object.assign({}, p, {vs: {...p.vs, ...m.vs}});
