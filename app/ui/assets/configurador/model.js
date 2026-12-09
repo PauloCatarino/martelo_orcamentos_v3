@@ -431,7 +431,7 @@ const Model = (() => {
         const size = sizeOf(i), o = {...r.o};
         let cr;
         if (dir === "v") { if (i) o.l = sepT / 2; if (i < n - 1) o.r = sepT / 2; cr = {...r, x: pos, w: size, o}; }
-        else if (dir === "h") { if (i) o.b = sepT / 2; if (i < n - 1) o.t = sepT / 2; cr = {...r, y: pos, h: size, o}; }
+        else if (dir === "h") { if (i) { o.b = sepT / 2; o.nb = true; } if (i < n - 1) { o.t = sepT / 2; o.nt = true; } cr = {...r, y: pos, h: size, o}; } // nb / nt: há outra zona por baixo / por cima
         else cr = {...r, z: zOf(pos, size), d: size, o};
         if (depth === 0 && dir === "v") tops.push(cr);
         lay(k, cr, depth + 1);
@@ -494,11 +494,14 @@ const Model = (() => {
     // ----- Portas -----
     if (portas || correr) {
       const o = portas || correr, n = +o.p.n;
-      const y0 = gx ? fyB + zone : (!isSub && portas && o.p.cobre_b === "S" ? 0 : fyB);
-      const y1 = !isSub && portas && o.p.cobre_c === "S" ? m.h : fyT;
+      // «Em baixo / Em cima»: acima do rodapé (ou dos pés) e abaixo do rodateto, ou a cobri-los. Num bloco dentro de
+      // uma zona vale o mesmo para o rodapé e o rodateto do próprio bloco.
+      const cobreB = !!portas && o.p.cobre_b === "S", cobreC = !!portas && o.p.cobre_c === "S";
+      const y0 = gx ? fyB + zone : isSub ? (cobreB || !(BASE > 0) ? fyB : BASE) : (cobreB ? 0 : fyB);
+      const y1 = isSub ? (cobreC || !(RT > 0) ? fyT : yTop) : (cobreC ? m.h : fyT);
       // num bloco dentro de uma zona, do lado em que há outra zona a folga é só 1,5 mm (metade da junta entre frentes)
-      const junta = v => isSub && env.over && v < tBody - 0.5;
-      const fl = +o.p.fl || 0, fb = junta(ov.b) ? 1.5 : (+o.p.fb || 0), fc = junta(ov.t) ? 1.5 : (+o.p.fc || 0);
+      // só quando há MESMO outra zona desse lado (frentes empilhadas); na borda do artigo valem as folgas da porta
+      const fl = +o.p.fl || 0, fb = isSub && ov.nb ? 1.5 : (+o.p.fb || 0), fc = isSub && ov.nt ? 1.5 : (+o.p.fc || 0);
       const HF = y1 - y0, LF = fx1 - fx0;
       let spans = [];
       if (portas && o.p.dist === "vao" && tops.length > 1) {
