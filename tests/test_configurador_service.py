@@ -181,3 +181,72 @@ def test_pedido_do_rascunho_vazio() -> None:
 
     assert pedido_do_rascunho(None) == []
     assert pedido_do_rascunho({}) == []
+
+
+# ---------- alterar um item já criado ----------
+
+def _linhas_do_item(base, item_id):  # noqa: F811
+    from app.models import OrcamentoItemCusteioLinha
+
+    with Session(base.engine) as s:
+        return [
+            (l.tipo_linha, l.comp_real, l.larg_real, l.quantidade)
+            for l in s.query(OrcamentoItemCusteioLinha)
+            .filter_by(orcamento_item_id=item_id, ativo=True)
+            .order_by(OrcamentoItemCusteioLinha.id)
+        ]
+
+
+def test_atualizar_refaz_as_linhas_do_mesmo_item(base) -> None:  # noqa: F811
+    servico = ConfiguradorService(base.engine)
+    criado = servico.criar(base.versao, _config(base.peca))
+    maior = _config(base.peca, L=1400, interior={"x": 19, "y": 119, "z": 22, "largura": 1362, "altura": 2362, "profundidade": 578})
+
+    atualizado = servico.atualizar(base.versao, criado.item_id, maior)
+
+    assert atualizado.item_id == criado.item_id
+    assert atualizado.preco_unitario > criado.preco_unitario
+    assert _contar(base, OrcamentoItem) == 1
+    assert servico.ler(criado.item_id)["L"] == 1400
+    with Session(base.engine) as s:
+        assert s.get(OrcamentoItem, criado.item_id).largura == 1400
+    # as linhas são as do desenho novo, sem sobras das antigas
+    assert len(_linhas_do_item(base, criado.item_id)) == 5
+
+
+def test_atualizar_avisa_se_o_item_foi_mexido_no_custeio(base) -> None:  # noqa: F811
+    from decimal import Decimal
+
+    from app.services.configurador_service import ItemAlteradoNoCusteio
+    from app.services.orcamento_item_custeio_linha_service import OrcamentoItemCusteioLinhaService
+
+    servico = ConfiguradorService(base.engine)
+    criado = servico.criar(base.versao, _config(base.peca))
+    with Session(base.engine) as s:
+        custeio = OrcamentoItemCusteioLinhaService(s)
+        linha = next(l for l in custeio.repository.list_active_by_orcamento_item(criado.item_id) if l.tipo_linha == "PECA")
+        custeio.atualizar_medidas_linha(linha.id, qt_mod=linha.qt_mod, qt_und=Decimal("9"), comp=linha.comp, larg=linha.larg, esp=linha.esp, propagar_item=False)
+
+    with pytest.raises(ItemAlteradoNoCusteio, match="alterado no custeio"):
+        servico.atualizar(base.versao, criado.item_id, _config(base.peca))
+    assert (Decimal("9") in [l[3] for l in _linhas_do_item(base, criado.item_id)])  # nada foi substituído
+
+    forcado = servico.atualizar(base.versao, criado.item_id, _config(base.peca), forcar=True)
+    assert forcado.preco_unitario == criado.preco_unitario
+    assert Decimal("9") not in [l[3] for l in _linhas_do_item(base, criado.item_id)]
+    # depois de forçar, o item volta a estar «como o configurador o deixou»
+    servico.atualizar(base.versao, criado.item_id, _config(base.peca))
+
+
+def test_pagina_3d_atualiza_e_devolve_o_aviso(base, monkeypatch, tmp_path) -> None:  # noqa: F811
+    pedidos = _pedidos(base, monkeypatch, tmp_path)
+    criado = pedidos.responder("cfg_criar", {"config": _config(base.peca)})
+
+    igual = pedidos.responder("cfg_atualizar", {"item_id": criado["item_id"], "config": _config(base.peca)})
+    assert igual["item_id"] == criado["item_id"] and igual["preco"] == criado["preco"]
+
+    inicio = pedidos.responder("cfg_inicio", {})
+    assert inicio["vs"] == {"MATERIAL_LATERAIS": "PLC1"}
+    assert inicio["biblioteca"] is None
+    pedidos.responder("cfg_guardar", {"biblioteca": [{"id": "L1", "n": "Meu módulo"}]})
+    assert pedidos.responder("cfg_inicio", {})["biblioteca"] == [{"id": "L1", "n": "Meu módulo"}]

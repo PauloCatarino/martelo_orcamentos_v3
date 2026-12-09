@@ -1316,7 +1316,11 @@
       const a = CAT.unioes[u.k] || {n: (MP[u.ref] || {}).d || u.ref, tipo_mp: (MP[u.ref] || {}).tipo};
       const rs = refPicker(a.tipo_mp || "FERRAGENS", u.ref || "", {"": a.vs ? "do ValueSet" : a.ref ? "normal → " + a.ref : "sem referência"}, v => { u.ref = v || null; }, "Referência de " + a.n);
       const qi = num(u.q != null ? u.q : 0, v => u.q = v, {step: 0.1, ph: "regra", empty: u.q == null, allowEmpty: true}); qi.title = "Quantidade (vazio = pela regra" + (a.qtd ? ": " + a.qtd : "") + ")";
-      box.append(h("div", {class: "frow"}, h("div", {class: "fn"}, h("b", {}, a.n), a.qtd ? h("span", {class: "formula"}, "regra: " + a.qtd + " por peça") : null), rs, qi,
+      const mU = selMod(), refU = u.ref || (a.vs && mU && Model.vsGet(P, mU, a.vs)) || a.ref, SU = refU && MP[refU];
+      box.append(h("div", {class: "frow"}, h("div", {class: "fn"}, h("b", {}, a.n), a.qtd ? h("span", {class: "formula"}, "regra: " + a.qtd + " por peça") : null,
+        h("small", {title: u.ref ? "Escolhida nesta peça" : a.vs ? "Vem do ValueSet (pode mudar aqui ao lado)" : "Referência normal desta união"},
+          SU ? `${refU} · ${SU.d}${SU.preco ? ` · ${SU.preco.toFixed(2)} €` : ""}` : refU ? refU + " (não existe nas Matérias-Primas)" : "sem referência: a confirmar",
+          !u.ref && a.vs ? " · do ValueSet" : "")), rs, qi,
         h("button", {class: "x", title: "Tirar esta união", onclick: () => change(() => o.un.splice(i, 1))}, "×")));
     });
     const ops = {"": "＋ juntar união…"};
@@ -1455,6 +1459,6 @@
   const ICONS = window.SIM_ICONS || {}; ICONS.lateral_acab = ICONS.lateral_acab || ICONS.lateral;
   render(); view.fit();
   if (!localStorage.getItem(KEY + "-seen")) { setTimeout(() => $("#helpdlg").showModal(), 500); localStorage.setItem(KEY + "-seen", "1"); }
-  window.SIM = {get P() { return P; }, set P(v) { P = Model.migrate(v); sel = null; }, get sel() { return sel; }, set sel(v) { sel = v; }, get layouts() { return layouts; }, get cost() { return costNow; }, get warns() { return warns; },
+  window.SIM = {get P() { return P; }, set P(v) { P = Model.migrate(v); sel = null; }, get sel() { return sel; }, set sel(v) { sel = v; }, get layouts() { return layouts; }, get cost() { return costNow; }, get warns() { return warns; }, get lib() { return lib; }, set lib(v) { lib = Array.isArray(v) ? v : []; },
     view, render, Model, target, partsOf, addItem, addStruct, divideLeaf, insertInZone, insertModule, leafById, ui, moveIntoZone, extractSub, openCtx, clickAt, copyZone, pasteZone, joinZones, searchMP};
 })();

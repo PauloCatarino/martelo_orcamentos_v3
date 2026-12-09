@@ -188,7 +188,10 @@ class OrcamentoPassosService:
             transacao = ligacao.begin()
             try:
                 with _sessao(ligacao) as session:
-                    montagem = _Edicao if artigo.get("item_id") else _Montagem
+                    if artigo.get("item_id") and artigo.get("refazer"):
+                        montagem = _Refazer
+                    else:
+                        montagem = _Edicao if artigo.get("item_id") else _Montagem
                     montado = montagem(session, versao_id).montar(artigo, vs_orcamento)
                 if gravar:
                     transacao.commit()
@@ -222,7 +225,11 @@ class _Montagem:
     def montar(self, artigo: dict, vs_orcamento: dict) -> ArtigoMontado:
         item_id = self._criar_item(artigo)
         self._valueset(item_id, {**vs_orcamento, **(artigo.get("vs") or {})})
+        self._montar_blocos(item_id, artigo)
+        return self._acabar(item_id, artigo)
 
+    def _montar_blocos(self, item_id: int, artigo: dict) -> None:
+        """Modules, zones and pieces of the article, in order, into this item."""
         pecas = artigo.get("pecas") or []
         for modulo in artigo.get("mods") or []:
             self._modulo(item_id, modulo)
@@ -241,8 +248,6 @@ class _Montagem:
         for peca in pecas:
             if peca.get("mod") not in blocos:
                 self._peca(item_id, peca)
-
-        return self._acabar(item_id, artigo)
 
     def _zona(self, item_id: int, zona: dict) -> None:
         """One independent division with the zone measures (HM, LM, PM)."""
@@ -709,6 +714,26 @@ class _Edicao(_Montagem):
             ]
         )
         self.session.commit()
+
+
+class _Refazer(_Edicao):
+    """An item drawn in the 3D configurator: its lines are rebuilt from the drawing.
+
+    O item é o mesmo (id, posição no orçamento, ValueSet do item). As linhas de custeio
+    saem todas e voltam a entrar a partir do desenho. Quem chama é que decide se pode
+    (ver ``ConfiguradorService.atualizar``, que avisa quando o item foi mexido no custeio).
+    """
+
+    def montar(self, artigo: dict, vs_orcamento: dict) -> ArtigoMontado:
+        item = self._item(int(artigo["item_id"]))
+        self._dados_do_item(item, artigo)
+        for chave, escolha in (artigo.get("vs") or {}).items():
+            self._material_do_item(item.id, chave, escolha)
+        linhas = self.custeio.repository.list_active_by_orcamento_item(item.id)
+        if linhas:
+            self.custeio.eliminar_linhas(sorted((l.id for l in linhas), reverse=True))
+        self._montar_blocos(item.id, artigo)
+        return self._acabar(item.id, artigo)
 
 
 def _por_baixo(acima: list, linha, item) -> bool:

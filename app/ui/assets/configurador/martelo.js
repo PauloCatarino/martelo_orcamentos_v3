@@ -42,6 +42,16 @@
     const mesma = vm.filter(v => v.orla === orla);
     return mesma.find(v => serve(v) && !v.un) || mesma.find(serve) || mesma[0] || vm.find(serve) || vm[0];
   }
+  // chaves do ValueSet: a do desenho -> as do Martelo (a primeira é a que se lê do orçamento)
+  const VSMAP = {
+    corpo: ["MATERIAL_LATERAIS", "MATERIAL_CAIXOTE", "MATERIAL_FUNDOS", "MATERIAL_TETOS", "MATERIAL_PRATELEIRAS", "MATERIAL_PRATELEIRAS_AMOVIVEIS", "MATERIAL_PRATELEIRAS_FIXAS", "MATERIAL_DIVISORIAS"],
+    frente: ["MATERIAL_PORTAS", "MATERIAL_FRENTES"], costas: ["MATERIAL_COSTAS"],
+    gaveta: ["MATERIAL_LADOS_GAVETA", "MATERIAL_GAVETAS", "MATERIAL_TRASEIRA_GAVETA"], fundo_gaveta: ["MATERIAL_FUNDO_GAVETA"],
+    dobradica: ["FERRAGEM_DOBRADICA"], puxador: ["FERRAGEM_PUXADOR"], pe: ["FERRAGEM_PE_NIVELADOR"], varao: ["FERRAGEM_VARAO"],
+    suporte_varao: ["FERRAGEM_SUPORTE_VARAO"], suporte_prateleira: ["FERRAGEM_SUPORTE_PRATELEIRA"],
+  };
+  let ORC_VS = {}, ORC_VS_SIM = {}; // ValueSet do orçamento: pelas chaves do Martelo e pelas do desenho
+  const pecasComMaterial = m => { let n = m.estrutura.some(o => o.mat); M.walk(m.root, x => { if ((x.items || []).some(o => o.mat)) n = true; }); return n; };
   const DIVISOR = {v: "DIVISORIA", d: "PAINEL"};
   const PT = {prateleira: "PRATELEIRA_AMOVIVEL", teto: "TETO", fundo: "FUNDO"};
   const TIPO_DIV = {DIVISORIA: "divisoria", PAINEL: "painel", PRATELEIRA_AMOVIVEL: "prateleira", PRATELEIRA_FIXA: "prateleira_fixa", TETO: "teto", FUNDO: "fundo"};
@@ -113,6 +123,13 @@
         for (const [cod, q] of Object.entries(conta)) junta(pecas, cod, {zona: z, qt: q});
       }
     }
+    // materiais do artigo diferentes dos do orçamento: vão para o ValueSet do item, nas chaves do Martelo
+    const vs = {};
+    for (const [k, ref] of Object.entries(m.vs || {})) {
+      if (typeof ref !== "string" || ref[0] === "=" || ref === ORC_VS_SIM[k]) continue;
+      (VSMAP[k] || []).filter(ch => ORC_VS[ch] != null).forEach(ch => { vs[ch] = {ref}; });
+    }
+    if (pecasComMaterial(m)) avisos.push("Há peças com material próprio: esse material ainda não passa para o Martelo (mude-o no custeio)");
     const r = L.rect, temInterior = r.w >= 1 && r.h >= 1 && r.d >= 1; // ex.: um gaveteiro não tem interior livre
     const arvore = temInterior ? no(m.root, L) : undefined;
     const linhas = [m.name.toUpperCase(), ...new Set(avisos)].join("\n- ");
@@ -122,14 +139,14 @@
         descricao: m.note ? m.name.toUpperCase() + "\n- " + m.note : m.name.toUpperCase(),
         interior: temInterior ? {x: r1(r.x), y: r1(r.y), z: r1(r.z), largura: r1(r.w), altura: r1(r.h), profundidade: r1(r.d)} : undefined,
         espessura_divisor: M.esp(M.vsGet(S.P, m, "corpo")),
-        arvore, estrutura, divisores, pecas,
+        vs, arvore, estrutura, divisores, pecas,
         desenho: JSON.parse(JSON.stringify(m)), // o desenho completo, para o reabrir mais tarde tal como estava
       },
       avisos: [...new Set(avisos)], resumo: linhas,
     };
   }
 
-  window.MARTELO_CFG = {configDe, ids: mapa => { IDS = mapa; }};
+  window.MARTELO_CFG = {configDe, ids: mapa => { IDS = mapa; }, vs: mapa => { ORC_VS = mapa || {}; }};
   if (!(window.qt && window.QWebChannel)) return; // fora do Martelo (HTML aberto à mão): só fica a tradução, para testes
 
   // ---------- ecrã ----------
@@ -162,7 +179,7 @@
   const artigoDe = id => S.P.modules.find(m => m.id === id);
   const semDesenho = () => ITENS.filter(it => !S.P.modules.some(m => m.martelo && m.martelo.item_id === it.id));
   function novoArtigo(nome, H, L, P, qt, extra) {
-    const m = M.artigo({name: nome, w: Math.round(L), h: Math.round(H), d: Math.round(P), qty: qt || 1, estrutura: M.caixa({})});
+    const m = M.artigo({name: nome, w: Math.round(L), h: Math.round(H), d: Math.round(P), qty: qt || 1});
     Object.assign(m, extra || {});
     const fs = S.P.modules.map(M.foot); m.x = fs.length ? Math.max(...fs.map(g => g.x + g.w)) + 300 : 0;
     S.P.modules.push(m); return m;
@@ -174,7 +191,7 @@
     const m = artigoDe(qual);
     if (m) { S.ui.isolate = m.id; S.sel = {type: "module", mod: m.id}; }
     else { S.ui.isolate = null; S.sel = null; }
-    S.render(); S.view.fit(); desenhaTabs();
+    S.render(); S.view.fit(); desenhaTabs(); precoAtivo();
     const it = /^item:/.test(qual) && ITENS.find(x => x.id === +qual.slice(5));
     if (it) mostraSemDesenho(it);
   }
@@ -198,11 +215,11 @@
     });
     sd.forEach(it => tabs.append(h("button", {class: "sd" + (ativo === "item:" + it.id ? " on" : ""), title: "Item que já está no orçamento, feito sem o configurador 3D", onclick: () => escolhe("item:" + it.id)},
       it.nome, h("small", {}, "sem desenho 3D · " + eur(it.preco)))));
-    tabs.append(h("button", {class: "mais", title: "Juntar um artigo novo (uma caixa vazia, para lhe pôr as medidas e as peças)", onclick: () => { const m = novoArtigo(proximoNome(), 2500, 1000, 600, 1); guardaJa(); escolhe(m.id); }}, "+ Artigo"));
+    tabs.append(h("button", {class: "mais", title: "Juntar um artigo novo: só o volume, para lhe pôr as medidas, as divisões e os módulos", onclick: () => { const m = novoArtigo(proximoNome(), 2500, 1000, 600, 1); guardaJa(); escolhe(m.id); }}, "+ Artigo"));
     const m = artigoDe(ativo), i = m ? mods.indexOf(m) + 1 : 0;
     void i;
-    bCriar.textContent = m ? (m.martelo && m.martelo.item_id ? "Já está no Martelo" : `Criar ${m.name} no Martelo`) : "Criar todos no Martelo";
-    bCriar.disabled = !!(m && m.martelo && m.martelo.item_id);
+    bCriar.textContent = m ? (m.martelo && m.martelo.item_id ? `Atualizar ${m.name} no Martelo` : `Criar ${m.name} no Martelo`) : "Criar / atualizar todos";
+    bCriar.title = m && m.martelo && m.martelo.item_id ? "Refaz as linhas de custeio deste item a partir do desenho (o item continua o mesmo)" : "Cria no orçamento os artigos novos, como itens normais, e atualiza os que já lá estão";
     bPreco.textContent = m ? `Preço de ${m.name}` : "Preço de todos";
   }
   function mostraSemDesenho(it) {
@@ -215,6 +232,17 @@
     document.querySelector("#modal").showModal();
   }
 
+  // pergunta sim / não numa janela própria (o navegador interno não tem confirm())
+  function confirma(texto, sim) {
+    return new Promise(ok => {
+      const d = h("dialog", {style: "max-width:520px;border:0;border-radius:14px;padding:18px;box-shadow:0 20px 60px #0004"});
+      const fecha = v => { d.close(); d.remove(); ok(v); };
+      d.append(h("p", {}, texto), h("div", {class: "row", style: "justify-content:flex-end;gap:8px"},
+        h("button", {class: "btn small ghost", onclick: () => fecha(false)}, "Cancelar"), h("button", {class: "btn small primary", onclick: () => fecha(true)}, sim || "Sim")));
+      document.body.append(d); d.showModal();
+    });
+  }
+
   async function correr(criar) {
     const um = artigoDe(ativo), mods = um ? [um] : S.P.modules;
     if (!mods.length) return diz("Ainda não há artigos: use «+ Artigo» ou a aba Biblioteca");
@@ -224,8 +252,18 @@
       const linha = {m, avisos: []};
       try {
         const c = configDe(m); linha.avisos = c.avisos;
-        if (criar && m.martelo && m.martelo.item_id) { linha.preco = m.martelo.preco; linha.nota = "já estava no Martelo (item " + m.martelo.item_id + ")"; }
-        else {
+        if (criar && m.martelo && m.martelo.item_id) {
+          diz(`A atualizar ${m.name}…`);
+          let r = await pede("cfg_atualizar", {item_id: m.martelo.item_id, config: c.config});
+          if (r.alterado) {
+            if (!(await confirma(`${m.name}: ${r.alterado}`, "Substituir mesmo assim"))) { linha.preco = m.martelo.preco; linha.nota = "não atualizado: ficou como está no custeio"; linhas.push(linha); continue; }
+            r = await pede("cfg_atualizar", {item_id: m.martelo.item_id, config: c.config, forcar: true});
+          }
+          linha.preco = r.preco; linha.n = r.linhas.length; linha.avisos = linha.avisos.concat(r.avisos || []);
+          linha.semMat = [...new Set(r.linhas.filter(l => (l.tipo === "PECA" || l.tipo === "FERRAGEM") && !l.ref).map(l => l.cod))];
+          m.martelo.preco = r.preco; const it = ITENS.find(x => x.id === m.martelo.item_id); if (it) it.preco = r.preco;
+          linha.nota = "atualizado (item " + m.martelo.item_id + ")";
+        } else {
           diz(`${criar ? "A criar" : "A calcular"} ${m.name}…`);
           const r = await pede(criar ? "cfg_criar" : "cfg_simular", {config: c.config});
           linha.preco = r.preco; linha.custo = r.custo; linha.n = r.linhas.length; linha.avisos = linha.avisos.concat(r.avisos || []);
@@ -238,7 +276,7 @@
     }
     bPreco.disabled = false;
     if (criar) guardaJa();
-    tabsTxt = ""; desenhaTabs();
+    tabsTxt = ""; desenhaTabs(); precoAtivo();
     mostrar(linhas, criar);
   }
   function mostrar(linhas, criou) {
@@ -254,24 +292,60 @@
         (l.semMat || []).length ? h("div", {class: "mt-av"}, "Sem material no ValueSet: " + l.semMat.join(", ")) : null,
         ...l.avisos.map(a => h("div", {class: "mt-av"}, a))))));
     corpo.append(h("p", {class: "muted"}, criou ? "Ficaram como itens normais no orçamento. Pode continuar no custeio do Martelo." : "É o preço do custeio verdadeiro, com os materiais do orçamento. Nada foi gravado."),
-      t, h("p", {}, h("b", {}, "Total: " + eur(total))),
-      h("p", {class: "muted"}, "A estimativa da barra de baixo é do desenho e serve só de guia. O que vale é este preço."));
+      t, h("p", {}, h("b", {}, "Total: " + eur(total))));
     document.querySelector("#modal").showModal();
   }
 
   // ---------- rascunho (fica neste computador, por orçamento) ----------
-  function guardaJa() { clearTimeout(gT); if (B) pede("cfg_guardar", {projeto: S.P}).catch(() => {}); }
+  let libTxt = "";
+  function guardaJa() {
+    clearTimeout(gT); if (!B) return;
+    const dados = {projeto: S.P}, lt = JSON.stringify(S.lib || []);
+    if (lt !== libTxt) { dados.biblioteca = S.lib || []; libTxt = lt; } // os modelos gravados ficam num ficheiro deste computador
+    pede("cfg_guardar", dados).catch(() => {});
+  }
   window.guardaJa = guardaJa;
-  window.SIM_ON_SAVE = () => { clearTimeout(gT); gT = setTimeout(guardaJa, 900); desenhaTabs(); };
+  window.SIM_ON_SAVE = () => { clearTimeout(gT); gT = setTimeout(guardaJa, 900); desenhaTabs(); clearTimeout(pT); pT = setTimeout(precoAtivo, 1500); };
+
+  // ---------- barra de baixo: o preço do Martelo, sempre atualizado ----------
+  document.head.append(h("style", {html: `.price .tot,.price #price-parts{display:none!important}
+#mt-preco{margin-left:auto;text-align:right;line-height:1.2}#mt-preco small{display:block;opacity:.75}#mt-preco b{font-size:24px}#mt-preco.velho b{opacity:.45}`}));
+  const elPreco = h("div", {id: "mt-preco"}, h("small", {}, "Preço do Martelo"), h("b", {}, "—"));
+  document.querySelector(".price #cost-btn").before(elPreco);
+  { const lb = document.querySelector(".price .lbl b"); if (lb) lb.textContent = "Preço do custeio do Martelo"; }
+  let pT = null, pN = 0;
+  function poePreco(rotulo, valor, velho) { elPreco.firstChild.textContent = rotulo; elPreco.lastChild.textContent = valor == null ? "—" : eur(valor); elPreco.classList.toggle("velho", !!velho); }
+  async function precoAtivo() {
+    if (!B) return;
+    const m = artigoDe(ativo), n = ++pN;
+    if (!m) { // «Todos»: a soma do que já se sabe
+      const tot = S.P.modules.reduce((s, x) => s + ((x.martelo && x.martelo.preco) || x.martelo_preco || 0) * (x.qty || 1), 0) + semDesenho().reduce((s, it) => s + (it.preco || 0) * (it.qt || 1), 0);
+      return poePreco("Soma dos itens (preço do Martelo)", tot, false);
+    }
+    poePreco(`${m.name} · a calcular…`, m.martelo_preco || (m.martelo && m.martelo.preco), true);
+    try {
+      const r = await pede("cfg_simular", {config: configDe(m).config});
+      if (n !== pN) return; // entretanto houve outra alteração
+      m.martelo_preco = r.preco;
+      const gravado = m.martelo && m.martelo.item_id ? m.martelo.preco : null;
+      poePreco(`${m.name} · preço do Martelo` + (gravado != null && Math.abs(gravado - r.preco) > 0.005 ? ` (no orçamento: ${eur(gravado)} — por atualizar)` : ""), r.preco, false);
+      tabsTxt = ""; desenhaTabs();
+    } catch (e) { if (n === pN) poePreco(`${m.name} · sem preço: ${e.message}`, null, true); }
+  }
   setInterval(desenhaTabs, 700); // nomes e medidas mudam no painel: os separadores acompanham
 
   async function iniciar() {
     try {
       const d = await pede("cfg_inicio");
-      IDS = d.pecas || {}; CODIGO = d.codigo || ""; ITENS = d.itens || [];
+      IDS = d.pecas || {}; CODIGO = d.codigo || ""; ITENS = d.itens || []; ORC_VS = d.vs || {};
+      if (Array.isArray(d.biblioteca)) { S.lib = d.biblioteca; libTxt = JSON.stringify(d.biblioteca); }
       if (d.rascunho && d.rascunho.projeto) S.P = d.rascunho.projeto;
       else { const p = M.newProject(); p.modules = []; p.title = "Orçamento " + CODIGO; p.client = d.cliente || ""; p.wall.show = false; p.wall.len = 30000; S.P = p; }
       const P = S.P, ids = new Set(ITENS.map(it => it.id));
+      // os materiais do orçamento mandam: o desenho mostra-os (cores, espessuras) e o painel da direita também
+      ORC_VS_SIM = {};
+      for (const [k, chaves] of Object.entries(VSMAP)) { const ch = chaves.find(c => ORC_VS[c] && M.MP[ORC_VS[c]]); if (ch) ORC_VS_SIM[k] = ORC_VS[ch]; }
+      P.vs = {...M.CAT.valueset, ...P.vs, ...ORC_VS_SIM};
       // itens apagados no Martelo deixam de estar ligados (o desenho fica, como artigo novo)
       P.modules.forEach(m => { if (m.martelo && !ids.has(m.martelo.item_id)) delete m.martelo; });
       // itens do orçamento que têm desenho guardado e ainda não estão neste rascunho

@@ -39,7 +39,7 @@ from app.db.session import SessionLocal
 from app.repositories.def_modulo_repository import DefModuloRepository
 from app.services import desenho_ia_service, desenho_local_service
 from app.services import orcamento_passos_dados_service as dados_passos
-from app.services.configurador_service import ConfiguradorService
+from app.services.configurador_service import ConfiguradorService, ItemAlteradoNoCusteio
 from app.services.orcamento_passos_service import OrcamentoPassosService
 
 PAGINA = Path(__file__).resolve().parents[1] / "assets" / "passos" / "passos.html"
@@ -61,6 +61,9 @@ class PedidosPassos:
         self.configurador = ConfiguradorService(engine)
         #: Rascunho do ecrã 3D novo: o projeto inteiro do configurador, por orçamento.
         self.rascunho_3d = self.rascunho.with_name(self.rascunho.stem + "_3d.json")
+        #: Os modelos que o utilizador grava («Gravar na biblioteca»): um ficheiro por computador,
+        #: comum a todos os orçamentos (o navegador interno não guarda nada entre sessões).
+        self.biblioteca_3d = self.rascunho.with_name("configurador_biblioteca.json")
         #: Só se abrem ficheiros que a própria listagem mostrou.
         self._desenhos: set[str] = set()
         #: A leitura no PC demora minutos: diz em que ponto vai e pára se fecharem.
@@ -87,6 +90,7 @@ class PedidosPassos:
             "cfg_simular": self._cfg_simular,
             "cfg_criar": self._cfg_criar,
             "cfg_guardar": self._cfg_guardar,
+            "cfg_atualizar": self._cfg_atualizar,
         }
         return acoes[acao](dados)
 
@@ -101,12 +105,14 @@ class PedidosPassos:
         with SessionLocal() as session:
             saida = dados_passos.dados_configurador(session, self.versao_id)
             itens = dados_passos.itens_para_configurador(session, self.versao_id)
+            saida["vs"] = dados_passos.valueset_simples(session, self.versao_id)
         for item in itens:
             # desenho guardado com o item (só os feitos no configurador 3D o têm)
             desenho = self.configurador.ler(item["id"])
             item["desenho"] = (desenho or {}).get("desenho")
         saida["itens"] = itens
         saida["rascunho"] = dados_passos.ler_rascunho(self.rascunho_3d)
+        saida["biblioteca"] = (dados_passos.ler_rascunho(self.biblioteca_3d) or {}).get("modelos")
         saida["pedido"] = dados_passos.pedido_do_rascunho(
             dados_passos.ler_rascunho(self.rascunho)
         )
@@ -125,9 +131,24 @@ class PedidosPassos:
         saida["desenho_guardado"] = self.configurador.ler(montado.item_id) is not None
         return saida
 
+    def _cfg_atualizar(self, dados: dict) -> dict:
+        config = dados["config"]
+        try:
+            montado = self.configurador.atualizar(
+                self.versao_id, int(dados["item_id"]), config, forcar=bool(dados.get("forcar"))
+            )
+        except ItemAlteradoNoCusteio as aviso:
+            return {"alterado": str(aviso)}
+        diario_bordo.registar_acao(
+            "Configurar 3D: item atualizado", f"versão {self.versao_id}, {config.get('nome')}"
+        )
+        return _resposta(montado)
+
     def _cfg_guardar(self, dados: dict) -> bool:
         if dados.get("projeto"):
-            dados_passos.guardar_rascunho(self.rascunho_3d, dados)
+            dados_passos.guardar_rascunho(self.rascunho_3d, {"projeto": dados["projeto"]})
+        if isinstance(dados.get("biblioteca"), list):
+            dados_passos.guardar_rascunho(self.biblioteca_3d, {"modelos": dados["biblioteca"]})
         return True
 
     def _simular(self, dados: dict) -> dict:
@@ -267,7 +288,7 @@ def _jpeg(imagem: QImage) -> bytes:
 
 
 #: Pedidos da página que deixam alguma coisa gravada no orçamento.
-_ACOES_QUE_GRAVAM = ("criar", "valueset", "modelo", "cfg_criar")
+_ACOES_QUE_GRAVAM = ("criar", "valueset", "modelo", "cfg_criar", "cfg_atualizar")
 #: Janelas abertas, uma por versão de orçamento.
 _JANELAS: dict[int, "OrcamentoPassosDialog"] = {}
 

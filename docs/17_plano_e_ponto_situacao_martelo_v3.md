@@ -5040,3 +5040,36 @@ deixar passar de um para o outro.
 7. Clicar num «sem desenho 3D»: abre o quadro com as medidas e o preço do item.
 8. «Todos»: vêem-se os artigos lado a lado; «Preço de todos» dá o total.
 9. Fechar a janela e voltar a abrir: os separadores e os desenhos estão como ficaram.
+
+### Orçamentos: configurador 3D — alterar um item criado, preço do Martelo na barra, materiais e modelos gravados (2026-12-09, POR TESTAR)
+
+Pedidos do Paulo (09-12, ao testar o 261226_01).
+
+- **Artigo novo começa vazio:** só o volume com as medidas. As divisões, as peças e os módulos vêm depois.
+- **Alterar um item já criado:** com o separador de um item «no Martelo», o botão passa a **Atualizar RP_04 no Martelo**.
+  O item é o mesmo; as linhas de custeio são refeitas a partir do desenho. Se o item foi mexido no custeio depois de o
+  configurador o gravar, aparece um aviso e só substitui com **Substituir mesmo assim**.
+- **Barra de baixo:** mostra o **preço do Martelo** do artigo que se está a montar, recalculado sozinho depois de cada
+  alteração (a estimativa do desenho deixou de aparecer). Em «Todos» mostra a soma dos itens.
+- **Materiais:** o desenho usa os materiais do orçamento (cores e espessuras). O que se mudar no «ValueSet do artigo»
+  vai para o ValueSet do item no Martelo. Material mudado numa só peça ainda não passa (aparece um aviso).
+- **Uniões:** por baixo da regra aparece a referência e a descrição da ferragem que está a ser considerada (a do ValueSet,
+  ou a que o utilizador escolher).
+- **Modelos gravados:** «Gravar na biblioteca» (painel do artigo) guarda o modelo num ficheiro deste computador
+  (`%LOCALAPPDATA%\Martelo_Orcamentos_V3\passos\configurador_biblioteca.json`), comum a todos os orçamentos. Aparecem na aba
+  **Biblioteca › Os meus módulos**.
+
+**Guião de teste**
+
+1. Orçamento de teste › **Configurar 3D** › **Abrir o configurador 3D ›** › **+ Artigo**: aparece só o volume (tracejado).
+2. Painel da direita › ligar laterais, teto, fundo… ou **Caixa completa**. A barra de baixo diz «a calcular…» e depois o
+   preço do Martelo.
+3. Escolher o fundo › variante **FUNDO[2000]+PES**: em «Uniões», por baixo da regra dos pés, aparece a referência e a
+   descrição do pé do ValueSet.
+4. **Criar … no Martelo**. O separador passa a «no Martelo».
+5. Mudar a largura do artigo: a barra mostra o preço novo e «(no orçamento: X € — por atualizar)».
+6. **Atualizar … no Martelo**: o quadro diz «atualizado (item N)». No custeio do item, as linhas são as do desenho novo.
+7. No custeio do Martelo, mudar a quantidade de uma linha desse item. Voltar ao configurador, mudar outra medida e
+   **Atualizar**: aparece o aviso de que o item foi alterado no custeio. **Cancelar** não mexe; **Substituir mesmo assim** refaz.
+8. Painel do artigo › **Gravar na biblioteca** › dar um nome. Fechar o Martelo todo, voltar a abrir, abrir o configurador
+   noutro orçamento › aba **Biblioteca** › «Os meus módulos»: o modelo está lá.

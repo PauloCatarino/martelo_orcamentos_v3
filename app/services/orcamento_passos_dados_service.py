@@ -157,6 +157,24 @@ def itens_para_configurador(session: Session, orcamento_versao_id: int) -> list[
     ]
 
 
+def valueset_simples(session: Session, orcamento_versao_id: int) -> dict[str, str]:
+    """First choice of each ValueSet key of the budget: key -> ``ref_le``."""
+    linhas = sorted(
+        (
+            linha
+            for linha in OrcamentoValuesetLinhaRepository(session).list_by_orcamento_versao(
+                orcamento_versao_id
+            )
+            if linha.ativo and linha.ref_le
+        ),
+        key=lambda l: (l.prioridade is None, l.prioridade or 0, l.id),
+    )
+    saida: dict[str, str] = {}
+    for linha in linhas:
+        saida.setdefault(normalize_valueset_key(linha.chave), linha.ref_le)
+    return saida
+
+
 def pedido_do_rascunho(rascunho: dict | None) -> list[dict[str, Any]]:
     """Wardrobes typed in the «Pedido» screen that are not budget items yet."""
     saida = []
