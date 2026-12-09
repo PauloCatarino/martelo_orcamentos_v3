@@ -66,6 +66,50 @@
   const PT = {prateleira: "PRATELEIRA_AMOVIVEL", teto: "TETO", fundo: "FUNDO"};
   const TIPO_DIV = {DIVISORIA: "divisoria", PAINEL: "painel", PRATELEIRA_AMOVIVEL: "prateleira", PRATELEIRA_FIXA: "prateleira_fixa", TETO: "teto", FUNDO: "fundo"};
 
+  // ---------- descrição do item no orçamento ----------
+  // Título e linhas «- …» como o Paulo escreve à mão: interiores, frentes, puxador, dobradiças, gavetas, pés, remates.
+  // Sai do que está desenhado (materiais e ferragens verdadeiros); no painel do artigo pode ser mudada à mão (m.desc).
+  function descricaoAuto(m) {
+    const ls = S.layouts.filter(l => l.top === m || l.m === m), parts = ls.flatMap(l => l.L.parts), arts = ls.map(l => l.m);
+    const MPd = ref => String((M.MP[ref] || {}).d || ref || "").trim();
+    const hw = parts.flatMap(p => p.hw || []);
+    const refs = f => [...new Set(hw.filter(f).map(x => x.ref).filter(Boolean))];
+    const maisUsado = f => { const c = {}; parts.filter(p => p.cut && p.mat && f(p)).forEach(p => { c[p.mat] = (c[p.mat] || 0) + p.cut.L * p.cut.W; }); return Object.keys(c).sort((a, b) => c[b] - c[a])[0]; };
+    const frente = p => p.role === "door" || p.role === "front" || (p.tipo === "gaveta_int" && p.role === "item");
+    const porFora = p => ["lateral_acab", "remate_v", "rodateto", "rodape"].includes(p.tipo);
+    const pecas = t => arts.flatMap(a => a.estrutura.filter(o => o.tipo === t));
+    const abrir = parts.filter(p => p.tipo === "portas" && p.role === "door").length, correr = parts.filter(p => p.tipo === "portas_correr" && p.cut).length;
+    const gav = parts.filter(p => p.slide && p.cut && p.role !== "drawerbox" && frente(p)).length;
+    const linhas = [];
+    const corpo = maisUsado(p => !frente(p) && !porFora(p) && p.role !== "drawerbox" && p.role !== "back"), fr = maisUsado(frente);
+    if (corpo) linhas.push("Interiores " + MPd(corpo));
+    if (fr) linhas.push("Frentes " + MPd(fr));
+    refs(x => x.tipo_mp === "PUXADOR").forEach(r => linhas.push("Puxador " + MPd(r)));
+    refs(x => x.tipo_mp === "DOBRADICAS").forEach(r => linhas.push("Dobradiças " + MPd(r)));
+    if (gav) { const c = refs(x => x.grupo === "corredica"); linhas.push(`${gav} Gaveta${gav > 1 ? "s" : ""}` + (c.length ? " # Corrediças " + c.map(MPd).join(" / ") : "")); }
+    const ac = {}; hw.filter(x => x.ac && x.ref).forEach(x => { ac[x.ref] = (ac[x.ref] || 0) + x.q; });
+    Object.entries(ac).forEach(([r, q]) => linhas.push(`${Math.round(q)} Gaveta${q > 1 ? "s" : ""} com ${MPd(r)}`));
+    const nVar = parts.filter(p => p.kind === "varao").length; if (nVar) linhas.push(`${nVar} Var${nVar > 1 ? "ões" : "ão"}`);
+    if (parts.some(p => p.tipo === "led")) linhas.push("Fita LED");
+    refs(x => x.grupo === "pe" || (x.tipo_mp === "PES" && x.un)).forEach(r => linhas.push("Pés " + MPd(r)));
+    pecas("rodape").slice(0, 1).forEach(o => linhas.push("Rodapé H" + o.p.alt));
+    pecas("rodape_pvc").slice(0, 1).forEach(o => linhas.push("Rodapé PVC/Alumínio H" + o.p.alt));
+    pecas("rodateto").slice(0, 1).forEach(o => linhas.push("Rodateto H" + o.p.alt));
+    const la = pecas("lateral_acab").length; if (la) linhas.push(la > 1 ? "Laterais Acabamento" : "Lateral Acabamento");
+    const rv = pecas("remate_v").length; if (rv) linhas.push(rv > 1 ? "Remates Verticais (Parede)" : "Remate Vertical (Parede)");
+    if (pecas("recorte_pilar").length) linhas.push("Recorte Pilar 'L'");
+    if (pecas("recorte_viga").length) linhas.push("Recorte Viga");
+    [...new Set(arts.filter(a => a.mmod).map(a => a.mmod.nome))].forEach(n => linhas.push("Módulo " + n));
+    const np = abrir || correr;
+    const titulo = np ? `ROUPEIRO ${np} PORTA${np > 1 ? "S" : ""} ${abrir ? "ABRIR" : "CORRER"}` : String(m.name).toUpperCase();
+    return [titulo, ...linhas.map(l => "- " + l)].join("\n");
+  }
+  // texto do painel -> formato do Martelo (cada linha «- …» fica recuada com um TAB, como nos itens feitos à mão)
+  const descricaoDe = m => {
+    let t = (m.desc && m.desc.trim()) || descricaoAuto(m); if (m.note) t += "\n- " + m.note;
+    return t.split(/\r?\n/).map(l => l.trim()).filter(Boolean).map((l, i) => i && l[0] === "-" ? "\t- " + l.replace(/^-\s*/, "") : l).join("\n");
+  };
+
   function configDe(m) {
     const fl = S.layouts.find(l => l.m === m); if (!fl) throw new Error("artigo sem desenho");
     const L = fl.L, avisos = [], estrutura = [], pecas = [], divisores = {}, extras = [], modulos = [];
@@ -73,7 +117,7 @@
     if (m.mmod) { // o artigo inteiro é um módulo do Martelo
       moduloDe(m, {comp: "H", larg: "L", esp: "P"});
       return {config: {codigo: String(m.name).slice(0, 20), nome: m.name, qt: m.qty || 1, H: Math.round(m.h), L: Math.round(m.w), P: Math.round(m.d),
-        descricao: m.name.toUpperCase(), modulos, desenho: JSON.parse(JSON.stringify(m))}, avisos: [], resumo: m.name};
+        descricao: descricaoDe(m), modulos, desenho: JSON.parse(JSON.stringify(m))}, avisos: [], resumo: m.name};
     }
     let n = 0;
     const id = cod => { if (IDS[cod] == null) { avisos.push(`«${cod}» não existe na Biblioteca de peças do Martelo`); return null; } return IDS[cod]; };
@@ -218,7 +262,7 @@
     return {
       config: {
         codigo: String(m.name).slice(0, 20), nome: m.name, qt: m.qty || 1, H: Math.round(m.h), L: Math.round(m.w), P: Math.round(m.d),
-        descricao: m.note ? m.name.toUpperCase() + "\n- " + m.note : m.name.toUpperCase(),
+        descricao: descricaoDe(m),
         interior: temInterior ? {x: r1(r.x), y: r1(r.y), z: r1(r.z), largura: r1(r.w), altura: r1(r.h), profundidade: r1(r.d)} : undefined,
         espessura_divisor: M.esp(M.vsGet(S.P, m, "corpo")),
         vs, arvore, estrutura, divisores, pecas, zonas_extra: extras, modulos,
@@ -228,7 +272,7 @@
     };
   }
 
-  window.MARTELO_CFG = {configDe, ids: mapa => { IDS = mapa; }, vs: mapa => { ORC_VS = mapa || {}; }, mods: lista => { MODS = lista || []; }};
+  window.MARTELO_CFG = {configDe, descricaoAuto, ids: mapa => { IDS = mapa; }, vs: mapa => { ORC_VS = mapa || {}; }, mods: lista => { MODS = lista || []; }};
   if (!(window.qt && window.QWebChannel)) return; // fora do Martelo (HTML aberto à mão): só fica a tradução, para testes
 
   // ---------- ecrã ----------

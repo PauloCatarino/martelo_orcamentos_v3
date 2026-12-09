@@ -1336,6 +1336,14 @@
         box.append(h("div", {class: "grid3"}, field("Quantidade", num(m.qty, v => m.qty = Math.max(1, Math.round(v)))), field("Elevação", num(m.elev, v => m.elev = clamp(v, 0, 2500)), "suspensos"), field("Da parede", num(m.z || 0, v => m.z = Math.max(0, v)), "para a frente")));
         box.append(h("div", {class: "row wrap"}, btn(`⟳ Rodar 90° (${m.rot || 0}°)`, rotateSel, "ghost"), btn("Meter numa zona…", () => startPickZone(m), "ghost"), btn(ui.isolate === m.id ? "Mostrar todos" : "Isolar", () => toggleIsolate(m.id), "ghost"), btn("Gravar na biblioteca", () => saveToLib(m))),
           h("p", {class: "muted"}, "Pegas vermelhas: medidas nos 6 lados · azul em baixo: mover no chão · azul em cima: subir/descer. O íman encosta aos lados, à frente, atrás e por cima dos outros artigos."));
+        if (window.MARTELO_CFG && MARTELO_CFG.descricaoAuto) { // dentro do Martelo: o texto que vai para a linha do item no orçamento
+          let auto = ""; try { auto = MARTELO_CFG.descricaoAuto(m); } catch (e) { auto = String(m.name).toUpperCase(); }
+          const ta = h("textarea", {class: "cmd", rows: Math.min(12, Math.max(4, (m.desc || auto).split("\n").length + 1)), "aria-label": "Descrição no orçamento"}); ta.value = m.desc || auto;
+          ta.addEventListener("change", () => change(() => { const v = ta.value.trim(); if (!v || v === auto) delete m.desc; else m.desc = v; }));
+          box.append(h("h4", {}, "Descrição no orçamento"), ta,
+            h("p", {class: "muted"}, m.desc ? "Escrita à mão: fica assim mesmo que o desenho mude." : "Automática: segue o desenho (materiais, ferragens, gavetas, remates). Pode mudá-la aqui: a 1.ª linha é o título, as outras começam por «- »."));
+          if (m.desc) box.append(h("div", {class: "row"}, btn("Voltar à automática", () => change(() => { delete m.desc; }), "ghost")));
+        }
       }
       // janela das peças da estrutura
       box.append(h("h4", {}, `Peças do artigo (${m.estrutura.length})`));
