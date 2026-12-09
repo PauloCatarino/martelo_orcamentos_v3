@@ -74,6 +74,15 @@ def test_sem_arvore_o_interior_e_uma_so_zona() -> None:
     assert artigo["pecas"] == [{"u": "p1", "mod": "z-interior", "ref": "FER1"}]
 
 
+def test_materia_prima_solta_na_estrutura_vai_para_o_corpo() -> None:
+    """Acessório de gaveta, união de referência livre ou ferragem solta: só referência e quantidade."""
+    config = {"H": 800, "L": 600, "P": 500, "estrutura": [{"u": "c1", "ref": "FER0096", "qt": 2}]}
+
+    artigo = artigo_de_configuracao(config)
+
+    assert {"u": "c1", "mod": CORPO, "ref": "FER0096", "qt": 2} in artigo["pecas"]
+
+
 def test_divisor_horizontal_leva_comprimento_e_profundidade() -> None:
     config = _config(5)
     config["arvore"] = {"id": "g", "sentido": "H", "divisao": "600mm:1", "divisor": "PRATELEIRA_FIXA",
