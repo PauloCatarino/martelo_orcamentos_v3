@@ -275,3 +275,62 @@ def test_troca_com_referencia_que_nao_existe_avisa(base) -> None:  # noqa: F811
     montado = ConfiguradorService(base.engine).simular(base.versao, config)
 
     assert any("LATERAL" in aviso for aviso in montado.avisos)
+
+
+# ---------- vários pedidos de preço ao mesmo tempo ----------
+
+def test_bloqueio_na_base_repete_em_vez_de_dar_erro(base, monkeypatch) -> None:  # noqa: F811
+    """Um deadlock do MySQL (1213, e o 1305 que vem atrás) não chega ao utilizador: tenta-se outra vez."""
+    from sqlalchemy.exc import OperationalError
+
+    from app.services import orcamento_passos_service as passos
+
+    servico = passos.OrcamentoPassosService(base.engine)
+    verdadeira = servico._uma_tentativa
+    falhas = [1213, 1305]
+
+    def com_falhas(*args, **kwargs):
+        if falhas:
+            raise OperationalError("INSERT", {}, Exception(falhas.pop(0), "Deadlock found"))
+        return verdadeira(*args, **kwargs)
+
+    monkeypatch.setattr(servico, "_uma_tentativa", com_falhas)
+    monkeypatch.setattr(passos.time, "sleep", lambda _s: None)
+    from app.domain.configurador_traducao import artigo_de_configuracao
+
+    montado = servico.simular(base.versao, artigo_de_configuracao(_config(base.peca)))
+
+    assert montado.preco_unitario > 0 and falhas == []
+
+
+def test_bloqueio_que_nao_passa_acaba_por_dar_erro(base, monkeypatch) -> None:  # noqa: F811
+    from sqlalchemy.exc import OperationalError
+
+    from app.services import orcamento_passos_service as passos
+
+    servico = passos.OrcamentoPassosService(base.engine)
+    monkeypatch.setattr(servico, "_uma_tentativa", lambda *a, **k: (_ for _ in ()).throw(OperationalError("INSERT", {}, Exception(1213, "Deadlock"))))
+    monkeypatch.setattr(passos.time, "sleep", lambda _s: None)
+
+    with pytest.raises(OperationalError):
+        servico.simular(base.versao, {"H": 1, "L": 1, "P": 1})
+
+
+def test_pedidos_em_simultaneo_nao_se_atropelam(base) -> None:  # noqa: F811
+    import threading
+
+    servico = ConfiguradorService(base.engine)
+    precos, erros = [], []
+
+    def pedir() -> None:
+        try:
+            precos.append(servico.simular(base.versao, _config(base.peca)).preco_unitario)
+        except Exception as erro:  # noqa: BLE001
+            erros.append(erro)
+
+    fios = [threading.Thread(target=pedir) for _ in range(4)]
+    [f.start() for f in fios]
+    [f.join() for f in fios]
+
+    assert erros == [] and len(set(precos)) == 1 and len(precos) == 4
+    assert _contar(base, OrcamentoItem) == 0

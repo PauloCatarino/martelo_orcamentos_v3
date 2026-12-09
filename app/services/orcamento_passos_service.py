@@ -44,12 +44,15 @@ escrito (``tirar``), nunca a falta dele na lista.
 
 from __future__ import annotations
 
+import threading
+import time
 import zlib
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.domain.custeio_linha_types import (
@@ -85,6 +88,12 @@ from app.services.orcamento_valueset_linha_service import (
     CriarOrcamentoValuesetLinhaData,
     OrcamentoValuesetLinhaService,
 )
+
+#: Dentro do programa, uma montagem (simular ou criar) de cada vez.
+_UMA_DE_CADA_VEZ = threading.Lock()
+#: MySQL: 1213 deadlock, 1205 espera por bloqueio esgotada, 1305 savepoint perdido depois de um deadlock.
+_ERROS_DE_BLOQUEIO = (1213, 1205, 1305)
+_TENTATIVAS = 3
 
 #: Linhas que não levam material nem custo próprio.
 _SEM_CUSTO = (DIVISAO_INDEPENDENTE, PECA_COMPOSTA, SEPARADOR)
@@ -179,6 +188,28 @@ class OrcamentoPassosService:
     def _em_transacao(
         self, versao_id: int, artigo: dict, vs_orcamento: dict, *, gravar: bool
     ) -> ArtigoMontado:
+        """One montage at a time, and again if the database stopped it by a deadlock.
+
+        Visto a 09-12-2026 na base real: a janela pediu dois preços ao mesmo tempo (o da
+        barra de baixo e o do botão) e as duas simulações bloquearam-se uma à outra ao
+        inserir o item (erro 1213; a seguir o MySQL já tinha desfeito tudo e aparecia o
+        1305, «SAVEPOINT does not exist»). Dentro do programa as montagens passam a ir uma
+        de cada vez; contra outro computador a fazer o mesmo, repete-se até 3 vezes.
+        """
+        with _UMA_DE_CADA_VEZ:
+            for tentativa in range(_TENTATIVAS):
+                try:
+                    return self._uma_tentativa(versao_id, artigo, vs_orcamento, gravar=gravar)
+                except OperationalError as erro:
+                    codigo = getattr(getattr(erro, "orig", None), "args", [None])[0]
+                    if codigo not in _ERROS_DE_BLOQUEIO or tentativa == _TENTATIVAS - 1:
+                        raise
+                    time.sleep(0.15 * (tentativa + 1))
+        raise RuntimeError("sem tentativas")  # pragma: no cover
+
+    def _uma_tentativa(
+        self, versao_id: int, artigo: dict, vs_orcamento: dict, *, gravar: bool
+    ) -> ArtigoMontado:
         # Os serviços do custeio fazem muitos ``commit``. Com a sessão presa a
         # uma ligação que já está em transação, cada um deles é só um savepoint:
         # quem decide se alguma coisa fica na base é o ``commit`` daqui.
@@ -198,7 +229,10 @@ class OrcamentoPassosService:
                 return montado
             finally:
                 if transacao.is_active:
-                    transacao.rollback()
+                    try:
+                        transacao.rollback()
+                    except OperationalError:
+                        pass  # depois de um deadlock o MySQL já desfez a transação inteira
 
 
 def _sessao(ligacao) -> Session:
