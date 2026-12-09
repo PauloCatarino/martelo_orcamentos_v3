@@ -177,9 +177,11 @@
             if (!toca.length) avisos.push(t.n + ": não toca em nenhuma peça, por isso não leva operação de CNC");
           }
         } else if (o.tipo === "portas_correr") fora(t.n);
-        else if ((o.tipo === "remate_v" || o.tipo === "lateral_acab") && cod && (+o.p.alt > 0 || +o.p.sobe > 0)) { // altura mudada à mão
+        else if (["remate_v", "lateral_acab", "rodape", "rodateto"].includes(o.tipo) && cod) {
+          // remates, laterais de acabamento, rodapé e rodateto vão com a medida desenhada (largura do remate, altura do
+          // rodapé…): as fórmulas da biblioteca têm medidas fixas (remate 100, rodapé 75) ou nenhuma (painel de acabamento)
           const p = layout.parts.find(x => x.inst === o.id && x.cut);
-          junta(lista, cod, {...extra, qt: 1, comp: p ? Math.round(p.cut.L) : undefined});
+          junta(lista, cod, {...extra, qt: 1, comp: p ? Math.round(p.cut.L) : undefined, larg: p ? Math.round(p.cut.W) : undefined});
         }
         else if (cod) junta(lista, cod, {...extra, qt: 1});
         else fora(t ? t.n : o.tipo);
