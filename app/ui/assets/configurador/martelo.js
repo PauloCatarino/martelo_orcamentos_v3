@@ -440,23 +440,23 @@
             r = await pede("cfg_atualizar", {item_id: m.martelo.item_id, config: c.config, forcar: true});
           }
           linha.preco = r.preco; linha.n = r.linhas.length; linha.avisos = linha.avisos.concat(r.avisos || []);
-          linha.semMat = [...new Set(r.linhas.filter(l => (l.tipo === "PECA" || l.tipo === "FERRAGEM") && !l.ref).map(l => l.cod))];
+          linha.semMat = [...new Set(r.linhas.filter(l => (l.tipo === "PECA" || l.tipo === "FERRAGEM") && !l.ref && !/^OPERACAO/.test(l.cod || "")).map(l => l.cod))];
           m.martelo.preco = r.preco; const it = ITENS.find(x => x.id === m.martelo.item_id); if (it) it.preco = r.preco;
           linha.nota = "atualizado (item " + m.martelo.item_id + ")";
         } else {
           diz(`${criar ? "A criar" : "A calcular"} ${m.name}…`);
           const r = await pede(criar ? "cfg_criar" : "cfg_simular", {config: c.config});
           linha.preco = r.preco; linha.custo = r.custo; linha.n = r.linhas.length; linha.avisos = linha.avisos.concat(r.avisos || []);
-          linha.semMat = [...new Set(r.linhas.filter(l => (l.tipo === "PECA" || l.tipo === "FERRAGEM") && !l.ref).map(l => l.cod))];
+          linha.semMat = [...new Set(r.linhas.filter(l => (l.tipo === "PECA" || l.tipo === "FERRAGEM") && !l.ref && !/^OPERACAO/.test(l.cod || "")).map(l => l.cod))];
           if (criar) { m.martelo = {item_id: r.item_id, preco: r.preco}; ITENS.push({id: r.item_id, nome: m.name, H: m.h, L: m.w, P: m.d, qt: m.qty, preco: r.preco}); linha.nota = "criado (item " + r.item_id + ")" + (r.desenho_guardado === false ? " · desenho não guardado (falta a migração)" : ""); }
           else m.martelo_preco = r.preco;
         }
       } catch (e) { linha.erro = e.message; }
       linhas.push(linha);
     }
-    bPreco.disabled = false;
+    bPreco.disabled = bCriar.disabled = false; // (o «Criar» ficava apagado depois de pedir o preço)
     if (criar) guardaJa();
-    tabsTxt = ""; desenhaTabs(); precoAtivo();
+    tabsTxt = ""; desenhaTabs(); precoAtivo(); if (S.renderLeft) S.renderLeft();
     mostrar(linhas, criar);
   }
   function mostrar(linhas, criou) {
@@ -522,7 +522,7 @@
     try {
       const r = await pede("cfg_simular", {config: configDe(m).config});
       if (n !== pN) return; // entretanto houve outra alteração
-      m.martelo_preco = r.preco; poeDetalhe(m, r);
+      m.martelo_preco = r.preco; poeDetalhe(m, r); if (S.renderLeft) S.renderLeft();
       const gravado = m.martelo && m.martelo.item_id ? m.martelo.preco : null;
       poePreco(`${m.name} · preço do Martelo` + (gravado != null && Math.abs(gravado - r.preco) > 0.005 ? ` (no orçamento: ${eur(gravado)} — por atualizar)` : ""), r.preco, false);
       tabsTxt = ""; desenhaTabs();

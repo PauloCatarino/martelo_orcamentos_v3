@@ -323,6 +323,14 @@
     while (fm && fm.host && out.length < 3) { out.push({sub: fm.m, m: fm.host.m, id: fm.host.node.id}); fm = Model.findMod(P, fm.host.m.id); }
     return out;
   }
+  // Preço de um artigo nas listas: dentro do Martelo é o preço de venda do custeio verdadeiro (o da coluna «Preço
+  // Unitário» do orçamento), quando já foi calculado; fora do Martelo é a estimativa do simulador.
+  const noMartelo = () => !!window.MARTELO_CFG;
+  function precoArtigo(m) {
+    if (!noMartelo()) return eur((costNow.perMod[m.id] || 0) * (1 + P.margin / 100));
+    const p = (m.martelo && m.martelo.preco) || m.martelo_preco;
+    return p ? eur(p) : "por calcular";
+  }
   function copyZone(m0, nodeId0) {
     const {m, id} = outer(m0, nodeId0), f = Model.findNode(m, id), info = zoneInfo(m, id); if (!f || !info) return;
     let n = 0; Model.walk(f.node, x => { if (!x.kids) n++; });
@@ -918,7 +926,7 @@
         body.append(h("div", {class: "mcard" + (on ? " on" : ""), onclick: () => { sel = {type: "module", mod: m.id}; render(); }},
           h("div", {class: "thumb", html: svgFront(m, 54, 46)}),
           h("div", {class: "mc-txt"}, h("b", {}, m.name), h("small", {}, dims3(m) + (m.qty > 1 ? ` · ${m.qty} un.` : "") + ` · ${m.estrutura.length} peças`)),
-          h("div", {class: "mc-price"}, eur((costNow.perMod[m.id] || 0) * (1 + P.margin / 100)))));
+          h("div", {class: "mc-price", title: noMartelo() ? "Preço de venda do Martelo, sem IVA (carregue em «Preço de…» para o calcular)" : "Estimativa"}, precoArtigo(m))));
       });
       body.append(h("button", {class: "add-dash", onclick: () => { ui.left = "lib"; renderLeft(); }}, "＋ Adicionar artigo da biblioteca"));
       body.append(h("div", {class: "sec-title", style: "margin-top:16px"}, "Comando rápido"));
@@ -1323,8 +1331,8 @@
       box.append(h("div", {class: "row"}, btn("Ajustar larguras à parede", () => change(() => Model.fitWall(P))), btn("Encostar artigos", () => change(() => Model.repack(P)), "ghost")));
       box.append(h("h4", {}, "ValueSet do orçamento"), h("p", {class: "muted"}, "Materiais e ferragens por defeito. Mudam todos os artigos e peças que estão a «herdar». O botão «ValueSet» por cima do 3D mostra o do orçamento e o do artigo lado a lado."));
       box.append(vsEditor(P.vs, null));
-      box.append(h("h4", {}, "Preço"));
-      box.append(h("div", {class: "grid2"}, field("Margem %", num(P.margin, v => P.margin = v)), field("Ajuste manual €", num(P.adjust || 0, v => P.adjust = v), "desconto (−) ou extra (+)")));
+      if (!noMartelo()) box.append(h("h4", {}, "Preço"));
+      if (!noMartelo()) box.append(h("div", {class: "grid2"}, field("Margem %", num(P.margin, v => P.margin = v)), field("Ajuste manual €", num(P.adjust || 0, v => P.adjust = v), "desconto (−) ou extra (+)")));
       box.append(h("div", {class: "row"}, btn("Exportar JSON", exportJSON, "ghost"), btn("Importar JSON", importJSON, "ghost"), btn("Projeto de exemplo", () => { ask("Trocar o projeto atual pelo exemplo? (pode desfazer com Ctrl+Z)", null, () => change(() => { P = Model.newProject(); sel = null; })); }, "ghost")));
       return;
     }
@@ -1334,7 +1342,7 @@
 
     if (sel.type === "module") {
       const sub = isSub(m), host = sub && Model.findMod(P, m.id).host;
-      box.append(h("div", {class: "insp-head"}, h("div", {class: "thumb", html: svgFront(m, 64, 56)}), h("div", {}, h("h3", {}, m.name), h("small", {}, `A × L × P: ${dims3(m)} · ${eur(modPrice)}`))));
+      box.append(h("div", {class: "insp-head"}, h("div", {class: "thumb", html: svgFront(m, 64, 56)}), h("div", {}, h("h3", {}, m.name), h("small", {}, `A × L × P: ${dims3(m)}` + (noMartelo() ? (sub ? "" : " · " + precoArtigo(m)) : " · " + eur(modPrice))))));
       box.append(field("Nome", txt(m.name, v => m.name = v)));
       if (m.mmod) box.append(h("p", {class: "note"}, `Módulo do Martelo «${m.mmod.nome}»: o desenho é aproximado. O custo vem do módulo da Biblioteca de Módulos, com as medidas deste bloco; as peças mudadas aqui não mudam o custo.`));
       if (sub) box.append(h("p", {class: "note"}, `Está dentro de uma zona de «${host.m.name}»: as medidas vêm da zona e mudam com ela.`),
@@ -1730,5 +1738,5 @@
   render(); view.fit();
   if (!localStorage.getItem(KEY + "-seen")) { setTimeout(() => $("#helpdlg").showModal(), 500); localStorage.setItem(KEY + "-seen", "1"); }
   window.SIM = {get P() { return P; }, set P(v) { P = Model.migrate(v); sel = null; }, get sel() { return sel; }, set sel(v) { sel = v; }, get layouts() { return layouts; }, get cost() { return costNow; }, get warns() { return warns; }, get lib() { return lib; }, set lib(v) { lib = Array.isArray(v) ? v : []; },
-    view, render, Model, target, partsOf, addItem, addStruct, divideLeaf, insertInZone, insertModule, leafById, ui, moveIntoZone, extractSub, openCtx, clickAt, copyZone, pasteZone, joinZones, searchMP};
+    view, render, renderLeft, Model, target, partsOf, addItem, addStruct, divideLeaf, insertInZone, insertModule, leafById, ui, moveIntoZone, extractSub, openCtx, clickAt, copyZone, pasteZone, joinZones, searchMP};
 })();
