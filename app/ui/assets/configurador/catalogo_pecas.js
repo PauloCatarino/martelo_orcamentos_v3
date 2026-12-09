@@ -715,7 +715,7 @@ window.CATALOGO_PECAS = {
         },
         "lr": {
           "n": "Largura",
-          "def": 50
+          "def": 100
         },
         "recuo": {
           "n": "Recuo da frente",
@@ -727,7 +727,7 @@ window.CATALOGO_PECAS = {
             "N": "De frente",
             "S": "Rodado 90° (de lado)"
           },
-          "def": "N"
+          "def": "S"
         }
       },
       "medidas": {
