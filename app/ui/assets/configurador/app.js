@@ -359,8 +359,11 @@
   const vp = $("#viewport");
   vp.addEventListener("contextmenu", e => e.preventDefault());
   addEventListener("contextmenu", e => { if (e.target.closest && e.target.closest("#ctx, #viewport")) e.preventDefault(); }, true);
-  vp.addEventListener("wheel", e => { e.preventDefault(); view.zoom(e.deltaY > 0 ? 1.1 : 0.9); }, {passive: false});
+  vp.addEventListener("wheel", e => { if (porCima(e)) return; e.preventDefault(); view.zoom(e.deltaY > 0 ? 1.1 : 0.9); }, {passive: false});
+  // botões que vivem por cima do 3D (avisos, zoom): o clique é deles, não do desenho
+  const porCima = e => !!(e.target && e.target.closest && e.target.closest("#warn, .zoom, #hint"));
   vp.addEventListener("pointerdown", e => {
+    if (porCima(e)) return;
     try { vp.setPointerCapture(e.pointerId); } catch (err) {}
     const pk = e.button === 0 && !e.shiftKey ? view.pick(e.clientX, e.clientY) : null;
     ui.drag = {x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, btn: e.button, shift: e.shiftKey, pk, moved: false, mode: null};
@@ -389,6 +392,7 @@
     if (d.mode && d.mode !== "orbit" && d.started) { save(); render(); }
   });
   vp.addEventListener("dblclick", e => {
+    if (porCima(e)) return;
     const pk = view.pick(e.clientX, e.clientY);
     if (pk && pk.handle && pk.handle.handle === "edge") return editEdge(pk.handle.axis, pk.handle.end);
     const lf = view.pickLeaf(e.clientX, e.clientY);

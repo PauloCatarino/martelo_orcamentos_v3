@@ -342,6 +342,7 @@
       if (d.rascunho && d.rascunho.projeto) S.P = d.rascunho.projeto;
       else { const p = M.newProject(); p.modules = []; p.title = "Orçamento " + CODIGO; p.client = d.cliente || ""; p.wall.show = false; p.wall.len = 30000; S.P = p; }
       const P = S.P, ids = new Set(ITENS.map(it => it.id));
+      P.wall.show = false; // dentro do Martelo cada artigo é um item: a parede e os avisos de «não cabe na parede» não fazem sentido
       // os materiais do orçamento mandam: o desenho mostra-os (cores, espessuras) e o painel da direita também
       ORC_VS_SIM = {};
       for (const [k, chaves] of Object.entries(VSMAP)) { const ch = chaves.find(c => ORC_VS[c] && M.MP[ORC_VS[c]]); if (ch) ORC_VS_SIM[k] = ORC_VS[ch]; }
