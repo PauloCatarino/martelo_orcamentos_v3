@@ -802,6 +802,11 @@ window.CATALOGO_PECAS = {
           "cod": "ENCHIMENTO_GUARNICAO_2000"
         },
         {
+          "n": "Guarnição Compra L",
+          "orla": "0000",
+          "cod": "GUARNICAO_COMPRA_L"
+        },
+        {
           "n": "Guarnição Produzida[2222]",
           "orla": "2222",
           "cod": "GUARNICAO_PRODUZIDA_2222"
@@ -1380,7 +1385,44 @@ window.CATALOGO_PECAS = {
         "2222"
       ],
       "desenho": "caixa",
-      "ajuda": "Divide a zona em profundidade (frente / trás)"
+      "ajuda": "Divide a zona em profundidade (frente / trás)",
+      "vm": [
+        {
+          "n": "Painel[0000]",
+          "orla": "0000",
+          "cod": "PAINEL_0000"
+        },
+        {
+          "n": "Painel [2000]",
+          "orla": "2000",
+          "cod": "PAINEL_2000"
+        },
+        {
+          "n": "Painel [2020]",
+          "orla": "2020",
+          "cod": "PAINEL_2020"
+        },
+        {
+          "n": "Painel [2022]",
+          "orla": "2022",
+          "cod": "PAINEL_2022"
+        },
+        {
+          "n": "Painel [2200]",
+          "orla": "2200",
+          "cod": "PAINEL_2200"
+        },
+        {
+          "n": "Painel [2220]",
+          "orla": "2220",
+          "cod": "PAINEL_2220"
+        },
+        {
+          "n": "Painel [2222]",
+          "orla": "2222",
+          "cod": "PAINEL_2222"
+        }
+      ]
     },
     "gaveta_int": {
       "n": "Gaveta interior",
@@ -1800,6 +1842,21 @@ window.CATALOGO_PECAS = {
           "n": "Tampo_Acabamento [2222]",
           "orla": "2222",
           "cod": "TAMPO_ACABAMENTO_2222"
+        },
+        {
+          "n": "Prumo [2200]",
+          "orla": "2200",
+          "cod": "PRUMO_2200"
+        },
+        {
+          "n": "Travessa [2200]",
+          "orla": "2200",
+          "cod": "TRAVESSA_2200"
+        },
+        {
+          "n": "Travessa [2222]",
+          "orla": "2222",
+          "cod": "TRAVESSA_2222"
         }
       ]
     },
