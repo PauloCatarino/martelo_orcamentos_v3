@@ -287,7 +287,14 @@ function t0() {
     if (k === 'x') i.onclick = () => { S.a = S.a.filter(b => b !== a); S.i = 0; tela(); guarda(); };
     else i.onchange = () => { if (k === 'n') a.n = i.value.trim() || a.n; else if (k === 'qt') a.qt = Math.max(1, Math.round(+i.value) || 1); else if (!medida(a, k, +i.value)) i.value = a[k] || ''; guarda(); calcula(); };
   });
-  if ($('#go')) $('#go').onclick = () => { const f = S.a.find(a => !a.man && !a.item && !a.L); if (f) return aviso(`Falta a largura de ${f.n}.`); S.i = Math.max(0, S.a.findIndex(a => !a.man && !a.fim)); sel = 0; vai(1); calcula(); };
+  // «Começar a montar» abre o configurador 3D novo (o Paulo, 09-12-2026): os roupeiros desta lista entram lá
+  // com as medidas. Shift + clique ainda abre os passos antigos, enquanto o novo está em ensaio.
+  if ($('#go')) $('#go').onclick = async e => {
+    const f = S.a.find(a => !a.man && !a.item && !a.L); if (f) return aviso(`Falta a largura de ${f.n}.`);
+    if (e.shiftKey) { S.i = Math.max(0, S.a.findIndex(a => !a.man && !a.fim)); sel = 0; vai(1); calcula(); return; }
+    clearTimeout(gT); try { await pede('guardar', S); } catch (x) { /* abre na mesma */ }
+    location.href = '../configurador/index.html';
+  };
 }
 
 /* materiais do orçamento: o ValueSet que os artigos novos vão usar */

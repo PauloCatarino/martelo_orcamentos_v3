@@ -141,6 +141,40 @@ def dados_configurador(session: Session, orcamento_versao_id: int) -> dict[str, 
     }
 
 
+def itens_para_configurador(session: Session, orcamento_versao_id: int) -> list[dict[str, Any]]:
+    """Budget items for the tabs of the 3D configurator (measures and price)."""
+    return [
+        {
+            "id": item.id,
+            "nome": item.codigo or item.item,
+            "H": _float(item.altura),
+            "L": _float(item.largura),
+            "P": _float(item.profundidade),
+            "qt": _float(item.quantidade),
+            "preco": _float(item.preco_unitario) or 0.0,
+        }
+        for item in OrcamentoItemService(session).list_items_by_versao(orcamento_versao_id)
+    ]
+
+
+def pedido_do_rascunho(rascunho: dict | None) -> list[dict[str, Any]]:
+    """Wardrobes typed in the «Pedido» screen that are not budget items yet."""
+    saida = []
+    for artigo in (rascunho or {}).get("a") or []:
+        if artigo.get("item") or artigo.get("man") or artigo.get("fora"):
+            continue
+        try:
+            medidas = {k: float(artigo[k]) for k in ("H", "L", "P")}
+        except (KeyError, TypeError, ValueError):
+            continue
+        if min(medidas.values()) <= 0:
+            continue
+        saida.append(
+            {"u": str(artigo.get("u")), "n": artigo.get("n") or "R", "qt": artigo.get("qt") or 1, **medidas}
+        )
+    return saida
+
+
 def _modelos_valueset(
     session: Session, versao_id: int, user_id: int | None
 ) -> list[dict[str, Any]]:

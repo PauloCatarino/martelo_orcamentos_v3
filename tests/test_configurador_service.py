@@ -151,3 +151,33 @@ def test_os_ficheiros_da_pagina_3d_nao_levam_precos() -> None:
     assert "window.MATERIAS_PRIMAS || {}" in (pasta / "materias_primas.js").read_text(encoding="utf-8")
     assert '"preco"' not in (pasta / "materias_primas.js").read_text(encoding="utf-8")
     assert "materials: {}" in (pasta / "catalogo.js").read_text(encoding="utf-8")
+
+
+def test_pagina_3d_recebe_os_itens_do_orcamento_e_o_pedido(base, monkeypatch, tmp_path) -> None:  # noqa: F811
+    from app.services import orcamento_passos_dados_service as dados
+
+    pedidos = _pedidos(base, monkeypatch, tmp_path)
+    criado = pedidos.responder("cfg_criar", {"config": {**_config(base.peca), "desenho": {"name": "R1", "w": 1000}}})
+    dados.guardar_rascunho(
+        pedidos.rascunho,
+        {"a": [
+            {"u": "a1", "n": "R7", "H": 2500, "L": 1200, "P": 600, "qt": 2},
+            {"u": "a2", "n": "R8", "H": 2500, "L": None, "P": 600},      # sem largura: ainda não entra
+            {"u": "a3", "n": "R1", "H": 2500, "L": 1000, "P": 600, "item": criado["item_id"]},  # já está no Martelo
+            {"u": "a4", "man": True, "n": "Porta de passagem", "pm": 150},  # preço à mão: não é um roupeiro
+        ]},
+    )
+
+    inicio = pedidos.responder("cfg_inicio", {})
+
+    assert [(i["id"], i["nome"], i["H"], i["L"], i["P"]) for i in inicio["itens"]] == [(criado["item_id"], "R1", 2500.0, 1000.0, 600.0)]
+    assert inicio["itens"][0]["desenho"] == {"name": "R1", "w": 1000}
+    assert inicio["itens"][0]["preco"] == criado["preco"]
+    assert inicio["pedido"] == [{"u": "a1", "n": "R7", "qt": 2, "H": 2500.0, "L": 1200.0, "P": 600.0}]
+
+
+def test_pedido_do_rascunho_vazio() -> None:
+    from app.services.orcamento_passos_dados_service import pedido_do_rascunho
+
+    assert pedido_do_rascunho(None) == []
+    assert pedido_do_rascunho({}) == []

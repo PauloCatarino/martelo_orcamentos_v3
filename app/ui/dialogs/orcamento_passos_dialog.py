@@ -99,10 +99,18 @@ class PedidosPassos:
     # ---- ecrã 3D novo (configurador) --------------------------------------
     def _cfg_inicio(self, _dados: dict) -> dict:
         with SessionLocal() as session:
-            return {
-                **dados_passos.dados_configurador(session, self.versao_id),
-                "rascunho": dados_passos.ler_rascunho(self.rascunho_3d),
-            }
+            saida = dados_passos.dados_configurador(session, self.versao_id)
+            itens = dados_passos.itens_para_configurador(session, self.versao_id)
+        for item in itens:
+            # desenho guardado com o item (só os feitos no configurador 3D o têm)
+            desenho = self.configurador.ler(item["id"])
+            item["desenho"] = (desenho or {}).get("desenho")
+        saida["itens"] = itens
+        saida["rascunho"] = dados_passos.ler_rascunho(self.rascunho_3d)
+        saida["pedido"] = dados_passos.pedido_do_rascunho(
+            dados_passos.ler_rascunho(self.rascunho)
+        )
+        return saida
 
     def _cfg_simular(self, dados: dict) -> dict:
         return _resposta(self.configurador.simular(self.versao_id, dados["config"]))

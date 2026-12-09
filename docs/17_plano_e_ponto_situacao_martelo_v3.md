@@ -5011,3 +5011,32 @@ esconder, isolar, gavetas, LED…), agora ligado ao Martelo.
 8. Carregar outra vez em **Criar no Martelo**: o artigo já criado não é criado segunda vez.
 9. Fechar a janela e voltar a abrir no mesmo orçamento › ecrã novo: o desenho está lá como ficou.
 10. **‹ Passos e materiais** volta ao ecrã dos passos (leitura do desenho com IA, materiais do orçamento).
+
+### Orçamentos: configurador 3D com separadores de itens e «Começar a montar» a abri-lo (2026-12-09, POR TESTAR)
+
+Pedido do Paulo (09-12): o configurador novo passa a ser o caminho normal; tem de mostrar os itens do orçamento e
+deixar passar de um para o outro.
+
+- **«Começar a montar»** (ecrã «Pedido») abre o configurador 3D novo. Os roupeiros da lista entram lá com as medidas
+  (uma caixa por roupeiro: laterais, teto, fundo, costas e rodapé). Shift + clique ainda abre os passos antigos.
+- **Separadores de itens**, na faixa escura por baixo do cabeçalho: «Todos», um por artigo e «+ Artigo».
+  - «novo» = ainda não está no orçamento; «no Martelo» = já é um item (com o preço);
+  - «sem desenho 3D» = item que já estava no orçamento e foi feito sem o configurador (abre um quadro que explica e
+    deixa desenhá-lo de novo como artigo novo).
+- Com um separador escolhido vê-se só esse artigo, o título diz **«A montar: R3 · item 3 de 7»** e os botões passam a
+  «Preço de R3» e «Criar R3 no Martelo». Em «Todos» valem para todos.
+- Os itens criados no configurador reabrem com o desenho guardado.
+
+**Guião de teste**
+
+1. Orçamentos › 261168_01 › Itens › **Configurar 3D**. No «Pedido», a lista dos roupeiros › **Começar a montar**.
+2. Abre o configurador novo. Na faixa escura: «Todos», os roupeiros da lista (**novo**), os itens que já estão no
+   orçamento (**sem desenho 3D**, com o preço) e «+ Artigo».
+3. Clicar num roupeiro «novo»: vê-se só esse, com as medidas do «Pedido». O título diz «A montar: R1 · item 1 de N».
+4. Pôr-lhe peças (aba Peças, ou um modelo da aba Biblioteca dentro de uma zona) › **Preço de R1**: o preço aparece no
+   quadro e no separador.
+5. Passar para o separador seguinte: muda o artigo no 3D e o título.
+6. **Criar R1 no Martelo**: o separador passa a «no Martelo» e o item aparece na lista de itens do Martelo.
+7. Clicar num «sem desenho 3D»: abre o quadro com as medidas e o preço do item.
+8. «Todos»: vêem-se os artigos lado a lado; «Preço de todos» dá o total.
+9. Fechar a janela e voltar a abrir: os separadores e os desenhos estão como ficaram.
