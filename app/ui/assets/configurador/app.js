@@ -42,6 +42,55 @@
     });
     g.addEventListener("dblclick", () => { main.style.removeProperty("--lw"); window.dispatchEvent(new Event("resize")); try { localStorage.removeItem("cfg3d_lw"); } catch (e) { /* idem */ } });
   })();
+  // coluna da direita (painel do artigo / peça): também se alarga, arrastando a borda esquerda
+  (function () {
+    const g = document.querySelector("#right-grip"), main = document.querySelector("main"); if (!g || !main) return;
+    const poe = w => { main.style.setProperty("--rw", Math.max(260, Math.min(760, Math.round(w))) + "px"); window.dispatchEvent(new Event("resize")); };
+    try { const w = +localStorage.getItem("cfg3d_rw"); if (w) poe(w); } catch (e) { /* sem memória local */ }
+    g.addEventListener("pointerdown", ev => {
+      ev.preventDefault(); g.setPointerCapture(ev.pointerId); g.style.background = "rgba(180,60,50,.35)";
+      const x0 = ev.clientX, w0 = g.parentElement.getBoundingClientRect().width; let w = w0;
+      const move = e => { w = w0 - (e.clientX - x0); poe(w); };
+      const up = () => { g.removeEventListener("pointermove", move); g.removeEventListener("pointerup", up); g.style.background = ""; try { localStorage.setItem("cfg3d_rw", String(Math.round(w))); } catch (e) { /* idem */ } };
+      g.addEventListener("pointermove", move); g.addEventListener("pointerup", up);
+    });
+    g.addEventListener("dblclick", () => { main.style.removeProperty("--rw"); window.dispatchEvent(new Event("resize")); try { localStorage.removeItem("cfg3d_rw"); } catch (e) { /* idem */ } });
+  })();
+  // pesquisa: várias palavras por qualquer ordem, separadas por espaço ou por «%» (regra de todas as caixas de pesquisa)
+  const semAcento = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
+  const termos = q => semAcento(q).split(/[\s%]+/).filter(Boolean);
+  // explicações (tooltips) dos botões e campos, pela etiqueta: assim todos os sítios onde aparecem ficam explicados
+  const DICAS = {
+    "⟳ Rodar 90°": "Roda o artigo 90° no chão, para construções em L ou em U (tecla R)",
+    "Duplicar": "Faz uma cópia deste artigo ao lado, com as mesmas peças e medidas",
+    "Gravar na biblioteca": "Guarda este artigo como modelo, para o voltar a usar noutros orçamentos (separador «Biblioteca»)",
+    "Espelhar": "Troca a esquerda com a direita: colunas, dobradiças e lado das portas",
+    "Remover": "Tira este artigo (ou esta peça) do desenho. Ctrl+Z desfaz",
+    "Juntar": "Junta à lista a referência escolhida",
+    "Ir para a zona": "Escolhe a zona onde este bloco está metido",
+    "Pôr solto no ambiente": "Tira o bloco da zona e deixa-o como artigo solto, com as medidas que tem agora",
+    "Tirar da zona": "Remove este bloco da zona (a zona fica vazia)",
+    "Meter numa zona…": "Mete este artigo dentro de uma zona de outro artigo: passa a ter as medidas da zona",
+    "Isolar": "Mostra só este artigo no 3D (tecla I)", "Mostrar todos": "Volta a mostrar todos os artigos",
+    "Caixa completa": "Laterais, teto, fundo, costas e rodapé de uma vez", "Caixa sem rodapé": "Laterais, teto, fundo e costas, sem rodapé",
+    "Voltar à automática": "Deita fora o texto escrito à mão e volta à descrição feita a partir do desenho",
+    "+ Operação manual": "Junta mão de obra, montagem ou CNC a este artigo: fica como linha «operação manual» no custeio do Martelo",
+    "Editar": "Muda a descrição, a máquina, o tempo ou a quantidade",
+    "Guardar": "Guarda e fecha", "Cancelar": "Fecha sem guardar",
+    "Nome": "Nome do artigo: é o código do item no orçamento",
+    "Altura A": "Altura total do artigo, em mm (com rodapé ou pés e rodateto)", "Largura L": "Largura total do artigo, em mm (com remates e laterais de acabamento)",
+    "Profund. P": "Profundidade total do artigo, em mm (com as portas)", "Quantidade": "Quantos artigos iguais a este leva o orçamento",
+    "Elevação": "Altura do chão à base do artigo, em mm (móveis suspensos)", "Da parede": "Distância da parede de trás ao artigo, em mm",
+    "Lacagem das frentes": "Acabamento de lacagem para portas e frentes de gaveta deste artigo",
+    "Cêntimos por peça": "Colas, parafusos, cavilhas e tampas: valor por cada peça cortada deste artigo (com as dos blocos lá dentro). Conta uma só vez por artigo",
+    "Descrição": "Texto da linha no custeio", "Máquina": "A tarifa por hora desta máquina dá o custo da operação",
+    "Tempo por unidade (min)": "Minutos para fazer UMA unidade", "Esquerda": "mm a recuar (−) ou a aumentar (+) na aresta da esquerda",
+    "Direita": "mm a recuar (−) ou a aumentar (+) na aresta da direita", "Trás": "mm a recuar (−) ou a aumentar (+) na aresta de trás",
+    "Frente": "mm a recuar (−) ou a aumentar (+) na aresta da frente",
+  };
+  const dica = t => typeof t === "string" ? (DICAS[t] || DICAS[t.replace(/\s*\(.*$/, "")] || null) : null;
+  // caixa para escolher uma ferragem pela DESCRIÇÃO: abre a pesquisa das Matérias-Primas
+  const btnProcura = (texto, pick, tip) => h("button", {class: "btn small ghost", title: tip || "Abre a pesquisa das Matérias-Primas: procure pela descrição, com várias palavras separadas por espaço ou por % (ex.: pe%nivelador%100)", onclick: () => searchMP("", pick, true)}, texto);
   const catOf = p => p.role === "door" || p.role === "void" ? "" : (p.role === "front" || p.role === "drawerbox" || p.tipo === "gaveta_int") ? "gavetas" : (p.tipo === "lateral" || p.tipo === "lateral_acab") ? "laterais"
     : p.tipo === "teto" ? "teto" : p.tipo === "fundo" ? "fundo" : p.tipo === "costas" ? "costas" : ["prateleira", "prateleira_fixa", "sapateira"].includes(p.tipo) ? "prateleiras"
     : p.role === "divider" ? "divisorias" : ["rodape", "rodape_pvc", "rodateto", "remate_v", "pes"].includes(p.tipo) ? "remates" : p.role === "item" ? "interior" : "";
@@ -940,12 +989,12 @@
       body.append(h("p", {class: "muted"}, "Arraste um artigo para o 3D: entra na fila onde o largar. Se o largar em cima de uma zona do artigo escolhido, entra dentro dessa zona e toma as medidas dela (ex.: um bloco de gavetas)."));
       // pesquisa: nome, código, grupo ou medidas, por qualquer ordem
       const semAc = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-      const busca = h("input", {type: "search", value: ui.libQ || "", placeholder: "Procurar na biblioteca…", "aria-label": "Procurar na biblioteca", style: "width:100%;margin:0 0 8px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit"});
+      const busca = h("input", {type: "search", value: ui.libQ || "", placeholder: "Procurar na biblioteca…", title: "Várias palavras por qualquer ordem, separadas por espaço ou por %: nome, código, grupo ou medidas (ex.: rp 2 portas%gvt)", "aria-label": "Procurar na biblioteca", style: "width:100%;margin:0 0 8px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit"});
       const zonaLib = h("div", {});
       body.append(busca, zonaLib);
       const desenhaLib = () => {
         zonaLib.innerHTML = "";
-        const toks = semAc(ui.libQ).split(/\s+/).filter(Boolean), serve = (...txt) => { const t = semAc(txt.join(" ")); return toks.every(k => t.includes(k)); };
+        const toks = semAc(ui.libQ).split(/[\s%]+/).filter(Boolean), serve = (...txt) => { const t = semAc(txt.join(" ")); return toks.every(k => t.includes(k)); };
         const groups = {};
         for (const [k, t] of Object.entries(Model.TEMPLATES)) if (NA_BIBLIOTECA.includes(k) && serve(t.n, t.cat)) (groups[t.cat] = groups[t.cat] || []).push({n: t.n, make: t.make, m: t.make()});
         // recortes: não são artigos, entram no artigo escolhido (as peças tocadas ficam recortadas e contam para a CNC)
@@ -966,7 +1015,7 @@
               makeDraggable(c, {kind: "peca", tipo: t.peca});
               return grid.append(c);
             }
-            const c = h("div", {class: "libcard", title: "Arraste para o 3D ou clique. Com uma zona escolhida, o clique mete-o dentro da zona", onclick: () => { const lf = sel && sel.type === "leaf" && leafById(sel.leaf); if (lf) insertInZone(t.make(), lf); else insertModule(t.make(), null); }},
+            const c = h("div", {class: "libcard", title: `${t.n}\nA × L × P: ${dims3(t.m)}` + (t.code ? `\nCódigo: ${t.code}` : "") + resumoArtigo(t.m) + "\n\nArraste para o 3D ou clique. Com uma zona escolhida, o clique mete-o dentro da zona.", onclick: () => { const lf = sel && sel.type === "leaf" && leafById(sel.leaf); if (lf) insertInZone(t.make(), lf); else insertModule(t.make(), null); }},
               h("div", {class: "thumb", html: svgFront(t.m)}), h("b", {}, t.n), h("small", {}, dims3(t.m) + (t.code ? ` · ${t.code}` : "")),
               t.id ? h("button", {class: "x", style: "right:50px", title: "Mudar de grupo", onclick: ev => { ev.stopPropagation(); escolherGrupo(`Em que grupo fica «${t.n}»?`, g => { t.L.cat = g; save(); renderLeft(); }); }}, "▤") : null,
               t.id ? h("button", {class: "x", style: "right:26px", title: "Alterar este modelo: abre-o como artigo solto; no fim, «Gravar na biblioteca» › Atualizar", onclick: ev => { ev.stopPropagation(); editarModelo(t.L); }}, "✎") : null,
@@ -1049,7 +1098,7 @@
   }
 
   // ---------- Inspetor ----------
-  const field = (label, input, hint) => h("label", {class: "fld"}, h("span", {}, label), input, hint ? h("small", {}, hint) : null);
+  const field = (label, input, hint) => h("label", {class: "fld", title: dica(label) || (typeof hint === "string" ? hint : null)}, h("span", {}, label), input, hint ? h("small", {}, hint) : null);
   const num = (val, onset, o = {}) => {
     const i = h("input", {type: "number", value: Math.round(val * 10) / 10, step: o.step || 1, min: o.min, max: o.max, placeholder: o.ph});
     if (o.empty) i.value = "";
@@ -1063,7 +1112,7 @@
     return s;
   };
   const seg = (val, opts, onset) => h("div", {class: "seg"}, ...Object.entries(opts).map(([k, v]) => h("button", {class: String(val) === k ? "on" : "", onclick: () => change(() => onset(k))}, v)));
-  const btn = (label, fn, cls = "") => h("button", {class: "btn small " + cls, onclick: fn}, label);
+  const btn = (label, fn, cls = "", tip) => h("button", {class: "btn small " + cls, title: tip || dica(label), onclick: fn}, label);
   const stepper = (val, onset, min, max) => h("div", {class: "stepper"}, h("button", {onclick: () => val > min && change(() => onset(val - 1))}, "−"), h("b", {}, val), h("button", {onclick: () => val < max && change(() => onset(val + 1))}, "+"));
   // lista de referências de um tipo de Matéria-Prima (placas: só as com preço)
   function refOpts(tipoMp, first) {
@@ -1157,14 +1206,14 @@
       h("button", {class: "btn small ghost", onclick: () => askDlg.close()}, "Cancelar"), h("button", {class: "btn small primary", onclick: ok}, inp ? "OK" : "Sim"))));
     askDlg.showModal(); if (inp) { inp.focus(); inp.select(); }
   }
-  function searchMP(tipoMp, pick) {
+  function searchMP(tipoMp, pick, semPlacas) {
     mpDlg.innerHTML = "";
-    const norm = t => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
-    const inp = h("input", {type: "search", placeholder: "ex.: carvalho 19 · branco mdf · FER0105 · puxador", "aria-label": "Procurar nas Matérias-Primas"});
+    const norm = semAcento;
+    const inp = h("input", {type: "search", placeholder: semPlacas ? "ex.: pe nivelador · dobradica%35 · FER0105 · puxador" : "ex.: carvalho 19 · branco mdf · FER0105 · puxador", "aria-label": "Procurar nas Matérias-Primas"});
     const allCb = h("input", {type: "checkbox"}), res = h("div", {class: "mpres"}), info = h("small", {class: "muted"});
     const run = () => {
-      const toks = norm(inp.value).split(/\s+/).filter(Boolean);
-      const pool = Object.keys(MP).filter(r => MP[r].fam !== "ORLA" && (allCb.checked || okTipo(r, tipoMp)));
+      const toks = termos(inp.value);
+      const pool = Object.keys(MP).filter(r => MP[r].fam !== "ORLA" && (allCb.checked || (okTipo(r, tipoMp) && !(semPlacas && MP[r].fam === "PLACAS"))));
       const hit = pool.filter(r => { const t = norm(`${r} ${MP[r].d} ${MP[r].tipo || ""} ${MP[r].fam || ""} ${MP[r].esp ? MP[r].esp + "MM" : ""}`); return toks.every(k => t.includes(k)); });
       res.innerHTML = ""; info.textContent = `${hit.length} de ${pool.length} referências` + (hit.length > 60 ? " · a mostrar as primeiras 60: escreva mais para afinar" : "");
       hit.slice(0, 60).forEach(r => res.append(h("button", {class: "mprow", onclick: () => { mpDlg.close(); pick(r); }}, h("b", {}, r), h("span", {}, MP[r].d),
@@ -1175,7 +1224,7 @@
     inp.addEventListener("keydown", ev => { if (ev.key === "Enter") { const b = res.querySelector("button"); if (b) b.click(); } });
     mpDlg.append(h("div", {class: "dhead"}, h("h2", {}, "Procurar nas Matérias-Primas" + (tipoMp ? ` (${tipoMp === "PLACAS" ? "placas" : tipoMp.toLowerCase()})` : "")), h("button", {class: "hbtn", onclick: () => mpDlg.close()}, "Fechar")),
       h("div", {class: "dbody"}, inp, h("div", {class: "row wrap"}, h("label", {class: "inc"}, allCb, "procurar em todas as Matérias-Primas (não só neste tipo)"), info), res,
-        h("p", {class: "muted"}, "Escreva várias palavras (ex.: «branco 19»). A referência escolhida fica na lista curta deste orçamento, para os outros artigos.")));
+        h("p", {class: "muted"}, "Escreva várias palavras, por qualquer ordem, separadas por espaço ou por % (ex.: «branco 19» ou «pe%nivelador»). Procura na referência, na descrição, no tipo e na família.")));
     mpDlg.showModal(); run(); inp.focus();
   }
   // ValueSet: projeto (sem herança) ou artigo (herda do projeto)
@@ -1377,12 +1426,12 @@
       box.append(h("h4", {}, "Interior"));
       const big = biggestLeaf(m);
       if (big) box.append(h("div", {class: "chips"}, ...zoneChips.filter(k => T[k]).slice(0, 6).map(k => h("button", {class: "chip", title: "Na zona maior deste artigo: " + (T[k].ajuda || ""), onclick: () => addItem(k, big.id)}, "+ " + T[k].n)),
-        h("button", {class: "chip", onclick: () => { sel = {type: "leaf", mod: m.id, leaf: big.id}; render(); }}, "Abrir a zona ›")));
+        h("button", {class: "chip", title: "Escolhe a zona maior deste artigo, para a dividir ou lhe pôr peças", onclick: () => { sel = {type: "leaf", mod: m.id, leaf: big.id}; render(); }}, "Abrir a zona ›")));
       box.append(h("div", {class: "row"}, h("span", {class: "muted"}, "Dividir em colunas:"), ...[1, 2, 3, 4].map(n => btn(String(n), () => change(() => {
         const items = Model.collectItems(m.root);
         m.root = n === 1 ? Model.leaf(items) : Model.cols(n, i => i === 0 ? items : []);
         const po = m.estrutura.find(i => i.tipo === "portas"); if (po && n > 1) po.p.dist = "vao";
-      }), "ghost"))));
+      }), "ghost", n === 1 ? "Um só vão (tira as divisórias; as peças do interior ficam)" : `Divide o interior em ${n} colunas iguais, com divisórias`))));
       box.append(h("details", {class: "ptable"}, h("summary", {}, "ValueSet do artigo (materiais e ferragens)"), h("p", {class: "muted"}, "Vazio = herda do orçamento."), vsEditor(m.vs, P.vs),
         field("Lacagem das frentes", selectBox(m.lacagem, Object.assign({"": "Sem lacagem"}, refOpts("LACAR"), ...Object.keys(MP).filter(r => /^ACB/.test(r)).map(r => ({[r]: mpName(r)}))), v => m.lacagem = v))));
       box.append(avulsasEditor(m));
@@ -1605,27 +1654,20 @@
     for (const [k, a] of Object.entries(CAT.unioes)) if (!ops[k]) ops[k] = a.n + " (outras peças)";
     const us = h("select", {"aria-label": "Juntar união"}, ...Object.entries(ops).map(([k, v]) => h("option", {value: k}, v)));
     us.addEventListener("change", () => { if (us.value) change(() => o.un.push({id: Model.uid("u"), k: us.value})); });
-    const inp = h("input", {type: "text", list: "mp-list", placeholder: "ou ref. das Matérias-Primas", "aria-label": "Referência das Matérias-Primas"});
-    box.append(h("div", {class: "row wrap unadd"}, us, inp, btn("Juntar", () => {
-      let r = inp.value.trim().toUpperCase(); if (!MP[r]) { const fnd = Object.keys(MP).find(k => r && (MP[k].d || "").toUpperCase().includes(r)); if (fnd) r = fnd; }
-      if (!MP[r]) return toast("Referência não encontrada nas Matérias-Primas");
-      change(() => o.un.push({id: Model.uid("u"), ref: r, q: 1}));
-    })));
-    if (!document.getElementById("mp-list")) box.append(h("datalist", {id: "mp-list"}, ...Object.keys(MP).filter(r => MP[r].fam !== "PLACAS" && MP[r].fam !== "ORLA").map(r => h("option", {value: r}, `${MP[r].d} (${MP[r].tipo || "—"})`))));
+    us.title = "Uniões do catálogo (com regra de quantidade): pés, fechadura, niveladores…";
+    box.append(h("div", {class: "row wrap unadd"}, us, btnProcura("🔍 ou procurar outra ferragem…", r => change(() => o.un.push({id: Model.uid("u"), ref: r, q: 1})))));
+    // pés juntos a esta peça: dizem a altura a que a caixa sobe
+    const mP = selMod(), uPe = o.un.find(u => u.k === "pes" || (MP[u.ref] || {}).tipo === "PES");
+    if (uPe && mP) { const rp = uPe.ref || Model.vsGet(P, mP, "pe"), cp = +((MP[rp] || {}).comp) || 0;
+      box.append(h("p", {class: "note", title: "A altura vem do campo «Comp MP» da ferragem, nas Matérias-Primas do Martelo"}, `Altura dos pés: ${cp || 100} mm` + (cp ? ` (Comp MP de ${rp})` : " (a ferragem não tem Comp MP: usa 100)") + ". A caixa sobe esta altura. Para outra altura, escolha outro pé aqui em cima, ou use a peça «Pés» da Estrutura com «Escrita à mão».")); }
   }
   function avulsasEditor(m) {
     const d = h("details", {class: "ptable", open: m.avulsas.length ? true : null}, h("summary", {}, `Ferragens soltas do artigo (${m.avulsas.length})`));
-    m.avulsas.forEach((a, i) => d.append(h("div", {class: "frow"}, h("div", {class: "fn"}, h("b", {}, a.ref), h("small", {}, (MP[a.ref] || {}).d || "")), h("span", {}, MP[a.ref] && MP[a.ref].preco ? eur(MP[a.ref].preco) : h("span", {class: "conf"}, "sem preço")),
-      num(a.q, v => a.q = v, {step: 0.1}), h("button", {class: "x", onclick: () => change(() => m.avulsas.splice(i, 1))}, "×"))));
-    const dl = h("datalist", {id: "mp-list"}, ...Object.keys(MP).filter(r => MP[r].fam !== "PLACAS" && MP[r].fam !== "ORLA").map(r => h("option", {value: r}, `${MP[r].d} (${MP[r].tipo || "—"})`)));
-    const inp = h("input", {type: "text", list: "mp-list", placeholder: "Ref. ou descrição (ex.: FER0058 pé)"});
-    const q = h("input", {type: "number", value: 1, step: 0.1, style: "width:70px"});
-    d.append(dl, h("div", {class: "row"}, inp, q, btn("Juntar", () => {
-      let r = inp.value.trim().toUpperCase(); if (!MP[r]) { const f = Object.keys(MP).find(k => (MP[k].d || "").toUpperCase().includes(r)); if (f) r = f; }
-      if (!MP[r]) return toast("Referência não encontrada nas Matérias-Primas");
-      change(() => m.avulsas.push({ref: r, q: +q.value || 1}));
-    })));
-    d.append(h("p", {class: "muted"}, "Ex.: um fundo sem pés → junte os pés que quiser (tipo PES). Também pode usar a peça «Pés» da Estrutura."));
+    m.avulsas.forEach((a, i) => d.append(h("div", {class: "frow", title: `${a.ref} · ${(MP[a.ref] || {}).d || "não existe nas Matérias-Primas"}`}, h("div", {class: "fn"}, h("b", {}, (MP[a.ref] || {}).d || a.ref), h("small", {}, a.ref)), h("span", {}, MP[a.ref] && MP[a.ref].preco ? eur(MP[a.ref].preco) : h("span", {class: "conf"}, "sem preço")),
+      num(a.q, v => a.q = v, {step: 0.1}), h("button", {class: "x", title: "Tirar esta ferragem solta", onclick: () => change(() => m.avulsas.splice(i, 1))}, "×"))));
+    const q = h("input", {type: "number", value: 1, step: 0.1, style: "width:70px", title: "Quantidade a juntar", "aria-label": "Quantidade"});
+    d.append(h("div", {class: "row"}, q, btnProcura("🔍 Procurar ferragem pela descrição…", r => change(() => m.avulsas.push({ref: r, q: +q.value || 1})))));
+    d.append(h("p", {class: "muted"}, "Ponha a quantidade e procure pela descrição (várias palavras, separadas por espaço ou %). Ex.: um fundo sem pés → junte os pés que quiser. Também pode usar a peça «Pés» da Estrutura."));
     return d;
   }
   // Operações manuais do artigo (mão de obra, montagem, CNC): no Martelo ficam como linhas «operação manual» do custeio
@@ -1673,13 +1715,25 @@
     $("#modal").showModal(); iD.focus();
   }
   // Ferragens diversas (colas, parafusos, cavilhas, tampas): um valor por cada peça cortada do artigo, sem ter de pensar nele
+  // resumo de um modelo da biblioteca, para o tooltip do cartão
+  function resumoArtigo(m) {
+    try {
+      const c = {}; const conta = a => { (a.estrutura || []).forEach(o => { c[o.tipo] = (c[o.tipo] || 0) + (o.tipo === "portas" || o.tipo === "gavetas_ext" ? Math.max(1, +o.p.n || 1) : 1); });
+        Model.walk(a.root, n => { (n.items || []).forEach(it => { c[it.tipo] = (c[it.tipo] || 0) + 1; }); if (n.sub) conta(n.sub); }); };
+      conta(m);
+      const p = (k, um, mais) => c[k] ? `${c[k]} ${c[k] > 1 ? mais : um}` : null;
+      const l = [p("portas", "porta", "portas"), p("gavetas_ext", "gaveta exterior", "gavetas exteriores"), p("gaveta_int", "gaveta interior", "gavetas interiores"),
+        p("prateleira", "prateleira", "prateleiras"), p("prateleira_fixa", "prateleira fixa", "prateleiras fixas"), p("varao", "varão", "varões"), c.pes ? "pés" : null, c.rodape || c.rodape_pvc ? "rodapé" : null].filter(Boolean);
+      return l.length ? "\nLeva: " + l.join(" · ") : "";
+    } catch (e) { return ""; }
+  }
   function pecasDoArtigo(m) { return layouts.filter(l => (l.top === m || l.m === m) && !l.m.mmod).flatMap(l => l.L.parts).filter(p => p.cut).length; }
   function diversasEditor(m) {
     const DV = Model.CAT.diversas; if (!DV || !MP[DV.ref]) return null;
-    const cent = m.div != null ? +m.div : +DV.cent, n = pecasDoArtigo(m), qt = Math.ceil(n * cent / 100);
+    const cent = m.div != null ? +m.div : +DV.cent, n = pecasDoArtigo(m), qt = Math.round(n * cent) / 100;
     return h("details", {class: "ptable", open: true}, h("summary", {}, "Ferragens diversas (colas, parafusos, cavilhas, tampas)"),
-      field("Cêntimos por peça", num(cent, v => { if (v == null || +v === +DV.cent) delete m.div; else m.div = Math.max(0, +v); }, {min: 0, step: 5}),
-        cent > 0 ? `${n} peças × ${cent} cênt. → ${qt} × «${MP[DV.ref].d}» (${DV.ref}) no custeio · 0 = não leva` : "0 = este artigo não leva ferragens diversas"));
+      field("Cêntimos por peça", num(cent, v => { if (v == null || +v === +DV.cent) delete m.div; else m.div = Math.max(0, +v); }, {min: 0, step: 1}),
+        cent > 0 ? `${n} peças × ${cent} cênt. = ${eur(qt * (MP[DV.ref].preco || 1))} → ${qt} × «${MP[DV.ref].d}» (${DV.ref}) no custeio · conta as peças dos blocos lá dentro, uma só vez · 0 = não leva` : "0 = este artigo não leva ferragens diversas"));
   }
   function mirror(m) {
     Model.walk(m.root, n => { if (n.kids && n.dir === "v") { n.kids.reverse(); n.sizes.reverse(); } });

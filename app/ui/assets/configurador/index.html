@@ -17,7 +17,7 @@ header{display:flex;align-items:center;gap:14px;padding:10px 18px;background:var
 .ptitle{border-left:1px solid var(--line);padding-left:14px}.ptitle b{display:block;font-size:15px}.ptitle small{color:var(--mut)}
 .tag{margin-left:auto;background:#eef6ef;color:#2b6b45;border-radius:99px;padding:4px 10px;font-size:12px}
 .hbtn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 10px}
-main{flex:1;display:grid;grid-template-columns:var(--lw,290px) 1fr 330px;gap:10px;padding:10px;min-height:0}
+main{flex:1;display:grid;grid-template-columns:var(--lw,290px) minmax(0,1fr) var(--rw,330px);gap:10px;padding:10px;min-height:0}
 .panel{background:var(--card);border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
 .tabs{display:flex;border-bottom:1px solid var(--line);padding:0 6px}
 .tabs button{border:0;background:none;padding:11px 9px;color:var(--mut);font-weight:600;border-bottom:2px solid transparent}
@@ -33,10 +33,11 @@ main{flex:1;display:grid;grid-template-columns:var(--lw,290px) 1fr 330px;gap:10p
 .mc-price{font-weight:700;font-size:12px;color:#5a4b3e}
 .add-dash{width:100%;border:1.5px dashed #d8c7b4;background:none;border-radius:10px;padding:10px;color:var(--red);font-weight:600}
 .cmd{width:100%;border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;resize:vertical}
-.libgrid,.partgrid{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:12px}
-.libcard{position:relative;border:1px solid var(--line);border-radius:10px;padding:7px;background:#fff;cursor:grab;text-align:center;transition:.15s}
+.partgrid{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:12px}
+.libgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:7px;margin-bottom:12px}
+.libcard{position:relative;min-width:0;overflow:hidden;border:1px solid var(--line);border-radius:10px;padding:7px;background:#fff;cursor:grab;text-align:center;transition:.15s}
 .libcard:hover{border-color:var(--red);transform:translateY(-1px);box-shadow:0 4px 12px #0000000f}
-.libcard b{display:block;font-size:12px;margin-top:3px}.libcard .thumb{height:70px}
+.libcard b{display:block;font-size:11.5px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.libcard small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.libcard .thumb{height:58px}.libcard .thumb svg{max-width:100%;max-height:100%}
 .libcard .x{position:absolute;top:3px;right:3px;border:0;background:#f4ece3;border-radius:6px;width:20px;height:20px;line-height:18px}
 .part{border:1px solid var(--line);border-radius:10px;padding:8px;background:#fff;cursor:grab;transition:.15s}
 .part:hover{border-color:var(--green);box-shadow:0 3px 10px #2e8b5720}
@@ -165,17 +166,17 @@ dialog::backdrop{background:#2b241f66}
   <div class="logo"><i>//</i>martelo<span>.</span></div>
   <div class="ptitle"><b id="ptitle"></b><small id="pclient"></small></div>
   <span class="tag">● Simulador de ensaio · não mexe no Martelo</span>
-  <button class="hbtn" id="help">? Ajuda e atalhos</button>
+  <button class="hbtn" id="help" title="Como usar o rato, o teclado e os painéis">? Ajuda e atalhos</button>
 </header>
 <main>
   <aside class="panel" id="left-panel" style="position:relative"><div id="left-grip" title="Arraste para alargar ou estreitar esta coluna (duplo clique: largura normal)" style="position:absolute;top:0;right:0;width:7px;height:100%;cursor:col-resize;z-index:5"></div>
-    <div class="tabs"><button data-left="proj">Projeto</button><button data-left="lib">Biblioteca</button><button data-left="parts">Peças</button><button data-left="var">Variantes</button></div>
+    <div class="tabs"><button data-left="proj" title="Os artigos deste orçamento, as paredes e os comandos escritos">Projeto</button><button data-left="lib" title="Os seus modelos gravados (roupeiros, blocos de gavetas…): arraste para o 3D ou para dentro de uma zona">Biblioteca</button><button data-left="parts" title="Todas as peças do catálogo: estrutura, frentes e interior">Peças</button><button data-left="var" title="Variantes guardadas deste orçamento, para comparar preços">Variantes</button></div>
     <div class="pbody" id="left-body"></div>
   </aside>
   <section class="panel stage">
     <div class="toolbar">
       <div class="grp"><button data-view="orbit" title="Vista 3D (1)">3D</button><button data-view="front" title="Alçado (2)">Frente</button><button data-view="plan" title="Planta (3)">Planta</button></div>
-      <div class="grp"><button data-doors="open" title="Portas abertas (O)">Abertas</button><button data-doors="closed">Fechadas</button><button data-doors="hidden">Sem portas</button></div>
+      <div class="grp"><button data-doors="open" title="Portas abertas (O)">Abertas</button><button data-doors="closed" title="Desenhar as portas fechadas">Fechadas</button><button data-doors="hidden" title="Esconder as portas para ver o interior (continuam no orçamento)">Sem portas</button></div>
       <div class="grp"><button id="t-cotas" title="Mostrar cotas (duplo clique para editar)">Cotas</button><button id="t-snap" title="Posições em múltiplos de 32 mm (sistema 32)">Grelha 32</button><button id="t-fronts" title="Esconder as frentes de gaveta para ver a caixa (G)">Sem frentes gav.</button></div>
       <div class="grp"><button id="t-wire" title="Só linhas e transparência, para ver o interior (W)">Linhas</button><button id="t-iso" title="Mostrar só o artigo escolhido (I)">Isolar</button><button id="t-ver" title="Esconder paredes e famílias de peças. No 3D, o botão direito do rato abre o mesmo menu">👁 Ver ▾</button></div>
       <div class="grp" title="O que o clique no 3D escolhe"><button data-pick="auto" title="Automático: 1.º clique o artigo, depois o bloco, depois a peça">Auto</button><button data-pick="artigo" title="O clique escolhe o artigo (outra vez: o bloco dentro da zona)">Artigo</button><button data-pick="zona" title="O clique escolhe a zona (outra vez: a zona que está atrás)">Zona</button><button data-pick="peca" title="O clique escolhe logo a peça">Peça</button></div>
@@ -186,16 +187,16 @@ dialog::backdrop{background:#2b241f66}
     <div id="viewport" tabindex="0">
       <div id="warn"></div>
       <div id="hint"></div>
-      <div class="grp zoom"><button id="t-zout">−</button><button id="t-fit" title="Enquadrar (F)">⤢</button><button id="t-zin">+</button></div>
+      <div class="grp zoom"><button id="t-zout" title="Afastar (roda do rato)">−</button><button id="t-fit" title="Enquadrar (F)">⤢</button><button id="t-zin" title="Aproximar (roda do rato)">+</button></div>
     </div>
   </section>
-  <aside class="panel"><div id="inspector"></div></aside>
+  <aside class="panel" id="right-panel" style="position:relative"><div id="right-grip" title="Arraste para alargar ou estreitar esta coluna (duplo clique: largura normal)" style="position:absolute;top:0;left:0;width:7px;height:100%;cursor:col-resize;z-index:5"></div><div id="inspector"></div></aside>
 </main>
 <section class="price">
   <div class="lbl"><b>Estimativa ao vivo</b><small id="price-sub"></small></div>
   <div id="price-parts"></div>
   <div class="tot"><span id="delta" class="delta"></span><small>Total estimado s/ IVA</small><b id="total">—</b></div>
-  <button class="btn" id="cost-btn">Custeio e peças ›</button>
+  <button class="btn" id="cost-btn" title="Abre a lista de peças, ferragens e operações com os custos, artigo a artigo">Custeio e peças ›</button>
 </section>
 <div id="toast"></div>
 <dialog id="modal"><div class="dhead"><h2 id="modal-title"></h2><button class="hbtn" id="modal-close">Fechar</button></div><div class="dbody" id="modal-body"></div></dialog>

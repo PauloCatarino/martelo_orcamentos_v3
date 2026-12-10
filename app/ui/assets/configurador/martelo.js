@@ -200,7 +200,7 @@
     opsDe(m);
     { // ferragens diversas (colas, parafusos, cavilhas, tampas): tantos cêntimos por cada peça cortada do artigo
       const DV = M.CAT.diversas || {}, cent = m.div != null ? +m.div : +DV.cent || 0, np = S.pecasDoArtigo ? S.pecasDoArtigo(m) : 0;
-      if (DV.ref && cent > 0 && np && M.MP[DV.ref]) solta(estrutura, DV.ref, {qt: Math.ceil(np * cent / 100)});
+      if (DV.ref && cent > 0 && np && M.MP[DV.ref]) solta(estrutura, DV.ref, {qt: Math.round(np * cent) / 100}); // uma só vez por artigo mãe (os blocos lá dentro só contam as peças)
     }
 
     // árvore de zonas
@@ -320,8 +320,7 @@
   const bPreco = h("button", {title: "Pede ao custeio do Martelo o preço, sem gravar nada", onclick: () => correr(false)}, "Preço do Martelo");
   const bCriar = h("button", {class: "p", title: "Cria no orçamento os artigos que ainda não foram criados (itens normais, com as linhas de custeio)", onclick: () => correr(true)}, "Criar no Martelo");
   const bVoltar = h("button", {title: "Desenho do cliente, leitura com IA, materiais do orçamento e medidas dos roupeiros", onclick: () => { guardaJa(); location.href = "../passos/passos.html"; }}, "‹ Pedido e materiais");
-  const bMods = h("button", {title: "Inserir um módulo da Biblioteca de Módulos do Martelo na zona escolhida (ou como artigo novo)", onclick: () => abreModulos()}, "Módulos do Martelo");
-  const row = h("div", {id: "mt-row"}, bVoltar, tabs, estado, bMods, bPreco, bCriar);
+  const row = h("div", {id: "mt-row"}, bVoltar, tabs, estado, bPreco, bCriar);
   document.querySelector("header").after(row);
   const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo";
   const diz = t => { estado.textContent = t; estado.title = t; if (B) B.dizer(t); };
@@ -380,59 +379,6 @@
       h("div", {class: "row"}, h("button", {class: "btn primary", onclick: () => { document.querySelector("#modal").close(); const m = novoArtigo(it.nome, it.H || 2500, it.L || 1000, it.P || 600, it.qt || 1, {refaz: it.id}); guardaJa(); escolhe(m.id); }}, "Desenhar de novo no 3D"),
         h("button", {class: "btn ghost", onclick: () => document.querySelector("#modal").close()}, "Fechar")));
     document.querySelector("#modal").showModal();
-  }
-
-  // ---------- Biblioteca de Módulos do Martelo ----------
-  const norm = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
-  const resumoMod = md => [md.portas && `${md.portas} porta${md.portas > 1 ? "s" : ""}`, md.gavetas && `${md.gavetas} gaveta${md.gavetas > 1 ? "s" : ""}`, md.prateleiras && `${md.prateleiras} prateleira${md.prateleiras > 1 ? "s" : ""}`,
-    md.varoes && `${md.varoes} ${md.varoes > 1 ? "varões" : "varão"}`, md.remates && "remates", md.led && "LED", md.corpos > 1 && `${md.corpos} corpos`].filter(Boolean).join(" · ");
-  // desenho aproximado do módulo, a partir do que ele traz (portas, gavetas, prateleiras, varões)
-  function blocoDoModulo(md, H, L, P) {
-    const b = M.artigo({name: md.nome, w: Math.round(L), h: Math.round(H), d: Math.round(P)});
-    if (md.remates) b.estrutura = [M.inst("remate_v", {lado: "E"}), M.inst("remate_v", {lado: "D"}), M.inst("rodape", {}), M.inst("rodateto", {})];
-    else if (!md.led) {
-      b.estrutura = [M.inst("lateral", {lado: "E"}), M.inst("lateral", {lado: "D"}), M.inst("teto"), M.inst("fundo"), M.inst("costas", {tipo: "onset"})];
-      if (md.portas) b.estrutura.push(M.inst("portas", {n: Math.min(8, md.portas)}));
-      const itens = [], hi = H - 60, ng = Math.min(6, md.gavetas || 0);
-      for (let g = 0; g < ng; g++) itens.push(M.item("gaveta_int", g * 190));
-      let np = md.prateleiras || 0;
-      if (md.varoes) { if (np) { itens.push(M.item("prateleira", hi - 380)); np--; } itens.push(M.item("varao", hi - 450)); }
-      const base = ng * 190 + 20, topo = md.varoes ? hi - 450 - 950 : hi - 40;
-      for (let i = 0; i < np; i++) itens.push(M.item("prateleira", Math.round(base + Math.max(300, topo - base) * (i + 1) / (np + 1))));
-      b.root = M.leaf(itens.filter(it => it.y >= 0 && it.y < hi - 20));
-    }
-    b.mmod = {id: md.id, nome: md.nome, codigo: md.codigo};
-    return b;
-  }
-  function abreModulos() {
-    const corpo = document.querySelector("#modal-body"); corpo.innerHTML = "";
-    document.querySelector("#modal-title").textContent = "Módulos do Martelo (Biblioteca de Módulos)";
-    const zona = S.sel && S.sel.type === "leaf" ? S.leafById(S.sel.leaf) : null, art = artigoDe(ativo);
-    const destino = zona ? `na zona escolhida (${Math.round(zona.h)} × ${Math.round(zona.w)} × ${Math.round(zona.d)})` : "como artigo novo (escolha primeiro uma zona para o pôr dentro de um artigo)";
-    const inp = h("input", {type: "search", placeholder: "Procurar: ex. 2 portas gavetas · maleiro · remates · led", style: "width:100%;padding:10px 12px;border:1px solid #d9cfc0;border-radius:9px;font:inherit;font-size:15px"});
-    const lista = h("div", {class: "mpres"}), info = h("small", {class: "muted"});
-    const inserir = md => {
-      document.querySelector("#modal").close();
-      if (zona) { S.insertInZone(blocoDoModulo(md, zona.h, zona.w, zona.d), zona); }
-      else { const ref = art || {h: 2400, d: 600}; const b = blocoDoModulo(md, ref.h, 1000, ref.d); S.insertModule(b, null); const novo = S.P.modules[S.P.modules.length - 1]; guardaJa(); escolhe(novo.id); }
-      diz(`Módulo «${md.nome}» inserido`);
-    };
-    const desenha = () => {
-      const toks = norm(inp.value).split(/\s+/).filter(Boolean);
-      const hit = MODS.filter(md => { const t = norm(`${md.nome} ${md.codigo} ${md.grupo} ${resumoMod(md)}`); return toks.every(k => t.includes(k)); });
-      lista.innerHTML = ""; info.textContent = `${hit.length} de ${MODS.length} módulos · entra ${destino}`;
-      let grupo = null;
-      hit.sort((a, b) => String(a.grupo).localeCompare(String(b.grupo)) || a.nome.localeCompare(b.nome)).forEach(md => {
-        if (md.grupo !== grupo) { grupo = md.grupo; lista.append(h("div", {style: "padding:6px 12px;background:#f3ebe0;font-weight:700;font-size:12px"}, String(grupo || "OUTROS").replace(/_/g, " "))); }
-        lista.append(h("button", {class: "mprow", style: "grid-template-columns:1fr auto", onclick: () => inserir(md)}, h("span", {}, h("b", {}, md.nome), h("small", {style: "display:block;white-space:normal"}, resumoMod(md) || "sem portas nem interior")), h("small", {}, md.codigo)));
-      });
-      if (!hit.length) lista.append(h("p", {class: "muted", style: "padding:10px"}, "Nenhum módulo com essas palavras."));
-    };
-    inp.addEventListener("input", desenha);
-    inp.addEventListener("keydown", ev => { if (ev.key === "Enter") { const b = lista.querySelector("button"); if (b) b.click(); } });
-    corpo.append(inp, h("div", {style: "margin:6px 0"}, info), lista,
-      h("p", {class: "muted"}, "O módulo entra com as medidas do sítio. O desenho 3D é aproximado (portas, gavetas, prateleiras e varões que o módulo traz); o custo é o do módulo verdadeiro da Biblioteca de Módulos."));
-    document.querySelector("#modal").showModal(); desenha(); inp.focus();
   }
 
   // pergunta sim / não numa janela própria (o navegador interno não tem confirm())
