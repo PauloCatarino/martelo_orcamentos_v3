@@ -573,7 +573,7 @@ EXPORTACOES: tuple[tuple[str, str, str], ...] = (
     ("pdf_placas", "PDF — Resumo de placas", "m² e nº de placas por material."),
     ("pdf_lacagens", "PDF — Lacagem para o fornecedor",
      "Cabeçalho do fornecedor e as peças com Tipo_Lacagem (cópia fornecedor e cliente)."),
-    ("pdf_ferragens", "PDF — Ferragens para o armazém",
+    ("pdf_ferragens", "PDF — Ferragens para o armazém (A4 ao alto)",
      "Ferragens, perfis/SPP, comprados e extra, com Receb e Envia."),
     ("pdf_ferragens_artigo", "PDF — Ferragens por artigo",
      "Cada ferragem com o artigo onde entra e a quantidade nesse artigo (para a produção)."),
@@ -712,7 +712,7 @@ class ColarDialog(QDialog):
                 antigo = None
         qts_antigas = dict(antigo.pecas) if antigo else {}
         self.setWindowTitle(f"Editar a colagem {codigo_antigo}" if codigo_antigo
-                            else "Colar as linhas escolhidas")
+                            else "Colagem das peças selecionadas")
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("Quantas peças de cada linha entram num conjunto colado:"))
         grelha = QFormLayout()

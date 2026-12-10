@@ -955,6 +955,21 @@ do Paulo** antes da seguinte. O Excel atual continua a ser o caminho oficial at�
     `trocar_material`. Placas › €/m²: `precos_das_placas` (a conta do Custo da obra). «Atualizar do iMos» e o
     Material escrito à mão voltam a ler os materiais (`_carregar_materiais`).
 
+### 13.ª ronda (10-12-2026, por testar)
+
+- **Ferragens: setas ▲ ▼** ao lado de «mostrar removidas» (e no botão direito). Movem as linhas escolhidas uma
+  posição, dentro do grupo, em «Ver por: Tipo». A ordem fica em `lista["ferragens_ordem"]` (por tipo, lista de
+  chaves) e aplica-se por cima da ordem automática (`aplicar_ordem_ferragens`); uma ferragem nova do iMos entra
+  junto da vizinha que tinha na ordem automática. Vale para o ecrã, o PDF do armazém e o Excel. Entra no Ctrl+Z.
+- **As minhas listas: pastas e subpastas.** O nome gravado de cada lista passa a ser o caminho, com «/» a separar
+  (`ROUPEIROS/Portas de correr`); as listas antigas ficam na raiz sem mudar nada. Cada pasta pode ter linhas e
+  subpastas. Botões Nova… / Subpasta… / Renomear… / Remover e, no botão direito, Mover para outra pasta….
+- **PDF por artigo:** Descrição sempre em maiúsculas (só no PDF); ID a negrito e a 16, todas as outras colunas a 12 sem negrito (Artigo, QT., COMP e LARG
+  deixaram de ser maiores), títulos a 12 negrito; linha sim, linha não a cinzento claro (`#EFEFEF`) nas colunas sem a cor
+  do artigo (ID e Artigo mantêm a cor do artigo).
+- **PDF do armazém:** A4 ao alto, sem a coluna UN (a unidade só aparece junto da Qt quando não é «UN»), larguras
+  refeitas (200 mm úteis) e menos margem dentro das células.
+
 ## 11. Perguntas ao Paulo
 
 **1.ª ronda — RESPONDIDA pelo Paulo a 28-11-2026:**

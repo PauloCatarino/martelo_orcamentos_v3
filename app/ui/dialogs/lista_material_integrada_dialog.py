@@ -13,7 +13,7 @@ import re
 from html import escape
 from pathlib import Path
 
-from PySide6.QtCore import QRect, QSize, Qt, QTimer, QUrl
+from PySide6.QtCore import QItemSelectionModel, QRect, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import (
     QBrush, QColor, QDesktopServices, QFont, QGuiApplication, QPen, QPixmap,
 )
@@ -1084,6 +1084,25 @@ class ListaMaterialIntegradaDialog(QDialog):
         self.ver_removidas.toggled.connect(lambda _x: self._encher_ferragens())
         linha.addWidget(self.ver_fora)
         linha.addWidget(self.ver_removidas)
+        # Setas para mudar a ordem das linhas escolhidas (o Paulo, 10-12-2026).
+        from PySide6.QtWidgets import QToolButton  # noqa: PLC0415
+
+        self.btn_ferragem_subir = QToolButton()
+        self.btn_ferragem_descer = QToolButton()
+        for botao, simbolo, sentido, palavra in (
+            (self.btn_ferragem_subir, "▲", -1, "cima"),
+            (self.btn_ferragem_descer, "▼", 1, "baixo"),
+        ):
+            botao.setIcon(icone_simbolo(simbolo))
+            botao.setIconSize(QSize(18, 18))
+            botao.setAutoRaise(False)
+            botao.setToolTip(
+                f"Mover a(s) linha(s) escolhida(s) uma posição para {palavra}, dentro do grupo "
+                "(Ferragens, Perfis, Comprados, Extra). Escolha uma ou várias linhas (Ctrl ou "
+                "Shift). Só em «Ver por: Tipo». A ordem fica gravada na lista e sai igual no "
+                "PDF e no Excel. Ctrl+Z desfaz; botão direito › «Voltar à ordem automática».")
+            botao.clicked.connect(lambda _x=False, s=sentido: self._mover_ferragens(s))
+            linha.addWidget(botao)
         linha.addStretch(1)
         acrescentar = QPushButton("+ Acrescentar")
         acrescentar.setToolTip("Acrescentar uma ferragem que não está desenhada no iMos: linha livre "
@@ -1767,8 +1786,11 @@ class ListaMaterialIntegradaDialog(QDialog):
              "Acrescenta, logo abaixo desta linha, uma cópia das linhas copiadas (Copiar linha(s) "
              "inteira(s)). Ficam como linhas acrescentadas (a verde).")
         acao(icone_simbolo("🔎"), "Inserir do catálogo (Matérias-Primas / PHC)…",
-             self._ferragem_do_catalogo, livres)
-        acao(icone_simbolo("☰"), "Inserir das minhas listas…", self._ferragens_das_listas, livres)
+             lambda: self._ferragem_do_catalogo(g), livres,
+             "As ferragens escolhidas ficam logo abaixo desta linha (sem linha, no grupo Extra).")
+        acao(icone_simbolo("☰"), "Inserir das minhas listas…",
+             lambda: self._ferragens_das_listas(g), livres,
+             "As linhas marcadas ficam logo abaixo desta linha (sem linha, no grupo Extra).")
         acao(icone_simbolo("⧈"), "Duplicar linha", lambda: self._duplicar_ferragem(g),
              livres and bool(g))
         acao(icone_simbolo("★"), "Guardar as escolhidas nas minhas listas…",
@@ -1796,6 +1818,15 @@ class ListaMaterialIntegradaDialog(QDialog):
              livres and any(x.get("removida") for x in escolhidas))
         acao(icone("atualizar"), "Repor os valores do iMos", lambda: self._repor_ferragens(escolhidas),
              livres and any(x.get("editadas") for x in escolhidas))
+        menu.addSeparator()
+        por_tipo = self._modo_ferragens() == "tipo"
+        acao(icone_simbolo("▲"), "Mover para cima", lambda: self._mover_ferragens(-1),
+             livres and por_tipo and bool(escolhidas))
+        acao(icone_simbolo("▼"), "Mover para baixo", lambda: self._mover_ferragens(1),
+             livres and por_tipo and bool(escolhidas))
+        acao(icone("atualizar"), "Voltar à ordem automática",
+             self._ordem_automatica_ferragens, livres and bool(self.lista.get("ferragens_ordem")),
+             "Esquece a ordem mudada com as setas e volta aos conjuntos de jogos de uniões.")
         menu.addSeparator()
         acao(icone_simbolo("↺"), f"Desfazer\tCtrl+Z ({len(self._desfazer)})", self._desfazer_ultima,
              bool(self._desfazer) and livres)
@@ -1853,9 +1884,15 @@ class ListaMaterialIntegradaDialog(QDialog):
         with SessionLocal() as session:
             return lmi.procurar_catalogo(session, termo)
 
-    def _ferragem_do_catalogo(self) -> None:
+    @staticmethod
+    def _chave_junto(junto) -> str:
+        """A chave da linha escolhida (as novas ficam logo abaixo dela), ou vazio."""
+        return str(junto.get("chave") or "") if isinstance(junto, dict) else ""
+
+    def _ferragem_do_catalogo(self, junto: dict | None = None) -> None:
         if self.lista is None or self.so_ver:
             return
+        junto_de = self._chave_junto(junto)
         janela = CatalogoFerragensDialog(self._procurar_catalogo, self)
         if janela.exec() != QDialog.DialogCode.Accepted or not janela.escolhidos():
             return
@@ -1863,8 +1900,10 @@ class ListaMaterialIntegradaDialog(QDialog):
         chaves = []
         for r in janela.escolhidos():
             nova = lmi.acrescentar_extra(self.lista, r["ref_phc"], r["descricao"],
-                                         janela.quantidade(), r.get("un") or "UN")
+                                         janela.quantidade(), r.get("un") or "UN",
+                                         junto_de=junto_de)
             chaves.append(nova["chave"])
+            junto_de = nova["chave"] if junto_de else ""   # as seguintes, por baixo desta
             ref = (r["ref_phc"] or "").upper()
             if r.get("preco") and ref:
                 if r["origem"] == "PHC":
@@ -1887,9 +1926,12 @@ class ListaMaterialIntegradaDialog(QDialog):
         shutil.copyfile(ficheiro, destino)
         return f"_IMAGENS/{destino.name}"
 
-    def _ferragens_das_listas(self) -> None:
+    def _ferragens_das_listas(self, junto: dict | None = None) -> None:
+        """``junto``: a linha escolhida; as novas ficam logo abaixo dela, pela ordem da lista
+        (o Paulo, 10-12-2026). Sem linha escolhida vão para o grupo Extra."""
         if self.lista is None or self.so_ver:
             return
+        junto_de = self._chave_junto(junto)
         janela = ListasFerragensDialog(self.prefs.get("listas_ferragens") or {}, self,
                                        **self._opcoes_listas())
         if janela.exec() != QDialog.DialogCode.Accepted:
@@ -1905,7 +1947,8 @@ class ListaMaterialIntegradaDialog(QDialog):
         chaves = []
         for m in marcadas:
             # Só passam as colunas que a lista de ferragens da obra tem (o Paulo, 01-12-2026).
-            nova = lmi.extra_da_minha_lista(self.lista, m)
+            nova = lmi.extra_da_minha_lista(self.lista, m, junto_de)
+            junto_de = nova["chave"] if junto_de else ""   # as seguintes, por baixo desta
             imagem = m.get("imagem", "")
             if imagem and Path(imagem).is_file():
                 try:
@@ -1988,6 +2031,65 @@ class ListaMaterialIntegradaDialog(QDialog):
         self.status_label.setText(
             f"{len(ferragens)} linha(s) " + ("removida(s) (ficam riscadas em «mostrar removidas»)."
                                              if remover else "recuperada(s).") + " Ctrl+Z desfaz.")
+
+    def _mover_ferragens(self, sentido: int) -> None:
+        """As setas: sobe ou desce as linhas escolhidas uma posição (o Paulo, 10-12-2026)."""
+        if self.lista is None or self.so_ver:
+            return
+        if self._modo_ferragens() != "tipo":
+            self.status_label.setText("Para mudar a ordem das linhas, escolha «Ver por: Tipo».")
+            return
+        escolhidas = self._ferragens_escolhidas()
+        if not escolhidas:
+            self.status_label.setText("Escolha primeiro uma ou mais linhas de ferragens.")
+            return
+        chaves = [g["chave"] for g in escolhidas]
+        self._guardar_desfazer()
+        if not lmi.mover_ferragens(self.lista, chaves, sentido, self.ver_fora.isChecked(),
+                                   self.ver_removidas.isChecked()):
+            self._desfazer.pop()
+            self.status_label.setText("A(s) linha(s) já está(ão) no "
+                                      + ("topo" if sentido < 0 else "fim") + " do grupo.")
+            return
+        self._marcar_alterada()
+        self._encher_ferragens()
+        self._escolher_ferragens(chaves)
+        self.status_label.setText(
+            f"{len(chaves)} linha(s) movida(s) para " + ("cima" if sentido < 0 else "baixo")
+            + ". A ordem sai igual no PDF e no Excel. Ctrl+Z desfaz.")
+
+    def _escolher_ferragens(self, chaves: list[str]) -> None:
+        """Volta a escolher (a linha inteira) as ferragens com estas chaves."""
+        alvo = set(chaves)
+        self.arvore_ferragens.clearSelection()
+        primeiro = None
+        for t in range(self.arvore_ferragens.topLevelItemCount()):
+            pai = self.arvore_ferragens.topLevelItem(t)
+            for k in range(pai.childCount()):
+                filho = pai.child(k)
+                g = filho.data(0, Qt.ItemDataRole.UserRole)
+                if g and g.get("chave") in alvo:
+                    primeiro = primeiro or filho
+                    for c in range(self.arvore_ferragens.columnCount()):
+                        idx = self.arvore_ferragens.indexFromItem(filho, c)
+                        self.arvore_ferragens.selectionModel().select(
+                            idx, QItemSelectionModel.SelectionFlag.Select)
+        if primeiro is not None:
+            self.arvore_ferragens.selectionModel().setCurrentIndex(
+                self.arvore_ferragens.indexFromItem(primeiro, 0),
+                QItemSelectionModel.SelectionFlag.NoUpdate)
+            self.arvore_ferragens.scrollToItem(primeiro)
+
+    def _ordem_automatica_ferragens(self) -> None:
+        if self.lista is None or self.so_ver:
+            return
+        self._guardar_desfazer()
+        if not lmi.repor_ordem_ferragens(self.lista):
+            self._desfazer.pop()
+            return
+        self._marcar_alterada()
+        self._encher_ferragens()
+        self.status_label.setText("Ferragens outra vez pela ordem automática. Ctrl+Z desfaz.")
 
     def _repor_ferragens(self, ferragens: list[dict]) -> None:
         if self.lista is None or self.so_ver:
@@ -3189,7 +3291,7 @@ class ListaMaterialIntegradaDialog(QDialog):
         return json.dumps({k: self.lista.get(k) for k in
                            ("linhas", "cores", "orlas_aceites", "colagens", "formulas",
                             "orlas_encomenda", "orlas_manuais", "ferragens_marcas",
-                            "ferragens_extra", "cutrite_enviado")})
+                            "ferragens_extra", "ferragens_ordem", "cutrite_enviado")})
 
     def _guardar_desfazer(self) -> None:
         if self.lista is None:
@@ -3703,7 +3805,7 @@ class ListaMaterialIntegradaDialog(QDialog):
         tem_codigo = any(str((self._linha(i) or {}).get("v", {}).get("Colar", "")).strip()
                          for i in self._ids_selecionados())
         colar_linhas = menu.addAction(icone_simbolo("⧈"), "Editar a colagem…" if tem_codigo
-                                      else "Colar as linhas escolhidas…")
+                                      else "Colagem das peças selecionadas…")
         colar_linhas.setToolTip("Escrever ou mudar o código Colar (peças a colar umas às outras): "
                                 "conjuntos, sobremedida +Comp/+Larg, orlas antes/depois e CNC.")
         descolar = menu.addAction(icone_simbolo("⧉", "#C0392B"), "Desfazer a colagem")

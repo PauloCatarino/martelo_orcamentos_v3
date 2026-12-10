@@ -4776,6 +4776,53 @@ lista gravada às 10:23 ainda tinha o texto antigo do cut-out, sinal de que o Ma
     código e a validação do Woodstore (antes ficava «não existe no Woodstore» até fechar e abrir a lista — era o caso
     do `B3822/MA_10MM` na 1885). O mesmo ao escrever à mão um material novo na coluna Material.
 
+### Lista de Material Integrada: 13.ª ronda — setas nas ferragens, pastas nas minhas listas, PDF por artigo e PDF do armazém ao alto (2026-12-10, POR TESTAR)
+
+Pedidos do Paulo de 10-12-2026. Ver doc 39 §10 (13.ª ronda). **Fechar e reabrir o Martelo antes de testar.**
+
+**Guião de teste** (Produção › obra › **Lista Material Integrada**)
+
+1. **Ferragens** › «Ver por: **Tipo**». Ao lado da caixa «mostrar removidas» há duas setas (▲ ▼). Clicar numa linha do
+   grupo Ferragens e carregar em ▲: a linha sobe uma posição e continua escolhida. ▼ desce-a.
+2. Escolher 2 ou 3 linhas seguidas (Shift+clique) e carregar em ▼: descem juntas. Com Ctrl+clique em linhas
+   separadas, cada uma mexe uma posição.
+3. Linha no topo do grupo + ▲: nada muda e a linha de estado diz «já está no topo do grupo». As linhas não saem do
+   grupo delas (Ferragens, Perfis, Comprados, Extra).
+4. Em «Ver por: Artigo» (ou Fornecedor / Jogo de uniões) as setas não mexem: a linha de estado pede «Ver por: Tipo».
+5. **Ctrl+Z** desfaz o último movimento. Botão direito › **Mover para cima / Mover para baixo** faz o mesmo que as
+   setas; **Voltar à ordem automática** esquece a ordem mudada à mão.
+6. **Gravar**, fechar e abrir a lista: a ordem mantém-se. **PDF do armazém** e o Excel saem pela mesma ordem.
+7. **+ Acrescentar › Das minhas listas…**: a coluna «Listas» é agora uma árvore. As listas que já tinha (ILUMINAÇÃO,
+   ROUPEIROS) continuam lá, na raiz, com as mesmas linhas.
+8. Escolher ROUPEIROS › **Subpasta…** › nome `Portas de correr` › OK: aparece dentro de ROUPEIROS e fica escolhida.
+   Com ela escolhida, **Subpasta…** outra vez › `Calhas`: fica uma subpasta dentro da subpasta. **Inserir linha** e
+   escrever uma descrição: a linha fica só nessa subpasta (ROUPEIROS continua com as linhas dela).
+9. **Renomear…** em «Portas de correr» › `Portas correr`: muda o nome e a «Calhas» continua lá dentro.
+10. Botão direito numa lista › **Mover para outra pasta…** › escolher o destino (ou «raiz»): a lista muda de sítio com
+    tudo o que tem dentro. **Remover** numa pasta com subpastas: a pergunta diz quantas subpastas e linhas vão sair.
+11. **Só gravar as listas**, fechar a janela e voltar a abrir: a árvore está igual. **Das listas dos colegas…** mostra
+    as listas deles com o caminho (ex.: `ROUPEIROS/Portas correr`).
+12. **Exportar… › PDF — Listagem por artigo (A3 horizontal)**: o **ID** sai a negrito e maior (16); as linhas alternam
+    branco / cinzento claro; as colunas ID e Artigo mantêm a cor do artigo. Letras (Helvetica): ID 16 negrito ·
+    a **Descrição sai sempre em MAIÚSCULAS** (só no PDF; na lista fica como está) · todas as outras colunas 12, sem negrito · títulos das colunas 12 a negrito. Numa página muito cheia descem todas um pouco.
+13. **Ferragens › PDF do armazém**: sai em **A4 ao alto**, sem a coluna «UN». A Descrição parte em várias linhas
+    quando é comprida. Quando a unidade não é «UN» (ex.: ml), aparece junto da Qt («2.50 ml»).
+
+14. **As minhas listas** › marcar 2 linhas (caixa na Descrição) › botão direito › **Mover para outra lista… (2)** ›
+    escolher a lista de destino (ex.: `ILUMINAÇÃO/TRANSFORMADORES`) › OK: as 2 linhas saem desta lista e aparecem no fim
+    da outra, com as imagens. Sem nenhuma marcada, movem-se as linhas escolhidas com o rato (ou a linha onde clicou).
+15. Todas as opções do botão direito (na tabela e na árvore das listas) têm ícone.
+
+16. **Ferragens** › botão direito numa linha › **Inserir das minhas listas…** › marcar 2 linhas › «Pôr as marcadas na
+    obra»: as 2 linhas ficam logo **abaixo da linha onde clicou**, pela ordem da lista (antes iam para o fim). O mesmo
+    com **Inserir do catálogo (Matérias-Primas / PHC)…**. Pelo botão «+ Acrescentar» (sem linha) continuam a ir para o
+    grupo Extra.
+17. **Peças** › escolher 2 linhas › botão direito: a opção chama-se agora **Colagem das peças selecionadas…** (era
+    «Colar as linhas escolhidas…»); a janela que abre tem o mesmo título. Faz o mesmo que fazia.
+
+**Resultado esperado:** nada do que já existia muda (listas antigas, ordem automática das ferragens enquanto não se
+usarem as setas). Amostras dos dois PDF feitas com dados de exemplo; falta ver com uma obra real.
+
 ### Cópias de segurança às 21:30, com tudo o que é preciso para repor o Martelo (2026-12-03)
 
 Além da base `martelo_v3`, vão para `\\SERVER_LE\Backup\Backup_Martelo_V3` os catálogos, o Martelo V2, o

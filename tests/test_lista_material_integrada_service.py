@@ -1204,14 +1204,14 @@ def test_repartir_paginas_por_artigo():
 
 
 def test_pdf_por_artigo_letra_do_excel_e_folha_aproveitada(tmp_path):
-    """Com espaço: Artigo a 18, QT. a 16 negrito e o resto a 12; numa página cheia a letra
+    """Com espaço: tudo a 12 (o ID a 16 negrito, desde 10-12-2026); numa página cheia a letra
     desce, as linhas chegam ao fundo da folha e nenhum texto se perde."""
     from pypdf import PdfReader
 
     from app.services import lista_material_integrada_export as ex
 
     nota = "PUXADOR TIC-TAC + RASGOS IMITAR RIPADO (PAINE SANDWICH 0.8+19+0.8) E MAIS TEXTO"
-    for n, letra_artigo in ((25, 18), (64, None)):
+    for n, letra_artigo in ((25, 12), (64, None)):
         linhas = [_linha("Teto", ncnos=(str(i),), artigo="RP_K_01") for i in range(n)]
         linhas[3]["v"]["Notas"] = nota
         destino = ex.pdf_por_artigo(tmp_path / f"{n}.pdf", lmi.nova_lista("OBRA", linhas),
@@ -1228,9 +1228,9 @@ def test_pdf_por_artigo_letra_do_excel_e_folha_aproveitada(tmp_path):
         corrido = " ".join(paginas[0].extract_text(visitor_text=ver).split())
         assert nota in corrido
         if letra_artigo:
-            assert letras["RP_K_01"] == 18 and letras["Teto"] == 12
+            assert letras["RP_K_01"] == 12 and letras["TETO"] == 12
         else:
-            assert 9 < letras["RP_K_01"] < 18 and letras["Teto"] >= 8
+            assert 8 <= letras["RP_K_01"] < 12 and letras["TETO"] >= 8
         assert sorted(y for y in fundo if y > 15)[0] < 45      # a última linha chega ao fundo
 
 

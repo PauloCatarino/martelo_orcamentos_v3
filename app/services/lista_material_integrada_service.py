@@ -965,6 +965,7 @@ _PARTES_HISTORICO = {
     "cores": "cores", "formulas": "contas", "colagens": "colagens",
     "orlas_aceites": "orlas", "orlas_encomenda": "orlas", "orlas_manuais": "orlas",
     "ferragens_marcas": "ferragens", "ferragens_extra": "ferragens",
+    "ferragens_ordem": "ferragens",
     "cabecalho": "cabeçalho", "fases": "fases", "palete": "etiqueta palete",
     "cutrite_enviado": "Cut-Rite", "lacagem": "lacagens", "quebras_artigo": "por artigo",
     "quebras_linhas": "por artigo", "refs_orla_escolhidas": "orlas",
@@ -2260,7 +2261,71 @@ def ferragens_da_lista(lista: dict, mostrar_fora: bool = False,
             or artigo_principal_ferragem(linha)
         linha["avisos"] = avisos_ferragem(linha)
         resultado.append(linha)
-    return encostar_extras(ordenar_ferragens_da_lista(resultado))
+    return aplicar_ordem_ferragens(encostar_extras(ordenar_ferragens_da_lista(resultado)),
+                                   lista.get("ferragens_ordem"))
+
+
+def aplicar_ordem_ferragens(ferragens: list[dict], ordem: dict | None) -> list[dict]:
+    """A ordem mudada à mão com as setas (o Paulo, 10-12-2026): em cada tipo, as linhas ficam
+    pela ordem guardada (``ferragens_ordem[tipo]`` = chaves). Uma linha nova (que ainda não
+    está na ordem guardada) fica logo a seguir à que tinha antes dela na ordem automática."""
+    if not ordem:
+        return ferragens
+    resultado = []
+    for tipo in dict.fromkeys(g.get("tipo") for g in ferragens):
+        grupo = [g for g in ferragens if g.get("tipo") == tipo]
+        posicao = {chave: i for i, chave in enumerate(ordem.get(tipo) or [])}
+        if not posicao:
+            resultado += grupo
+            continue
+        final = sorted((g for g in grupo if g["chave"] in posicao),
+                       key=lambda g: posicao[g["chave"]])
+        anterior = None
+        for g in grupo:
+            if g["chave"] not in posicao:
+                onde = next((i + 1 for i, x in enumerate(final) if x is anterior), 0)
+                final.insert(onde, g)
+            anterior = g
+        resultado += final
+    return resultado
+
+
+def mover_ferragens(lista: dict, chaves, sentido: int, mostrar_fora: bool = False,
+                    mostrar_removidas: bool = False) -> bool:
+    """Sobe (``sentido`` -1) ou desce (+1) as linhas escolhidas uma posição, dentro do grupo
+    delas (Ferragens, Perfis, Comprados, Extra). Salta por cima das linhas que não estão à
+    vista. Várias linhas seguidas movem-se em bloco. Devolve se alguma coisa mexeu."""
+    escolhidas = set(chaves)
+    a_vista = {g["chave"] for g in ferragens_da_lista(lista, mostrar_fora, mostrar_removidas)}
+    todas = ferragens_da_lista(lista, True, True)
+    ordem = dict(lista.get("ferragens_ordem") or {})
+    mexeu = False
+    for tipo in dict.fromkeys(g.get("tipo") for g in todas):
+        seq = [g["chave"] for g in todas if g.get("tipo") == tipo]
+        if not escolhidas & set(seq):
+            continue
+        mudou = False
+        indices = range(len(seq)) if sentido < 0 else range(len(seq) - 1, -1, -1)
+        for i in indices:
+            if seq[i] not in escolhidas:
+                continue
+            j = i + sentido
+            while 0 <= j < len(seq) and seq[j] not in a_vista:
+                j += sentido
+            if 0 <= j < len(seq) and seq[j] not in escolhidas:
+                seq.insert(j, seq.pop(i))
+                mudou = True
+        if mudou:
+            ordem[tipo] = seq
+            mexeu = True
+    if mexeu:
+        lista["ferragens_ordem"] = ordem
+    return mexeu
+
+
+def repor_ordem_ferragens(lista: dict) -> bool:
+    """Volta à ordem automática (conjuntos de jogos de uniões). Devolve se havia ordem à mão."""
+    return bool(lista.pop("ferragens_ordem", None))
 
 
 def e_extra(g: dict) -> bool:

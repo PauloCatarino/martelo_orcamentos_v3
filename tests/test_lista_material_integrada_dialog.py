@@ -1358,3 +1358,69 @@ def test_lista_integrada_abre_em_janela_propria():
     from app.ui.main_window import MainWindow
 
     assert "fechar_listas_integradas" in inspect.getsource(MainWindow.closeEvent)
+
+
+def test_setas_das_ferragens_movem_as_linhas_escolhidas(janela):
+    """As setas ao lado de «mostrar removidas» (o Paulo, 10-12-2026)."""
+    d = janela
+    purch = [{"ID": n, "ARTICLE_ID": f"FF{n:05d}", "TEXT_SHORT": nome, "CONTYPE": 15, "CNT": 1,
+              "ASSOCPART": "10", "BOM_FLAG": 1}
+             for n, nome in enumerate(("Alfa", "Beta", "Delta"), start=1)]
+    d.lista["ferragens_imos"] = lmi.agrupar_ferragens(purch, [], {"10": "RP_01"})
+    d._encher_ferragens()
+    assert d.btn_ferragem_subir.toolTip() and d.btn_ferragem_descer.toolTip()
+    antes = [g["chave"] for g in lmi.ferragens_da_lista(d.lista)
+             if g["tipo"] == lmi.TIPO_FERRAGEM]
+    assert len(antes) >= 2
+    d._escolher_ferragens([antes[1]])
+    assert [g["chave"] for g in d._ferragens_escolhidas()] == [antes[1]]
+    d.btn_ferragem_subir.click()
+    depois = [g["chave"] for g in lmi.ferragens_da_lista(d.lista)
+              if g["tipo"] == lmi.TIPO_FERRAGEM]
+    assert depois[:2] == [antes[1], antes[0]]
+    assert [g["chave"] for g in d._ferragens_escolhidas()] == [antes[1]]   # continua escolhida
+    d.btn_ferragem_subir.click()                   # já está no topo: nada muda
+    assert "topo" in d.status_label.text()
+    d.btn_ferragem_descer.click()
+    assert [g["chave"] for g in lmi.ferragens_da_lista(d.lista)
+            if g["tipo"] == lmi.TIPO_FERRAGEM] == antes
+    d._desfazer_ultima()                           # Ctrl+Z volta ao passo anterior
+    assert [g["chave"] for g in lmi.ferragens_da_lista(d.lista)
+            if g["tipo"] == lmi.TIPO_FERRAGEM][:2] == [antes[1], antes[0]]
+    d._ordem_automatica_ferragens()
+    assert "ferragens_ordem" not in d.lista
+
+
+def test_inserir_das_minhas_listas_fica_abaixo_da_linha_escolhida(janela, monkeypatch):
+    from PySide6.QtWidgets import QDialog
+
+    from app.ui.dialogs import lista_material_integrada_dialog as modulo
+
+    class Falsa:
+        listas, estado_colunas = {}, {}
+
+        def __init__(self, *_a, **_k):
+            pass
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+        def marcadas(self):
+            return [{"descricao": "Transformador 24W", "qt": 1}, {"descricao": "Cabo", "qt": 2}]
+
+    monkeypatch.setattr(modulo, "ListasFerragensDialog", Falsa)
+    monkeypatch.setattr(janela, "_gravar_prefs", lambda *a, **k: None)
+    d = janela
+    purch = [{"ID": n, "ARTICLE_ID": f"FF{n:05d}", "TEXT_SHORT": nome, "CONTYPE": 15, "CNT": 1,
+              "ASSOCPART": "10", "BOM_FLAG": 1}
+             for n, nome in enumerate(("Alfa", "Beta", "Delta"), start=1)]
+    d.lista["ferragens_imos"] = lmi.agrupar_ferragens(purch, [], {"10": "RP_01"})
+    d._encher_ferragens()
+    alfa = lmi.ferragens_da_lista(d.lista)[0]
+    d._ferragens_das_listas(alfa)
+    nomes = [g["descricao"] for g in lmi.ferragens_da_lista(d.lista)]
+    assert nomes == ["Alfa", "Transformador 24W", "Cabo", "Beta", "Delta"]
+    d._ferragens_das_listas()                      # sem linha escolhida: grupo Extra, no fim
+    ultimo = lmi.ferragens_da_lista(d.lista)[-1]
+    assert ultimo["descricao"] == "Cabo" and ultimo["tipo"] == lmi.TIPO_EXTRA
+    d._ferragens_das_listas(False)                 # o clique do botão manda um False: não rebenta

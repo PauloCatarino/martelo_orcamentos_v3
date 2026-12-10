@@ -159,7 +159,7 @@ def cabecalho_obra(lista: dict) -> str:
 
 def _pdf_documento(destino: Path, titulo: str, lista: dict, secoes: list[dict], *,
                    a3: bool, nota: str = "", retrato: bool = False,
-                   registo: list | None = None) -> Path:
+                   registo: list | None = None, folga: float | None = None) -> Path:
     """PDF com secções; cada secção = {titulo, cabecalhos, linhas, larguras (mm), fundos,
     quebras (índices das linhas que começam página nova), antes (flowables), nova_pagina}.
     As células podem ser texto ou flowables (ex.: imagens)."""
@@ -230,6 +230,9 @@ def _pdf_documento(destino: Path, titulo: str, lista: dict, secoes: list[dict], 
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                 ("TOPPADDING", (0, 0), (-1, -1), 1.5), ("BOTTOMPADDING", (0, 0), (-1, -1), 1.5),
             ]
+            if folga is not None:  # menos margem dos lados do texto: cabe mais por coluna
+                estilo += [("LEFTPADDING", (0, 0), (-1, -1), folga),
+                           ("RIGHTPADDING", (0, 0), (-1, -1), folga)]
             ate = secao.get("fundo_ate_coluna", -1)  # só até esta coluna (ex.: ID e Artigo)
             for i, fundo in enumerate(fundos[ini:fim], start=1):
                 if fundo:
@@ -275,12 +278,17 @@ def pdf_pecas(destino: Path, lista: dict, colunas_ocultas=()) -> Path:
                        [lmi.TITULOS.get(c, c) for c in colunas], linhas, a3=True)
 
 
-# Tamanhos de letra da listagem por artigo (os do Excel, o Paulo, 04-12-2026): 12 por defeito,
-# Artigo a 18, QT./COMP/LARG a 16 (a QT. a negrito). São os tamanhos quando há espaço: numa
+# Tamanhos de letra da listagem por artigo (o Paulo, 10-12-2026): tudo a 12, menos o ID, a 16
+# e a negrito; os títulos das colunas a 12, a negrito. São os tamanhos quando há espaço: numa
 # página cheia descem o mínimo para as linhas caberem no A3.
 LETRA_POR_ARTIGO = 12
-LETRAS_POR_ARTIGO = {"Artigo": 18, "Qt.": 16, "Comp.": 16, "Larg.": 16}
-NEGRITO_POR_ARTIGO = {"Qt."}
+LETRAS_POR_ARTIGO = {"ID": 16}
+NEGRITO_POR_ARTIGO = {"ID"}
+LETRA_TITULOS_POR_ARTIGO = 12
+MAIUSCULAS_POR_ARTIGO = {"Descricao"}
+# Linha sim, linha não com um cinzento claro (o Paulo, 10-12-2026), para o olho não saltar de
+# linha no A3. As colunas com a cor do artigo (ID e Artigo) ficam com a cor delas.
+COR_LINHA_ALTERNADA = "#EFEFEF"
 ALTURA_MIN_LINHA, ALTURA_MAX_LINHA = 12.0, 30.0   # pontos
 ALTURA_TITULO_POR_ARTIGO = 22.0                   # a linha da obra, só na 1.ª página
 FOLGA_CELULA = 3.5                                # à esquerda e à direita do texto
@@ -343,7 +351,7 @@ def _larguras_por_artigo(colunas, linhas, util: float) -> tuple[list[float], flo
         fonte = "Helvetica-Bold" if coluna in NEGRITO_POR_ARTIGO else "Helvetica"
         letra = LETRAS_POR_ARTIGO.get(coluna, LETRA_POR_ARTIGO)
         maior = max([stringWidth(l[c], fonte, letra) for l in linhas] or [0])
-        cabecalho = stringWidth(titulo, "Helvetica-Bold", LETRA_POR_ARTIGO - 1)
+        cabecalho = stringWidth(titulo, "Helvetica-Bold", LETRA_TITULOS_POR_ARTIGO)
         if coluna == "Notas" and maior > LARGURA_MAX_NOTAS:
             notas_todas = maior - LARGURA_MAX_NOTAS
             maior = LARGURA_MAX_NOTAS
@@ -381,6 +389,11 @@ def pdf_por_artigo(destino: Path, lista: dict, ocultar: list[str] | None = None,
     colunas = [POR_ARTIGO[k] for k in visiveis]
     com_cor = sum(1 for k in visiveis if k < COLUNAS_COM_COR_ARTIGO) or 1
     linhas = [[" ".join(valor_celula(lista, l, c).split()) for c, _ in colunas] for _, l in pares]
+    # Só no papel: a Descrição sai sempre em maiúsculas (o Paulo, 10-12-2026). Na lista fica como está.
+    for k, (coluna, _t) in enumerate(colunas):
+        if coluna in MAIUSCULAS_POR_ARTIGO:
+            for linha in linhas:
+                linha[k] = linha[k].upper()
     quebras = set(quebras or ())
     por_linha = {int(i) for i in quebras_linhas or () if str(i).isdigit()}
     obrigatorios, inicios, anterior = [], [], None
@@ -451,11 +464,14 @@ def pdf_por_artigo(destino: Path, lista: dict, ocultar: list[str] | None = None,
         tela.setFillColor(colors.white)
         for c, (_coluna, texto) in enumerate(colunas):
             escrever(texto, c, y, altura, "Helvetica-Bold",
-                     min((LETRA_POR_ARTIGO - 1) * escala, altura * 0.66))
+                     min(LETRA_TITULOS_POR_ARTIGO * escala, altura * 0.66))
         for i in range(ini, fim):
             y -= altura
             tela.setFillColor(colors.HexColor(cor_do_artigo(artigos, pares[i][0])))
             tela.rect(esquerda, y, xs[com_cor] - esquerda, altura, stroke=0, fill=1)
+            if (i - ini) % 2 and com_cor < len(colunas):
+                tela.setFillColor(colors.HexColor(COR_LINHA_ALTERNADA))
+                tela.rect(xs[com_cor], y, xs[-1] - xs[com_cor], altura, stroke=0, fill=1)
             tela.setFillColor(colors.black)
             for c, (coluna, _t) in enumerate(colunas):
                 destaque = coluna in LETRAS_POR_ARTIGO
@@ -508,6 +524,13 @@ def _qt(g) -> str:
     return f"{g['qt']:.2f}" if g.get("un") == "ml" else f"{g['qt']:g}"
 
 
+def _qt_com_unidade(g) -> str:
+    """A Qt do PDF do armazém, que já não tem a coluna UN (o Paulo, 10-12-2026): a unidade só
+    se escreve quando não é «UN» (ex.: «2.50 ml»), para não se perder."""
+    unidade = str(g.get("un") or "").strip()
+    return _qt(g) + (f" {unidade}" if unidade and unidade.upper() != "UN" else "")
+
+
 def _artigo_curto(g) -> str:
     artigo = g.get("artigo_principal") or lmi.artigo_principal_ferragem(g)
     n_artigos = len(g.get("artigos_qt") or g.get("artigos") or [])
@@ -525,19 +548,19 @@ def linhas_pdf_ferragens(ferragens: list[dict], imagem=lambda g: "") -> list[dic
             continue
         linhas, fundos = [], []
         if tipo == lmi.TIPO_FERRAGEM:
-            cabecalhos = ["Img", "Ref PHC", "Ref Fornecedor", "Descrição", "Cor", "Qt", "UN",
+            cabecalhos = ["Img", "Ref PHC", "Ref Fornecedor", "Descrição", "Cor", "Qt",
                           "Artigo", "Notas", "Receb", "Envia"]
-            larguras = [14, 18, 22, 66, 16, 11, 9, 38, 32, 11, 11]
+            larguras = [13, 20, 22, 54, 14, 11, 25, 21, 10, 10]
             for g in grupo:
                 linhas.append([imagem(g), g["ref_phc"], g["ref_fornecedor"], g["descricao"],
-                               g.get("cor", ""), _qt(g), g["un"], _artigo_curto(g),
+                               g.get("cor", ""), _qt_com_unidade(g), _artigo_curto(g),
                                g.get("obs", ""), "", ""])
                 # Os conjuntos (jogos de uniões) com fundo alternado, como no ecrã.
                 fundos.append(COR_CONJUNTO_PDF if (g.get("conjunto_n") or 0) % 2 else "")
         elif tipo == lmi.TIPO_SPP:
             cabecalhos = ["Img", "Ref PHC", "Ref Fornecedor", "Descrição", "Cor", "Qt",
                           "Comp (mm)", "Larg x Esp", "Artigo", "Notas", "Receb", "Envia"]
-            larguras = [14, 17, 20, 54, 16, 9, 14, 16, 38, 24, 10, 10]
+            larguras = [13, 18, 20, 42, 13, 10, 13, 15, 23, 15, 9, 9]
             for g in grupo:
                 # Texto escrito à mão por cima dos cortes: sai numa linha só, como está.
                 cortes = [] if g.get("cortes_texto") else lmi.cortes_por_artigo(g)
@@ -562,17 +585,17 @@ def linhas_pdf_ferragens(ferragens: list[dict], imagem=lambda g: "") -> list[dic
         elif tipo == lmi.TIPO_COMPRADO:
             cabecalhos = ["Img", "Ref PHC", "Ref Fornecedor / Acessório", "Descrição",
                           "Dimensões (C x L x E)", "Qt", "Artigo", "Notas", "Receb", "Envia"]
-            larguras = [14, 18, 40, 46, 30, 9, 38, 30, 11, 11]
+            larguras = [13, 18, 30, 42, 26, 10, 24, 17, 10, 10]
             for g in grupo:
                 linhas.append([imagem(g), g["ref_phc"], g["ref_fornecedor"], g["descricao"],
                                g.get("medidas", ""), _qt(g), _artigo_curto(g), g.get("obs", ""),
                                "", ""])
         else:
-            cabecalhos = ["Img", "Ref PHC", "Descrição", "Qt", "UN", "Artigo", "Notas",
+            cabecalhos = ["Img", "Ref PHC", "Descrição", "Qt", "Artigo", "Notas",
                           "Receb", "Envia"]
-            larguras = [14, 20, 80, 11, 9, 34, 50, 11, 11]
+            larguras = [13, 20, 70, 13, 30, 34, 10, 10]
             for g in grupo:
-                linhas.append([imagem(g), g["ref_phc"], g["descricao"], _qt(g), g["un"],
+                linhas.append([imagem(g), g["ref_phc"], g["descricao"], _qt_com_unidade(g),
                                g.get("artigo_principal", ""), g.get("obs", ""), "", ""])
         secoes.append({"titulo": f"{NOMES_FOLHAS_FERRAGENS[tipo]} ({len(grupo)})",
                        "cabecalhos": cabecalhos, "linhas": linhas, "larguras": larguras,
@@ -598,7 +621,8 @@ def pdf_ferragens(destino: Path, ferragens: list[dict], lista: dict,
         return ""
 
     return _pdf_documento(destino, "Ferragens (armazém)", lista,
-                          linhas_pdf_ferragens(ferragens, imagem), a3=False)
+                          linhas_pdf_ferragens(ferragens, imagem), a3=False, retrato=True,
+                          folga=2.5)
 
 
 def pdf_ferragens_por_artigo(destino: Path, linhas: list[tuple[str, dict, float]],

@@ -15,9 +15,9 @@ from pathlib import Path
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import (
-    QAbstractItemView, QDialog, QDialogButtonBox, QFileDialog, QHBoxLayout, QHeaderView,
-    QInputDialog, QLabel, QLineEdit, QListWidget, QMessageBox, QPushButton, QSplitter,
-    QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QAbstractItemView, QDialog, QDialogButtonBox, QFileDialog, QGridLayout, QHBoxLayout,
+    QHeaderView, QInputDialog, QLabel, QLineEdit, QMessageBox, QPushButton, QSplitter,
+    QTableWidget, QTableWidgetItem, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
 from app.services import lista_material_integrada_service as lmi
@@ -155,6 +155,52 @@ def _nome_pasta(texto: str) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]+", "_", str(texto or "")).strip("_") or "SEM_NOME"
 
 
+# Pastas e subpastas das minhas listas (o Paulo, 10-12-2026): o nome guardado de cada lista é
+# o caminho dela, com as partes separadas por «/» (ex.: «ROUPEIROS/Portas de correr»). Uma
+# lista sem «/» fica na raiz, como sempre; nada muda nas listas que já existiam.
+SEPARADOR_PASTAS = "/"
+
+
+def partes_do_caminho(caminho: str) -> list[str]:
+    return [p.strip() for p in str(caminho or "").split(SEPARADOR_PASTAS) if p.strip()]
+
+
+def juntar_caminho(*partes: str) -> str:
+    return SEPARADOR_PASTAS.join(p for parte in partes for p in partes_do_caminho(parte))
+
+
+def nome_curto(caminho: str) -> str:
+    partes = partes_do_caminho(caminho)
+    return partes[-1] if partes else ""
+
+
+def pasta_mae(caminho: str) -> str:
+    return juntar_caminho(*partes_do_caminho(caminho)[:-1])
+
+
+def dentro_de(caminho: str, pasta: str) -> bool:
+    """O caminho é a pasta ou está dentro dela (a qualquer profundidade)."""
+    a, b = partes_do_caminho(caminho), partes_do_caminho(pasta)
+    return bool(b) and [x.casefold() for x in a[:len(b)]] == [x.casefold() for x in b]
+
+
+def limpar_nome(nome: str) -> str:
+    """O nome de uma pasta escrito pelo utilizador: sem «/» (é o separador)."""
+    return " ".join(str(nome or "").replace(SEPARADOR_PASTAS, "-").replace("\\", "-").split())
+
+
+def mudar_pasta(listas: dict, antiga: str, nova: str) -> dict:
+    """As listas com a pasta ``antiga`` (e tudo o que tem dentro) passada para ``nova``, sem
+    mudar a ordem nem as linhas. Usa-se para renomear e para mover."""
+    n = len(partes_do_caminho(antiga))
+    resultado = {}
+    for caminho, linhas in listas.items():
+        if dentro_de(caminho, antiga):
+            caminho = juntar_caminho(nova, *partes_do_caminho(caminho)[n:])
+        resultado[caminho] = linhas
+    return resultado
+
+
 class ListasFerragensDialog(QDialog):
     """As listas de ferragens de cada um (ex.: «Cozinha — enviar sempre»): cada lista é como
     uma pasta com os acessórios dentro. Criar, mudar o nome, tirar listas; linhas com imagem
@@ -210,20 +256,28 @@ class ListasFerragensDialog(QDialog):
         esquerda = QWidget()
         ve = QVBoxLayout(esquerda)
         ve.addWidget(QLabel("<b>Listas</b>"))
-        self.nomes = QListWidget()
+        self.nomes = QTreeWidget()
+        self.nomes.setHeaderHidden(True)
+        self.nomes.setColumnCount(1)
         _estilo_listas(self.nomes)
-        self.nomes.setToolTip("Escolha a lista para ver os acessórios dela.")
+        self.nomes.setToolTip("As suas listas, em pastas e subpastas (como no Explorador do "
+                              "Windows). Escolha uma para ver os acessórios dela. Cada pasta pode "
+                              "ter linhas e também subpastas. Botão direito: mais opções.")
+        self.nomes.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.nomes.customContextMenuRequested.connect(self._menu_pastas)
         ve.addWidget(self.nomes, 1)
-        botoes = QHBoxLayout()
-        for texto, dica, funcao, icone in (
-            ("Nova…", "Criar uma lista nova (pede o nome). As linhas escrevem-se à direita.",
-             self._nova, ""),
-            ("Renomear…", "Mudar o nome da lista escolhida (as linhas ficam iguais).",
-             self._renomear, ""),
-            ("Remover", "Remover a lista escolhida das suas listas, com todas as linhas dela "
-             "(pede confirmação; as imagens ficam na pasta).", self._tirar, ""),
-        ):
-            botoes.addWidget(self._botao(texto, dica, funcao, icone))
+        botoes = QGridLayout()
+        for k, (texto, dica, funcao, icone) in enumerate((
+            ("Nova…", "Criar uma lista (pasta) nova na raiz (pede o nome). As linhas escrevem-se "
+             "à direita.", self._nova, ""),
+            ("Subpasta…", "Criar uma subpasta dentro da lista escolhida (pede o nome). Pode "
+             "haver subpastas dentro de subpastas.", self._nova_subpasta, "pasta_abrir"),
+            ("Renomear…", "Mudar o nome da lista escolhida (as linhas e as subpastas ficam "
+             "iguais).", self._renomear, ""),
+            ("Remover", "Remover a lista escolhida das suas listas, com todas as linhas e "
+             "subpastas dela (pede confirmação; as imagens ficam na pasta).", self._tirar, ""),
+        )):
+            botoes.addWidget(self._botao(texto, dica, funcao, icone), k // 2, k % 2)
         ve.addLayout(botoes)
         divisao.addWidget(esquerda)
         direita = QWidget()
@@ -308,7 +362,8 @@ class ListasFerragensDialog(QDialog):
         atalho.setContext(Qt.ShortcutContext.WidgetShortcut)
         atalho.activated.connect(self._colar)
         self._aplicar_estado_colunas()
-        self.nomes.currentTextChanged.connect(self._mostrar)
+        self.nomes.currentItemChanged.connect(
+            lambda item, _antes: self._mostrar(self._caminho_do_item(item)))
         if novas_linhas:
             self._nova(novas_linhas)
         self._encher_nomes()
@@ -405,47 +460,163 @@ class ListasFerragensDialog(QDialog):
             cabecalho.moveSection(cabecalho.visualIndex(k), k)
 
     # ---- listas ----
+    @staticmethod
+    def _caminho_do_item(item) -> str:
+        return str(item.data(0, Qt.ItemDataRole.UserRole) or "") if item is not None else ""
+
+    def _item_do_caminho(self, caminho: str):
+        return self._itens.get(juntar_caminho(caminho).casefold()) if caminho else None
+
     def _encher_nomes(self, escolher: str = "") -> None:
+        """Monta a árvore de pastas a partir dos caminhos das listas (a pasta-mãe de uma
+        subpasta existe sempre, mesmo sem linhas)."""
+        fechadas = {c for c, item in getattr(self, "_itens", {}).items()
+                    if item.childCount() and not item.isExpanded()}
+        for caminho in list(self.listas):
+            mae = pasta_mae(caminho)
+            while mae:
+                if not any(juntar_caminho(c).casefold() == mae.casefold() for c in self.listas):
+                    self.listas[mae] = []
+                mae = pasta_mae(mae)
         self.nomes.blockSignals(True)
         self.nomes.clear()
-        self.nomes.addItems(sorted(self.listas, key=str.casefold))
+        self._itens: dict[str, QTreeWidgetItem] = {}
+        for caminho in sorted(self.listas, key=lambda c: [p.casefold()
+                                                          for p in partes_do_caminho(c)]):
+            if not partes_do_caminho(caminho):
+                continue
+            item = QTreeWidgetItem([nome_curto(caminho)])
+            item.setData(0, Qt.ItemDataRole.UserRole, caminho)
+            item.setToolTip(0, f"{caminho.replace(SEPARADOR_PASTAS, ' › ')} · "
+                               f"{len(self.listas[caminho])} linha(s)")
+            pai = self._itens.get(pasta_mae(caminho).casefold())
+            if pai is not None:
+                pai.addChild(item)
+            else:
+                self.nomes.addTopLevelItem(item)
+            self._itens[juntar_caminho(caminho).casefold()] = item
+        for chave, item in self._itens.items():
+            item.setExpanded(chave not in fechadas)
         self.nomes.blockSignals(False)
-        alvo = escolher or self._atual or (self.nomes.item(0).text() if self.nomes.count() else "")
-        encontrados = self.nomes.findItems(alvo, Qt.MatchFlag.MatchExactly) if alvo else []
-        if encontrados:
-            self.nomes.setCurrentItem(encontrados[0])
-        self._mostrar(alvo if encontrados else "")
+        alvo = escolher or self._atual
+        item = self._item_do_caminho(alvo) or self.nomes.topLevelItem(0)
+        if item is not None:
+            self.nomes.blockSignals(True)
+            self.nomes.setCurrentItem(item)
+            self.nomes.blockSignals(False)
+        self._mostrar(self._caminho_do_item(item))
 
-    def _nova(self, linhas: list[dict] | bool | None = None) -> None:
-        nome, ok = QInputDialog.getText(self, "Lista nova", "Nome da lista:")
-        nome = nome.strip()
+    def _existe(self, caminho: str, excepto: str = "") -> bool:
+        return any(juntar_caminho(c).casefold() == juntar_caminho(caminho).casefold()
+                   and c != excepto for c in self.listas)
+
+    def _nova(self, linhas: list[dict] | bool | None = None, dentro: str = "") -> None:
+        onde = f" dentro de «{dentro.replace(SEPARADOR_PASTAS, ' › ')}»" if dentro else ""
+        nome, ok = QInputDialog.getText(self, "Subpasta nova" if dentro else "Lista nova",
+                                        f"Nome da lista{onde}:")
+        nome = limpar_nome(nome)
         if not ok or not nome:
             return
-        self.listas.setdefault(nome, [])
+        caminho = juntar_caminho(dentro, nome)
+        existente = next((c for c in self.listas
+                          if juntar_caminho(c).casefold() == caminho.casefold()), None)
+        caminho = existente or caminho
+        self.listas.setdefault(caminho, [])
         if isinstance(linhas, list):
-            self.listas[nome] += [dict(l) for l in linhas]
-        self._atual = nome
-        self._encher_nomes(nome)
+            self.listas[caminho] += [dict(l) for l in linhas]
+        self._atual = caminho
+        self._encher_nomes(caminho)
+        if existente and not isinstance(linhas, list):
+            self.status_label.setText(f"A lista «{nome}» já existia aí: ficou escolhida.")
+
+    def _nova_subpasta(self) -> None:
+        if not self._atual:
+            self.status_label.setText("Escolha primeiro a lista onde criar a subpasta.")
+            return
+        self._nova(dentro=self._atual)
 
     def _renomear(self) -> None:
         if not self._atual:
             return
-        nome, ok = QInputDialog.getText(self, "Renomear lista", "Nome novo:", text=self._atual)
-        nome = nome.strip()
-        if ok and nome and nome != self._atual:
-            self.listas[nome] = self.listas.pop(self._atual)
-            self._atual = nome
-            self._encher_nomes(nome)
+        nome, ok = QInputDialog.getText(self, "Renomear lista", "Nome novo:",
+                                        text=nome_curto(self._atual))
+        nome = limpar_nome(nome)
+        if not ok or not nome or nome == nome_curto(self._atual):
+            return
+        self._passar_para(self._atual, juntar_caminho(pasta_mae(self._atual), nome))
+
+    def _passar_para(self, antiga: str, nova: str) -> bool:
+        """Renomear ou mover: a pasta e tudo o que tem dentro mudam de caminho."""
+        n = len(partes_do_caminho(antiga))
+        fora = {juntar_caminho(c).casefold() for c in self.listas if not dentro_de(c, antiga)}
+        novos = {juntar_caminho(nova, *partes_do_caminho(c)[n:]).casefold()
+                 for c in self.listas if dentro_de(c, antiga)}
+        if novos & fora:
+            self.status_label.setText(
+                f"Já existe uma lista «{nome_curto(nova)}» nesse sítio: escolha outro nome.")
+            return False
+        self.listas = mudar_pasta(self.listas, antiga, nova)
+        self._atual = nova
+        self._itens = {}
+        self._encher_nomes(nova)
+        return True
+
+    def _mover_pasta(self) -> None:
+        """Passar a lista escolhida (com as subpastas) para dentro de outra, ou para a raiz."""
+        if not self._atual:
+            return
+        raiz = "(raiz: sem pasta-mãe)"
+        destinos = [raiz] + sorted((c for c in self.listas if not dentro_de(c, self._atual)),
+                                   key=str.casefold)
+        escolha, ok = QInputDialog.getItem(
+            self, "Mover lista", f"Mover «{nome_curto(self._atual)}» para dentro de:",
+            destinos, 0, False)
+        if not ok:
+            return
+        mae = "" if escolha == raiz else escolha
+        if mae.casefold() == pasta_mae(self._atual).casefold():
+            return
+        self._passar_para(self._atual, juntar_caminho(mae, nome_curto(self._atual)))
 
     def _tirar(self) -> None:
         if not self._atual:
             return
-        if QMessageBox.question(self, "Remover lista", f"Remover a lista «{self._atual}» das suas "
-                                "listas? (As imagens ficam na pasta.)") != QMessageBox.StandardButton.Yes:
+        dentro = [c for c in self.listas if dentro_de(c, self._atual)]
+        linhas = sum(len(self.listas[c]) for c in dentro)
+        extra = f" e as {len(dentro) - 1} subpasta(s) dela" if len(dentro) > 1 else ""
+        if QMessageBox.question(
+                self, "Remover lista",
+                f"Remover a lista «{nome_curto(self._atual)}»{extra} das suas listas "
+                f"({linhas} linha(s) ao todo)? (As imagens ficam na pasta.)"
+        ) != QMessageBox.StandardButton.Yes:
             return
-        self.listas.pop(self._atual, None)
+        for caminho in dentro:
+            self.listas.pop(caminho, None)
         self._atual = ""
         self._encher_nomes()
+
+    def _menu_pastas(self, posicao) -> None:
+        from PySide6.QtWidgets import QMenu  # noqa: PLC0415
+
+        item = self.nomes.itemAt(posicao)
+        if item is not None:
+            self.nomes.setCurrentItem(item)
+        tem = item is not None
+        menu = QMenu(self)
+        for icone, texto, funcao, ativa in (
+            ("acao_adicionar", "Lista nova na raiz…", lambda: self._nova(), True),
+            ("pasta_abrir", "Subpasta nova aqui dentro…", self._nova_subpasta, tem),
+            (None, "", None, False),
+            ("✎", "Renomear…", self._renomear, tem),
+            ("➜", "Mover para outra pasta…", self._mover_pasta, tem),
+            (None, "", None, False),
+            ("orcamento_eliminar", "Remover", self._tirar, tem),
+        ):
+            if icone is None:
+                menu.addSeparator()
+                continue
+            menu.addAction(self._icone_menu(icone), texto, funcao).setEnabled(bool(ativa))
+        menu.exec(self.nomes.viewport().mapToGlobal(posicao))
 
     # ---- linhas ----
     def _mostrar(self, nome: str) -> None:
@@ -491,7 +662,8 @@ class ListasFerragensDialog(QDialog):
                                        else Qt.CheckState.Unchecked)
                 self.tabela.setItem(r, c, item)
         self._a_encher = False
-        self.titulo.setText(f"<b>{self._atual or '(sem lista)'}</b> · {len(linhas)} linha(s)")
+        caminho = self._atual.replace(SEPARADOR_PASTAS, " › ")
+        self.titulo.setText(f"<b>{caminho or '(sem lista)'}</b> · {len(linhas)} linha(s)")
 
     def _linhas_marcadas(self) -> set[int]:
         return {r for r in range(self.tabela.rowCount())
@@ -705,43 +877,116 @@ class ListasFerragensDialog(QDialog):
             self._mostrar(self._atual)
             self.tabela.setCurrentCell(alvo, self.COL_MARCA)
 
+    def _linhas_escolhidas(self) -> list[int]:
+        """As linhas a tratar em conjunto: as marcadas (caixa na Descrição); sem nenhuma
+        marcada, as escolhidas com o rato."""
+        total = len(self.listas.get(self._atual, []))
+        marcadas = sorted(r for r in self._linhas_marcadas() if r < total)
+        if marcadas:
+            return marcadas
+        return sorted({i.row() for i in self.tabela.selectedIndexes() if i.row() < total})
+
+    def _mover_linhas(self, linhas: list[int] | None = None) -> None:
+        """Passar linhas desta lista para outra (o Paulo, 10-12-2026): saem daqui e ficam no
+        fim da lista de destino."""
+        if not self._atual:
+            return
+        linhas = self._linhas_escolhidas() if linhas is None else sorted(set(linhas))
+        if not linhas:
+            self.status_label.setText("Marque (caixa na Descrição) ou escolha primeiro as linhas "
+                                      "a mover.")
+            return
+        destinos = sorted((c for c in self.listas if c != self._atual), key=str.casefold)
+        if not destinos:
+            self.status_label.setText("Não há outra lista para onde mover: crie primeiro a "
+                                      "lista de destino («Nova…» ou «Subpasta…»).")
+            return
+        destino, ok = QInputDialog.getItem(
+            self, "Mover linhas para outra lista",
+            f"Mover {len(linhas)} linha(s) de «{nome_curto(self._atual)}» para a lista:",
+            destinos, 0, False)
+        if not ok or destino not in self.listas:
+            return
+        origem = self.listas[self._atual]
+        movidas = [origem[r] for r in linhas if r < len(origem)]
+        for r in sorted(linhas, reverse=True):
+            if r < len(origem):
+                del origem[r]
+        self.listas[destino] += movidas
+        # Desmarcar sem escrever nas linhas (a tabela ainda mostra as de antes de mover).
+        self._a_encher = True
+        self._marcar(False)
+        self._a_encher = False
+        self._encher_nomes(self._atual)
+        self.status_label.setText(
+            f"{len(movidas)} linha(s) movida(s) para «{destino.replace(SEPARADOR_PASTAS, ' › ')}». "
+            "As imagens ficam onde estavam. Só fica gravado com «Só gravar as listas» ou «Pôr as "
+            "marcadas na obra».")
+
+    @staticmethod
+    def _icone_menu(nome: str):
+        """Ícone de uma opção do botão direito: um ícone do Martelo (nome) ou um símbolo."""
+        from PySide6.QtGui import QIcon  # noqa: PLC0415
+
+        try:
+            from app.ui import icones  # noqa: PLC0415
+            from app.ui.widgets.lista_material_extras import icone_simbolo  # noqa: PLC0415
+
+            return icones.icone(nome) if len(nome) > 2 else icone_simbolo(nome)
+        except Exception:  # pragma: no cover - sem ícones
+            return QIcon()
+
     def _menu_tabela(self, posicao) -> None:
         from PySide6.QtWidgets import QMenu  # noqa: PLC0415
 
         r = self.tabela.rowAt(posicao.y())
         tem = 0 <= r < len(self.listas.get(self._atual, []))
-        if tem:
+        escolhidas = {i.row() for i in self.tabela.selectedIndexes()}
+        if tem and r not in escolhidas:  # clicar dentro da seleção não a desfaz
             self.tabela.setCurrentCell(r, max(self.tabela.columnAt(posicao.x()), 0))
         linha = self.listas[self._atual][r] if tem else None
+        a_mover = self._linhas_escolhidas() or ([r] if tem else [])
         menu = QMenu(self)
         menu.setToolTipsVisible(True)
-        menu.addAction("Inserir linha abaixo", lambda: self._mais_linha(r if tem else None)) \
-            .setEnabled(bool(self._atual))
-        menu.addAction("Duplicar linha", lambda: self._mais_linha(r, dict(linha or {}))) \
-            .setEnabled(tem)
-        menu.addAction("Procurar no PHC e inserir abaixo…",
-                       lambda: self._do_catalogo(r if tem else None)).setEnabled(bool(self._atual))
-        menu.addAction("Inserir das listas dos colegas…",
-                       lambda: self._dos_colegas(r if tem else None)).setEnabled(bool(self._atual))
-        menu.addAction("Abrir o endereço web", lambda: self._abrir_link(linha)).setEnabled(
-            tem and bool((linha or {}).get("link")))
-        menu.addAction("Remover linha(s)", self._tirar_linha).setEnabled(tem)
+
+        def acao(icone, texto, funcao, ativa=True, dica=""):
+            a = menu.addAction(self._icone_menu(icone), texto, funcao)
+            a.setEnabled(bool(ativa))
+            if dica:
+                a.setToolTip(dica)
+            return a
+
+        acao("⤓", "Inserir linha abaixo", lambda: self._mais_linha(r if tem else None),
+             self._atual)
+        acao("⧈", "Duplicar linha", lambda: self._mais_linha(r, dict(linha or {})), tem)
+        acao("🔎", "Procurar no PHC e inserir abaixo…",
+             lambda: self._do_catalogo(r if tem else None), self._atual)
+        acao("nav_clientes", "Inserir das listas dos colegas…",
+             lambda: self._dos_colegas(r if tem else None), self._atual)
+        acao("🌐", "Abrir o endereço web", lambda: self._abrir_link(linha),
+             tem and (linha or {}).get("link"))
         menu.addSeparator()
-        menu.addAction("Escolher imagem…", lambda: self._imagem(r)).setEnabled(tem)
-        menu.addAction("Colar imagem\tCtrl+V", lambda: self._colar_imagem(r)).setEnabled(tem)
+        acao("➜", f"Mover para outra lista… ({len(a_mover)})", lambda: self._mover_linhas(a_mover),
+             a_mover and len(self.listas) > 1,
+             "Passa as linhas marcadas (caixa na Descrição) para outra lista ou subpasta; sem "
+             "nenhuma marcada, as linhas escolhidas com o rato. Saem desta lista.")
+        acao("orcamento_eliminar", "Remover linha(s)", self._tirar_linha, tem)
+        menu.addSeparator()
+        acao("pasta_abrir", "Escolher imagem…", lambda: self._imagem(r), tem)
+        acao("acao_importar", "Colar imagem\tCtrl+V", lambda: self._colar_imagem(r), tem)
 
         def tirar_imagem():
             linha["imagem"] = ""
             self._mostrar(self._atual)
 
-        menu.addAction("Remover a imagem", tirar_imagem).setEnabled(tem and bool((linha or {}).get("imagem")))
+        acao("acao_limpar", "Remover a imagem", tirar_imagem, tem and (linha or {}).get("imagem"))
         menu.addSeparator()
-        menu.addAction("Subir", lambda: self._mover(-1)).setEnabled(tem and r > 0)
-        menu.addAction("Descer", lambda: self._mover(1)).setEnabled(
-            tem and r < len(self.listas.get(self._atual, [])) - 1)
+        acao("▲", "Subir", lambda: self._mover(-1), tem and r > 0)
+        acao("▼", "Descer", lambda: self._mover(1),
+             tem and r < len(self.listas.get(self._atual, [])) - 1)
         menu.addSeparator()
-        menu.addAction("Marcar todas", lambda: self._marcar(True))
-        menu.addAction("Desmarcar todas", lambda: self._marcar(False))
+        acao("check_indicator_checked", "Marcar todas", lambda: self._marcar(True))
+        acao("☐", "Desmarcar todas", lambda: self._marcar(False))
         menu.exec(self.tabela.viewport().mapToGlobal(posicao))
 
     def _marcar(self, marcar: bool) -> None:
