@@ -23,7 +23,9 @@ Formato da configuração (tudo em mm)::
      "zonas_extra": [{"id": "bX", "nome": "Bloco de gavetas",
                       "comp": 610, "larg": 837, "esp": 600}],
      "modulos": [{"u": "1", "modulo_id": 13, "nome": "MODULO 2 PORTAS + 3 GAVETAS",
-                  "comp": 2400, "larg": 1005, "esp": 700}]}
+                  "comp": 2400, "larg": 1005, "esp": 700}],
+     "operacoes": [{"u": "o1", "zona": "bX", "descricao": "MONTAGEM GAVETEIRO",
+                    "maquina": "MANUAL", "minutos": 60, "qt": 1}]}
 
 Como fica no custeio:
 
@@ -35,7 +37,10 @@ Como fica no custeio:
 - uma divisão por cada ``zonas_extra`` com peças: são os blocos dentro de blocos e as
   zonas interiores dos blocos, que a árvore do artigo não conhece;
 - a peça de um divisor leva as medidas em número (as da caixa do divisor), porque
-  pertence ao grupo e não a uma zona final.
+  pertence ao grupo e não a uma zona final;
+- cada ``operacoes`` é uma linha de operação manual (mão de obra, montagem, CNC): máquina
+  pelo código, minutos por unidade e quantidade. Fica na divisão da sua ``zona`` (ou no
+  «Corpo», quando não tem zona ou a zona não tem peças).
 
 Sem ``interior``, o interior é o volume todo do artigo. Sem ``arvore``, o
 interior é uma só zona com o id ``"interior"``.
@@ -113,6 +118,23 @@ def _peca(origem: dict, bloco: str, **medidas) -> dict[str, Any]:
     return peca
 
 
+def _operacao(origem: dict, bloco: str) -> dict[str, Any]:
+    """Operação manual no formato do custeio: descrição, máquina (código), minutos e quantidade."""
+    descricao = str(origem.get("descricao") or "").strip()
+    if not descricao:
+        raise ConfiguracaoInvalida(f"a operação «{origem.get('u', '?')}» não tem descrição")
+    minutos = _numero(origem.get("minutos"), f"operação «{descricao}»: minutos")
+    quantidade = _numero(origem.get("qt") or 1, f"operação «{descricao}»: quantidade")
+    return {
+        "u": _u(origem.get("u") or descricao),
+        "mod": bloco,
+        "descricao": descricao,
+        "maquina": str(origem.get("maquina") or "").strip().upper(),
+        "minutos": float(minutos),
+        "qt": _limpo(quantidade),
+    }
+
+
 def artigo_de_configuracao(config: dict) -> dict[str, Any]:
     """Traduz a configuração de um artigo no dicionário do ``OrcamentoPassosService``."""
     altura = _numero(config.get("H"), "H")
@@ -180,6 +202,13 @@ def artigo_de_configuracao(config: dict) -> dict[str, Any]:
         )
         pecas.extend(_peca(peca, bloco) for peca in dela)
 
+    # Operações manuais (mão de obra, montagem, CNC): cada uma na divisão da sua zona.
+    blocos_zona = {zona_id: _u("z", zona_id) for zona_id in com_pecas}
+    blocos_zona.update(
+        {zona_id: _u("x", zona_id) for zona_id in extras if any(str(p["zona"]) == zona_id for p in pecas_zona)}
+    )
+    ops = [_operacao(op, blocos_zona.get(str(op.get("zona")), CORPO)) for op in config.get("operacoes") or []]
+
     # Módulos da Biblioteca de Módulos do Martelo postos no desenho: entram tal como estão na biblioteca,
     # com as medidas do sítio onde ficaram (o desenho 3D deles é só aproximado).
     mods = [
@@ -204,6 +233,8 @@ def artigo_de_configuracao(config: dict) -> dict[str, Any]:
     }  # fmt: skip
     if mods:
         artigo["mods"] = mods
+    if ops:
+        artigo["ops"] = ops
     for campo in ("codigo", "nome", "descricao", "tipo", "vs", "preco_manual"):
         if config.get(campo) not in (None, ""):
             artigo[campo] = config[campo]

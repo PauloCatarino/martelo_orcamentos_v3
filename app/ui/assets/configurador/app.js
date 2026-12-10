@@ -1257,7 +1257,7 @@
         else { let r; change(() => { r = Model.addInst(m, tipo, par || {}); }); if (r.erro) toast(r.erro); }
       }});
       const tx = (o && o.como && T[o.como]) || t;
-      const extra = !o ? h("span", {}) : tx.vm || tx.variantes ? orlaSelect(o, tx) : h("small", {class: "muted"}, o.p.alt != null ? `${o.p.alt} mm` : "");
+      const extra = !o ? h("span", {}) : tx.vm || tx.variantes ? orlaSelect(o, tx) : h("small", {class: "muted"}, o.tipo === "pes" ? `${Model.pesAlt(P, m, o)} mm` : o.p.alt != null ? `${o.p.alt} mm` : "");
       wrap.append(h("div", {class: "slot" + (o ? "" : " off"), title: t.ajuda || ""}, cb,
         h("b", {onclick: () => { if (o) { sel = {type: "peca", mod: m.id, inst: o.id}; render(); } else cb.click(); }}, nome, o && o.como ? h("small", {class: "muted"}, " → " + COMO_N[o.como].toLowerCase()) : null),
         extra, o ? h("button", {class: "x", title: "Abrir esta peça", onclick: () => { sel = {type: "peca", mod: m.id, inst: o.id}; render(); }}, "›") : h("span", {})));
@@ -1386,6 +1386,8 @@
       box.append(h("details", {class: "ptable"}, h("summary", {}, "ValueSet do artigo (materiais e ferragens)"), h("p", {class: "muted"}, "Vazio = herda do orçamento."), vsEditor(m.vs, P.vs),
         field("Lacagem das frentes", selectBox(m.lacagem, Object.assign({"": "Sem lacagem"}, refOpts("LACAR"), ...Object.keys(MP).filter(r => /^ACB/.test(r)).map(r => ({[r]: mpName(r)}))), v => m.lacagem = v))));
       box.append(avulsasEditor(m));
+      box.append(opsEditor(m, sub));
+      { const dv = !sub && diversasEditor(m); if (dv) box.append(dv); }
       if (!sub) box.append(h("div", {class: "row wrap"}, btn("Duplicar", duplicateSel), btn("Gravar na biblioteca", () => saveToLib(m)), btn("Espelhar", () => change(() => mirror(m)), "ghost"), btn("Remover", removeSel, "danger")));
       box.append(partsTable(L));
       return;
@@ -1626,6 +1628,59 @@
     d.append(h("p", {class: "muted"}, "Ex.: um fundo sem pés → junte os pés que quiser (tipo PES). Também pode usar a peça «Pés» da Estrutura."));
     return d;
   }
+  // Operações manuais do artigo (mão de obra, montagem, CNC): no Martelo ficam como linhas «operação manual» do custeio
+  const maquinas = () => { const l = window.MARTELO_CFG && MARTELO_CFG.maquinas ? MARTELO_CFG.maquinas() : []; return l.length ? l : [{codigo: "MANUAL", nome: "Manual"}, {codigo: "MONTAGEM", nome: "Montagem"}]; };
+  const custoOp = (maq, min, q) => { const t = (maquinas().find(x => x.codigo === maq) || {}).custo_hora; return t == null ? null : (+min || 0) * (+q || 1) * t / 60; };
+  function opsEditor(m, sub) {
+    m.ops = m.ops || [];
+    const R = Model.CAT.operacoes_regra || {};
+    const d = h("details", {class: "ptable", open: m.ops.length ? true : null}, h("summary", {}, `Operações manuais (${m.ops.length})`));
+    d.append(h("p", {class: "muted"}, "Mão de obra, montagem ou CNC que este artigo leva a mais. Indique o tempo de UMA unidade: o Martelo multiplica pela quantidade e pela tarifa da máquina."));
+    m.ops.forEach((o, i) => { const c = custoOp(o.maq, o.min, o.q); d.append(h("div", {style: "display:flex;gap:6px;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px dashed #e7ddd0;font-size:12px"},
+      h("div", {}, h("b", {}, o.d), h("small", {class: "muted", style: "display:block"}, `${o.maq} · ${o.min} min × ${o.q}` + (c != null ? ` = ${eur(c)}` : ""))),
+      h("span", {style: "white-space:nowrap"}, btn("Editar", () => opDialog(m, o), "ghost"), h("button", {class: "x", title: "Tirar esta operação", onclick: () => change(() => m.ops.splice(i, 1))}, "×")))); });
+    d.append(h("div", {class: "row"}, btn("+ Operação manual", () => opDialog(m, null))));
+    if (!sub && (R.gaveteiro || R.gaveta)) {
+      const cb = h("input", {type: "checkbox", checked: m.ops_auto !== false ? true : null});
+      cb.addEventListener("change", () => change(() => { if (cb.checked) delete m.ops_auto; else m.ops_auto = false; }));
+      const g = R.gaveteiro || {}, gv = R.gaveta || {}, cg = custoOp(g.maq, g.min, 1), cv = custoOp(gv.maq, gv.min, 1);
+      d.append(h("label", {style: "display:flex;gap:6px;align-items:flex-start;margin-top:8px;font-size:12px"}, cb,
+        h("span", {}, "Montagem das gavetas automática: em cada bloco de gavetas entra «" + g.d + "» (" + g.min + " min" + (cg != null ? ", " + eur(cg) : "") + ") e «" + gv.d + "» por cada gaveta (" + gv.min + " min" + (cv != null ? ", " + eur(cv) : "") + ").")));
+    }
+    return d;
+  }
+  function opDialog(m, o) {
+    const maqs = maquinas(), v = o ? {...o} : {d: "", maq: (maqs.find(x => x.codigo === "MANUAL") || maqs[0]).codigo, min: 0, q: 1};
+    const corpo = $("#modal-body"); corpo.innerHTML = ""; $("#modal-title").textContent = o ? "Editar operação manual" : "Inserir operação manual";
+    const iD = h("input", {type: "text", value: v.d, placeholder: "Ex.: cortar perfis de alumínio", "aria-label": "Descrição"});
+    const iM = h("select", {"aria-label": "Máquina"}, ...maqs.map(x => h("option", {value: x.codigo, selected: x.codigo === v.maq ? true : null}, `${x.codigo} - ${x.nome}`)));
+    const iT = h("input", {type: "number", value: v.min, min: 0, step: 1, "aria-label": "Tempo por unidade"}), iQ = h("input", {type: "number", value: v.q, min: 1, step: 1, "aria-label": "Quantidade"});
+    const prev = h("p", {class: "note"}), err = h("p", {class: "conf"});
+    const calc = () => { const mi = +iT.value || 0, q = +iQ.value || 1, t = (maqs.find(x => x.codigo === iM.value) || {}).custo_hora;
+      prev.textContent = t == null ? `${mi} min por unidade × ${q}. O custo é calculado pelo Martelo, com a tarifa da máquina.`
+        : `Previsão para QT = 1: ${eur(mi * t / 60)}  (${mi} min/un × ${eur(t)}/h ÷ 60)` + (q !== 1 ? `  ·  Total para QT ${q}: ${eur(mi * q * t / 60)}` : ""); };
+    [iM, iT, iQ].forEach(e => e.addEventListener("input", calc)); calc();
+    const guarda = () => {
+      const d = iD.value.trim(), mi = +iT.value, q = Math.max(1, Math.round(+iQ.value || 1));
+      if (!d) { err.textContent = "A descrição é obrigatória."; return; }
+      if (!(mi > 0)) { err.textContent = "Indique o tempo em minutos (maior do que 0)."; return; }
+      $("#modal").close();
+      change(() => { const n = {d, maq: iM.value, min: mi, q}; if (o) Object.assign(o, n); else (m.ops = m.ops || []).push({id: Model.uid("o"), ...n}); });
+    };
+    corpo.append(h("p", {class: "muted"}, "Trabalho avulso (manual, montagem, embalamento ou CNC). Indique o tempo de UMA unidade; o Martelo multiplica-o pela quantidade."),
+      field("Descrição", iD), field("Máquina", iM), h("div", {class: "grid2"}, field("Tempo por unidade (min)", iT), field("Quantidade", iQ)), prev, err,
+      h("div", {class: "row"}, btn("Guardar", guarda), btn("Cancelar", () => $("#modal").close(), "ghost")));
+    $("#modal").showModal(); iD.focus();
+  }
+  // Ferragens diversas (colas, parafusos, cavilhas, tampas): um valor por cada peça cortada do artigo, sem ter de pensar nele
+  function pecasDoArtigo(m) { return layouts.filter(l => (l.top === m || l.m === m) && !l.m.mmod).flatMap(l => l.L.parts).filter(p => p.cut).length; }
+  function diversasEditor(m) {
+    const DV = Model.CAT.diversas; if (!DV || !MP[DV.ref]) return null;
+    const cent = m.div != null ? +m.div : +DV.cent, n = pecasDoArtigo(m), qt = Math.ceil(n * cent / 100);
+    return h("details", {class: "ptable", open: true}, h("summary", {}, "Ferragens diversas (colas, parafusos, cavilhas, tampas)"),
+      field("Cêntimos por peça", num(cent, v => { if (v == null || +v === +DV.cent) delete m.div; else m.div = Math.max(0, +v); }, {min: 0, step: 5}),
+        cent > 0 ? `${n} peças × ${cent} cênt. → ${qt} × «${MP[DV.ref].d}» (${DV.ref}) no custeio · 0 = não leva` : "0 = este artigo não leva ferragens diversas"));
+  }
   function mirror(m) {
     Model.walk(m.root, n => { if (n.kids && n.dir === "v") { n.kids.reverse(); n.sizes.reverse(); } });
     m.estrutura.forEach(o => { if (o.tipo === "portas") o.p.dob = o.p.dob === "E" ? "D" : "E"; });
@@ -1738,5 +1793,5 @@
   render(); view.fit();
   if (!localStorage.getItem(KEY + "-seen")) { setTimeout(() => $("#helpdlg").showModal(), 500); localStorage.setItem(KEY + "-seen", "1"); }
   window.SIM = {get P() { return P; }, set P(v) { P = Model.migrate(v); sel = null; }, get sel() { return sel; }, set sel(v) { sel = v; }, get layouts() { return layouts; }, get cost() { return costNow; }, get warns() { return warns; }, get lib() { return lib; }, set lib(v) { lib = Array.isArray(v) ? v : []; },
-    view, render, renderLeft, Model, target, partsOf, addItem, addStruct, divideLeaf, insertInZone, insertModule, leafById, ui, moveIntoZone, extractSub, openCtx, clickAt, copyZone, pasteZone, joinZones, searchMP};
+    view, render, renderLeft, Model, pecasDoArtigo, target, partsOf, addItem, addStruct, divideLeaf, insertInZone, insertModule, leafById, ui, moveIntoZone, extractSub, openCtx, clickAt, copyZone, pasteZone, joinZones, searchMP};
 })();

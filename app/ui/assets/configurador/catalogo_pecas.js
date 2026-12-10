@@ -214,6 +214,31 @@ window.CATALOGO_PECAS = {
           "n": "Lateral [2222]",
           "orla": "2222",
           "cod": "LATERAL_2222"
+        },
+        {
+          "n": "Lateral_Acabamento [2222]",
+          "orla": "2222",
+          "cod": "LATERAL_ACABAMENTO_2222"
+        },
+        {
+          "n": "Costa_Acabamento [2222]",
+          "orla": "2222",
+          "cod": "COSTA_ACABAMENTO_2222"
+        },
+        {
+          "n": "Fundo_Acabamento [2222]",
+          "orla": "2222",
+          "cod": "FUNDO_ACABAMENTO_2222"
+        },
+        {
+          "n": "Painel_Acabamento [2222]",
+          "orla": "2222",
+          "cod": "PAINEL_ACABAMENTO_2222"
+        },
+        {
+          "n": "Tampo_Acabamento [2222]",
+          "orla": "2222",
+          "cod": "TAMPO_ACABAMENTO_2222"
         }
       ]
     },
@@ -326,6 +351,31 @@ window.CATALOGO_PECAS = {
           "n": "Teto [2222]",
           "orla": "2222",
           "cod": "TETO_2222"
+        },
+        {
+          "n": "Tampo_Acabamento [2222]",
+          "orla": "2222",
+          "cod": "TAMPO_ACABAMENTO_2222"
+        },
+        {
+          "n": "Costa_Acabamento [2222]",
+          "orla": "2222",
+          "cod": "COSTA_ACABAMENTO_2222"
+        },
+        {
+          "n": "Fundo_Acabamento [2222]",
+          "orla": "2222",
+          "cod": "FUNDO_ACABAMENTO_2222"
+        },
+        {
+          "n": "Lateral_Acabamento [2222]",
+          "orla": "2222",
+          "cod": "LATERAL_ACABAMENTO_2222"
+        },
+        {
+          "n": "Painel_Acabamento [2222]",
+          "orla": "2222",
+          "cod": "PAINEL_ACABAMENTO_2222"
         }
       ]
     },
@@ -408,6 +458,31 @@ window.CATALOGO_PECAS = {
           "un": [
             "pes"
           ]
+        },
+        {
+          "n": "Fundo_Acabamento [2222]",
+          "orla": "2222",
+          "cod": "FUNDO_ACABAMENTO_2222"
+        },
+        {
+          "n": "Costa_Acabamento [2222]",
+          "orla": "2222",
+          "cod": "COSTA_ACABAMENTO_2222"
+        },
+        {
+          "n": "Lateral_Acabamento [2222]",
+          "orla": "2222",
+          "cod": "LATERAL_ACABAMENTO_2222"
+        },
+        {
+          "n": "Painel_Acabamento [2222]",
+          "orla": "2222",
+          "cod": "PAINEL_ACABAMENTO_2222"
+        },
+        {
+          "n": "Tampo_Acabamento [2222]",
+          "orla": "2222",
+          "cod": "TAMPO_ACABAMENTO_2222"
         }
       ]
     },
@@ -500,6 +575,31 @@ window.CATALOGO_PECAS = {
           "set": {
             "tipo": "onset"
           }
+        },
+        {
+          "n": "Costa_Acabamento [2222]",
+          "orla": "2222",
+          "cod": "COSTA_ACABAMENTO_2222"
+        },
+        {
+          "n": "Fundo_Acabamento [2222]",
+          "orla": "2222",
+          "cod": "FUNDO_ACABAMENTO_2222"
+        },
+        {
+          "n": "Lateral_Acabamento [2222]",
+          "orla": "2222",
+          "cod": "LATERAL_ACABAMENTO_2222"
+        },
+        {
+          "n": "Painel_Acabamento [2222]",
+          "orla": "2222",
+          "cod": "PAINEL_ACABAMENTO_2222"
+        },
+        {
+          "n": "Tampo_Acabamento [2222]",
+          "orla": "2222",
+          "cod": "TAMPO_ACABAMENTO_2222"
         }
       ]
     },
@@ -643,8 +743,16 @@ window.CATALOGO_PECAS = {
       "unico": true,
       "grupo_unico": "base_pes",
       "params": {
+        "auto": {
+          "n": "Altura dos pés",
+          "op": {
+            "S": "A da ferragem (Comp MP)",
+            "N": "Escrita à mão"
+          },
+          "def": "S"
+        },
         "alt": {
-          "n": "Altura",
+          "n": "Altura à mão",
           "def": 100
         },
         "fora": {
@@ -670,7 +778,7 @@ window.CATALOGO_PECAS = {
         }
       ],
       "desenho": "pe",
-      "ajuda": "Pés por baixo do fundo; a quantidade segue a regra (4 até 1000 mm, depois 6). «Dentro do volume»: a caixa sobe a altura dos pés. «Por fora»: a caixa ocupa o volume todo e os pés ficam abaixo dele"
+      "ajuda": "Pés por baixo do fundo; a quantidade segue a regra (4 até 1000 mm, depois 6). A altura é a da ferragem escolhida (campo «Comp MP» das Matérias-Primas) ou a escrita à mão. «Dentro do volume»: a caixa sobe a altura dos pés. «Por fora»: a caixa ocupa o volume todo e os pés ficam abaixo dele"
     },
     "rodateto": {
       "n": "Rodateto",
@@ -1215,6 +1323,61 @@ window.CATALOGO_PECAS = {
           "set": {
             "varao": "N"
           }
+        },
+        {
+          "n": "Painel_Acabamento [2222]",
+          "orla": "2222",
+          "cod": "PAINEL_ACABAMENTO_2222",
+          "off": [
+            "suporte"
+          ],
+          "set": {
+            "varao": "N"
+          }
+        },
+        {
+          "n": "Costa_Acabamento [2222]",
+          "orla": "2222",
+          "cod": "COSTA_ACABAMENTO_2222",
+          "off": [
+            "suporte"
+          ],
+          "set": {
+            "varao": "N"
+          }
+        },
+        {
+          "n": "Fundo_Acabamento [2222]",
+          "orla": "2222",
+          "cod": "FUNDO_ACABAMENTO_2222",
+          "off": [
+            "suporte"
+          ],
+          "set": {
+            "varao": "N"
+          }
+        },
+        {
+          "n": "Lateral_Acabamento [2222]",
+          "orla": "2222",
+          "cod": "LATERAL_ACABAMENTO_2222",
+          "off": [
+            "suporte"
+          ],
+          "set": {
+            "varao": "N"
+          }
+        },
+        {
+          "n": "Tampo_Acabamento [2222]",
+          "orla": "2222",
+          "cod": "TAMPO_ACABAMENTO_2222",
+          "off": [
+            "suporte"
+          ],
+          "set": {
+            "varao": "N"
+          }
         }
       ],
       "params": {
@@ -1285,6 +1448,46 @@ window.CATALOGO_PECAS = {
           "n": "Prat_Fixa [2222]",
           "orla": "2222",
           "cod": "PRAT_FIXA[2222]",
+          "set": {
+            "varao": "N"
+          }
+        },
+        {
+          "n": "Painel_Acabamento [2222]",
+          "orla": "2222",
+          "cod": "PAINEL_ACABAMENTO_2222",
+          "set": {
+            "varao": "N"
+          }
+        },
+        {
+          "n": "Costa_Acabamento [2222]",
+          "orla": "2222",
+          "cod": "COSTA_ACABAMENTO_2222",
+          "set": {
+            "varao": "N"
+          }
+        },
+        {
+          "n": "Fundo_Acabamento [2222]",
+          "orla": "2222",
+          "cod": "FUNDO_ACABAMENTO_2222",
+          "set": {
+            "varao": "N"
+          }
+        },
+        {
+          "n": "Lateral_Acabamento [2222]",
+          "orla": "2222",
+          "cod": "LATERAL_ACABAMENTO_2222",
+          "set": {
+            "varao": "N"
+          }
+        },
+        {
+          "n": "Tampo_Acabamento [2222]",
+          "orla": "2222",
+          "cod": "TAMPO_ACABAMENTO_2222",
           "set": {
             "varao": "N"
           }
@@ -1365,6 +1568,31 @@ window.CATALOGO_PECAS = {
           "n": "Lateral [2222]",
           "orla": "2222",
           "cod": "LATERAL_2222"
+        },
+        {
+          "n": "Lateral_Acabamento [2222]",
+          "orla": "2222",
+          "cod": "LATERAL_ACABAMENTO_2222"
+        },
+        {
+          "n": "Costa_Acabamento [2222]",
+          "orla": "2222",
+          "cod": "COSTA_ACABAMENTO_2222"
+        },
+        {
+          "n": "Fundo_Acabamento [2222]",
+          "orla": "2222",
+          "cod": "FUNDO_ACABAMENTO_2222"
+        },
+        {
+          "n": "Painel_Acabamento [2222]",
+          "orla": "2222",
+          "cod": "PAINEL_ACABAMENTO_2222"
+        },
+        {
+          "n": "Tampo_Acabamento [2222]",
+          "orla": "2222",
+          "cod": "TAMPO_ACABAMENTO_2222"
         }
       ]
     },
@@ -2044,5 +2272,21 @@ window.CATALOGO_PECAS = {
         "prateleira_fixa"
       ]
     }
+  },
+  "operacoes_regra": {
+    "gaveteiro": {
+      "d": "MONTAGEM GAVETEIRO",
+      "maq": "MANUAL",
+      "min": 60
+    },
+    "gaveta": {
+      "d": "MONTAGEM GAVETA",
+      "maq": "MANUAL",
+      "min": 30
+    }
+  },
+  "diversas": {
+    "ref": "FER0106",
+    "cent": 25
   }
 };

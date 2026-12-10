@@ -32,6 +32,7 @@ from app.models import (
     OrcamentoValuesetLinha,
     OrcamentoVersao,
 )
+from app.models.def_maquina import DefMaquina
 from app.repositories.def_materia_prima_repository import DefMateriaPrimaRepository
 from app.repositories.def_modulo_repository import DefModuloRepository
 from app.repositories.def_valueset_chave_repository import DefValuesetChaveRepository
@@ -139,6 +140,21 @@ def dados_configurador(session: Session, orcamento_versao_id: int) -> dict[str, 
             )
         },
     }
+
+
+def maquinas_para_configurador(session: Session) -> list[dict[str, Any]]:
+    """Machines a manual operation can use, with the hourly rate (same list as the costing dialog)."""
+    return [
+        {
+            "codigo": maquina.codigo,
+            "nome": maquina.nome,
+            "custo_hora": None if maquina.custo_hora is None else float(maquina.custo_hora),
+        }
+        for maquina in session.scalars(
+            select(DefMaquina).where(DefMaquina.ativo.is_(True)).order_by(DefMaquina.codigo)
+        )
+        if (maquina.tipo or "").upper() in ("MANUAL", "MONTAGEM", "EMBALAMENTO", "CNC")
+    ]
 
 
 def itens_para_configurador(session: Session, orcamento_versao_id: int) -> list[dict[str, Any]]:

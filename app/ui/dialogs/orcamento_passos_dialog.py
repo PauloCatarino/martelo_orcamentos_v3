@@ -107,6 +107,7 @@ class PedidosPassos:
             itens = dados_passos.itens_para_configurador(session, self.versao_id)
             saida["vs"] = dados_passos.valueset_simples(session, self.versao_id)
             saida["modulos"] = dados_passos.modulos_para_configurador(session, self.user_id)
+            saida["maquinas"] = dados_passos.maquinas_para_configurador(session)
         for item in itens:
             # desenho guardado com o item (só os feitos no configurador 3D o têm)
             desenho = self.configurador.ler(item["id"])

@@ -261,3 +261,41 @@ def test_modulo_leva_as_quantidades_pedidas() -> None:
               "modulos": [{"u": "1", "modulo_id": 10, "comp": 2400, "larg": 250, "esp": 250, "qts": {"OPERACAO_MANUAL": 4}}]}  # fmt: skip
 
     assert artigo_de_configuracao(config)["mods"][0]["qts"] == {"OPERACAO_MANUAL": 4}
+
+
+def test_operacao_manual_fica_na_divisao_da_sua_zona() -> None:
+    """Mão de obra, montagem ou CNC: descrição, máquina (código), minutos por unidade e quantidade."""
+    config = _config(
+        5,
+        zonas_extra=[{"id": "bX", "nome": "Bloco de gavetas", "comp": 610, "larg": 837, "esp": 600}],
+        pecas=[
+            {"u": "p1", "zona": "a", "peca_id": 5, "qt": 3},
+            {"u": "p2", "zona": "bX", "peca_id": 5, "qt": 1},
+        ],
+        operacoes=[
+            {"u": "o1", "zona": "bX", "descricao": "MONTAGEM GAVETEIRO", "maquina": "manual", "minutos": 60, "qt": 1},
+            {"u": "o2", "zona": "a", "descricao": "MONTAGEM GAVETA", "maquina": "MANUAL", "minutos": 30, "qt": 3},
+            {"u": "o3", "descricao": "CORTAR PERFIS", "maquina": "CNC_ABD", "minutos": "7,5"},
+            {"u": "o4", "zona": "b", "descricao": "ZONA SEM PECAS", "maquina": "MANUAL", "minutos": 5},
+        ],
+    )
+
+    ops = {op["u"]: op for op in artigo_de_configuracao(config)["ops"]}
+
+    assert ops["o1"] == {"u": "o1", "mod": "x-bX", "descricao": "MONTAGEM GAVETEIRO", "maquina": "MANUAL", "minutos": 60.0, "qt": 1}
+    assert (ops["o2"]["mod"], ops["o2"]["qt"]) == ("z-a", 3)
+    assert (ops["o3"]["mod"], ops["o3"]["minutos"], ops["o3"]["qt"]) == (CORPO, 7.5, 1)
+    assert ops["o4"]["mod"] == CORPO  # a zona não tem peças, por isso não tem divisão: vai para o corpo
+
+
+@pytest.mark.parametrize(
+    ("operacao", "mensagem"),
+    [
+        ({"u": "o1", "maquina": "MANUAL", "minutos": 10}, "não tem descrição"),
+        ({"u": "o1", "descricao": "X", "maquina": "MANUAL", "minutos": 0}, "maior do que zero"),
+        ({"u": "o1", "descricao": "X", "maquina": "MANUAL"}, "minutos"),
+    ],
+)
+def test_operacao_manual_invalida(operacao: dict, mensagem: str) -> None:
+    with pytest.raises(ConfiguracaoInvalida, match=mensagem):
+        artigo_de_configuracao(_config(5, operacoes=[operacao]))

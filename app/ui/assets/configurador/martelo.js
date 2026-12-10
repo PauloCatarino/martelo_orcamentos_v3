@@ -11,7 +11,7 @@
     return;
   }
   const S = window.SIM, M = S.Model, T = M.T;
-  let B = null, nid = 0, IDS = {}, CODIGO = "", gT = null, MODS = []; // MODS: Biblioteca de Módulos do Martelo
+  let B = null, nid = 0, IDS = {}, CODIGO = "", gT = null, MODS = [], MAQ = []; // MODS: Biblioteca de Módulos do Martelo; MAQ: máquinas das operações manuais
   const pend = {};
   const pede = (acao, dados = {}) => new Promise((ok, no) => { const id = ++nid; pend[id] = [ok, no]; B.pedir(id, acao, JSON.stringify(dados)); });
   function resposta(id, texto) {
@@ -117,7 +117,8 @@
     if (m.mmod) { // o artigo inteiro é um módulo do Martelo
       moduloDe(m, {comp: "H", larg: "L", esp: "P"});
       return {config: {codigo: String(m.name).slice(0, 20), nome: m.name, qt: m.qty || 1, H: Math.round(m.h), L: Math.round(m.w), P: Math.round(m.d),
-        descricao: descricaoDe(m), modulos, desenho: JSON.parse(JSON.stringify(m))}, avisos: [], resumo: m.name};
+        descricao: descricaoDe(m), modulos, operacoes: (m.ops || []).map((o, i) => ({u: "o" + (i + 1), descricao: o.d, maquina: o.maq, minutos: +o.min, qt: +o.q || 1})),
+        desenho: JSON.parse(JSON.stringify(m))}, avisos: [], resumo: m.name};
     }
     let n = 0;
     const id = cod => { if (IDS[cod] == null) { avisos.push(`«${cod}» não existe na Biblioteca de peças do Martelo`); return null; } return IDS[cod]; };
@@ -129,6 +130,12 @@
       for (const u of o.un || []) if (u.ref && !u.k) solta(lista, u.ref, {...extra, qt: (+u.q > 0 ? +u.q : 1) * vezes});
     };
     const junta = (lista, cod, extra = {}) => { const pid = cod && id(cod); if (pid) lista.push({u: "c" + (++n), peca_id: pid, ...extra}); };
+    // operações manuais (mão de obra, montagem, CNC): as escritas no artigo e as da regra das gavetas
+    const operacoes = [], RG = M.CAT.operacoes_regra || {}, autoOps = m.ops_auto !== false;
+    const opera = (zona, r, qt) => { if (r && r.d && +r.min > 0 && qt > 0) operacoes.push({u: "o" + (++n), zona, descricao: r.d, maquina: r.maq, minutos: +r.min, qt}); };
+    const opsDe = (art, zona) => { for (const o of art.ops || []) opera(zona, {d: o.d, maq: o.maq, min: o.min}, +o.q || 1); };
+    const partes = S.layouts.filter(l => l.top === m || l.m === m).flatMap(l => l.L.parts);
+    const acab = cod => /ACABAMENTO/.test(cod || ""); // painéis de acabamento: vão sempre com a medida desenhada
 
     // peças de estrutura de um artigo (o próprio, ou um bloco dentro de uma zona)
     function estruturaDe(art, layout, lista, extra0) {
@@ -147,6 +154,7 @@
         } else if (o.tipo === "gavetas_ext") {
           const fr = layout.parts.filter(p => p.role === "front" && p.inst === o.id && p.cut);
           if (fr.length) junta(lista, cod || "GAVETA_CAIXA_MADEIRA+PUXADOR", {...extra, qt: fr.length, comp: Math.round(fr[0].cut.W), larg: Math.round(fr[0].cut.L)});
+          if (fr.length && autoOps) { opera(extra0.zona, RG.gaveteiro, 1); opera(extra0.zona, RG.gaveta, fr.length); }
         } else if (o.tipo === "painel") {
           const p = layout.parts.find(x => x.inst === o.id && x.cut);
           if (p) junta(lista, cod, {...extra, qt: 1, comp: Math.round(p.cut.L), larg: Math.round(p.cut.W)});
@@ -183,12 +191,17 @@
           const p = layout.parts.find(x => x.inst === o.id && x.cut);
           junta(lista, cod, {...extra, qt: 1, comp: p ? Math.round(p.cut.L) : undefined, larg: p ? Math.round(p.cut.W) : undefined});
         }
-        else if (cod) junta(lista, cod, {...extra, qt: 1});
+        else if (cod) { const p = acab(cod) && layout.parts.find(x => x.inst === o.id && x.cut); junta(lista, cod, {...extra, qt: 1, ...(p ? {comp: Math.round(p.cut.L), larg: Math.round(p.cut.W)} : {})}); }
         else fora(t ? t.n : o.tipo);
       }
     }
     estruturaDe(m, L, estrutura, {});
     for (const a of m.avulsas || []) solta(estrutura, a.ref, {qt: +a.q || 0}); // «Ferragens soltas do artigo»
+    opsDe(m);
+    { // ferragens diversas (colas, parafusos, cavilhas, tampas): tantos cêntimos por cada peça cortada do artigo
+      const DV = M.CAT.diversas || {}, cent = m.div != null ? +m.div : +DV.cent || 0, np = S.pecasDoArtigo ? S.pecasDoArtigo(m) : 0;
+      if (DV.ref && cent > 0 && np && M.MP[DV.ref]) solta(estrutura, DV.ref, {qt: Math.ceil(np * cent / 100)});
+    }
 
     // árvore de zonas
     function no(node, layout) {
@@ -216,6 +229,8 @@
     function blocoDe(sub, zonaBloco) {
       const sl = S.layouts.find(l => l.m === sub); if (!sl) return;
       estruturaDe(sub, sl.L, pecas, {zona: zonaBloco});
+      opsDe(sub, zonaBloco);
+      for (const a of sub.avulsas || []) solta(pecas, a.ref, {zona: zonaBloco, qt: +a.q || 0}); // ferragens soltas do bloco
       // divisores dentro do bloco (prateleira fixa, divisória…): peças com a medida que têm
       sl.L.parts.filter(p => p.sel && p.sel.type === "sep" && p.cut).forEach(p => {
         const fn = M.findNode(sub, p.sel.node), sx = fn ? ((fn.node.sx || {})[p.sel.index] || {}) : {}, tp = TIPO_SEP[p.tipo], v = tp && variante({orla: sx.orla, vm: sx.vm, p: sx.p}, tp);
@@ -238,11 +253,16 @@
     }
     // peças do interior de uma zona final
     function itensFolha(folha, z) {
-      const conta = {};
+      const conta = {}; let ng = 0;
       for (const it of folha.items || []) {
         const t = T[it.tipo];
         soltasDe(it, pecas, {zona: z}, 1);
-        if (it.tipo === "prateleira") { const v = variante(it, "prateleira"); conta[v.cod] = (conta[v.cod] || 0) + 1; }
+        if (it.tipo === "gaveta_int") ng++;
+        if (it.tipo === "prateleira") {
+          const v = variante(it, "prateleira");
+          if (acab(v.cod)) { const p = partes.find(x => x.sel && x.sel.item === it.id && x.cut); junta(pecas, v.cod, {zona: z, qt: 1, comp: p ? Math.round(p.cut.L) : "LM", larg: p ? Math.round(p.cut.W) : "PM", trocas: trocasDe(it, m)}); }
+          else conta[v.cod] = (conta[v.cod] || 0) + 1;
+        }
         else if (it.tipo === "varao") junta(pecas, "VARAO+SUPORTES", {zona: z, qt: 1, comp: "LM", trocas: trocasDe(it, m)});
         else if (it.tipo === "gaveta_int") { const v = variante(it, "gaveta_int"); junta(pecas, (v && v.cod) || "GAVETA_CAIXA_MADEIRA", {zona: z, qt: 1, comp: Math.round(+it.p.alt || 180), larg: "LM", trocas: trocasDe(it, m)}); }
         else if (it.tipo === "led") { junta(pecas, "CALHA_LED", {zona: z, qt: it.p.orient === "V" && it.p.lado === "A" ? 2 : 1, comp: it.p.orient === "V" ? "HM" : "LM"}); avisos.push("Fita LED: só entrou a calha; transformador, cabos e sensor juntam-se no custeio (módulo «SISTEMA ILUMINACAO LED»)"); }
@@ -250,6 +270,7 @@
         else fora(t ? t.n : it.tipo);
       }
       for (const [cod, q] of Object.entries(conta)) junta(pecas, cod, {zona: z, qt: q});
+      if (ng && autoOps) { opera(z, RG.gaveteiro, 1); opera(z, RG.gaveta, ng); } // gavetas interiores de uma zona = um gaveteiro
     }
     // materiais do artigo diferentes dos do orçamento: vão para o ValueSet do item, nas chaves do Martelo
     const vs = {};
@@ -267,14 +288,14 @@
         descricao: descricaoDe(m),
         interior: temInterior ? {x: r1(r.x), y: r1(r.y), z: r1(r.z), largura: r1(r.w), altura: r1(r.h), profundidade: r1(r.d)} : undefined,
         espessura_divisor: M.esp(M.vsGet(S.P, m, "corpo")),
-        vs, arvore, estrutura, divisores, pecas, zonas_extra: extras, modulos,
+        vs, arvore, estrutura, divisores, pecas, zonas_extra: extras, modulos, operacoes,
         desenho: JSON.parse(JSON.stringify(m)), // o desenho completo, para o reabrir mais tarde tal como estava
       },
       avisos: [...new Set(avisos)], resumo: linhas,
     };
   }
 
-  window.MARTELO_CFG = {configDe, descricaoAuto, ids: mapa => { IDS = mapa; }, vs: mapa => { ORC_VS = mapa || {}; }, mods: lista => { MODS = lista || []; }};
+  window.MARTELO_CFG = {configDe, descricaoAuto, ids: mapa => { IDS = mapa; }, vs: mapa => { ORC_VS = mapa || {}; }, mods: lista => { MODS = lista || []; }, maquinas: lista => { if (lista) MAQ = lista; return MAQ; }};
   if (!(window.qt && window.QWebChannel)) return; // fora do Martelo (HTML aberto à mão): só fica a tradução, para testes
 
   // ---------- ecrã ----------
@@ -540,7 +561,7 @@
   async function iniciar() {
     try {
       const d = await pede("cfg_inicio");
-      IDS = d.pecas || {}; CODIGO = d.codigo || ""; ITENS = d.itens || []; ORC_VS = d.vs || {}; MODS = d.modulos || [];
+      IDS = d.pecas || {}; CODIGO = d.codigo || ""; ITENS = d.itens || []; ORC_VS = d.vs || {}; MODS = d.modulos || []; MAQ = d.maquinas || [];
       if (Array.isArray(d.biblioteca)) { S.lib = d.biblioteca; libTxt = JSON.stringify(d.biblioteca); }
       if (d.rascunho && d.rascunho.projeto) S.P = d.rascunho.projeto;
       else { const p = M.newProject(); p.modules = []; p.title = "Orçamento " + CODIGO; p.client = d.cliente || ""; p.wall.show = false; p.wall.len = 30000; S.P = p; }

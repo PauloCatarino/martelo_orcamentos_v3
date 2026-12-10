@@ -51,6 +51,7 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
@@ -71,6 +72,7 @@ from app.domain.materia_prima_snapshot import (
 )
 from app.domain.numeros import normalize_percentagem_humana
 from app.domain.valueset_types import normalize_valueset_key
+from app.models.def_maquina import DefMaquina
 from app.repositories.def_materia_prima_repository import DefMateriaPrimaRepository
 from app.services.orcamento_item_custeio_linha_service import (
     OrcamentoItemCusteioLinhaService,
@@ -272,6 +274,7 @@ class _Montagem:
     def _montar_blocos(self, item_id: int, artigo: dict) -> None:
         """Modules, zones and pieces of the article, in order, into this item."""
         pecas = artigo.get("pecas") or []
+        ops = artigo.get("ops") or []
         for modulo in artigo.get("mods") or []:
             self._modulo(item_id, modulo)
             for peca in pecas:
@@ -286,9 +289,15 @@ class _Montagem:
             for peca in pecas:
                 if peca.get("mod") == zona["u"]:
                     self._peca(item_id, peca)
+            for operacao in ops:
+                if operacao.get("mod") == zona["u"]:
+                    self._operacao(item_id, operacao)
         for peca in pecas:
             if peca.get("mod") not in blocos:
                 self._peca(item_id, peca)
+        for operacao in ops:
+            if operacao.get("mod") not in blocos:
+                self._operacao(item_id, operacao)
 
     def _zona(self, item_id: int, zona: dict) -> None:
         """One independent division with the zone measures (HM, LM, PM)."""
@@ -390,6 +399,37 @@ class _Montagem:
             dados["comp"] = "LM" if peca.get("mod") else "L"
         if any(dados.get(campo) not in (None, "") for campo in ("qt", "comp", "larg")):
             self._medidas(principal, dados)
+
+    def _operacao(self, item_id: int, operacao: dict) -> None:
+        """One manual-operation line (labour, assembly, CNC) from the 3D configurator.
+
+        É a mesma linha do botão «Inserir operação manual» do custeio: máquina pelo
+        código, minutos de UMA unidade e quantidade. Uma máquina que não existe não
+        pára a montagem: fica o aviso e a linha não entra.
+        """
+        descricao = str(operacao.get("descricao") or "").strip()
+        codigo = str(operacao.get("maquina") or "").strip().upper()
+        maquina = self.session.scalar(
+            select(DefMaquina).where(DefMaquina.codigo == codigo, DefMaquina.ativo.is_(True))
+        )
+        if maquina is None:
+            self.avisos.append(
+                f"Operação «{descricao}»: a máquina «{codigo}» não existe em Configurações → Máquinas"
+            )
+            return
+        antes = self._ids(item_id)
+        try:
+            self.custeio.inserir_operacao_manual(
+                item_id,
+                descricao=descricao,
+                def_maquina_id=maquina.id,
+                tempo_minutos=operacao.get("minutos"),
+                quantidade=operacao.get("qt"),
+            )
+        except ValueError as erro:
+            self.avisos.append(f"Operação «{descricao}»: {erro}")
+            return
+        self._numerar(item_id, antes, operacao["u"])
 
     def _trocas(self, item_id: int, novas: list, trocas: dict | None) -> None:
         """Material or hardware chosen for this piece only (3D configurator).

@@ -359,3 +359,73 @@ def test_material_trocado_numa_gaveta_nao_muda_a_caixa(base) -> None:  # noqa: F
         montagem._trocas(1, linhas, {"*MATERIAL": "PLC2", "FERRAGEM_CORREDICA": "FER9"})
 
     assert mudadas == [(5, "PLC2"), (6, "FER9")]
+
+
+def _maquina(base, codigo="MANUAL", custo_hora="20"):  # noqa: F811
+    from decimal import Decimal
+
+    from app.models.def_maquina import DefMaquina
+
+    with Session(base.engine) as s:
+        s.add(DefMaquina(codigo=codigo, nome=codigo.title(), tipo="MANUAL", custo_hora=Decimal(custo_hora), ativo=True))
+        s.commit()
+
+
+def _operacoes_do_item(base, item_id):  # noqa: F811
+    from app.models import OrcamentoItemCusteioLinha
+
+    with Session(base.engine) as s:
+        return [
+            (l.descricao, l.maquina, float(l.quantidade), float(l.tempo_manual), float(l.custo_producao))
+            for l in s.query(OrcamentoItemCusteioLinha)
+            .filter_by(orcamento_item_id=item_id, ativo=True, tipo_linha="OPERACAO_MANUAL")
+            .order_by(OrcamentoItemCusteioLinha.id)
+        ]
+
+
+def test_operacoes_manuais_do_desenho_entram_no_custeio(base) -> None:  # noqa: F811
+    """Montagem de gaveteiro (60 min) e de 3 gavetas (30 min cada) a 20 €/h = 20 € + 30 €."""
+    _maquina(base)
+    servico = ConfiguradorService(base.engine)
+    sem = servico.simular(base.versao, _config(base.peca))
+    config = _config(
+        base.peca,
+        operacoes=[
+            {"u": "o1", "zona": "a", "descricao": "MONTAGEM GAVETEIRO", "maquina": "MANUAL", "minutos": 60, "qt": 1},
+            {"u": "o2", "zona": "a", "descricao": "MONTAGEM GAVETA", "maquina": "MANUAL", "minutos": 30, "qt": 3},
+        ],
+    )
+
+    montado = servico.criar(base.versao, config)
+
+    assert _operacoes_do_item(base, montado.item_id) == [
+        ("MONTAGEM GAVETEIRO", "MANUAL", 1.0, 60.0, 20.0),
+        ("MONTAGEM GAVETA", "MANUAL", 3.0, 90.0, 30.0),
+    ]
+    assert montado.custo_produzido - sem.custo_produzido == 50
+    assert montado.avisos == []
+    # refazer o item a partir do desenho não duplica as operações
+    servico.atualizar(base.versao, montado.item_id, config)
+    assert len(_operacoes_do_item(base, montado.item_id)) == 2
+
+
+def test_operacao_com_maquina_que_nao_existe_avisa_e_nao_para(base) -> None:  # noqa: F811
+    servico = ConfiguradorService(base.engine)
+    config = _config(
+        base.peca,
+        operacoes=[{"u": "o1", "descricao": "AFINAR", "maquina": "NAO_HA", "minutos": 10, "qt": 1}],
+    )
+
+    simulado = servico.simular(base.versao, config)
+
+    assert simulado.preco_unitario > 0
+    assert any("NAO_HA" in aviso for aviso in simulado.avisos)
+
+
+def test_pagina_3d_recebe_as_maquinas_das_operacoes(base, monkeypatch, tmp_path) -> None:  # noqa: F811
+    _maquina(base, "MONTAGEM", "40")
+    pedidos = _pedidos(base, monkeypatch, tmp_path)
+
+    inicio = pedidos.responder("cfg_inicio", {})
+
+    assert inicio["maquinas"] == [{"codigo": "MONTAGEM", "nome": "Montagem", "custo_hora": 40.0}]

@@ -212,6 +212,13 @@ const Model = (() => {
   const foot = m => { const odd = ((m.rot || 0) / 90) % 2 === 1; return {x: m.x, z: m.z || 0, w: odd ? m.d : m.w, d: odd ? m.w : m.d}; };
   const inRow = m => m.elev < 1 && !(m.rot) && !(m.z > 0);
 
+  // altura dos pés: a da ferragem escolhida (campo «Comp MP» das Matérias-Primas) ou a escrita à mão
+  const pesAlt = (p, m, o) => {
+    if (!o) return 0;
+    if (o.p.auto === "N") return +o.p.alt || 0;
+    const ref = ((o.ferr || {}).pe || {}).ref || vsGet(p, m, "pe");
+    return +((MP[ref] || {}).comp) || +o.p.alt || 100;
+  };
   function layout(p, m, env) {
     env = env || {};
     const parts = [], leaves = [], nodes = {}, errs = [], tops = [], subs = [];
@@ -232,12 +239,13 @@ const Model = (() => {
     const bx0 = ax0 + remW(remE), bx1 = ax1 - remW(remD);
     const RT = rt ? +rt.p.alt : 0, yTop = m.h - RT;
     // pés juntos ao fundo como união (sem a peça «Pés»): também levantam a caixa 100 mm quando não há rodapé
-    const unPes = !pes && fundo && (fundo.un || []).some(u => u.k === "pes" || (MP[u.ref] || {}).tipo === "PES") ? 100 : 0;
+    const uPe = !pes && fundo ? (fundo.un || []).find(u => u.k === "pes" || (MP[u.ref] || {}).tipo === "PES") : null;
+    const unPes = uPe ? (+((MP[uPe.ref || vsGet(p, m, "pe")] || {}).comp) || 100) : 0;
     // rodapé «à frente dos pés»: não levanta a caixa, só tapa os pés (dos módulos lá dentro ou do próprio artigo)
     const rodB = rod && rod.p.frente_pes !== "S" ? rod : null, pvcB = rodPvc && rodPvc.p.frente_pes !== "S" ? rodPvc : null;
     // rodapé subido do chão: o móvel começa por cima dele; pés «por fora»: ficam abaixo do volume e a caixa não sobe
     const altRod = o => +o.p.alt + (+o.p.sobe || 0), pesIn = pes && pes.p.fora !== "S" ? pes : null;
-    const ROD = rodB ? altRod(rodB) : pvcB ? altRod(pvcB) : 0, PES = !rodB && !pvcB ? (pesIn ? +pesIn.p.alt : unPes) : 0, BASE = Math.max(ROD, PES, pesIn ? +pesIn.p.alt : 0);
+    const ROD = rodB ? altRod(rodB) : pvcB ? altRod(pvcB) : 0, PES = !rodB && !pvcB ? (pesIn ? pesAlt(p, m, pesIn) : unPes) : 0, BASE = Math.max(ROD, PES, pesIn ? pesAlt(p, m, pesIn) : 0);
     const cT = espOf(costas, "costas"), inset = costas && costas.p.tipo !== "onset";
     const zb = costas && !inset ? cT : 0, zi0 = costas ? (inset ? (+costas.p.recuo || 0) + cT : cT) : 0;
     const eLE = espOf(latE, "corpo"), eLD = espOf(latD, "corpo");
@@ -394,7 +402,7 @@ const Model = (() => {
       } else if (col === "pes") {
         const c = {...S, ...params(o), COMP: bx1 - bx0};
         const hw = ferragens(o, t, c, "conjunto");
-        const n = hw[0] ? Math.max(2, Math.round(hw[0].q)) : 4, half = Math.ceil(n / 2), alt = +o.p.alt, LB = bx1 - bx0;
+        const n = hw[0] ? Math.max(2, Math.round(hw[0].q)) : 4, half = Math.ceil(n / 2), alt = pesAlt(p, m, o), LB = bx1 - bx0;
         for (let i = 0; i < n; i++) {
           const k = i % half, fx = bx0 + (half > 1 ? 50 + k * (LB - 100) / (half - 1) : LB / 2), fz = i < half ? CD - 60 : 60;
           parts.push({key: o.id + ":pe" + i, tipo: "pes", name: "Pé", role: "estrutura", kind: "pe", desenho: "pe", mod: m.id, inst: o.id, x: X + fx - 20, y: Y0 - (o.p.fora === "S" ? alt : 0), z: Z0 + fz - 20, w: 40, h: alt, d: 40, hw: i ? [] : hw, sel: {type: "peca", mod: m.id, inst: o.id}});
@@ -620,7 +628,7 @@ const Model = (() => {
       if (i && m.x < end - 1) W("erro", `${m.name} sobrepõe-se ao artigo anterior (${Math.round(end - m.x)} mm)`, {type: "module", mod: m.id});
       end = Math.max(end, m.x + m.w);
     });
-    for (const m of p.modules) { const pf = m.estrutura.find(i => i.tipo === "pes" && i.p.fora === "S"); if (pf && m.elev < +pf.p.alt) W("aviso", `${m.name}: pés «por fora» ficam abaixo do chão — suba o artigo ${+pf.p.alt} mm (base a ${+pf.p.alt} mm do chão) ou ponha os pés «dentro do volume»`, {type: "module", mod: m.id}); }
+    for (const m of p.modules) { const pf = m.estrutura.find(i => i.tipo === "pes" && i.p.fora === "S"); if (pf && m.elev < pesAlt(p, m, pf)) W("aviso", `${m.name}: pés «por fora» ficam abaixo do chão — suba o artigo ${pesAlt(p, m, pf)} mm (base a ${pesAlt(p, m, pf)} mm do chão) ou ponha os pés «dentro do volume»`, {type: "module", mod: m.id}); }
     for (const m of p.modules) if (p.wall.show && m.elev + m.h > p.wall.h - 10) W("erro", `${m.name}: altura ${m.elev + m.h} mm não cabe no pé-direito (${p.wall.h} mm, folga mín. 10 mm)`, {type: "module", mod: m.id});
     for (const {m, L, top} of fl) {
       const nome = top === m ? m.name : `${top.name} › ${m.name}`, sm = {type: "module", mod: m.id};
@@ -713,7 +721,9 @@ const Model = (() => {
     const antes4 = (p.versao || 3) < 4 && !p.novo;
     eachMod(p, m => {
       if (antes4) m.estrutura.forEach(o => { if (o.tipo === "portas" && o.p && +o.p.fc === 2 && +o.p.fb === 2) { o.p.fc = 10; o.p.fb = 10; } });
-      if (m.z == null) m.z = 0; if (m.rot == null) m.rot = 0; m.vs = m.vs || {}; m.avulsas = m.avulsas || [];
+      if (m.z == null) m.z = 0; if (m.rot == null) m.rot = 0; m.vs = m.vs || {}; m.avulsas = m.avulsas || []; m.ops = m.ops || [];
+      // pés de desenhos antigos: 100 era o valor de fábrica (passa a seguir a ferragem); outra altura foi escrita à mão
+      m.estrutura.forEach(o => { if (o.tipo === "pes" && o.p && o.p.auto == null) o.p.auto = o.p.alt == null || +o.p.alt === 100 ? "S" : "N"; });
       const fix = o => { o.p = {...defaults(o.tipo), ...(o.p || {})}; o.adj = o.adj || {}; o.ferr = o.ferr || {}; };
       m.estrutura = m.estrutura.filter(o => T[o.tipo]); m.estrutura.forEach(fix);
       walk(m.root, n => { if (n.items) { n.items = n.items.filter(o => T[o.tipo]); n.items.forEach(fix); } if (n.kids && !n.ratio) n.ratio = n.kids.map(() => 1); });
@@ -734,5 +744,5 @@ const Model = (() => {
 
   return {CAT, T, MP, PROD, FRONT, uid, clone, clamp, leaf, item, inst, itemH, artigo, caixa, cols, TEMPLATES, BOARDS, boardsAll, mpByTipo, decor, esp, isBoard,
     newProject, walk, eachMod, findMod, findNode, findItem, findInst, splitLeaf, divide, redivide, parseDiv, divExpr, mergeAt, joinGroup, collectItems, putSub, takeSub,
-    layout, flat, cost, check, fitWall, repack, parseCommand, reid, migrate, addInst, vsGet, matFor, foot, inRow, defaults};
+    layout, flat, cost, check, fitWall, repack, parseCommand, reid, migrate, addInst, vsGet, matFor, foot, inRow, defaults, pesAlt};
 })();
