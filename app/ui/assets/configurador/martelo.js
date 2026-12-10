@@ -320,12 +320,17 @@
   const bPreco = h("button", {title: "Pede ao custeio do Martelo o preço, sem gravar nada", onclick: () => correr(false)}, "Preço do Martelo");
   const bCriar = h("button", {class: "p", title: "Cria no orçamento os artigos que ainda não foram criados (itens normais, com as linhas de custeio)", onclick: () => correr(true)}, "Criar no Martelo");
   const bVoltar = h("button", {title: "Desenho do cliente, leitura com IA, materiais do orçamento e medidas dos roupeiros", onclick: () => { guardaJa(); location.href = "../passos/passos.html"; }}, "‹ Pedido e materiais");
-  const row = h("div", {id: "mt-row"}, bVoltar, tabs, estado, bPreco, bCriar);
+  const bTodos = h("button", {title: "Cria os artigos novos e atualiza TODOS os que já estão no orçamento", style: "display:none", onclick: () => correr(true, true)}, "Atualizar todos");
+  const row = h("div", {id: "mt-row"}, bVoltar, tabs, estado, bPreco, bCriar, bTodos);
   document.querySelector("header").after(row);
   const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo";
   const diz = t => { estado.textContent = t; estado.title = t; if (B) B.dizer(t); };
 
   const artigoDe = id => S.P.modules.find(m => m.id === id);
+  // o artigo escolhido no 3D (ou o artigo a que pertence a zona / peça / bloco escolhido)
+  const escolhidoNo3D = () => S.sel && S.sel.mod ? S.P.modules.find(x => x.id === S.sel.mod || (S.Model.findMod(S.P, S.sel.mod) || {top: {}}).top.id === x.id) : null;
+  // os botões «Preço» e «Criar / Atualizar» trabalham sobre: o separador aberto, ou (em «Todos») o artigo escolhido no 3D
+  const alvo = () => artigoDe(ativo) || escolhidoNo3D() || null;
   const semDesenho = () => ITENS.filter(it => !S.P.modules.some(m => m.martelo && m.martelo.item_id === it.id));
   function novoArtigo(nome, H, L, P, qt, extra) {
     const m = M.artigo({name: nome, w: Math.round(L), h: Math.round(H), d: Math.round(P), qty: qt || 1});
@@ -352,7 +357,7 @@
   function desenhaTabs() {
     if (ativo !== "todos" && !artigoDe(ativo) && !/^item:/.test(ativo)) ativo = "todos";
     const mods = S.P.modules, sd = semDesenho(), total = mods.length + sd.length;
-    const txt = JSON.stringify([ativo, mods.map(m => [m.id, m.name, m.h, m.w, m.d, m.qty, m.martelo, m.martelo_preco]), sd.map(i => i.id)]);
+    const txt = JSON.stringify([ativo, (alvo() || {}).id, mods.map(m => [m.id, m.name, m.h, m.w, m.d, m.qty, m.martelo, m.martelo_preco]), sd.map(i => i.id)]);
     { const ma = artigoDe(ativo); tituloQuer = ma ? `A montar: ${ma.name}  ·  item ${mods.indexOf(ma) + 1} de ${total}` : `Orçamento ${CODIGO}  ·  ${total} ${total === 1 ? "item" : "itens"}`; poeTitulo(); }
     if (txt === tabsTxt) return; tabsTxt = txt;
     tabs.innerHTML = "";
@@ -365,10 +370,10 @@
     sd.forEach(it => tabs.append(h("button", {class: "sd" + (ativo === "item:" + it.id ? " on" : ""), title: "Item que já está no orçamento, feito sem o configurador 3D", onclick: () => escolhe("item:" + it.id)},
       it.nome, h("small", {}, "sem desenho 3D · " + eur(it.preco)))));
     tabs.append(h("button", {class: "mais", title: "Juntar um artigo novo: só o volume, para lhe pôr as medidas, as divisões e os módulos", onclick: () => { const m = novoArtigo(proximoNome(), 2500, 1000, 600, 1); guardaJa(); escolhe(m.id); }}, "+ Artigo"));
-    const m = artigoDe(ativo), i = m ? mods.indexOf(m) + 1 : 0;
-    void i;
+    const m = alvo();
+    bTodos.style.display = m && !artigoDe(ativo) ? "" : "none"; // em «Todos» com um artigo escolhido: fica também o botão para todos
     bCriar.textContent = m ? (m.martelo && m.martelo.item_id ? `Atualizar ${m.name} no Martelo` : `Criar ${m.name} no Martelo`) : "Criar / atualizar todos";
-    bCriar.title = m && m.martelo && m.martelo.item_id ? "Refaz as linhas de custeio deste item a partir do desenho (o item continua o mesmo)" : "Cria no orçamento os artigos novos, como itens normais, e atualiza os que já lá estão";
+    bCriar.title = m && m.martelo && m.martelo.item_id ? "Refaz as linhas de custeio SÓ deste item a partir do desenho (o item continua o mesmo; os outros artigos não mudam)" : m ? "Cria SÓ este artigo no orçamento, como item normal" : "Cria no orçamento os artigos novos, como itens normais, e atualiza os que já lá estão";
     bPreco.textContent = m ? `Preço de ${m.name}` : "Preço de todos";
   }
   function mostraSemDesenho(it) {
@@ -392,10 +397,10 @@
     });
   }
 
-  async function correr(criar) {
-    const um = artigoDe(ativo), mods = um ? [um] : S.P.modules;
+  async function correr(criar, todos) {
+    const um = todos ? null : alvo(), mods = um ? [um] : S.P.modules;
     if (!mods.length) return diz("Ainda não há artigos: use «+ Artigo» ou a aba Biblioteca");
-    bPreco.disabled = bCriar.disabled = true;
+    bPreco.disabled = bCriar.disabled = bTodos.disabled = true;
     const linhas = [];
     for (const m of mods) {
       const linha = {m, avisos: []};
@@ -423,7 +428,7 @@
       } catch (e) { linha.erro = e.message; }
       linhas.push(linha);
     }
-    bPreco.disabled = bCriar.disabled = false; // (o «Criar» ficava apagado depois de pedir o preço)
+    bPreco.disabled = bCriar.disabled = bTodos.disabled = false; // (o «Criar» ficava apagado depois de pedir o preço)
     if (criar) guardaJa();
     tabsTxt = ""; desenhaTabs(); precoAtivo(); if (S.renderLeft) S.renderLeft();
     mostrar(linhas, criar);

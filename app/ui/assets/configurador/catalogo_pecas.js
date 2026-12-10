@@ -2287,6 +2287,6 @@ window.CATALOGO_PECAS = {
   },
   "diversas": {
     "ref": "FER0106",
-    "cent": 5
+    "cent": 10
   }
 };

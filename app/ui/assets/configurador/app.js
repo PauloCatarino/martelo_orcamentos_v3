@@ -1015,11 +1015,14 @@
               makeDraggable(c, {kind: "peca", tipo: t.peca});
               return grid.append(c);
             }
-            const c = h("div", {class: "libcard", title: `${t.n}\nA × L × P: ${dims3(t.m)}` + (t.code ? `\nCódigo: ${t.code}` : "") + resumoArtigo(t.m) + "\n\nArraste para o 3D ou clique. Com uma zona escolhida, o clique mete-o dentro da zona.", onclick: () => { const lf = sel && sel.type === "leaf" && leafById(sel.leaf); if (lf) insertInZone(t.make(), lf); else insertModule(t.make(), null); }},
+            const c = h("div", {class: "libcard", "aria-label": t.n, onclick: () => { const lf = sel && sel.type === "leaf" && leafById(sel.leaf); if (lf) insertInZone(t.make(), lf); else insertModule(t.make(), null); }},
               h("div", {class: "thumb", html: svgFront(t.m)}), h("b", {}, t.n), h("small", {}, dims3(t.m) + (t.code ? ` · ${t.code}` : "")),
               t.id ? h("button", {class: "x", style: "right:50px", title: "Mudar de grupo", onclick: ev => { ev.stopPropagation(); escolherGrupo(`Em que grupo fica «${t.n}»?`, g => { t.L.cat = g; save(); renderLeft(); }); }}, "▤") : null,
               t.id ? h("button", {class: "x", style: "right:26px", title: "Alterar este modelo: abre-o como artigo solto; no fim, «Gravar na biblioteca» › Atualizar", onclick: ev => { ev.stopPropagation(); editarModelo(t.L); }}, "✎") : null,
               t.id ? h("button", {class: "x", title: "Tirar da biblioteca", onclick: ev => { ev.stopPropagation(); ask(`Tirar «${t.n}» da biblioteca deste navegador?`, null, () => { lib = lib.filter(x => x.id !== t.id); save(); renderLeft(); }); }}, "×") : null);
+            // ao passar o rato: o modelo em grande, com a descrição (nome inteiro, medidas, código e o que leva)
+            c.addEventListener("mouseenter", () => zoomLib(c, t));
+            ["mouseleave", "pointerdown"].forEach(e => c.addEventListener(e, fechaZoomLib));
             makeDraggable(c, {kind: "module", make: t.make});
             grid.append(c);
           });
@@ -1715,6 +1718,19 @@
     $("#modal").showModal(); iD.focus();
   }
   // Ferragens diversas (colas, parafusos, cavilhas, tampas): um valor por cada peça cortada do artigo, sem ter de pensar nele
+  // modelo da biblioteca em grande, ao lado do cartão
+  function fechaZoomLib() { const z = document.getElementById("libzoom"); if (z) z.remove(); }
+  function zoomLib(card, t) {
+    fechaZoomLib();
+    const r = card.getBoundingClientRect(), pr = document.querySelector("#left-panel").getBoundingClientRect(), W = 320, H = 400;
+    const z = h("div", {id: "libzoom", style: `position:fixed;z-index:60;pointer-events:none;width:${W}px;left:${Math.min(window.innerWidth - W - 8, pr.right + 8)}px;top:${Math.max(8, Math.min(window.innerHeight - H - 8, r.top - 60))}px;background:#fffdf9;border:1px solid #d9c3ad;border-radius:12px;box-shadow:0 12px 36px #0003;padding:12px;font-size:12px`},
+      h("div", {style: "height:250px;display:grid;place-items:center", html: svgFront(t.m, 290, 250)}),
+      h("b", {style: "display:block;font-size:13px;margin-top:8px;word-break:break-word"}, t.n),
+      h("div", {style: "color:#6d5f52;margin-top:3px"}, `A × L × P: ${dims3(t.m)}` + (t.code ? ` · Código: ${t.code}` : "")),
+      h("div", {style: "margin-top:3px"}, resumoArtigo(t.m).trim()),
+      h("div", {style: "color:#8a7c70;margin-top:6px"}, "Arraste para o 3D ou clique. Com uma zona escolhida, o clique mete-o dentro da zona."));
+    document.body.append(z);
+  }
   // resumo de um modelo da biblioteca, para o tooltip do cartão
   function resumoArtigo(m) {
     try {
