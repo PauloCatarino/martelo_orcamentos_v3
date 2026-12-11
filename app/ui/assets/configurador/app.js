@@ -1068,7 +1068,7 @@
       body.append(h("p", {class: "muted"}, "Arraste um artigo para o 3D: entra na fila onde o largar. Se o largar em cima de uma zona do artigo escolhido, entra dentro dessa zona e toma as medidas dela (ex.: um bloco de gavetas)."));
       // pesquisa: nome, código, grupo ou medidas, por qualquer ordem
       const semAc = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-      const busca = h("input", {type: "search", value: ui.libQ || "", placeholder: "Procurar na biblioteca…", title: "Várias palavras por qualquer ordem, separadas por espaço ou por %: nome, código, grupo ou medidas (ex.: rp 2 portas%gvt)", "aria-label": "Procurar na biblioteca", style: "width:100%;margin:0 0 8px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit"});
+      const busca = h("input", {type: "search", value: ui.libQ || "", placeholder: "Procurar na biblioteca…", title: "Várias palavras por qualquer ordem, separadas por espaço ou por %: nome, código, grupo, medidas ou notas do modelo (ex.: rp 2 portas%gvt · nicho tv)", "aria-label": "Procurar na biblioteca", style: "width:100%;margin:0 0 8px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit"});
       const zonaLib = h("div", {});
       body.append(busca, zonaLib);
       const desenhaLib = () => {
@@ -1079,13 +1079,24 @@
         // recortes: não são artigos, entram no artigo escolhido (as peças tocadas ficam recortadas e contam para a CNC)
         for (const k of ["recorte_pilar", "recorte_viga"]) if (T[k] && serve(T[k].n, "recortes pilar viga")) (groups["Recortes (pilar / viga)"] = groups["Recortes (pilar / viga)"] || []).push({n: T[k].n, peca: k});
         for (const g of GRUPOS_LIB) if (!toks.length) groups[g] = groups[g] || [];
-        for (const L of lib) if (serve(L.n, L.code, L.cat, dims3(L.m))) (groups[L.cat] = groups[L.cat] || []).push({n: L.n, code: L.code, make: () => Object.assign(clone(L.m), {libId: L.id}), m: L.m, id: L.id, L});
+        for (const L of lib) if (serve(L.n, L.code, L.cat, dims3(L.m), L.nota)) (groups[L.cat] = groups[L.cat] || []).push({n: L.n, code: L.code, make: () => Object.assign(clone(L.m), {libId: L.id}), m: L.m, id: L.id, L});
         let total = 0;
         for (const [cat, list] of Object.entries(groups)) {
           if (!list.length && !GRUPOS_LIB.includes(cat)) continue;
           total += list.length;
-          zonaLib.append(h("div", {class: "sec-title"}, cat, h("span", {class: "count"}, list.length)));
-          if (!list.length) { zonaLib.append(h("p", {class: "muted", style: "margin:0 0 10px"}, "Vazio. Grave aqui um artigo com «Gravar na biblioteca».")); continue; }
+          const titulo = h("div", {class: "sec-title"}, cat, h("span", {class: "count"}, list.length));
+          const vazio = list.length ? null : h("p", {class: "muted", style: "margin:0 0 10px"}, "Vazio. Grave aqui um artigo com «Gravar na biblioteca», ou arraste para aqui um modelo de outro grupo.");
+          // mudar um modelo de grupo: arrastá-lo para cima do título, dos cartões ou do «Vazio» de outro grupo
+          const gruposDoUtilizador = new Set([...GRUPOS_LIB, ...lib.map(x => x.cat).filter(Boolean)]);
+          const alvoDeGrupo = el => { if (!el || !gruposDoUtilizador.has(cat)) return;
+            const serve = () => dragPayload && dragPayload.libId && (lib.find(x => x.id === dragPayload.libId) || {}).cat !== cat;
+            el.addEventListener("dragover", e => { if (!serve()) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; titulo.style.outline = "2px dashed var(--red)"; titulo.style.outlineOffset = "3px"; });
+            el.addEventListener("dragleave", () => { titulo.style.outline = ""; });
+            el.addEventListener("drop", e => { if (!serve()) return; e.preventDefault(); e.stopPropagation(); const L = lib.find(x => x.id === dragPayload.libId); dragPayload = null; L.cat = cat; save(); renderLeft(); toast(`«${L.n}» passou para ${cat}`); }); };
+          titulo.title = gruposDoUtilizador.has(cat) ? "Arraste para aqui um modelo de outro grupo para o mudar para este" : "";
+          alvoDeGrupo(titulo); alvoDeGrupo(vazio);
+          zonaLib.append(titulo);
+          if (!list.length) { zonaLib.append(vazio); continue; }
           const grid = h("div", {class: "libgrid"});
           list.forEach(t => {
             if (t.peca) {
@@ -1096,15 +1107,18 @@
             }
             const c = h("div", {class: "libcard", "aria-label": t.n, onclick: () => { const lf = sel && sel.type === "leaf" && leafById(sel.leaf); if (lf) insertInZone(t.make(), lf); else insertModule(t.make(), null); }},
               h("div", {class: "thumb", html: svgFront(t.m)}), h("b", {}, t.n), h("small", {}, dims3(t.m) + (t.code ? ` · ${t.code}` : "")),
-              t.id ? h("button", {class: "x", style: "right:50px", title: "Mudar de grupo", onclick: ev => { ev.stopPropagation(); escolherGrupo(`Em que grupo fica «${t.n}»?`, g => { t.L.cat = g; save(); renderLeft(); }); }}, "▤") : null,
+              t.L && t.L.nota ? h("small", {style: "font-family:inherit;font-style:italic"}, t.L.nota) : null,
+              t.id ? h("button", {class: "x", style: "right:74px" + (t.L.nota ? ";background:#f3dfc4" : ""), title: "Notas do modelo: para que serve, quando se usa, palavras para a pesquisa" + (t.L.nota ? " — " + t.L.nota : ""), onclick: ev => { ev.stopPropagation(); ask(`Notas de «${t.n}» (para que serve, quando se usa, palavras para a pesquisa):`, t.L.nota || "", v => { const n = String(v || "").trim(); if (n) t.L.nota = n; else delete t.L.nota; save(); renderLeft(); }); }}, "✍") : null,
+              t.id ? h("button", {class: "x", style: "right:50px", title: "Mudar de grupo (também dá para arrastar o cartão para outro grupo)", onclick: ev => { ev.stopPropagation(); escolherGrupo(`Em que grupo fica «${t.n}»?`, g => { t.L.cat = g; save(); renderLeft(); }); }}, "▤") : null,
               t.id ? h("button", {class: "x", style: "right:26px", title: "Alterar este modelo: abre-o como artigo solto; no fim, «Gravar na biblioteca» › Atualizar", onclick: ev => { ev.stopPropagation(); editarModelo(t.L); }}, "✎") : null,
               t.id ? h("button", {class: "x", title: "Tirar da biblioteca", onclick: ev => { ev.stopPropagation(); ask(`Tirar «${t.n}» da biblioteca deste navegador?`, null, () => { lib = lib.filter(x => x.id !== t.id); save(); renderLeft(); }); }}, "×") : null);
             // ao passar o rato: o modelo em grande, com a descrição (nome inteiro, medidas, código e o que leva)
             c.addEventListener("mouseenter", () => zoomLib(c, t));
             ["mouseleave", "pointerdown"].forEach(e => c.addEventListener(e, fechaZoomLib));
-            makeDraggable(c, {kind: "module", make: t.make});
+            makeDraggable(c, {kind: "module", make: t.make, libId: t.id});
             grid.append(c);
           });
+          alvoDeGrupo(grid);
           zonaLib.append(grid);
         }
         if (toks.length && !total) zonaLib.append(h("p", {class: "muted"}, "Nada na biblioteca com essas palavras."));
@@ -1874,6 +1888,7 @@
       h("b", {style: "display:block;font-size:13px;margin-top:8px;word-break:break-word"}, t.n),
       h("div", {style: "color:#6d5f52;margin-top:3px"}, `A × L × P: ${dims3(t.m)}` + (t.code ? ` · Código: ${t.code}` : "")),
       h("div", {style: "margin-top:3px"}, resumoArtigo(t.m).trim()),
+      t.L && t.L.nota ? h("div", {style: "margin-top:6px;padding:6px 8px;background:#f8efe2;border-radius:8px;white-space:pre-wrap"}, "Notas: " + t.L.nota) : null,
       h("div", {style: "color:#8a7c70;margin-top:6px"}, "Arraste para o 3D ou clique. Com uma zona escolhida, o clique mete-o dentro da zona."));
     document.body.append(z);
   }

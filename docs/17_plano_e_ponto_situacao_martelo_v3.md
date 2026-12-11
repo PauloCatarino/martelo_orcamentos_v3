@@ -5461,3 +5461,34 @@ Testes: `BATERIA_PUXADOR_J_20261211_v1.py` do simulador (19 verificações).
 10. Clicar numa frente › grupo «Puxador «J» fresado» › **Comprimento = 300**: os 4 rasgos ficam com 300 mm, centrados;
     a linha do puxador na descrição passa a ter «gavetas: 300 mm». Voltar a pôr **0**: largura toda e sem medidas.
 11. Os blocos de 3 gavetas interiores (sem puxador) não têm rasgo.
+
+### Orçamentos: configurador 3D — biblioteca de modelos: mudar de grupo a arrastar e notas do modelo (2026-12-11, POR TESTAR)
+
+Pedido do Paulo (11-12): um modelo que fosse parar ao grupo errado não tinha forma fácil de mudar; e queria notas
+associadas a cada modelo, para ajudar na pesquisa e na escolha.
+
+- **Mudar de grupo a arrastar:** no separador «Biblioteca», arrastar o cartão de um modelo para o **título** de outro
+  grupo (ou para cima dos cartões desse grupo, ou para o texto «Vazio»). O título do grupo fica com um tracejado
+  vermelho enquanto se passa por cima. O botão ▤ do cartão («Mudar de grupo») continua a existir e serve também para
+  criar um grupo novo.
+- **Notas do modelo:** botão novo **✍** no cartão. Escreve-se para que serve o modelo, quando se usa e palavras para
+  a pesquisa. A nota aparece em itálico no cartão e por inteiro no modelo em grande (ao passar o rato). O botão fica
+  com fundo mais escuro quando o modelo tem notas. Texto vazio apaga a nota.
+- **Pesquisa:** a caixa «Procurar na biblioteca…» passa a procurar também nas notas.
+- Os modelos de fábrica e os recortes não mudam de grupo nem levam notas. As notas ficam no ficheiro da biblioteca
+  (campo `nota`); os modelos que já existem ficam iguais.
+
+Testes: `BATERIA_BIBLIOTECA_20261211_v1.py` do simulador (12 verificações, numa cópia da biblioteca).
+
+**Guião de teste** (qualquer orçamento › **Configurar 3D** › separador **Biblioteca**)
+
+1. Arrastar o cartão `RP_NICHO_ABERTO+2P_CIMA+4_GVT_EXTERIORES` (está em «Blocos para zonas») para o título
+   **ROUPEIROS**: o título fica tracejado a vermelho; ao largar, o modelo passa para «Roupeiros» e aparece o aviso
+   «… passou para Roupeiros». O contador dos dois grupos muda.
+2. Arrastar um modelo para o texto «Vazio…» do grupo **WC**: passa para WC. Voltar a arrastá-lo para «Roupeiros».
+3. Arrastar um modelo para o 3D: continua a entrar no projeto como antes (não muda de grupo).
+4. No cartão do mesmo modelo, carregar em **✍** › escrever «nicho alto para TV, gavetas exteriores» › OK. A nota
+   aparece em itálico por baixo das medidas; ao passar o rato, aparece «Notas: …» no modelo em grande.
+5. Em «Procurar na biblioteca…» escrever **tv gavetas**: fica só esse modelo. Apagar a pesquisa.
+6. Carregar outra vez em **✍**, apagar o texto › OK: a nota desaparece.
+7. Fechar e voltar a abrir o «Configurar 3D»: os grupos e as notas ficaram guardados.
