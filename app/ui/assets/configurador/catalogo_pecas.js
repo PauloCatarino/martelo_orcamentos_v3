@@ -93,6 +93,12 @@ window.CATALOGO_PECAS = {
     "transformador": "ILUMINACAO",
     "rodape_pvc": "RODAPE"
   },
+  "regras": {
+    "varao_preto": {
+      "varao": "FER0092",
+      "suporte_varao": "FER0090"
+    }
+  },
   "categorias": {
     "estrutura": "Estrutura do artigo",
     "frente": "Frentes",
@@ -162,6 +168,7 @@ window.CATALOGO_PECAS = {
       },
       "material": "corpo",
       "orla": "2000",
+      "vm_def": "LATERAL_2011",
       "desenho": "caixa",
       "ajuda": "Lateral do corpo, do chão (ou dos pés) ao topo",
       "variantes": [

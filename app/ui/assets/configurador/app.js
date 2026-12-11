@@ -100,7 +100,7 @@
   let lib = load(KEY + "-lib") || [];
   let variants = load(KEY + "-var") || [];
   let sel = null, hover = null, hist = [], redo = [];
-  const ui = {doorMode: "open", cotas: true, snap: true, view: "orbit", left: "proj", lastTotal: null, drag: null, hideFronts: false,
+  const ui = {doorMode: "open", cotas: true, zonas: true, snap: true, view: "orbit", left: "proj", lastTotal: null, drag: null, hideFronts: false,
     pick: "auto", wire: false, hideWall: false, isolate: null, hidden: new Set(), hideCat: new Set(), shelfSplit: true, pickZone: null,
     div: {dir: "v", expr: "1:1", tipo: "fixa"}, cfgChips: false, modalFn: null};
   function load(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
@@ -176,12 +176,29 @@
     view.build(P, layouts, {
       sel, selKeys: partKeysFor(sel), hoverKeys: partKeysFor(hover && hover.sel), hoverLeaf: hover && hover.leaf,
       edgePart: edgePart(), edgeAdj: t && t.o.adj, hideFronts: ui.hideFronts, wire: ui.wire, hideWall: ui.hideWall, isolate: ui.isolate, hide: isHidden,
-      openSlides, labels: ui.cotas ? cotas() : [], dimLines: ui.cotas ? dimLines() : null, ...extra,
+      openSlides, labels: [...(ui.cotas ? cotas() : []), ...(ui.zonas ? zonasNum() : [])], dimLines: ui.cotas ? dimLines() : null, ...extra,
     });
   }
   const isHidden = p => ui.hidden.has(p.key) || ui.hideCat.has(catOf(p));
   function render() { if (ui.isolate && !P.modules.some(m => m.id === ui.isolate)) ui.isolate = null; compute(); build3d(); renderLeft(); renderInspector(); renderPrice(); renderWarnings(); renderTop(); if (ui.modalFn && $("#modal").open) ui.modalFn(); }
   function renderLive(extra) { compute(); build3d(extra); renderPrice(); }
+
+  // ---------- Números das zonas (só para ver) ----------
+  // Zonas do artigo: 1, 2, 3… (vertical: da esquerda para a direita; horizontal: de baixo para cima; profundidade: da frente).
+  // Subzonas: «subzona/zona» (1/1, 2/1, 3/1); mais fundo, «1/2/1». Um módulo metido numa zona continua a conta dela.
+  // Não mexe em peças, regras nem ferragens: são só etiquetas por cima do 3D.
+  function zonasNum() {
+    const out = [];
+    const rec = (m, node, path) => {
+      if (node.kids) return node.kids.forEach((k, i) => rec(m, k, [i + 1, ...path]));
+      if (node.sub) return rec(node.sub, node.sub.root, path);
+      if (!path.length) return;
+      const lay = layouts.find(l => l.m === m), lf = lay && lay.L.leaves.find(x => x.id === node.id); if (!lf) return;
+      out.push({mod: m.id, p: [lf.x + lf.w / 2, lf.y + lf.h / 2, lf.z + lf.d], text: path.join("/"), cls: "zona" + (path.length > 1 ? " sub" : "")});
+    };
+    for (const top of P.modules) if (!ui.isolate || ui.isolate === top.id) rec(top, top.root, []);
+    return out;
+  }
 
   // ---------- Cotas ----------
   function selMod() { return sel && modOf(sel.mod); }
@@ -1137,7 +1154,7 @@
   function refPicker(tipoMp, cur, first, onset, aria) {
     const all = tipoMp === "PLACAS" ? Model.boardsAll() : Model.mpByTipo(tipoMp || "FERRAGENS");
     const list = tipoMp !== "PLACAS" && all.length <= 40 ? [...new Set([...all, ...usedRefs(tipoMp)])] : usedRefs(tipoMp);
-    const opts = {...(first || {})}; list.forEach(r => { opts[r] = mpLine(r); });
+    const opts = {...(first || {})}; list.forEach(r => { if (!(r in opts)) opts[r] = mpLine(r); });
     if (cur && !opts[cur]) opts[cur] = mpLine(cur);
     opts["?"] = "🔍 Procurar nas Matérias-Primas…";
     const sb = h("select", {"aria-label": aria || "Referência"}, ...Object.entries(opts).map(([k, v]) => h("option", {value: k, selected: k === (cur || "") ? true : null}, v)));
@@ -1555,14 +1572,20 @@
     if (main && main.cut) box.append(h("h4", {}, tv.vm ? "Variante (Biblioteca de peças do Martelo)" : "Variante (orlas)"), field(`${tv.n} [C1 C2 L1 L2]`, orlaSelect(o, tv), "0 = sem orla · 1 = orla 0,4 mm · 2 = orla 1,0 mm; pesa no custo" + (t.vm ? " · «composta» junta ferragens (pés, pendurais, suportes, dobradiças…)" : "")));
     // material (3 níveis)
     if (tv.material && !tg.sep) {
-      const her = Model.vsGet(P, m, tv.material), lvl = m.vs[tv.material] ? "do artigo" : "do orçamento";
-      const first = {"": `herdar ${lvl} → ${mpName(her)}`};
+      // por defeito: a linha do ValueSet da variante escolhida (prioridade 1), ou o material do caixote num roupeiro sem portas
+      const mi = (main && main.mi) || {}, vops = (mi.chave && Model.REGRAS.ops[mi.chave]) || [], regraMat = o.mat ? mi.defRegra : mi.regra;
+      const her = (o.mat ? mi.def : main && main.mat) || Model.vsGet(P, m, tv.material), lvl = m.vs[tv.material] ? "do artigo" : "do orçamento";
+      const linha = mi.chave ? mi.chave.replace(/^MATERIAL_/, "").replace(/_/g, " ").toLowerCase() : "";
+      const origem = regraMat === "sem_frentes" ? "regra: sem portas → material do caixote" : linha && vops.length ? `ValueSet «${linha}», prioridade 1` : `ValueSet ${lvl}`;
+      const first = {"": `mat_default (${origem}) → ${mpName(her)}`};
+      vops.forEach((x, i) => { if (MP[x.ref] && x.ref !== her) first[x.ref] = `prioridade ${x.p || i + 1} de «${linha}» → ${mpName(x.ref)}`; });
       for (const [k2, n2] of Object.entries(CAT.valueset_nomes)) if (CAT.valueset_tipos[k2] === "PLACAS" && k2 !== tv.material) first["=" + k2] = `igual a «${n2}» → ${mpName(Model.vsGet(P, m, k2))}`;
-      box.append(h("h4", {}, "Material da peça"), field(`${CAT.valueset_nomes[tv.material]} (ValueSet ${lvl})`, refPicker("PLACAS", o.mat || "", first, v => {
-        const antes = Model.matFor(P, m, o, tv.material); o.mat = v || null; const depois = Model.matFor(P, m, o, tv.material);
+      box.append(h("h4", {}, "Material da peça"), field(linha ? `ValueSet: ${linha}` : `${CAT.valueset_nomes[tv.material]} (ValueSet ${lvl})`, refPicker("PLACAS", o.mat || "", first, v => {
+        const antes = o.mat ? Model.matFor(P, m, o, tv.material) : her; o.mat = v || null; const depois = v ? Model.matFor(P, m, o, tv.material) : antes;
         if (antes !== depois) setTimeout(() => sugerirMaterial(o, m, antes, depois, v || null), 0);
       }, "Material da peça"),
-        "Pode ficar igual a outra linha do ValueSet (ex.: corpo) ou levar qualquer placa das Matérias-Primas (🔍)."));
+        "Por defeito (mat_default) vale a prioridade 1 da linha do ValueSet desta peça. Pode escolher outra prioridade da mesma linha, ficar igual a outra linha (ex.: corpo) ou levar qualquer placa das Matérias-Primas (🔍)."));
+      if (regraMat === "sem_frentes") box.append(h("p", {class: "note"}, "Regra: num roupeiro sem portas não há material de frentes. Remates, rodapé, rodateto, lateral e painéis de acabamento ficam no material do caixote. Pode escolher outro aqui em cima."));
     }
     // 4 arestas
     if (main && main.w && main.kind !== "pe") {
@@ -1580,10 +1603,14 @@
     if ((tv.ferragens || []).length) {
       box.append(h("h4", {}, "Ferragens (pela regra, editáveis)"));
       const got = {};
-      for (const {L: LL} of layouts) for (const p of LL.parts) if (p.inst === o.id || matches(p, sel)) for (const x of p.hw || []) if (x.inst === o.id) { const g = got[x.grupo] = got[x.grupo] || {q: 0, ref: x.ref}; g.q += x.q; g.ref = x.ref; }
+      for (const {L: LL} of layouts) for (const p of LL.parts) if (p.inst === o.id || matches(p, sel)) for (const x of p.hw || []) if (x.inst === o.id) { const g = got[x.grupo] = got[x.grupo] || {q: 0, ref: x.ref}; g.q += x.q; g.ref = x.ref; g.regra = x.regra; }
       tv.ferragens.forEach(a => {
         const ov = o.ferr[a.grupo] || {}, cur = got[a.grupo];
-        const first = {"": "pela regra" + (cur && cur.ref && !ov.ref ? ` → ${cur.ref}` : a.ref ? ` → ${a.ref}` : a.vs ? ` → ValueSet` : "")};
+        // as outras prioridades da mesma linha do ValueSet (dobradiças, corrediças, varão…): escolhem-se aqui
+        const RG = Model.REGRAS, chv = (a.vs && (RG.mapa[a.vs] || [])[0]) || (RG.grupos || {})[a.grupo], fops = (chv && RG.ops[chv]) || [];
+        const def = cur && cur.ref && !ov.ref ? cur.ref : a.ref || "";
+        const first = {"": (cur && cur.regra === "varao_preto" && !ov.ref ? "regra: sem portas → varão preto" : a.vs && fops.length ? "mat_default (ValueSet, prioridade 1)" : "pela regra") + (def ? ` → ${def}` : a.vs ? " → ValueSet" : "")};
+        fops.forEach((x, i) => { if (MP[x.ref] && x.ref !== def) first[x.ref] = `prioridade ${x.p || i + 1} → ${x.ref} · ${MP[x.ref].d}`; });
         const conf = !(cur && cur.ref && MP[cur.ref] && MP[cur.ref].preco);
         const setOv = fn => { const x = o.ferr[a.grupo] = o.ferr[a.grupo] || {}; fn(x); Object.keys(x).forEach(k => (x[k] == null || x[k] === "" || x[k] === false) && delete x[k]); if (!Object.keys(x).length) delete o.ferr[a.grupo]; };
         const S = cur && cur.ref && MP[cur.ref];
@@ -1594,7 +1621,8 @@
         }, "Referência de " + a.n);
         box.append(h("div", {class: "frow" + (ov.off ? " off" : "")},
           h("div", {class: "fn"}, h("b", {}, a.n, h("span", {class: "fq"}, ov.off ? "tirada" : cur ? ` ${Math.round(cur.q * 100) / 100} ${S ? (S.un || "").toLowerCase() : "un"}` : " 0 pela regra")),
-            h("small", {}, ov.off ? "" : S ? `${cur.ref} · ${S.d}${S.preco ? ` · ${S.preco.toFixed(2)} €` : ""}` : cur ? "sem referência" : "", !ov.off && cur && conf ? h("span", {class: "conf"}, " · a confirmar") : null),
+            h("small", {}, ov.off ? "" : S ? `${cur.ref} · ${S.d}${S.preco ? ` · ${S.preco.toFixed(2)} €` : ""}` : cur ? "sem referência" : "", !ov.off && cur && conf ? h("span", {class: "conf"}, " · a confirmar") : null,
+              !ov.off && !ov.ref && cur && cur.regra === "varao_preto" ? h("span", {class: "conf", title: "Roupeiro sem portas com caixote que não é branco: a regra põe o varão preto. Pode escolher outro ao lado."}, " · regra: sem portas → preto") : null),
             h("span", {class: "formula"}, "regra: " + (a.por === "artigo" ? "1 por artigo" : a.por === "conjunto" ? `${a.qtd} (por conjunto)` : a.qtd))),
           rs, qi,
           h("label", {class: "inc"}, h("input", {type: "checkbox", checked: ov.off ? null : true, onchange: ev => change(() => setOv(x => x.off = !ev.target.checked))}), "incluir")));
@@ -1820,7 +1848,7 @@
   function renderTop() {
     document.querySelectorAll("[data-view]").forEach(b => b.classList.toggle("on", b.dataset.view === ui.view));
     document.querySelectorAll("[data-doors]").forEach(b => b.classList.toggle("on", b.dataset.doors === ui.doorMode));
-    $("#t-cotas").classList.toggle("on", ui.cotas); $("#t-snap").classList.toggle("on", ui.snap); $("#t-fronts").classList.toggle("on", ui.hideFronts);
+    $("#t-cotas").classList.toggle("on", ui.cotas); $("#t-zonas").classList.toggle("on", ui.zonas); $("#t-snap").classList.toggle("on", ui.snap); $("#t-fronts").classList.toggle("on", ui.hideFronts);
     document.querySelectorAll("[data-pick]").forEach(b => b.classList.toggle("on", b.dataset.pick === ui.pick));
     $("#t-wire").classList.toggle("on", ui.wire); $("#t-iso").classList.toggle("on", !!ui.isolate); $("#t-ver").classList.toggle("on", !!anyHidden());
     $("#t-undo").disabled = !hist.length; $("#t-redo").disabled = !redo.length;
@@ -1845,6 +1873,7 @@
   const PICKN = {auto: "automático: artigo, depois bloco, depois peça", artigo: "o clique escolhe o artigo (outra vez: o bloco)", zona: "o clique escolhe a zona (outra vez: a que está atrás)", peca: "o clique escolhe logo a peça"};
   document.querySelectorAll("[data-pick]").forEach(b => b.onclick = () => { ui.pick = b.dataset.pick; renderTop(); toast("Escolher: " + PICKN[ui.pick]); });
   $("#t-cotas").onclick = () => { ui.cotas = !ui.cotas; render(); };
+  $("#t-zonas").onclick = () => { ui.zonas = !ui.zonas; render(); };
   $("#t-snap").onclick = () => { ui.snap = !ui.snap; renderTop(); toast(ui.snap ? "Grelha de 32 mm ligada" : "Grelha desligada (posições ao mm)"); };
   $("#t-undo").onclick = undo; $("#t-redo").onclick = redoIt;
   $("#t-fronts").onclick = () => { ui.hideFronts = !ui.hideFronts; render(); toast(ui.hideFronts ? "Frentes de gaveta escondidas: vê-se a caixa da gaveta" : "Frentes de gaveta à vista"); };

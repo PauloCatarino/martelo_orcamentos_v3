@@ -48,17 +48,26 @@
     frente: ["MATERIAL_PORTAS", "MATERIAL_FRENTES"], costas: ["MATERIAL_COSTAS"],
     gaveta: ["MATERIAL_LADOS_GAVETA", "MATERIAL_GAVETAS", "MATERIAL_TRASEIRA_GAVETA"], fundo_gaveta: ["MATERIAL_FUNDO_GAVETA"],
     dobradica: ["FERRAGEM_DOBRADICA"], puxador: ["FERRAGEM_PUXADOR"], pe: ["FERRAGEM_PE_NIVELADOR"], varao: ["FERRAGEM_VARAO"],
-    suporte_varao: ["FERRAGEM_SUPORTE_VARAO"], suporte_prateleira: ["FERRAGEM_SUPORTE_PRATELEIRA"],
+    suporte_varao: ["FERRAGEM_SUPORTE_LATERAL_VARAO", "FERRAGEM_SUPORTE_VARAO"], suporte_prateleira: ["FERRAGEM_SUPORTE_PRATELEIRA"],
   };
   let ORC_VS = {}, ORC_VS_SIM = {}; // ValueSet do orçamento: pelas chaves do Martelo e pelas do desenho
   // material ou ferragem escolhidos só para uma peça: vão para o Martelo como «trocas» dessa peça
   const CHV = {dobradica: "FERRAGEM_DOBRADICA", puxador: "FERRAGEM_PUXADOR", pe: "FERRAGEM_PE_NIVELADOR", pes: "FERRAGEM_PE_NIVELADOR", suporte: "FERRAGEM_SUPORTE_PRATELEIRA",
-    corredica: "FERRAGEM_CORREDICA", varao: "FERRAGEM_VARAO", suporte_varao: "FERRAGEM_SUPORTE_VARAO"};
-  function trocasDe(o, art) {
-    const t = {};
+    corredica: "FERRAGEM_CORREDICA", varao: "FERRAGEM_VARAO", suporte_varao: "FERRAGEM_SUPORTE_LATERAL_VARAO"};
+  let TOPO = null; // o artigo (item) que se esta a traduzir: o ValueSet do item e o dele
+  // «parts» = pecas desenhadas: o que uma REGRA escolheu (roupeiro sem portas -> material do caixote, varao preto)
+  // tambem tem de ir como troca, porque o custeio sozinho iria buscar a prioridade 1 da linha da peca
+  function trocasDe(o, art, parts) {
+    const t = {}, minhas = (parts || []).filter(p => p.inst === o.id);
     if (o.mat) { const ref = o.mat[0] === "=" ? M.vsGet(S.P, art, o.mat.slice(1)) : o.mat; if (ref) t["*MATERIAL"] = ref; }
+    else {
+      const pr = minhas.find(p => p.mi && p.mi.regra && p.mat);
+      const natural = pr && pr.mi.chave ? (M.REGRAS.itens[((TOPO || {}).martelo || {}).item_id] || {})[pr.mi.chave] || M.REGRAS.vsm[pr.mi.chave] : null;
+      if (pr && pr.mat !== natural) t["*MATERIAL"] = pr.mat;
+    }
     for (const [g, x] of Object.entries(o.ferr || {})) if (x && x.ref && CHV[g]) t[CHV[g]] = x.ref;
     for (const u of o.un || []) if (u.ref && CHV[u.k]) t[CHV[u.k]] = u.ref;
+    for (const x of minhas.flatMap(p => p.hw || [])) if (x.regra && x.ref && CHV[x.grupo] && !t[CHV[x.grupo]]) t[CHV[x.grupo]] = x.ref;
     return Object.keys(t).length ? t : undefined;
   }
   const pecasComMaterial = m => { let n = false; M.walk(m.root, x => { if ((x.items || []).some(o => o.mat && o.tipo === "prateleira")) n = true; }); return n; };
@@ -112,6 +121,7 @@
 
   function configDe(m) {
     const fl = S.layouts.find(l => l.m === m); if (!fl) throw new Error("artigo sem desenho");
+    TOPO = m;
     const L = fl.L, avisos = [], estrutura = [], pecas = [], divisores = {}, extras = [], modulos = [];
     const moduloDe = (b, medidas) => modulos.push({u: String(modulos.length + 1), modulo_id: b.mmod.id, nome: b.mmod.nome, ...medidas});
     if (m.mmod) { // o artigo inteiro é um módulo do Martelo
@@ -141,7 +151,7 @@
     function estruturaDe(art, layout, lista, extra0) {
       for (const o of art.estrutura) {
         const t = T[o.tipo], v = variante(o, o.como || o.tipo), cod = v && v.cod;
-        const extraO = {...extra0, trocas: trocasDe(o, art)}, extra = extraO;
+        const extraO = {...extra0, trocas: trocasDe(o, art, layout.parts)}, extra = extraO;
         soltasDe(o, lista, extra0, Math.max(1, layout.parts.filter(p => p.inst === o.id && p.cut && p.role !== "drawerbox").length));
         if (o.como) { // «tipo de peça» trocado: vai a peça desse tipo, com as medidas do sítio onde está
           const grupos = {};
@@ -218,7 +228,7 @@
       const divisao = node.kids.map((_, i) => { const z = node.sizes[i]; return z ? (z < 0.5 ? "0" : r1(z) + "mm") : String((node.ratio || [])[i] || 1); }).join(":");
       if (divisor !== "VIRTUAL") node.kids.slice(0, -1).forEach((_, i) => {
         const sx = (node.sx || {})[i] || {}, tp = TIPO_DIV[divisor], v = variante({orla: sx.orla, vm: sx.vm}, tp);
-        const pid = v && id(v.cod); if (pid) divisores[node.id + ":" + i] = {peca_id: pid};
+        const pid = v && id(v.cod); if (pid) divisores[node.id + ":" + i] = {peca_id: pid, trocas: trocasDe({id: node.id + ":" + i, ferr: sx.ferr, un: sx.un}, m, layout.parts)};
       });
       return {id: node.id, sentido: {v: "V", h: "H", d: "P"}[node.dir], divisao, divisor, filhos: node.kids.map(k => no(k, layout))};
     }
@@ -234,7 +244,7 @@
       // divisores dentro do bloco (prateleira fixa, divisória…): peças com a medida que têm
       sl.L.parts.filter(p => p.sel && p.sel.type === "sep" && p.cut).forEach(p => {
         const fn = M.findNode(sub, p.sel.node), sx = fn ? ((fn.node.sx || {})[p.sel.index] || {}) : {}, tp = TIPO_SEP[p.tipo], v = tp && variante({orla: sx.orla, vm: sx.vm, p: sx.p}, tp);
-        if (v) junta(pecas, v.cod, {zona: zonaBloco, qt: 1, comp: Math.round(p.cut.L), larg: Math.round(p.cut.W)});
+        if (v) junta(pecas, v.cod, {zona: zonaBloco, qt: 1, comp: Math.round(p.cut.L), larg: Math.round(p.cut.W), trocas: trocasDe({id: p.sel.node + ":" + p.sel.index, ferr: sx.ferr, un: sx.un}, sub, sl.L.parts)});
       });
       M.walk(sub.root, n => {
         if (n.kids) return;
@@ -259,12 +269,13 @@
         soltasDe(it, pecas, {zona: z}, 1);
         if (it.tipo === "gaveta_int") ng++;
         if (it.tipo === "prateleira") {
-          const v = variante(it, "prateleira");
-          if (acab(v.cod)) { const p = partes.find(x => x.sel && x.sel.item === it.id && x.cut); junta(pecas, v.cod, {zona: z, qt: 1, comp: p ? Math.round(p.cut.L) : "LM", larg: p ? Math.round(p.cut.W) : "PM", trocas: trocasDe(it, m)}); }
+          const v = variante(it, "prateleira"), tr = trocasDe(it, m, partes), trF = tr && Object.fromEntries(Object.entries(tr).filter(([k]) => k !== "*MATERIAL"));
+          if (acab(v.cod)) { const p = partes.find(x => x.sel && x.sel.item === it.id && x.cut); junta(pecas, v.cod, {zona: z, qt: 1, comp: p ? Math.round(p.cut.L) : "LM", larg: p ? Math.round(p.cut.W) : "PM", trocas: tr}); }
+          else if (trF && Object.keys(trF).length) junta(pecas, v.cod, {zona: z, qt: 1, trocas: trF}); // ferragem escolhida (ou da regra): vai sozinha, com a troca
           else conta[v.cod] = (conta[v.cod] || 0) + 1;
         }
-        else if (it.tipo === "varao") junta(pecas, "VARAO+SUPORTES", {zona: z, qt: 1, comp: "LM", trocas: trocasDe(it, m)});
-        else if (it.tipo === "gaveta_int") { const v = variante(it, "gaveta_int"); junta(pecas, (v && v.cod) || "GAVETA_CAIXA_MADEIRA", {zona: z, qt: 1, comp: Math.round(+it.p.alt || 180), larg: "LM", trocas: trocasDe(it, m)}); }
+        else if (it.tipo === "varao") junta(pecas, "VARAO+SUPORTES", {zona: z, qt: 1, comp: "LM", trocas: trocasDe(it, m, partes)});
+        else if (it.tipo === "gaveta_int") { const v = variante(it, "gaveta_int"); junta(pecas, (v && v.cod) || "GAVETA_CAIXA_MADEIRA", {zona: z, qt: 1, comp: Math.round(+it.p.alt || 180), larg: "LM", trocas: trocasDe(it, m, partes)}); }
         else if (it.tipo === "led") { junta(pecas, "CALHA_LED", {zona: z, qt: it.p.orient === "V" && it.p.lado === "A" ? 2 : 1, comp: it.p.orient === "V" ? "HM" : "LM"}); avisos.push("Fita LED: só entrou a calha; transformador, cabos e sensor juntam-se no custeio (módulo «SISTEMA ILUMINACAO LED»)"); }
         else if (it.tipo === "calceiro") junta(pecas, "ACESSORIOS_PORTA_CALCAS", {zona: z, qt: 1});
         else fora(t ? t.n : it.tipo);
@@ -295,7 +306,12 @@
     };
   }
 
-  window.MARTELO_CFG = {configDe, descricaoAuto, ids: mapa => { IDS = mapa; }, vs: mapa => { ORC_VS = mapa || {}; }, mods: lista => { MODS = lista || []; }, maquinas: lista => { if (lista) MAQ = lista; return MAQ; }};
+  // regras do ValueSet do Martelo no motor do desenho: a linha de cada peca, as prioridades e o ValueSet de cada item
+  function ligaRegras(d) {
+    const itens = {}; (d.itens || []).forEach(it => { if (it.vs && Object.keys(it.vs).length) itens[it.id] = it.vs; });
+    Object.assign(M.REGRAS, {chaves: d.chaves || {}, mapa: VSMAP, grupos: CHV, ops: d.vs_ops || {}, variante, vsm: d.vs || {}, itens});
+  }
+  window.MARTELO_CFG = {configDe, descricaoAuto, ligaRegras, ids: mapa => { IDS = mapa; }, vs: mapa => { ORC_VS = mapa || {}; }, mods: lista => { MODS = lista || []; }, maquinas: lista => { if (lista) MAQ = lista; return MAQ; }};
   if (!(window.qt && window.QWebChannel)) return; // fora do Martelo (HTML aberto à mão): só fica a tradução, para testes
 
   // ---------- ecrã ----------
@@ -531,6 +547,7 @@
         P.modules.push(m);
       }
       P.modules.forEach(m => { if (m.martelo) { const it = ITENS.find(x => x.id === m.martelo.item_id); if (it) m.martelo.preco = it.preco; } });
+      ligaRegras(d);
       // roupeiros escritos no «Pedido» que ainda não têm artigo: entram como caixa com as medidas do desenho do cliente
       let primeiro = null;
       for (const a of d.pedido || []) if (!P.modules.some(m => m.pedido === a.u)) { const m = novoArtigo(a.n, a.H, a.L, a.P, a.qt, {pedido: a.u}); primeiro = primeiro || m; }

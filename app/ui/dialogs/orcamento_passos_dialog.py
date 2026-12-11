@@ -108,6 +108,12 @@ class PedidosPassos:
             saida["vs"] = dados_passos.valueset_simples(session, self.versao_id)
             saida["modulos"] = dados_passos.modulos_para_configurador(session, self.user_id)
             saida["maquinas"] = dados_passos.maquinas_para_configurador(session)
+            for item in itens:
+                # ValueSet do item: só o que é diferente do orçamento (quase sempre nada)
+                do_item = dados_passos.valueset_simples_do_item(session, item["id"])
+                item["vs"] = {
+                    chave: ref for chave, ref in do_item.items() if saida["vs"].get(chave) != ref
+                }
         for item in itens:
             # desenho guardado com o item (só os feitos no configurador 3D o têm)
             desenho = self.configurador.ler(item["id"])

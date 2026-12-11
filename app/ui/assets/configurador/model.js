@@ -200,6 +200,44 @@ const Model = (() => {
   // material de uma peça: o dela (uma referência, ou «=corpo» para seguir outra linha do ValueSet) ou o do ValueSet
   const matFor = (p, m, o, key) => { const v = o && o.mat; return v ? (v[0] === "=" ? vsGet(p, m, v.slice(1)) : v) : vsGet(p, m, key); };
 
+  // ---------- Regras do ValueSet do Martelo ----------
+  // No Martelo cada peca da Biblioteca tem a SUA linha do ValueSet (uma «Lateral_Acabamento» segue
+  // MATERIAL_LATERAL_ACABAMENTO, um teto MATERIAL_TETOS...) e o custeio usa a prioridade 1 dessa linha.
+  // A ligacao ao Martelo (martelo.js) preenche REGRAS; fora do Martelo fica vazio e vale o ValueSet simples.
+  //   chaves: codigo da peca -> chave do material · mapa: chave simples (corpo, frente...) -> chaves do Martelo
+  //   ops: chave -> opcoes [{ref, nome, p}] (prioridade 1 primeiro) · variante(o, tipo): variante escolhida da peca
+  //   vsm: prioridade 1 de cada chave no orcamento · itens: id do item -> o que o ValueSet desse ITEM tem de diferente
+  const REGRAS = {chaves: {}, mapa: {}, ops: {}, variante: null, vsm: {}, itens: {}};
+  const corBranca = ref => /BRANC/.test((((MP[ref] || {}).cor || "") + " " + ((MP[ref] || {}).d || "")).toUpperCase());
+  const simplesDe = chave => Object.keys(REGRAS.mapa).find(k => (REGRAS.mapa[k] || []).includes(chave));
+  const vsmGet = (vsmI, chave) => { const r = (vsmI && vsmI[chave]) || REGRAS.vsm[chave]; return r && MP[r] ? r : null; };
+  // Material por defeito de uma peca sem material proprio -> {ref, chave, regra}
+  //  1) artigo sem frentes (roupeiro sem portas): nao ha material de frentes; remates, rodape, rodateto, lateral e
+  //     paineis de acabamento ficam no material do caixote;
+  //  2) a linha do ValueSet da variante escolhida (a do item; se nao for diferente, a do orcamento), prioridade 1;
+  //  3) o ValueSet simples (corpo, frente, costas...).
+  function matPadrao(p, m, o, tipoKey, key, semFr, vsmI) {
+    const v = REGRAS.variante ? REGRAS.variante(o || {}, (o && o.como) || tipoKey) : null, chave = (v && REGRAS.chaves[v.cod]) || null;
+    if (semFr && (key === "frente" || /ACABAMENTO|REMATES|RODAPES|RODATETOS|FRENTES|PORTAS/.test(chave || ""))) return {ref: vsGet(p, m, "corpo"), chave, regra: "sem_frentes"};
+    if (chave) {
+      const simples = simplesDe(chave);
+      if (simples && ((m.vs && m.vs[simples]) || (p.vsa && p.vsa[simples]))) return {ref: vsGet(p, m, simples), chave}; // escolhido no artigo
+      const ref = vsmGet(vsmI, chave); if (ref) return {ref, chave};
+    }
+    return {ref: vsGet(p, m, key), chave};
+  }
+  // Ferragem por defeito de uma linha do ValueSet -> {ref, regra}
+  //  roupeiro sem portas com caixote que nao e branco: varao (e suportes) pretos; o utilizador pode escolher outro
+  function ferrPadrao(p, m, key, semFr) {
+    const ref = vsGet(p, m, key);
+    if (semFr && (key === "varao" || key === "suporte_varao") && !(m.vs && m.vs[key]) && !(p.vsa && p.vsa[key]) && !corBranca(vsGet(p, m, "corpo"))) {
+      const ops = (REGRAS.mapa[key] || []).flatMap(c => REGRAS.ops[c] || []);
+      const preto = (ops.find(x => MP[x.ref] && /PRET/.test(((x.nome || "") + " " + (MP[x.ref].d || "")).toUpperCase())) || {}).ref || ((CAT.regras || {}).varao_preto || {})[key];
+      if (preto && MP[preto] && preto !== ref) return {ref: preto, regra: "varao_preto"};
+    }
+    return {ref};
+  }
+
   // ---------- Geometria ----------
   const AX = {x: 0, y: 1, z: 2};
   function boxFrom(eixos, C, Lg, E) { const s = [0, 0, 0]; s[AX[eixos[0]]] = C; s[AX[eixos[1]]] = Lg; s[AX[eixos[2]]] = E; return s; }
@@ -228,7 +266,12 @@ const Model = (() => {
     const teto = find("teto"), fundo = find("fundo"), costas = find("costas"), rod = find("rodape"), rodPvc = find("rodape_pvc"), pes = find("pes");
     const portas = find("portas"), correr = find("portas_correr"), gx = find("gavetas_ext"), rt = find("rodateto");
     const remE = find("remate_v", i => i.p.lado === "E"), remD = find("remate_v", i => i.p.lado === "D");
-    const espOf = (o, key) => o ? esp(matFor(p, m, o, key)) : 0;
+    // artigo «sem frentes» (roupeiro sem portas): decide-se no artigo de fora e vale para os blocos la dentro
+    const semFr = env.semFr != null ? env.semFr : !hasFronts(m);
+    const vsmI = env.vsmI || (m.martelo && REGRAS.itens[m.martelo.item_id]) || null; // ValueSet do item (artigo ja criado no orcamento)
+    // com material proprio na peca fica tambem o que seria por defeito (def), para o painel mostrar as prioridades da linha
+    const matDe = (o, tipoKey, key) => { const df = matPadrao(p, m, o, tipoKey, key, semFr, vsmI); return o && o.mat ? {ref: matFor(p, m, o, key), chave: df.chave, def: df.ref, defRegra: df.regra} : df; };
+    const espOf = (o, key) => o ? esp(matDe(o, o.tipo, key).ref) : 0;
     const ESPf = esp(vsGet(p, m, "frente")), tBody = esp(vsGet(p, m, "corpo"));
     const zf = zoneFronts(m), overlay = zf && !portas && !correr && !gx; // frentes por zona recobrem a caixa
     const CD = correr ? m.d - 80 : (portas || gx || zf) ? m.d - ESPf - 2 : m.d;
@@ -274,13 +317,14 @@ const Model = (() => {
         if (por === "artigo") { if (artigoGroups.has(a.grupo)) continue; artigoGroups.add(a.grupo); }
         const ovr = (o.ferr && o.ferr[a.grupo]) || {};
         if (ovr.off) continue;
-        let ref = ovr.ref || (a.vs && vsGet(p, m, a.vs)) || null;
+        const fp = !ovr.ref && a.vs ? ferrPadrao(p, m, a.vs, semFr) : {};
+        let ref = ovr.ref || fp.ref || null;
         if (!ref && a.escolha) for (const e of a.escolha) { if (!e.se || ev(e.se, ctx, t.n) === true) { ref = e.ref; break; } }
         if (!ref) ref = a.ref || null;
         let q = ovr.q != null && ovr.q !== "" ? +ovr.q : ev(a.qtd, ctx, t.n + " / " + a.n);
         if (!Number.isFinite(q)) q = 0;
         if (q <= 0) continue;
-        out.push({grupo: a.grupo, n: a.n, ref, q: Math.round(q * 1000) / 1000, tipo_mp: a.tipo_mp, inst: o.id});
+        out.push({grupo: a.grupo, n: a.n, ref, q: Math.round(q * 1000) / 1000, tipo_mp: a.tipo_mp, inst: o.id, regra: fp.regra});
       }
       if (scope === "peca") for (const u of o.un || []) {
         const a = CAT.unioes[u.k] || {n: (MP[u.ref] || {}).d || u.ref || "Ferragem", qtd: "1"};
@@ -295,7 +339,7 @@ const Model = (() => {
     function piece(o, tipoKey, ctx0, origin, extra = {}) {
       // «Tipo de peça» (como no imos): a posição é a mesma, mas a peça pode ser de outro tipo
       // (uma porta no sítio da lateral, um painel fixo no sítio da porta…). Material, orla e ferragens seguem esse tipo.
-      const t = T[tipoKey], tk = (o.como && T[o.como]) || t, material = tk.material ? matFor(p, m, o, tk.material) : null;
+      const t = T[tipoKey], tk = (o.como && T[o.como]) || t, mi = tk.material ? matDe(o, tipoKey, tk.material) : null, material = mi && mi.ref;
       const Esp = t.forma === "placa" ? esp(material) : (t.h || 20);
       const ctx = {...S, ...params(o), ...ctx0, ESP: Esp};
       const med = extra.medidas || t.medidas;
@@ -308,7 +352,7 @@ const Model = (() => {
       const cutL = ext(b, eixos[0]), cutW = ext(b, eixos[1]);
       const rctx = {...ctx, COMP: cutL, LARG: cutW};
       const part = {key: extra.key || o.id, tipo: tipoKey, name: extra.name || t.n, role: extra.role || t.cat, kind: t.forma === "placa" ? (t.desenho === "sapateira" ? "sapateira" : "board") : t.desenho || t.forma,
-        desenho: t.desenho, eixos, mod: m.id, inst: extra.instId || o.id, x: X + b.x0, y: Y0 + b.y0, z: Z0 + b.z0, w: ext(b, "x"), h: ext(b, "y"), d: ext(b, "z"), mat: material,
+        desenho: t.desenho, eixos, mod: m.id, inst: extra.instId || o.id, x: X + b.x0, y: Y0 + b.y0, z: Z0 + b.z0, w: ext(b, "x"), h: ext(b, "y"), d: ext(b, "z"), mat: material, mi: mi || undefined,
         cut: t.forma === "placa" ? {L: cutL, W: cutW, T: Esp, o: String(o.orla || tk.orla || "0000")} : null,
         como: o.como || undefined,
         hw: extra.noHw ? [] : ferragens(o, tk, rctx, "peca"), sel: extra.sel || {type: "peca", mod: m.id, inst: o.id}, ctx: rctx, ...extra.part};
@@ -466,7 +510,7 @@ const Model = (() => {
             const sel = {type: "sep", mod: m.id, node: node.id, index: i}, adj = (node.adj || {})[i] || {};
             // o que se escolheu para a peça deste divisor (variante, orla, ferragens, uniões) fica em node.sx[i]
             const sx = (node.sx || {})[i] || {};
-            const so = {id: node.id + ":" + i, p: sx.p || {}, adj, ferr: sx.ferr || {}, un: sx.un, orla: sx.orla != null ? sx.orla : (node.orla || {})[i]};
+            const so = {id: node.id + ":" + i, p: sx.p || {}, adj, ferr: sx.ferr || {}, un: sx.un, vm: sx.vm, orla: sx.orla != null ? sx.orla : (node.orla || {})[i]};
             const at = pos;
             if (dir === "v") piece(so, "divisoria", {HM: r.h, PM: r.d}, () => [at, r.y, r.z], {role: "divider", sel, key: "dv" + node.id + i, adj});
             else if (dir === "h" && node.pt === "prateleira") piece(so, "prateleira", {LM: r.w, PM: r.d}, s => [r.x + (r.w - s[0]) / 2, at, r.z], {role: "fixshelf", sel, key: "pa" + node.id + i, adj}) && varaoSob(so, r, at, sel);
@@ -482,8 +526,8 @@ const Model = (() => {
       const sub = node.sub, front = hasFronts(sub), ovl = overlay && front;
       // o sub-artigo toma as medidas da zona (valores escritos no próprio objeto para o resto do ecrã os ler)
       sub.x = X + r.x; sub.elev = Y0 + r.y; sub.w = r.w; sub.h = r.h; sub.d = r.d + (ovl ? ESPf + 2 : 0); sub.zin = Z0 + r.z; sub.dentro = env.top || m.id; sub.qty = 1;
-      const pp = Object.assign({}, p, {vs: {...p.vs, ...m.vs}});
-      const SL = layout(pp, sub, {sub: true, z: Z0 + r.z, over: ovl ? {...r.o, B: r.o.nb ? r.o.b : r.y + (isSub ? ov.B || 0 : 0), T: r.o.nt ? r.o.t : m.h - (r.y + r.h) + (isSub ? ov.T || 0 : 0)} : null, top: env.top || m.id});
+      const pp = Object.assign({}, p, {vs: {...p.vs, ...m.vs}, vsa: {...p.vsa, ...m.vs}});
+      const SL = layout(pp, sub, {sub: true, semFr, vsmI, z: Z0 + r.z, over: ovl ? {...r.o, B: r.o.nb ? r.o.b : r.y + (isSub ? ov.B || 0 : 0), T: r.o.nt ? r.o.t : m.h - (r.y + r.h) + (isSub ? ov.T || 0 : 0)} : null, top: env.top || m.id});
       subs.push({m: sub, L: SL, host: node.id, parent: m}, ...SL.subs);
       SL.errs.forEach(e => errs.push(sub.name + ": " + e));
     }
@@ -664,6 +708,11 @@ const Model = (() => {
         if (d.w > 620) W("aviso", `${nome}: porta com ${Math.round(d.w)} mm de largura (recomendado ≤ 600)`, d.sel, {label: "Mais 1 porta", act: "door+", mod: m.id});
         if (d.h > 2400) W("info", `${nome}: porta com ${Math.round(d.h)} mm — confirmar empeno`, d.sel);
       });
+      { // regra do varao preto: avisar (uma vez por artigo ou bloco) que foi a regra a escolher, e que se pode mudar
+        const vp = L.parts.find(x => (x.hw || []).some(h => h.regra === "varao_preto" && h.grupo === "varao"));
+        if (vp) { const hv = vp.hw.find(h => h.regra === "varao_preto" && h.grupo === "varao");
+          W("info", `${nome}: roupeiro sem portas e caixote que não é branco — pela regra o varão é o preto (${hv.ref} · ${(MP[hv.ref] || {}).d || ""}). Pode escolher outro na peça do varão.`, vp.sel); }
+      }
       if (L.parts.some(x => (x.hw || []).some(h => !h.ref || !MP[h.ref] || !MP[h.ref].preco))) W("info", `${nome}: tem ferragens sem referência ou sem preço — a confirmar`, sm);
     }
     if (p.wall.show && end > p.wall.len + 0.5) W("erro", `Os artigos ocupam ${Math.round(end)} mm e a parede tem ${p.wall.len} mm`, null, {label: "Ajustar à parede", act: "fit"});
@@ -739,10 +788,13 @@ const Model = (() => {
       const other = m.estrutura.find(i => T[i.tipo].grupo_unico === t.grupo_unico && i.tipo !== tipo);
       if (other) m.estrutura = m.estrutura.filter(i => i !== other);
     }
-    const o = inst(tipo, p); m.estrutura.push(o); return {inst: o};
+    const o = inst(tipo, p);
+    // variante por defeito ao inserir a mao (ex.: Lateral [2011]); os modelos ja feitos trazem a deles
+    const vd = t.vm_def && (t.vm || []).find(v => v.cod === t.vm_def); if (vd) { o.vm = vd.cod; o.orla = vd.orla; }
+    m.estrutura.push(o); return {inst: o};
   }
 
   return {CAT, T, MP, PROD, FRONT, uid, clone, clamp, leaf, item, inst, itemH, artigo, caixa, cols, TEMPLATES, BOARDS, boardsAll, mpByTipo, decor, esp, isBoard,
     newProject, walk, eachMod, findMod, findNode, findItem, findInst, splitLeaf, divide, redivide, parseDiv, divExpr, mergeAt, joinGroup, collectItems, putSub, takeSub,
-    layout, flat, cost, check, fitWall, repack, parseCommand, reid, migrate, addInst, vsGet, matFor, foot, inRow, defaults, pesAlt};
+    layout, flat, cost, check, fitWall, repack, parseCommand, reid, migrate, addInst, vsGet, matFor, foot, inRow, defaults, pesAlt, REGRAS, matPadrao, ferrPadrao, hasFronts, corBranca};
 })();

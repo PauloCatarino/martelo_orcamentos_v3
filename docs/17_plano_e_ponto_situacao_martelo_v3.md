@@ -5120,3 +5120,50 @@ Pedidos do Paulo (09-12, ao testar o 261226_01).
    **Atualizar**: aparece o aviso de que o item foi alterado no custeio. **Cancelar** não mexe; **Substituir mesmo assim** refaz.
 8. Painel do artigo › **Gravar na biblioteca** › dar um nome. Fechar o Martelo todo, voltar a abrir, abrir o configurador
    noutro orçamento › aba **Biblioteca** › «Os meus módulos»: o modelo está lá.
+
+### Orçamentos: configurador 3D — materiais pela linha do ValueSet, roupeiro sem portas, varão preto e números das zonas (2026-12-11, POR TESTAR)
+
+Pedidos do Paulo (11-12, ao corrigir o 261173_01).
+
+- **Material de cada peça = a linha dela no ValueSet, prioridade 1.** Cada peça da Biblioteca tem a sua chave
+  (`chave_valueset_material`): uma «Lateral_Acabamento» segue `MATERIAL_LATERAL_ACABAMENTO`, um «Tampo_Acabamento»
+  `MATERIAL_TAMPO_ACABAMENTO`, um teto `MATERIAL_TETOS`, etc. O 3D passa a mostrar esse material (cor e espessura), que é o
+  mesmo que o custeio usa. Vale o ValueSet do **item**; se for igual, o do orçamento.
+- **Painel da peça › «Material da peça»:** a primeira opção é `mat_default` (diz a linha e a prioridade 1); a seguir vêm as
+  outras prioridades da mesma linha, «igual a» outra linha, e a procura nas Matérias-Primas. Nas **ferragens** (dobradiças,
+  corrediças, varão, pés…) a lista também mostra as prioridades 2, 3… do ValueSet.
+- **Lateral inserida à mão** (numa zona ou no artigo): nasce com a variante **Lateral [2011]**.
+- **Roupeiro sem portas** (artigo sem portas nem gavetas exteriores): não há material de frentes. Remates verticais,
+  rodapé, rodateto, lateral de acabamento e painéis de acabamento ficam com o material do caixote, no 3D e no custeio
+  (vai como troca de material da peça). O utilizador pode escolher outro material na peça.
+- **Varão preto:** num roupeiro sem portas com caixote que não é branco, o varão por defeito é o preto do ValueSet
+  (a opção com «PRETO» no nome; hoje o `FER0092`), e os suportes laterais também. Aparece um aviso a explicar a regra, e o
+  utilizador pode escolher outro varão na peça. «Branco» = a cor ou a descrição da placa tem «BRANC».
+- **Números das zonas no 3D:** botão **N.º zonas** na barra por cima do desenho. Zonas 1, 2, 3…; subzonas «subzona/zona»
+  (1/1, 2/1, 3/1). São só etiquetas, em tom suave: não mexem em peças, regras nem ferragens.
+- De caminho: os suportes laterais do varão passam a usar a chave certa (`FERRAGEM_SUPORTE_LATERAL_VARAO`), por isso um
+  suporte escolhido à mão passa agora para o custeio.
+
+Código: `orcamento_passos_dados_service.py` (`chaves_material_das_pecas`, `opcoes_valueset`, `valueset_simples_do_item`),
+`orcamento_passos_dialog.py` (`cfg_inicio`) e a página gerada em `app/ui/assets/configurador/` (fonte: simulador).
+Testes: `tests/test_configurador_service.py` (3 novos) e a bateria `BATERIA_REGRAS_VALUESET_20261211_v1.py` do simulador
+(46 verificações na página verdadeira, com o custeio em simulação).
+
+**Guião de teste** (orçamento de testes 261226_02)
+
+1. Orçamentos › abrir o 261226_02 › **Configurar 3D** › **Abrir o configurador 3D ›** › **+ Artigo** (2500 × 1000 × 600).
+2. Painel da direita › ligar **Lateral esquerda**: na lista ao lado fica **Lateral [2011]**.
+3. Ligar as outras peças da caixa e **Portas** (2). Clicar numa zona › «Peças de estrutura nesta zona» › ligar **Teto** e
+   escolher a variante **Tampo_Acabamento [2222]**. Abrir a peça (›): em «Material da peça» lê-se
+   `mat_default (ValueSet «tampo acabamento», prioridade 1) → …` com a placa dessa linha do ValueSet do orçamento.
+4. Na mesma lista escolher outra placa (🔍 Matérias-Primas). **Preço de …**: no quadro, a linha `TAMPO_ACABAMENTO_2222`
+   tem a placa escolhida. Voltar a `mat_default`: a linha volta à placa do ValueSet.
+5. Clicar numa porta › «Ferragens» › Dobradiças: a lista mostra `mat_default (ValueSet, prioridade 1)` e as prioridades 2 e 3.
+6. Desligar as **Portas**. Juntar **Remate vertical**, **Rodateto** e **Lateral de acabamento**: no 3D ficam com a cor do
+   caixote; ao abrir a peça lê-se «regra: sem portas → material do caixote».
+7. Com o caixote numa placa que não é branca, meter um **Varão** numa zona: fica o varão preto, e nos avisos (canto de cima
+   do 3D) aparece «roupeiro sem portas e caixote que não é branco — pela regra o varão é o preto…». Abrir o varão ›
+   Ferragens › escolher outro: o aviso desaparece e fica o escolhido.
+8. Voltar a ligar as **Portas**: remate, rodateto e lateral de acabamento voltam ao material do ValueSet; o varão volta ao normal.
+9. Dividir o artigo em 3 colunas e uma delas em 3 na horizontal: aparecem **1/1, 2/1, 3/1, 2, 3** em cinzento claro.
+   Botão **N.º zonas** (barra por cima do 3D): esconde e volta a mostrar. O preço não muda.

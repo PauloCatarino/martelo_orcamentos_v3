@@ -60,6 +60,8 @@ main{flex:1;display:grid;grid-template-columns:var(--lw,290px) minmax(0,1fr) var
 #viewport{position:relative;flex:1;min-height:0;background:radial-gradient(ellipse at 50% 30%,#fbf8f3,#ebe4d9);outline:none;touch-action:none}
 #viewport canvas{display:block;width:100%;height:100%}
 .labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.dim.zona{background:none;border:0;padding:0;font:700 22px system-ui,sans-serif;color:rgba(74,54,38,.34);text-shadow:0 0 4px rgba(255,255,255,.55);pointer-events:none}
+.dim.zona.sub{font-size:16px}
 .dim{position:absolute;left:0;top:0;background:#fffdf8ee;border:1px solid #d8c8b5;border-radius:5px;padding:1px 6px;font:11px Consolas,monospace;color:#5a4636;white-space:nowrap;pointer-events:auto;user-select:none}
 .dim.editable{cursor:text}.dim.editable:hover{border-color:var(--red);color:var(--red)}
 .dim.gap{background:#fff8;border-style:dashed}.dim.total{font-weight:700;background:#2b241f;color:#fff;border-color:#2b241f}.dim.total.bad{background:var(--red)}
@@ -177,7 +179,7 @@ dialog::backdrop{background:#2b241f66}
     <div class="toolbar">
       <div class="grp"><button data-view="orbit" title="Vista 3D (1)">3D</button><button data-view="front" title="Alçado (2)">Frente</button><button data-view="plan" title="Planta (3)">Planta</button></div>
       <div class="grp"><button data-doors="open" title="Portas abertas (O)">Abertas</button><button data-doors="closed" title="Desenhar as portas fechadas">Fechadas</button><button data-doors="hidden" title="Esconder as portas para ver o interior (continuam no orçamento)">Sem portas</button></div>
-      <div class="grp"><button id="t-cotas" title="Mostrar cotas (duplo clique para editar)">Cotas</button><button id="t-snap" title="Posições em múltiplos de 32 mm (sistema 32)">Grelha 32</button><button id="t-fronts" title="Esconder as frentes de gaveta para ver a caixa (G)">Sem frentes gav.</button></div>
+      <div class="grp"><button id="t-cotas" title="Mostrar cotas (duplo clique para editar)">Cotas</button><button id="t-zonas" title="Mostrar ou esconder os números das zonas (1, 2, 3…) e das subzonas (subzona/zona: 1/1, 2/1, 3/1…). É só para ver: não mexe em peças, regras nem ferragens">N.º zonas</button><button id="t-snap" title="Posições em múltiplos de 32 mm (sistema 32)">Grelha 32</button><button id="t-fronts" title="Esconder as frentes de gaveta para ver a caixa (G)">Sem frentes gav.</button></div>
       <div class="grp"><button id="t-wire" title="Só linhas e transparência, para ver o interior (W)">Linhas</button><button id="t-iso" title="Mostrar só o artigo escolhido (I)">Isolar</button><button id="t-ver" title="Esconder paredes e famílias de peças. No 3D, o botão direito do rato abre o mesmo menu">👁 Ver ▾</button></div>
       <div class="grp" title="O que o clique no 3D escolhe"><button data-pick="auto" title="Automático: 1.º clique o artigo, depois o bloco, depois a peça">Auto</button><button data-pick="artigo" title="O clique escolhe o artigo (outra vez: o bloco dentro da zona)">Artigo</button><button data-pick="zona" title="O clique escolhe a zona (outra vez: a zona que está atrás)">Zona</button><button data-pick="peca" title="O clique escolhe logo a peça">Peça</button></div>
       <div class="grp"><button id="t-rot" title="Rodar o artigo escolhido 90° (R)">⟳ Rodar</button><button id="t-vs" title="Materiais e ferragens por defeito: orçamento e artigo">ValueSet</button></div>

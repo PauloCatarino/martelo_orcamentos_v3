@@ -33,6 +33,7 @@ from app.models import (
     OrcamentoVersao,
 )
 from app.models.def_maquina import DefMaquina
+from app.models.def_peca_componente import DefPecaComponente
 from app.repositories.def_materia_prima_repository import DefMateriaPrimaRepository
 from app.repositories.def_modulo_repository import DefModuloRepository
 from app.repositories.def_valueset_chave_repository import DefValuesetChaveRepository
@@ -139,7 +140,104 @@ def dados_configurador(session: Session, orcamento_versao_id: int) -> dict[str, 
                 select(DefPeca.codigo, DefPeca.id).where(DefPeca.ativo.is_(True))
             )
         },
+        "chaves": chaves_material_das_pecas(session),
+        "vs_ops": opcoes_valueset(session, orcamento_versao_id),
     }
+
+
+def chaves_material_das_pecas(session: Session) -> dict[str, str]:
+    """Library piece code -> ValueSet key of its board (``MATERIAL_…``).
+
+    É por esta chave que o custeio escolhe a placa da peça (prioridade 1 do ValueSet do
+    item). O configurador 3D usa a mesma, para mostrar o material que o custeio vai usar
+    (uma «Lateral_Acabamento» segue ``MATERIAL_LATERAL_ACABAMENTO``, não as laterais do
+    corpo). Numa peça composta vale a chave do primeiro componente que é placa; numa
+    gaveta vale a da frente (``MATERIAL_FRENTES_GAVETA``), que é a placa que se vê.
+    """
+    pecas = {
+        peca_id: (codigo, normalize_valueset_key(chave) if chave else "")
+        for peca_id, codigo, chave in session.execute(
+            select(DefPeca.id, DefPeca.codigo, DefPeca.chave_valueset_material).where(
+                DefPeca.ativo.is_(True)
+            )
+        )
+    }
+    saida = {
+        codigo: chave for codigo, chave in pecas.values() if chave.startswith("MATERIAL")
+    }
+    componentes = session.execute(
+        select(DefPecaComponente.def_peca_pai_id, DefPecaComponente.def_peca_componente_id)
+        .where(DefPecaComponente.ativo.is_(True))
+        .order_by(
+            DefPecaComponente.def_peca_pai_id, DefPecaComponente.ordem, DefPecaComponente.id
+        )
+    )
+    filhos: dict[str, list[str]] = {}
+    for pai_id, filho_id in componentes:
+        pai, filho = pecas.get(pai_id), pecas.get(filho_id)
+        if pai and filho:
+            filhos.setdefault(pai[0], []).append(filho[0])
+
+    def chave_de(codigo: str, fundo: int = 0) -> str:
+        if codigo in saida or fundo > 3:
+            return saida.get(codigo, "")
+        chaves = [chave for chave in (chave_de(f, fundo + 1) for f in filhos.get(codigo, [])) if chave]
+        return next((chave for chave in chaves if "FRENTE" in chave), chaves[0] if chaves else "")
+
+    for codigo in filhos:
+        chave = chave_de(codigo)
+        if chave:
+            saida.setdefault(codigo, chave)
+    return saida
+
+
+def opcoes_valueset(session: Session, orcamento_versao_id: int) -> dict[str, list[dict[str, Any]]]:
+    """Every active option of the budget ValueSet, by key, first choice first.
+
+    Serve o configurador 3D: numa peça o utilizador pode trocar a prioridade 1 pela 2 ou
+    pela 3 da mesma linha (dobradiças, corrediças, varão, placas…).
+    """
+    saida: dict[str, list[dict[str, Any]]] = {}
+    linhas = sorted(
+        (
+            linha
+            for linha in OrcamentoValuesetLinhaRepository(session).list_by_orcamento_versao(
+                orcamento_versao_id
+            )
+            if linha.ativo and linha.ref_le
+        ),
+        key=lambda l: (l.prioridade is None, l.prioridade or 0, l.id),
+    )
+    for linha in linhas:
+        opcoes = saida.setdefault(normalize_valueset_key(linha.chave), [])
+        if any(opcao["ref"] == linha.ref_le for opcao in opcoes):
+            continue
+        opcoes.append(
+            {
+                "ref": linha.ref_le,
+                "nome": linha.descricao_no_orcamento or linha.nome_opcao or linha.ref_le,
+                "p": linha.prioridade,
+            }
+        )
+    return saida
+
+
+def valueset_simples_do_item(session: Session, item_id: int) -> dict[str, str]:
+    """First choice of each ValueSet key of one item: key -> ``ref_le``."""
+    linhas = sorted(
+        (
+            linha
+            for linha in OrcamentoItemValuesetLinhaRepository(
+                session
+            ).list_active_by_orcamento_item(item_id)
+            if linha.ativo and linha.ref_le
+        ),
+        key=lambda l: (l.prioridade is None, l.prioridade or 0, l.id),
+    )
+    saida: dict[str, str] = {}
+    for linha in linhas:
+        saida.setdefault(normalize_valueset_key(linha.chave), linha.ref_le)
+    return saida
 
 
 def maquinas_para_configurador(session: Session) -> list[dict[str, Any]]:

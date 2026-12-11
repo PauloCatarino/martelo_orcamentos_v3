@@ -429,3 +429,108 @@ def test_pagina_3d_recebe_as_maquinas_das_operacoes(base, monkeypatch, tmp_path)
     inicio = pedidos.responder("cfg_inicio", {})
 
     assert inicio["maquinas"] == [{"codigo": "MONTAGEM", "nome": "Montagem", "custo_hora": 40.0}]
+
+
+# ---------- regras do ValueSet no 3D: a linha de cada peca, as prioridades e o ValueSet do item ----------
+
+def test_pagina_3d_recebe_a_linha_do_valueset_de_cada_peca(base, monkeypatch, tmp_path) -> None:  # noqa: F811
+    from app.models.def_peca_componente import DefPecaComponente
+    from app.repositories.def_peca_repository import DefPecaRepository
+
+    with Session(base.engine) as s:
+        pecas = DefPecaRepository(s)
+        acabamento = pecas.create_def_peca(
+            codigo="LATERAL_ACABAMENTO_2222", nome="Lateral_Acabamento", descricao=None,
+            grupo="LATERAIS", tipo_peca="SIMPLES",
+            chave_valueset_material="material_lateral_acabamento",
+        )
+        puxador = pecas.create_def_peca(
+            codigo="PUXADOR", nome="Puxador", descricao=None, grupo="FERRAGENS",
+            tipo_peca="SIMPLES", chave_valueset_material="FERRAGEM_PUXADOR",
+        )
+        composta = pecas.create_def_peca(
+            codigo="LATERAL+PUXADOR", nome="Lateral com puxador", descricao=None,
+            grupo="LATERAIS", tipo_peca="COMPOSTA",
+        )
+        s.flush()
+        # a ferragem vem primeiro: a chave da composta tem de ser a da primeira PLACA
+        s.add(DefPecaComponente(def_peca_pai_id=composta.id, def_peca_componente_id=puxador.id, ordem=1))
+        s.add(DefPecaComponente(def_peca_pai_id=composta.id, def_peca_componente_id=acabamento.id, ordem=2))
+        s.add(DefPecaComponente(def_peca_pai_id=composta.id, def_peca_componente_id=base.peca, ordem=3))
+        # gaveta: os lados vem primeiro, mas a placa que se ve e a da frente; e uma composta dentro de outra
+        lado = pecas.create_def_peca(
+            codigo="LADO_GAVETA", nome="Lado", descricao=None, grupo="GAVETAS",
+            tipo_peca="SIMPLES", chave_valueset_material="MATERIAL_LADOS_GAVETA",
+        )
+        frente = pecas.create_def_peca(
+            codigo="FRENTE_GAVETA", nome="Frente", descricao=None, grupo="GAVETAS",
+            tipo_peca="SIMPLES", chave_valueset_material="MATERIAL_FRENTES_GAVETA",
+        )
+        gaveta = pecas.create_def_peca(
+            codigo="GAVETA", nome="Gaveta", descricao=None, grupo="GAVETAS", tipo_peca="COMPOSTA"
+        )
+        dupla = pecas.create_def_peca(
+            codigo="GAVETA_DUPLA", nome="Gaveta dupla", descricao=None, grupo="GAVETAS",
+            tipo_peca="COMPOSTA",
+        )
+        s.flush()
+        s.add(DefPecaComponente(def_peca_pai_id=gaveta.id, def_peca_componente_id=lado.id, ordem=1))
+        s.add(DefPecaComponente(def_peca_pai_id=gaveta.id, def_peca_componente_id=frente.id, ordem=2))
+        s.add(DefPecaComponente(def_peca_pai_id=dupla.id, def_peca_componente_id=gaveta.id, ordem=1))
+        s.commit()
+    pedidos = _pedidos(base, monkeypatch, tmp_path)
+
+    chaves = pedidos.responder("cfg_inicio", {})["chaves"]
+
+    assert chaves == {
+        "LATERAL": "MATERIAL_LATERAIS",
+        "LATERAL_ACABAMENTO_2222": "MATERIAL_LATERAL_ACABAMENTO",
+        "LATERAL+PUXADOR": "MATERIAL_LATERAL_ACABAMENTO",
+        "LADO_GAVETA": "MATERIAL_LADOS_GAVETA",
+        "FRENTE_GAVETA": "MATERIAL_FRENTES_GAVETA",
+        "GAVETA": "MATERIAL_FRENTES_GAVETA",
+        "GAVETA_DUPLA": "MATERIAL_FRENTES_GAVETA",
+    }
+
+
+def test_pagina_3d_recebe_as_prioridades_do_valueset(base, monkeypatch, tmp_path) -> None:  # noqa: F811
+    from decimal import Decimal
+
+    from app.models import OrcamentoValuesetLinha
+
+    with Session(base.engine) as s:
+        for prioridade, ref, ativo in ((3, "PLC1", True), (2, "PLC2", True), (4, "FER1", False)):
+            s.add(
+                OrcamentoValuesetLinha(
+                    orcamento_versao_id=base.versao, chave="MATERIAL_LATERAIS",
+                    codigo_opcao=f"OP{prioridade}", nome_opcao=f"Opcao {prioridade}", padrao=False,
+                    prioridade=prioridade, ordem=prioridade, ref_le=ref,
+                    preco_liquido=Decimal("12"), unidade="M2", ativo=ativo,
+                )
+            )
+        s.commit()
+    pedidos = _pedidos(base, monkeypatch, tmp_path)
+
+    inicio = pedidos.responder("cfg_inicio", {})
+
+    # prioridade 1 primeiro; a mesma placa nao se repete; a opcao inativa nao entra
+    assert inicio["vs_ops"] == {
+        "MATERIAL_LATERAIS": [
+            {"ref": "PLC1", "nome": "AGL BRANCO 19MM", "p": 1},
+            {"ref": "PLC2", "nome": "Opcao 2", "p": 2},
+        ]
+    }
+    assert inicio["vs"] == {"MATERIAL_LATERAIS": "PLC1"}
+
+
+def test_pagina_3d_recebe_so_o_que_o_valueset_do_item_tem_de_diferente(base, monkeypatch, tmp_path) -> None:  # noqa: F811
+    servico = ConfiguradorService(base.engine)
+    igual = servico.criar(base.versao, _config(base.peca)).item_id
+    outro = servico.criar(
+        base.versao, _config(base.peca, nome="R2", vs={"MATERIAL_LATERAIS": {"ref": "PLC2"}})
+    ).item_id
+    pedidos = _pedidos(base, monkeypatch, tmp_path)
+
+    itens = {item["id"]: item["vs"] for item in pedidos.responder("cfg_inicio", {})["itens"]}
+
+    assert itens == {igual: {}, outro: {"MATERIAL_LATERAIS": "PLC2"}}
