@@ -1632,6 +1632,7 @@
       box.append(h("h4", {}, "Parâmetros"));
       const g = h("div", {class: "grid2"});
       pars.forEach(([k, d]) => {
+        if (tg.sep && k === "desl") return; // (só o fundo do caixote sobe ou desce; um fundo que divide zonas não)
         if (d.op) g.append(field(d.n, seg(o.p[k], d.op, v => { if (k === t.unico_por && sel.type === "peca" && m.estrutura.some(i => i !== o && i.tipo === tipo && i.p[k] === v)) return toast("Já existe uma peça igual nessa posição"); o.p[k] = v; })));
         else if (d.txt) g.append(h("div", {}, field(d.n, txt(o.p[k], v => { o.p[k] = v.trim() || d.def; }), d.ajuda),
           d.atalhos ? h("div", {class: "chips"}, ...d.atalhos.map(x => h("button", {class: "chip" + (o.p[k] === x ? " on" : ""), onclick: () => change(() => { o.p[k] = x; })}, x))) : null));

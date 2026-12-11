@@ -5316,7 +5316,7 @@ Biblioteca de peças, desenhada em «L», sempre à frente das outras peças, e 
 - **4 linhas novas** na janela «Peças do artigo»: Guarnição esq., dir., de cima e de baixo. Cada uma tem a lista de
   variantes do grupo REMATES/GUARNICOES (as mesmas 11 peças da Biblioteca). Também aparecem nas peças de uma zona.
 - **Por defeito é produzida:** «Guarnição Produzida [2222]» de 70 mm (a frente) + «Enchimento Guarnição [2000]» de
-  75 mm (a aba que vai para trás, do lado de fora). São 2 peças no custeio, cada uma com a medida desenhada.
+  75 mm (a aba que vai para trás, do lado de dentro, encostada ao móvel). São 2 peças no custeio, cada uma com a medida desenhada.
   A aba pode ser [2000], [0000] ou «Sem aba». A largura da frente e a da aba mudam-se no painel da peça.
 - **Largura 0 = a do artigo:** numa zona a guarnição nasce assim (fica com a largura da zona); nas arestas ainda se
   pode recuar ou aumentar.
@@ -5338,7 +5338,7 @@ Testes: `BATERIA_GUARNICAO_20261211_v1.py` do simulador (8 casos na página verd
 
 1. Orçamentos › abrir o 261226_02 › **Configurar 3D** › **+ Artigo** (2400 × 1000 × 600) com caixa e 2 portas.
 2. Painel do artigo › «Peças do artigo» › ligar **Guarnição esq.**: aparece uma régua de 70 mm à frente do móvel, de
-   cima a baixo, com a aba para trás do lado esquerdo (ver de cima: faz um «L»). Na lista ao lado está
+   cima a baixo, com a aba para trás do lado do móvel (ver de cima: faz um «L»). Na lista ao lado está
    «Guarnição Produzida[2222]».
 3. Ligar **Guarnição dir.**, **de cima** e **de baixo**: as de cima e de baixo ficam entre as duas verticais.
 4. **Preço de …**: no detalhe aparecem 4 linhas «Guarnição Produzida» e 4 «Enchimento Guarnição», com as medidas do
@@ -5386,3 +5386,28 @@ Testes: `BATERIA_GAVETAS_FOLGAS_20261211_v1.py` do simulador (5 casos na página
    ficam com essa placa.
 7. Em «Material da frente» escolher outra placa: a caixa não muda.
 8. Numa zona, inserir uma **gaveta interior** e repetir o passo 6.
+
+### Orçamentos: configurador 3D — subir ou descer o caixote e guarnições com a aba do lado do móvel (2026-12-11, POR TESTAR)
+
+Pedido do Paulo (11-12), ao testar o 261170_01: com guarnição em baixo e em cima (em zonas de 70 mm) e módulos com pés,
+o caixote subia a altura dos pés dentro da zona e não havia forma de o acertar; e os nomes das guarnições estavam trocados.
+
+- **Fundo › «Subir (+) ou descer (−) o caixote»** (parâmetro novo, em mm): move o caixote todo (fundo, laterais, costas,
+  interior e portas) em relação à altura dos pés ou do rodapé. Exemplo: módulo com pés por cima de uma zona com uma
+  guarnição de 70 mm → **−70**: o caixote fica à altura dos pés a contar do chão e as laterais crescem 70 mm.
+- **Guarnições:** a aba (enchimento) passa a ficar do lado de **dentro**, encostada ao móvel. Assim a «Guarnição esq.»
+  é a do lado esquerdo e a «de baixo» é a de baixo. Os desenhos feitos antes (guarnições em zonas) trocam de nome
+  sozinhos ao abrir e ficam iguais no ecrã.
+- Só muda o desenho e as medidas das peças do caixote; no custeio as laterais de um módulo dentro de uma zona
+  continuam a levar a altura da zona (já era assim).
+
+Testes: `BATERIA_GUARNICAO_20261211_v1.py` do simulador (casos g9 e g10 novos).
+
+**Guião de teste** (orçamento 261170_01, ou um igual no 261226_02)
+
+1. **Configurar 3D** › abrir o RP_01. As guarnições estão iguais; no painel das zonas, a da esquerda chama-se agora
+   «Guarnição esq.», a da direita «Guarnição dir.», a de baixo «Guarnição de baixo» e a de cima «Guarnição de cima».
+2. Clicar no **fundo** do módulo da direita › «Parâmetros» › **Subir (+) ou descer (−) o caixote = −70**: o caixote
+   desce até ficar tapado pela guarnição de baixo; as portas descem com ele.
+3. Repetir no módulo da esquerda. Pôr **20**: o caixote sobe 20 mm. Pôr **0**: volta ao sítio dos pés.
+4. **Preço de RP_01**: o preço não muda com este valor.

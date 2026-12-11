@@ -320,7 +320,10 @@ const Model = (() => {
     const rodB = rod && rod.p.frente_pes !== "S" ? rod : null, pvcB = rodPvc && rodPvc.p.frente_pes !== "S" ? rodPvc : null;
     // rodapé subido do chão: o móvel começa por cima dele; pés «por fora»: ficam abaixo do volume e a caixa não sobe
     const altRod = o => +o.p.alt + (+o.p.sobe || 0), pesIn = pes && pes.p.fora !== "S" ? pes : null;
-    const ROD = rodB ? altRod(rodB) : pvcB ? altRod(pvcB) : 0, PES = !rodB && !pvcB ? (pesIn ? pesAlt(p, m, pesIn) : unPes) : 0, BASE = Math.max(ROD, PES, pesIn ? pesAlt(p, m, pesIn) : 0);
+    // «Subir (+) ou descer (−) o caixote» (parâmetro do Fundo): move o caixote todo em relação à altura dos pés ou do
+    // rodapé. Ex.: módulo com pés de 100 por cima de uma zona com uma guarnição de 70 -> −70 (o caixote fica a 100 do chão).
+    const DESL = fundo ? +fundo.p.desl || 0 : 0;
+    const ROD = rodB ? altRod(rodB) : pvcB ? altRod(pvcB) : 0, PES0 = !rodB && !pvcB ? (pesIn ? pesAlt(p, m, pesIn) : unPes) : 0, PES = !rodB && !pvcB ? PES0 + DESL : 0, BASE = Math.max(ROD, PES0, pesIn ? pesAlt(p, m, pesIn) : 0) + DESL;
     const cT = espOf(costas, "costas"), inset = costas && costas.p.tipo !== "onset";
     const zb = costas && !inset ? cT : 0, zi0 = costas ? (inset ? (+costas.p.recuo || 0) + cT : cT) : 0;
     const eLE = espOf(latE, "corpo"), eLD = espOf(latD, "corpo");
@@ -488,7 +491,7 @@ const Model = (() => {
       else if (col === "lateral_acab") piece(o, "lateral_acab", {}, s => [o.p.lado === "D" ? m.w - s[0] : 0, +o.p.sobe || 0, 0]);
       else if (col === "guarnicao") {
         // Guarnicao em «L»: a FRENTE fica sempre a frente do volume (ve-se inteira; as outras pecas ficam atras) e a ABA
-        // (enchimento) vai para tras, do lado de fora. Esquerda / direita vao de cima a baixo; cima / baixo ficam entre elas.
+        // (enchimento) vai para tras, do lado de DENTRO (encostada a lateral, ao teto ou ao fundo do movel). Esquerda / direita vao de cima a baixo; cima / baixo ficam entre elas.
         // Nao mexe nas medidas da caixa. Produzida = 2 pecas cortadas; de compra = barra em L, a unidade (so desenho + ferragem).
         const pos = o.p.pos || "E", vert = pos === "E" || pos === "D", compra = (o.vm || t.vm_def) === t.compra, ad = o.adj || {};
         const gOf = q => find("guarnicao", i => (i.p.pos || "E") === q);
@@ -506,7 +509,7 @@ const Model = (() => {
           const LA = compra ? (+t.aba_compra || 25) : (+o.p.la > 0 ? +o.p.la : m.d), adjA = {};
           (vert ? ["y0", "y1"] : ["x0", "x1"]).forEach(k => { if (ad[k]) adjA[k] = ad[k]; }); // a aba acompanha o comprimento da frente
           const oa = {id: o.id, p: {}, vm: (t.aba_cod || {})[o.p.aba], orla: o.p.aba === "C" ? "0000" : undefined, mat: null, adj: adjA, ferr: {}};
-          piece(oa, "guarnicao_aba", {GC, GL: LA}, s => vert ? [pos === "D" ? m.w - s[0] : 0, sobe, zf - s[2]] : [hx0 + sobe, pos === "C" ? m.h - s[1] : 0, zf - s[2]],
+          piece(oa, "guarnicao_aba", {GC, GL: LA}, s => vert ? [pos === "D" ? m.w - GL : GL - s[0], sobe, zf - s[2]] : [hx0 + sobe, pos === "C" ? m.h - GL : GL - s[1], zf - s[2]],
             {eixos: vert ? "yzx" : "xzy", key: o.id + ":aba", name: compra ? "Guarnição " + nome + " (aba)" : "Enchimento da guarnição " + nome, role: "estrutura", instId: o.id, adj: adjA, noHw: true, semFr: semFrG,
               sel: {type: "peca", mod: m.id, inst: o.id}, ...(compra ? {esp: 8, noCut: true, mat: bar || null} : {})});
         }
@@ -530,7 +533,7 @@ const Model = (() => {
         const n = hw[0] ? Math.max(2, Math.round(hw[0].q)) : 4, half = Math.ceil(n / 2), alt = pesAlt(p, m, o), LB = bx1 - bx0;
         for (let i = 0; i < n; i++) {
           const k = i % half, fx = bx0 + (half > 1 ? 50 + k * (LB - 100) / (half - 1) : LB / 2), fz = i < half ? CD - 60 : 60;
-          parts.push({key: o.id + ":pe" + i, tipo: "pes", name: "Pé", role: "estrutura", kind: "pe", desenho: "pe", mod: m.id, inst: o.id, x: X + fx - 20, y: Y0 - (o.p.fora === "S" ? alt : 0), z: Z0 + fz - 20, w: 40, h: alt, d: 40, hw: i ? [] : hw, sel: {type: "peca", mod: m.id, inst: o.id}});
+          parts.push({key: o.id + ":pe" + i, tipo: "pes", name: "Pé", role: "estrutura", kind: "pe", desenho: "pe", mod: m.id, inst: o.id, x: X + fx - 20, y: Y0 - (o.p.fora === "S" ? alt : 0) + (o.p.fora !== "S" && DESL ? BASE - alt : 0), z: Z0 + fz - 20, w: 40, h: alt, d: 40, hw: i ? [] : hw, sel: {type: "peca", mod: m.id, inst: o.id}});
         }
       }
     }
@@ -861,6 +864,9 @@ const Model = (() => {
       // pés de desenhos antigos: 100 era o valor de fábrica (passa a seguir a ferragem); outra altura foi escrita à mão
       m.estrutura.forEach(o => { if (o.tipo === "pes" && o.p && o.p.auto == null) o.p.auto = o.p.alt == null || +o.p.alt === 100 ? "S" : "N"; });
       const fix = o => { o.p = {...defaults(o.tipo), ...(o.p || {})}; o.adj = o.adj || {}; o.ferr = o.ferr || {}; };
+      // guarnicoes desenhadas a 11-12 antes da troca de nomes (aba do lado de fora): a que estava como «direita» era a
+      // da esquerda e a «de cima» a de baixo; trocam de posicao e o desenho fica igual
+      m.estrutura.forEach(o => { if (o.tipo === "guarnicao" && !o.gv) { if (o.p && o.p.lg === 0) o.p.pos = ({E: "D", D: "E", C: "B", B: "C"})[o.p.pos] || o.p.pos; o.gv = 2; } });
       m.estrutura = m.estrutura.filter(o => T[o.tipo]); m.estrutura.forEach(fix);
       walk(m.root, n => { if (n.items) { n.items = n.items.filter(o => T[o.tipo]); n.items.forEach(fix); } if (n.kids && !n.ratio) n.ratio = n.kids.map(() => 1); });
     });
@@ -878,6 +884,7 @@ const Model = (() => {
     const o = inst(tipo, p);
     // variante por defeito ao inserir a mao (ex.: Lateral [2011]); os modelos ja feitos trazem a deles
     const vd = t.vm_def && (t.vm || []).find(v => v.cod === t.vm_def); if (vd) { o.vm = vd.cod; o.orla = vd.orla; }
+    if (tipo === "guarnicao") o.gv = 2;
     m.estrutura.push(o); return {inst: o};
   }
 

@@ -393,6 +393,12 @@ window.CATALOGO_PECAS = {
       "coloc": "fundo",
       "eixos": "xzy",
       "unico": true,
+      "params": {
+        "desl": {
+          "n": "Subir (+) ou descer (−) o caixote",
+          "def": 0
+        }
+      },
       "medidas": {
         "COMP": "LM",
         "LARG": "PM"
@@ -400,7 +406,7 @@ window.CATALOGO_PECAS = {
       "material": "corpo",
       "orla": "2000",
       "desenho": "caixa",
-      "ajuda": "Sempre entre laterais, à altura do rodapé ou dos pés",
+      "ajuda": "Sempre entre laterais, à altura do rodapé ou dos pés. «Subir ou descer o caixote» move o caixote todo (fundo e laterais) em relação a essa altura: serve para o acertar quando há uma guarnição ou um rodapé noutra zona, à frente dos pés",
       "variantes": [
         "2000",
         "0000",
@@ -993,7 +999,7 @@ window.CATALOGO_PECAS = {
       "compra": "GUARNICAO_COMPRA_L",
       "aba_compra": 25,
       "desenho": "caixa",
-      "ajuda": "Guarnição em «L»: a frente tapa a folga entre o móvel e a parede e fica sempre à frente das outras peças; a aba (enchimento) vai para trás, do lado de fora. Esquerda e direita vão de cima a baixo; cima e baixo ficam entre elas. Produzida = 2 peças (guarnição + enchimento); de compra = barra em L, à unidade",
+      "ajuda": "Guarnição em «L»: a frente tapa a folga entre o móvel e a parede e fica sempre à frente das outras peças; a aba (enchimento) vai para trás, do lado de dentro (encostada ao móvel). Esquerda e direita vão de cima a baixo; cima e baixo ficam entre elas. Produzida = 2 peças (guarnição + enchimento); de compra = barra em L, à unidade",
       "ferragens": [
         {
           "grupo": "guarnicao_l",
