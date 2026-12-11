@@ -165,6 +165,53 @@
     const ps = partsOf(sel).filter(p => p.w && p.kind !== "none" && p.role !== "drawerbox" && p.kind !== "pe");
     return ps.find(p => p.key === sel.key) || ps.find(p => p.cut) || ps[0] || null;
   }
+  // ---------- Arestas da peça escolhida: folga, encosto ou choque ----------
+  // Estado de uma aresta em relação ao que a rodeia (a zona onde a peça está, o volume do artigo e as outras placas):
+  //   g > 0  folga de g mm até ao limite mais próximo        -> «dentro» (verde)
+  //   g < 0  entra g mm noutra peça ou sai da zona / volume  -> «fora» (vermelho)
+  //   g = 0  encostada (alinhada com a zona ou a tocar noutra peça) -> «ancorado» (amarelo)
+  const IMAN = 6, SZ = {x: "w", y: "h", z: "d"};
+  function estadoAresta(p, a, end) {
+    if (!p || !p.w) return null;
+    const outros = ["x", "y", "z"].filter(k => k !== a), E = end ? p[a] + p[SZ[a]] : p[a], meio = p[a] + p[SZ[a]] / 2;
+    const lims = [], junta = (c, nome) => lims.push({g: Math.round((end ? c - E : E - c) * 10) / 10, nome});
+    const top = topId(p.mod), q = p.sel || {}, m = modOf(p.mod);
+    // a zona (peça do interior ou divisor) ou, numa peça de estrutura, o volume do artigo
+    let cx = null, nomeCx = "limite da zona";
+    if (q.type === "item") { const lf = leafById(q.leaf); if (lf) cx = lf; }
+    else if (q.type === "sep" && m) { const lay = layouts.find(l => l.m === m), info = lay && lay.L.nodes[q.node]; if (info) cx = {x: m.x + info.r.x, y: m.elev + info.r.y, z: (isSub(m) ? m.zin || 0 : 0) + info.r.z, w: info.r.w, h: info.r.h, d: info.r.d}; }
+    else if (m) { cx = {x: m.x, y: m.elev, z: isSub(m) ? m.zin || 0 : 0, w: m.w, h: m.h, d: m.d}; nomeCx = "limite do volume"; }
+    if (cx) junta(end ? cx[a] + cx[SZ[a]] : cx[a], nomeCx);
+    // as outras placas do artigo que ficam nesse lado e à frente desta aresta
+    for (const l of layouts) if (l.top.id === top) for (const o of l.L.parts) {
+      if (o === p || o.key === p.key || o.inst === p.inst || o.kind !== "board" || !o.w || ["door", "front", "drawerbox", "void", "hw"].includes(o.role)) continue;
+      if (!outros.every(k => Math.min(p[k] + p[SZ[k]], o[k] + o[SZ[k]]) - Math.max(p[k], o[k]) > 1)) continue;
+      if (end ? o[a] > meio : o[a] + o[SZ[a]] < meio) junta(end ? o[a] : o[a] + o[SZ[a]], `«${o.name}»`);
+    }
+    if (!lims.length) return null;
+    const perto = lims.reduce((b, x) => x.g < b.g || (x.g === b.g && x.nome[0] === "«") ? x : b); // em empate, diz a peça
+    return {g: Math.abs(perto.g) < 0.3 ? 0 : perto.g, nome: perto.nome, estado: Math.abs(perto.g) < 0.3 ? "ancorado" : perto.g > 0 ? "dentro" : "fora"};
+  }
+  const txtAresta = st => !st ? "" : st.estado === "ancorado" ? `ancorada: ${st.nome}` : st.estado === "dentro" ? `folga de ${mm(st.g)} mm (${st.nome})` : `passa ${mm(-st.g)} mm (${st.nome})`;
+  // Põe uma aresta em «v» mm (− recua, + aumenta). Com o íman, se ficar a menos de IMAN mm de um limite, encosta-se a ele.
+  function poeAresta(adj, a, end, v, iman) {
+    const k = a + end, poe = x => { if (x) adj[k] = x; else delete adj[k]; };
+    poe(v); compute();
+    let st = estadoAresta(edgePart(), a, end);
+    if (iman && st && st.g && Math.abs(st.g) <= IMAN) { v = Math.round((v + st.g) * 10) / 10; poe(v); compute(); st = estadoAresta(edgePart(), a, end); }
+    return {v, st};
+  }
+  // cores das pegas: azul = aresta por mexer; verde / vermelho / amarelo = a aresta que se arrasta ou que já foi mexida
+  function coresArestas(t) {
+    const p = edgePart(); if (!p || !t) return null;
+    const out = {}, dg = ui.drag && ui.drag.mode === "edge" ? ui.drag.axis + ui.drag.end : null, ax = p.eixos || "xzy";
+    for (const a of [ax[0], ax[1]]) for (const end of [0, 1]) {
+      const k = a + end; if (k !== dg && !(t.o.adj || {})[k]) continue;
+      const st = estadoAresta(p, a, end); if (st) out[k] = st.estado;
+    }
+    return out;
+  }
+
   function build3d(extra = {}) {
     const openSlides = new Set();
     if (sel && sel.type === "item") { const f = Model.findItem(P, sel.item); if (f && f.item.tipo === "gaveta_int") openSlides.add(f.item.id); }
@@ -175,7 +222,7 @@
     view.doorMode = t && ["portas", "portas_correr"].includes(t.tipo) && ui.doorMode !== "hidden" ? "closed" : ui.doorMode;
     view.build(P, layouts, {
       sel, selKeys: partKeysFor(sel), hoverKeys: partKeysFor(hover && hover.sel), hoverLeaf: hover && hover.leaf,
-      edgePart: edgePart(), edgeAdj: t && t.o.adj, hideFronts: ui.hideFronts, wire: ui.wire, hideWall: ui.hideWall, isolate: ui.isolate, hide: isHidden,
+      edgePart: edgePart(), edgeAdj: t && t.o.adj, edgeCor: coresArestas(t), hideFronts: ui.hideFronts, wire: ui.wire, hideWall: ui.hideWall, isolate: ui.isolate, hide: isHidden,
       openSlides, labels: [...(ui.cotas ? cotas() : []), ...(ui.zonas ? zonasNum() : [])], dimLines: ui.cotas ? dimLines() : null, ...extra,
     });
   }
@@ -516,7 +563,7 @@
     const k = JSON.stringify(nh);
     const hd = pk && pk.handle;
     vp.style.cursor = hd ? (hd.handle === "edge" ? (hd.axis === "y" ? "ns-resize" : "ew-resize") : /^[hy]/.test(hd.handle) ? "ns-resize" : hd.handle === "x" ? "move" : "ew-resize") : nh && nh.sel && (nh.sel.type === "item" || nh.sel.type === "sep") ? "grab" : "";
-    if (hd && hd.handle === "edge") { const t = target(sel); hint(`${AXN[hd.axis][hd.end]}: ${(t && t.o.adj[hd.axis + hd.end]) || 0} mm · arrastar = recuar/aumentar · duplo clique = escrever`); }
+    if (hd && hd.handle === "edge") { const t = target(sel), st = estadoAresta(edgePart(), hd.axis, hd.end); hint(`${AXN[hd.axis][hd.end]}: ${(t && t.o.adj[hd.axis + hd.end]) || 0} mm` + (st ? ` · ${txtAresta(st)}` : "") + " · arrastar = recuar/aumentar · duplo clique = escrever"); }
     if (k !== JSON.stringify(hover)) { hover = nh; build3d(); }
   }
   // zonas que ficam umas atrás das outras no sítio do clique (divisão em profundidade)
@@ -595,8 +642,9 @@
       const c = edgeCoord(d, e); if (c == null || d.start == null) return;
       let v = d.base + (d.end ? 1 : -1) * (c - d.start);
       v = e.altKey ? Math.round(v) : Math.round(v / 5) * 5;
-      if (v) d.adj[d.axis + d.end] = v; else delete d.adj[d.axis + d.end];
-      renderLive(); hint(`${AXN[d.axis][d.end]}: ${v > 0 ? "+" : ""}${v} mm (${v < 0 ? "recuo" : v > 0 ? "aumento" : "sem alteração"}) · passo 5 mm, Alt = 1 mm`);
+      // íman: perto de outra peça ou do limite da zona, a aresta encosta-se (Alt = livre). Só depois de se mexer de facto.
+      const r = poeAresta(d.adj, d.axis, d.end, v, !e.altKey && v !== d.base); v = r.v;
+      renderLive(); hint(`${AXN[d.axis][d.end]}: ${v > 0 ? "+" : ""}${v} mm` + (r.st ? ` · ${txtAresta(r.st)}` : "") + (r.st && r.st.estado === "ancorado" ? " (íman)" : "") + " · passo 5 mm, Alt = 1 mm sem íman");
     } else if (d.mode === "item") {
       const f = Model.findItem(P, sel.item); if (!f) return;
       let lf = leafById(f.leaf.id);
@@ -1590,7 +1638,7 @@
     // 4 arestas
     if (main && main.w && main.kind !== "pe") {
       const ax = main.eixos || t.eixos || "xzy";
-      box.append(h("h4", {}, "Arestas: recuar (−) ou aumentar (+)"), h("p", {class: "muted"}, "Também no 3D: arraste as pegas azuis da peça; duplo clique para escrever."));
+      box.append(h("h4", {}, "Arestas: recuar (−) ou aumentar (+)"), h("p", {class: "muted"}, "Também no 3D: arraste as pegas azuis da peça; duplo clique para escrever. A pega muda de cor: verde = com folga (dentro da zona), amarelo = ancorada (encostada à zona ou a outra peça; o íman encosta sozinho a menos de 6 mm), vermelho = passa da zona ou entra noutra peça. Alt = sem íman."));
       const g = h("div", {class: "edges"});
       for (const a of [ax[0], ax[1]]) for (const end of [0, 1]) {
         const k = a + end;
@@ -1891,6 +1939,7 @@
   const ICONS = window.SIM_ICONS || {}; ICONS.lateral_acab = ICONS.lateral_acab || ICONS.lateral;
   render(); view.fit();
   if (!localStorage.getItem(KEY + "-seen")) { setTimeout(() => $("#helpdlg").showModal(), 500); localStorage.setItem(KEY + "-seen", "1"); }
-  window.SIM = {get P() { return P; }, set P(v) { P = Model.migrate(v); sel = null; }, get sel() { return sel; }, set sel(v) { sel = v; }, get layouts() { return layouts; }, get cost() { return costNow; }, get warns() { return warns; }, get lib() { return lib; }, set lib(v) { lib = Array.isArray(v) ? v : []; },
+  window.SIM = {estadoAresta: (a, end) => estadoAresta(edgePart(), a, end), poeAresta: (a, end, v, iman) => { const t = target(sel, true); return t ? poeAresta(t.o.adj, a, end, v, iman) : null; }, coresArestas: () => coresArestas(target(sel)), edgePart: () => edgePart(),
+    get P() { return P; }, set P(v) { P = Model.migrate(v); sel = null; }, get sel() { return sel; }, set sel(v) { sel = v; }, get layouts() { return layouts; }, get cost() { return costNow; }, get warns() { return warns; }, get lib() { return lib; }, set lib(v) { lib = Array.isArray(v) ? v : []; },
     view, render, renderLeft, Model, pecasDoArtigo, target, partsOf, addItem, addStruct, divideLeaf, insertInZone, insertModule, leafById, ui, moveIntoZone, extractSub, openCtx, clickAt, copyZone, pasteZone, joinZones, searchMP};
 })();

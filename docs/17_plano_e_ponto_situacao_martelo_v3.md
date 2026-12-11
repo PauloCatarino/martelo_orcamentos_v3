@@ -5167,3 +5167,31 @@ Testes: `tests/test_configurador_service.py` (3 novos) e a bateria `BATERIA_REGR
 8. Voltar a ligar as **Portas**: remate, rodateto e lateral de acabamento voltam ao material do ValueSet; o varão volta ao normal.
 9. Dividir o artigo em 3 colunas e uma delas em 3 na horizontal: aparecem **1/1, 2/1, 3/1, 2, 3** em cinzento claro.
    Botão **N.º zonas** (barra por cima do 3D): esconde e volta a mostrar. O preço não muda.
+
+### Orçamentos: configurador 3D — prateleira amovível a 1 mm da frente e pegas das arestas com cor e íman (2026-12-11, POR TESTAR)
+
+Pedidos do Paulo (11-12, 2.ª mensagem do dia).
+
+- **Prateleira amovível:** no desenho ficava recuada 20 mm da frente da zona; passa a ficar recuada só **1 mm**
+  (`LARG = PM − 1`), também quando é ela que divide a zona. No custeio a prateleira continua a levar a medida da
+  Biblioteca de peças (`LM × PM`); só as prateleiras dentro de um bloco, que vão com a medida desenhada, ficam 19 mm mais fundas.
+- **Pegas das arestas** (os 4 círculos da peça escolhida): a pega que se arrasta, ou que já foi mexida, muda de cor:
+  **verde** = com folga (dentro da zona); **amarelo** = ancorada (alinhada com o limite da zona ou do volume, ou a tocar
+  noutra peça); **vermelho** = passa da zona ou entra noutra peça. Arestas por mexer continuam azuis.
+- **Íman:** ao arrastar, a menos de 6 mm de outra peça ou do limite da zona a aresta encosta-se sozinha (amarelo).
+  Com **Alt** não há íman e o passo é de 1 mm. A linha de ajuda por baixo do 3D diz a folga ou quanto passa, e de que peça.
+- A cor antiga das pegas (verde = aumentada, laranja = recuada) deixou de existir.
+
+Testes: `BATERIA_ARESTAS_20261211_v1.py` do simulador (28 simulações na página verdadeira).
+
+**Guião de teste** (orçamento de testes 261226_02)
+
+1. **Configurar 3D** › **+ Artigo** › ligar a caixa completa (sem portas, para ver melhor) › clicar na zona › **+ Prateleira**.
+2. Olhar de lado: a prateleira chega quase à frente das laterais (1 mm), em vez de ficar 20 mm atrás.
+3. Clicar na prateleira: aparecem 4 pegas azuis. Arrastar a pega da **direita** para a direita, devagar: fica **amarela** ao
+   tocar na lateral (a linha de ajuda diz «ancorada: «Lateral»» e «(íman)»).
+4. Com **Alt** carregado, continuar a arrastar para a direita: fica **vermelha** («passa N mm»). Arrastar para a esquerda,
+   para dentro da zona: fica **verde** («folga de N mm»).
+5. Largar a pega a 3 ou 4 mm da lateral sem Alt: salta para a lateral e fica amarela.
+6. Pega da **frente**: puxar para fora da zona fica vermelha; alinhada com a frente da zona fica amarela.
+7. Escolher o **teto** e puxar a pega da direita para dentro da lateral: vermelha; de volta ao sítio: encosta e volta a azul.

@@ -1252,7 +1252,7 @@ window.CATALOGO_PECAS = {
       "eixos": "xzy",
       "medidas": {
         "COMP": "LM - 2",
-        "LARG": "PM - 20"
+        "LARG": "PM - 1"
       },
       "material": "corpo",
       "orla": "2111",

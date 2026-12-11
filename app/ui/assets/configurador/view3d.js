@@ -360,9 +360,10 @@ class View3D {
         const pos = {...c}; pos[a] = c[a] + (end ? 1 : -1) * size[a] / 2;
         if (face === "z" || (a !== "z" && face !== "z")) pos.z = p.z + p.d + 6; // à frente da peça
         if (face === "y" && a === "z") pos.y = p.y + p.h + 6;
-        const adj = (ui.edgeAdj || {})[a + end] || 0;
-        const hm = new THREE.Mesh(new THREE.SphereGeometry(0.022, 16, 12), new THREE.MeshBasicMaterial({color: adj ? (adj > 0 ? 0x2e8b57 : 0xe08a3c) : 0x2f6fb0, depthTest: false}));
-        hm.renderOrder = 13; hm.position.set(pos.x * S, pos.y * S, pos.z * S); hm.userData = {handle: "edge", axis: a, end, part: p}; G.add(hm); this.handles.push(hm);
+        // azul = por mexer; verde = com folga (dentro da zona); amarelo = ancorada; vermelho = passa da zona ou entra noutra peça
+        const cor = {dentro: 0x2e9b57, fora: 0xd0342c, ancorado: 0xf2b900}[(ui.edgeCor || {})[a + end]] || 0x2f6fb0;
+        const hm = new THREE.Mesh(new THREE.SphereGeometry(0.022, 16, 12), new THREE.MeshBasicMaterial({color: cor, depthTest: false}));
+        hm.renderOrder = 13; hm.position.set(pos.x * S, pos.y * S, pos.z * S); hm.userData = {handle: "edge", axis: a, end, part: p, cor}; G.add(hm); this.handles.push(hm);
         const ring = new THREE.Mesh(new THREE.RingGeometry(0.026, 0.033, 24), new THREE.MeshBasicMaterial({color: 0xffffff, depthTest: false, side: THREE.DoubleSide}));
         ring.renderOrder = 12; hm.add(ring);
       }
