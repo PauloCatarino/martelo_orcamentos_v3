@@ -65,6 +65,9 @@
       const natural = pr && pr.mi.chave ? (M.REGRAS.itens[((TOPO || {}).martelo || {}).item_id] || {})[pr.mi.chave] || M.REGRAS.vsm[pr.mi.chave] : null;
       if (pr && pr.mat !== natural) t["*MATERIAL"] = pr.mat;
     }
+    // caixa e fundo da gaveta com material próprio (não é o da frente): trocam as linhas da caixa
+    if (o.matCx) { t.MATERIAL_LADOS_GAVETA = o.matCx; t.MATERIAL_TRASEIRA_GAVETA = o.matCx; }
+    if (o.matFd) t.MATERIAL_FUNDO_GAVETA = o.matFd;
     for (const [g, x] of Object.entries(o.ferr || {})) if (x && x.ref && CHV[g]) t[CHV[g]] = x.ref;
     for (const u of o.un || []) if (u.ref && CHV[u.k]) t[CHV[u.k]] = u.ref;
     for (const x of minhas.flatMap(p => p.hw || [])) if (x.regra && x.ref && CHV[x.grupo] && !t[CHV[x.grupo]]) t[CHV[x.grupo]] = x.ref;
@@ -189,7 +192,9 @@
           Object.values(grupos).forEach(g => junta(lista, cod || "PORTA_SIMPLES+DOBRADICA+PUXADOR", {...extra, qt: g.q, comp: g.c, larg: g.l}));
         } else if (o.tipo === "gavetas_ext") {
           const fr = layout.parts.filter(p => p.role === "front" && p.inst === o.id && p.cut);
-          if (fr.length) junta(lista, cod || "GAVETA_CAIXA_MADEIRA+PUXADOR", {...extra, qt: fr.length, comp: Math.round(fr[0].cut.W), larg: Math.round(fr[0].cut.L)});
+          // frentes com folgas diferentes (por gaveta): uma linha por cada medida
+          const gr = {}; fr.forEach(p => { const k = Math.round(p.cut.W) + "x" + Math.round(p.cut.L); (gr[k] = gr[k] || {c: Math.round(p.cut.W), l: Math.round(p.cut.L), q: 0}).q++; });
+          Object.values(gr).forEach(g => junta(lista, cod || "GAVETA_CAIXA_MADEIRA+PUXADOR", {...extra, qt: g.q, comp: g.c, larg: g.l}));
           if (fr.length && autoOps) { opera(extra0.zona, RG.gaveteiro, 1); opera(extra0.zona, RG.gaveta, fr.length); }
         } else if (o.tipo === "painel") {
           const p = layout.parts.find(x => x.inst === o.id && x.cut);

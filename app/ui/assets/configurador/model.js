@@ -421,17 +421,26 @@ const Model = (() => {
       x: X + x, y: Y0 + y, z: Z0 + z, w, h, d, hw: [], sel: {type: "peca", mod: m.id, inst: o.id}});
     // caixa da gaveta (componentes do catálogo). x, y já em coordenadas do artigo; zFace = face de trás da frente:
     // a caixa encosta à frente. «Caixa»: madeira, madeira + frente intermédia, ou lateral metálica (vem com a corrediça).
+    // Material da caixa da gaveta (lados, traseira, frente intermedia) e do fundo: NAO e o da frente. Por defeito vale a
+    // linha propria do ValueSet (lados de gaveta / fundo de gaveta), prioridade 1; o.matCx / o.matFd = escolhido na peca.
+    const CHV_CX = {gaveta: "MATERIAL_LADOS_GAVETA", fundo_gaveta: "MATERIAL_FUNDO_GAVETA"};
+    function matCaixa(o, key) {
+      const proprio = key === "gaveta" ? o && o.matCx : key === "fundo_gaveta" ? o && o.matFd : null;
+      if (proprio && MP[proprio]) return proprio;
+      if ((m.vs && m.vs[key]) || (p.vsa && p.vsa[key])) return vsGet(p, m, key);
+      return vsmGet(vsmI, CHV_CX[key]) || vsGet(p, m, key);
+    }
     function caixaGaveta(o, tipoKey, ctx, x, y, zFace, frenteW, alt, sel, slide, comCorr, ordem) {
       const comp = CAT.componentes[T[tipoKey].componentes] || [];
       const c = {...S, ...params(o), ...ctx, ALT: alt, PAI_COMP: frenteW, PAI_LARG: alt};
-      const metal = c.CAIXA_M === 1, ladoE = metal ? 13 : esp(matFor(p, m, null, "gaveta"));
+      const metal = c.CAIXA_M === 1, ladoE = metal ? 13 : esp(matCaixa(o, "gaveta"));
       const LMc = ev("LM", c, "gaveta"), inner = LMc - 26;
       const depth = Math.max(100, ev((comp.find(k => /Lateral/.test(k.n)) || {}).COMP || "PM - 70", c, "gaveta") || 0), z = zFace - depth;
       const extra = (key, name, bx, mov) => parts.push({key: o.id + ":" + key + (slide || ""), name, role: "drawerbox", kind: "rail", mod: m.id, inst: o.id, slide: mov ? slide : undefined, sel,
         x: bx.x, y: bx.y, z: bx.z, w: bx.w, h: bx.h, d: bx.d, hw: []});
       for (const k of comp) {
         if (k.se && !ev(k.se, c, k.n)) continue;
-        const mat = matFor(p, m, null, k.material), e = esp(mat);
+        const mat = CHV_CX[k.material] ? matCaixa(o, k.material) : matFor(p, m, null, k.material), e = esp(mat);
         const C = ev(k.COMP, {...c, ESP: e}, k.n), W = ev(k.LARG, {...c, ESP: e}, k.n);
         if (!(C > 0 && W > 0)) continue;
         for (let i = 0; i < k.q; i++) {
@@ -440,7 +449,7 @@ const Model = (() => {
           else if (/Costas/.test(k.n)) bx = {x: x + ladoE, y, z, w: C, h: W, d: e};
           else if (/Frente/.test(k.n)) bx = {x: x + ladoE, y, z: z + depth - e, w: C, h: W, d: e};
           else bx = {x: x + ladoE, y, z, w: C, h: e, d: W};
-          parts.push({key: o.id + ":" + k.n + i + (slide || ""), name: k.n, role: "drawerbox", kind: "board", mod: m.id, inst: o.id, mat, slide, sel,
+          parts.push({key: o.id + ":" + k.n + i + (slide || ""), name: k.n, role: "drawerbox", kind: "board", mod: m.id, inst: o.id, mat, slide, sel, cx: k.material,
             x: bx.x, y: bx.y, z: bx.z, w: bx.w, h: bx.h, d: bx.d, cut: {L: C, W, T: e, o: String(k.orla || "0000")}, hw: []});
         }
       }
@@ -537,7 +546,10 @@ const Model = (() => {
       const yBox = Math.max(yF, fyB);
       for (let i = 0; i < n; i++) {
         const slide = m.id + ":gx" + i, sel = {type: "peca", mod: m.id, inst: gx.id};
-        const f = piece(gx, "gavetas_ext", {N: n, LF: fx1 - fx0, ALT: alt}, () => [fx0 + fl, fyB + i * alt + fv / 2, CD + 1], {key: gx.id + ":f" + i, name: "Frente gaveta " + (i + 1), role: "front", part: {slide}});
+        // folgas de cada frente: as do conjunto (gx.adj) mais as so desta gaveta (gx.gadj[i])
+        const aG = (gx.gadj || {})[i], adjF = aG ? {...(gx.adj || {})} : gx.adj;
+        if (aG) for (const [k, v] of Object.entries(aG)) adjF[k] = (adjF[k] || 0) + (+v || 0);
+        const f = piece(gx, "gavetas_ext", {N: n, LF: fx1 - fx0, ALT: alt}, () => [fx0 + fl, fyB + i * alt + fv / 2, CD + 1], {key: gx.id + ":f" + i, name: "Frente gaveta " + (i + 1), role: "front", adj: adjF, part: {slide, gav: i}});
         caixaGaveta(gx, "gavetas_ext", {LM: xi1 - xi0, PM: CD - 30}, X + xi0 + 13, Y0 + yBox + 20 + i * alt, f ? f.z : Z0 + CD + 1, f ? f.w : 0, alt, sel, slide, !!f && f.hw.some(x => x.grupo === "corredica"), n - i);
       }
       if (fundo && yF + zone + tBody < yT - 40) // travessa por cima das gavetas

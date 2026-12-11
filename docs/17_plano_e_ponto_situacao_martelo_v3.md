@@ -5351,3 +5351,38 @@ Testes: `BATERIA_GUARNICAO_20261211_v1.py` do simulador (8 casos na página verd
 7. Mudar a largura do artigo para **3200**: a guarnição de cima passa a contar **2 unidades** da barra de 2500 (12 mm).
 8. Artigo novo **2500 × 150 × 600**, sem mais nada › ligar **Guarnição esq.** › no painel, «Largura da frente» = **0**:
    a frente fica com 150 mm. **Gravar na biblioteca** com o nome «GUARNICAO_L»: fica disponível para os outros artigos.
+
+### Orçamentos: configurador 3D — folgas por gaveta e material da caixa separado do da frente (2026-12-11, POR TESTAR)
+
+Pedido do Paulo (11-12): só se podia mexer nas folgas do conjunto das gavetas; e o material da frente nem sempre é o
+da caixa da gaveta.
+
+- **Folgas por gaveta** (gavetas exteriores): ao clicar numa frente no 3D, as «Arestas» passam a ser só dessa gaveta.
+  No painel há a escolha **«Só a gaveta N» / «Todas as gavetas»** (a 1 é a de baixo). As folgas do conjunto e as de
+  cada gaveta somam-se. O painel diz que gavetas têm folgas próprias.
+- **Para o custeio:** frentes com medidas diferentes vão em linhas separadas (uma por medida).
+- **Material:** o painel da gaveta (exterior ou interior) tem agora três escolhas: **frente**, **caixa** (lados,
+  traseira e frente intermédia) e **fundo**. Por defeito (`mat_default`) cada uma segue a sua linha do ValueSet:
+  frentes de gaveta, lados de gaveta e fundo de gaveta, prioridade 1 (a do item, senão a do orçamento). Mudar a
+  frente não mexe na caixa, e ao contrário.
+- A folga lateral e a folga entre frentes (parâmetros) continuam a ser do conjunto.
+
+Ficheiros: página gerada em `app/ui/assets/configurador/` (fonte: simulador, `model.js`, `app.js`, `martelo.js`).
+Sem alterações no Python nem na base de dados.
+Testes: `BATERIA_GAVETAS_FOLGAS_20261211_v1.py` do simulador (5 casos na página verdadeira, com o custeio em simulação).
+
+**Guião de teste** (orçamento de testes 261226_02)
+
+1. **Configurar 3D** › **+ Artigo** (2000 × 1000 × 600) com caixa › «Peças do artigo» › ligar **Gavetas exteriores** (3).
+2. Clicar na frente da gaveta **do meio** no 3D. No painel, em «Arestas», aparece «Só a gaveta 2» escolhido.
+   **Cima = −20**: só essa frente encolhe 20 mm em cima; as outras duas ficam iguais.
+3. Escolher **«Todas as gavetas»** › **Direita = −3**: as três frentes recuam 3 mm à direita.
+4. Clicar na gaveta **de cima** › «Só a gaveta 3» › **Baixo = 10**: só essa cresce 10 mm para baixo. O painel diz
+   «Gavetas com folgas próprias: 2, 3».
+5. **Preço de …**: no detalhe aparecem 3 linhas de gaveta, cada uma com a sua medida de frente.
+6. No painel da gaveta há «Material da frente da gaveta», «Material da caixa da gaveta» e «Material do fundo da
+   gaveta», cada um em `mat_default` com a sua linha do ValueSet. Em «Material da caixa» escolher outra placa: no 3D
+   (gaveta aberta) os lados e a traseira mudam de cor e a frente não. No preço, as linhas dos lados e da traseira
+   ficam com essa placa.
+7. Em «Material da frente» escolher outra placa: a caixa não muda.
+8. Numa zona, inserir uma **gaveta interior** e repetir o passo 6.
