@@ -5412,7 +5412,7 @@ Testes: `BATERIA_GUARNICAO_20261211_v1.py` do simulador (casos g9 e g10 novos).
 3. Repetir no módulo da esquerda. Pôr **20**: o caixote sobe 20 mm. Pôr **0**: volta ao sítio dos pés.
 4. **Preço de RP_01**: o preço não muda com este valor.
 
-### Orçamentos: configurador 3D — puxador «J» fresado com comprimento e altura; linha dos remates na descrição (2026-12-11, POR TESTAR)
+### Orçamentos: configurador 3D — puxador «J» fresado com comprimento e altura; linha dos remates na descrição (2026-12-11, TESTADO pelo Paulo: portas e gavetas)
 
 Pedido do Paulo (11-12), ao validar o 261238_01: o puxador «J» é fresado na aresta da porta e o cliente pede o
 comprimento e a altura (ex.: «até 120»); o preço é sempre o mesmo. E a descrição automática escrevia «Remates
