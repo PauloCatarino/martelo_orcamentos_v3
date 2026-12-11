@@ -93,7 +93,7 @@
   const btnProcura = (texto, pick, tip) => h("button", {class: "btn small ghost", title: tip || "Abre a pesquisa das Matérias-Primas: procure pela descrição, com várias palavras separadas por espaço ou por % (ex.: pe%nivelador%100)", onclick: () => searchMP("", pick, true)}, texto);
   const catOf = p => p.role === "door" || p.role === "void" ? "" : (p.role === "front" || p.role === "drawerbox" || p.tipo === "gaveta_int") ? "gavetas" : (p.tipo === "lateral" || p.tipo === "lateral_acab") ? "laterais"
     : p.tipo === "teto" ? "teto" : p.tipo === "fundo" ? "fundo" : p.tipo === "costas" ? "costas" : ["prateleira", "prateleira_fixa", "sapateira"].includes(p.tipo) ? "prateleiras"
-    : p.role === "divider" ? "divisorias" : ["rodape", "rodape_pvc", "rodateto", "remate_v", "pes"].includes(p.tipo) ? "remates" : p.role === "item" ? "interior" : "";
+    : p.role === "divider" ? "divisorias" : ["rodape", "rodape_pvc", "rodateto", "remate_v", "guarnicao", "guarnicao_aba", "pes"].includes(p.tipo) ? "remates" : p.role === "item" ? "interior" : "";
 
   // ---------- Estado ----------
   let P = Model.migrate(load(KEY + "-proj") || Model.newProject());
@@ -376,7 +376,7 @@
     const t = T[tipo], par = {};
     if (t.unico_por) { // lateral, remate vertical, recorte de pilar: entra no lado que ainda está livre
       const k = t.unico_por, free = Object.keys(t.params[k].op).find(v => !m.estrutura.some(i => i.tipo === tipo && i.p[k] === v));
-      if (!free) return toast(`${t.n}: já existem os dois lados`);
+      if (!free) return toast(`${t.n}: já existe em todas as posições`);
       par[k] = free;
     }
     let r;
@@ -473,18 +473,19 @@
     toast("Colado: a zona ficou igual à copiada, ajustada a estas medidas (Ctrl+Z desfaz)");
   }
   // peças de estrutura dentro de uma zona: a zona passa a ser um bloco com as suas próprias peças
-  const ZSLOTS = new Set(["lateral", "teto", "fundo", "costas", "rodape", "portas", "portas_correr", "gavetas_ext"]);
+  const ZSLOTS = new Set(["lateral", "teto", "fundo", "costas", "rodape", "guarnicao", "portas", "portas_correr", "gavetas_ext"]);
   function zoneSlots(m, f) {
     const host = isSub(m) && !f.parent ? m : null, wrap = h("div", {class: "slots"});
     for (const [tipo, par, nome] of SLOTS.filter(x => ZSLOTS.has(x[0]))) {
-      const t = T[tipo], o = host && host.estrutura.find(i => i.tipo === tipo && (!par || i.p.lado === par.lado));
+      const t = T[tipo], o = host && host.estrutura.find(i => i.tipo === tipo && (!par || Object.entries(par).every(([k, v]) => i.p[k] === v)));
       const open = () => { sel = {type: "peca", mod: host.id, inst: o.id}; render(); };
       const cb = h("input", {type: "checkbox", checked: o ? true : null, "aria-label": nome, onchange: () => {
         if (o) return change(() => { host.estrutura = host.estrutura.filter(i => i !== o); });
         let r; change(() => {
           let b = host;
           if (!b) { b = Model.artigo({name: "Zona com peças", w: 600, h: 600, d: 500}); Model.putSub(f.node, b); sel = {type: "leaf", mod: b.id, leaf: b.root.id}; }
-          r = Model.addInst(b, tipo, par || {});
+          // numa zona, a guarnição nasce com a largura da zona (0 = a do artigo); pode mudar-se no painel ou nas arestas
+          r = Model.addInst(b, tipo, tipo === "guarnicao" ? {...par, lg: 0} : par || {});
         });
         if (r && r.erro) toast(r.erro);
       }});
@@ -1331,6 +1332,7 @@
   const SLOTS = [["lateral", {lado: "E"}, "Lateral esquerda"], ["lateral", {lado: "D"}, "Lateral direita"], ["teto", null, "Teto"], ["fundo", null, "Fundo"], ["costas", null, "Costas"],
     ["lateral_acab", {lado: "E"}, "Lateral de acabamento esq."], ["lateral_acab", {lado: "D"}, "Lateral de acabamento dir."],
     ["rodape", null, "Rodapé (placa)"], ["rodape_pvc", null, "Rodapé PVC"], ["pes", null, "Pés"], ["rodateto", null, "Rodateto"], ["remate_v", {lado: "E"}, "Remate vertical esq."], ["remate_v", {lado: "D"}, "Remate vertical dir."],
+    ["guarnicao", {pos: "E"}, "Guarnição esq."], ["guarnicao", {pos: "D"}, "Guarnição dir."], ["guarnicao", {pos: "C"}, "Guarnição de cima"], ["guarnicao", {pos: "B"}, "Guarnição de baixo"],
     ["portas", null, "Portas de abrir"], ["portas_correr", null, "Portas de correr"], ["gavetas_ext", null, "Gavetas exteriores"]];
   // Variante da peça: as mesmas opções da Biblioteca de peças do Martelo (campo «vm» do catálogo). Uma variante pode mudar
   // a orla, um parâmetro (costas inset/onset, caixa da gaveta), ligar/desligar ferragens da regra e juntar uniões (pés, pendurais).
@@ -1374,7 +1376,7 @@
   function slotsTable(m) {
     const wrap = h("div", {class: "slots"});
     for (const [tipo, par, nome] of SLOTS) {
-      const t = T[tipo], o = m.estrutura.find(i => i.tipo === tipo && (!par || i.p.lado === par.lado));
+      const t = T[tipo], o = m.estrutura.find(i => i.tipo === tipo && (!par || Object.entries(par).every(([k, v]) => i.p[k] === v)));
       const cb = h("input", {type: "checkbox", checked: o ? true : null, "aria-label": nome, onchange: () => {
         if (o) change(() => { m.estrutura = m.estrutura.filter(i => i !== o); });
         else { let r; change(() => { r = Model.addInst(m, tipo, par || {}); }); if (r.erro) toast(r.erro); }
@@ -1597,7 +1599,7 @@
   function inspectPiece(box, tg, m, L) {
     const {o, tipo} = tg, t = T[tipo], parts = partsOf(sel), main = parts.find(p => p.cut) || parts[0];
     const tv = (o.como && T[o.como]) || t; // tipo que manda na variante, no material e nas ferragens
-    box.append(h("div", {class: "insp-head"}, h("span", {class: "ico big", html: ICONS[tipo] || ""}), h("div", {}, h("h3", {}, t.n + (sel.type === "peca" && o.p.lado ? ` ${t.params.lado.op[o.p.lado].toLowerCase()}` : "")), h("small", {}, t.ajuda || ""))));
+    box.append(h("div", {class: "insp-head"}, h("span", {class: "ico big", html: ICONS[tipo] || ""}), h("div", {}, h("h3", {}, t.n + (sel.type === "peca" && o.p.lado ? ` ${t.params.lado.op[o.p.lado].toLowerCase()}` : sel.type === "peca" && tipo === "guarnicao" ? ` ${({E: "esquerda", D: "direita", C: "de cima", B: "de baixo"})[o.p.pos] || ""}` : "")), h("small", {}, t.ajuda || ""))));
     if (sel.type === "peca" && COMO[tipo]) {
       const ops = {"": `${t.n} (normal)`}; COMO[tipo].forEach(k => { ops[k] = COMO_N[k]; });
       box.append(h("h4", {}, "Tipo de peça"), field("Nesta posição fica", selectBox(o.como || "", ops, v => { if (v) o.como = v; else delete o.como; delete o.orla; delete o.vm; o.mat = null; o.ferr = {}; }),
@@ -1636,9 +1638,9 @@
       h("div", {class: "formula"}, `COMP = ${t.medidas.COMP} · LARG = ${t.medidas.LARG || "—"}`));
     else if (main) box.append(h("div", {class: "formula"}, `COMP = ${t.medidas.COMP} → ${mm(main.w)} mm`));
     // variante de orla (como na biblioteca de peças do Martelo: Lateral [2000], [2222]…)
-    if (main && main.cut) box.append(h("h4", {}, tv.vm ? "Variante (Biblioteca de peças do Martelo)" : "Variante (orlas)"), field(`${tv.n} [C1 C2 L1 L2]`, orlaSelect(o, tv), "0 = sem orla · 1 = orla 0,4 mm · 2 = orla 1,0 mm; pesa no custo" + (t.vm ? " · «composta» junta ferragens (pés, pendurais, suportes, dobradiças…)" : "")));
+    if (main && (main.cut || tipo === "guarnicao")) box.append(h("h4", {}, tv.vm ? "Variante (Biblioteca de peças do Martelo)" : "Variante (orlas)"), field(`${tv.n} [C1 C2 L1 L2]`, orlaSelect(o, tv), "0 = sem orla · 1 = orla 0,4 mm · 2 = orla 1,0 mm; pesa no custo" + (t.vm ? " · «composta» junta ferragens (pés, pendurais, suportes, dobradiças…)" : "")));
     // material (3 níveis)
-    if (tv.material && !tg.sep) {
+    if (tv.material && !tg.sep && !(tipo === "guarnicao" && main && !main.cut)) { // (a guarnição de compra não é placa: não tem material)
       // por defeito: a linha do ValueSet da variante escolhida (prioridade 1), ou o material do caixote num roupeiro sem portas
       const mi = (main && main.mi) || {}, vops = (mi.chave && Model.REGRAS.ops[mi.chave]) || [], regraMat = o.mat ? mi.defRegra : mi.regra;
       const her = (o.mat ? mi.def : main && main.mat) || Model.vsGet(P, m, tv.material), lvl = m.vs[tv.material] ? "do artigo" : "do orçamento";

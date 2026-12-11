@@ -5307,3 +5307,47 @@ Testes: `BATERIA_TICTAC_20261211_v1.py` do simulador (25 verificações na pági
 5. Dividir o artigo em 2 colunas (divisória ao meio): os fechos passam para a divisória, a 1050 mm do chão, um de cada lado.
 6. Artigo de **1 porta**: o fecho fica na lateral do lado oposto às dobradiças; trocar o lado das dobradiças e ele muda de lateral.
 7. Trocar o puxador para o «J» fresado: os fechos desaparecem e o puxador volta a ver-se na frente das portas.
+
+### Orçamentos: configurador 3D — guarnição em «L» (esquerda, direita, cima, baixo) (2026-12-11, POR TESTAR)
+
+Pedido do Paulo (11-12): uma linha «Guarnição» nas «Peças do artigo», com as opções do grupo REMATES/GUARNICOES da
+Biblioteca de peças, desenhada em «L», sempre à frente das outras peças, e com as regras de recuar / aumentar arestas.
+
+- **4 linhas novas** na janela «Peças do artigo»: Guarnição esq., dir., de cima e de baixo. Cada uma tem a lista de
+  variantes do grupo REMATES/GUARNICOES (as mesmas 11 peças da Biblioteca). Também aparecem nas peças de uma zona.
+- **Por defeito é produzida:** «Guarnição Produzida [2222]» de 70 mm (a frente) + «Enchimento Guarnição [2000]» de
+  75 mm (a aba que vai para trás, do lado de fora). São 2 peças no custeio, cada uma com a medida desenhada.
+  A aba pode ser [2000], [0000] ou «Sem aba». A largura da frente e a da aba mudam-se no painel da peça.
+- **Largura 0 = a do artigo:** numa zona a guarnição nasce assim (fica com a largura da zona); nas arestas ainda se
+  pode recuar ou aumentar.
+- **Desenho:** a frente fica à frente do volume (vê-se inteira de frente; as outras peças ficam atrás). Esquerda e
+  direita vão de cima a baixo; as de cima e de baixo ficam entre elas. Não muda as medidas da caixa.
+- **Guarnição Compra L:** é uma barra comprada à unidade. A regra escolhe a barra da mesma família das
+  Matérias-Primas: 15 mm de espessura ao alto, 12 mm deitada, a mais curta que chegue e que tenha preço. Se o
+  comprimento passar da barra, contam-se 2 unidades. No painel («Ferragens») pode trocar-se a barra ou a quantidade.
+  Vai para o custeio como a peça «Guarnição Compra L», com a barra escolhida.
+- **Roupeiro sem portas:** a guarnição fica no material do caixote (a regra dos remates). Um artigo só com a
+  guarnição segue a linha «guarnições» do ValueSet.
+- **Arestas:** as mesmas pegas e cores (verde, amarelo, vermelho) e o íman; a medida de corte segue as arestas.
+
+Ficheiros: página gerada em `app/ui/assets/configurador/` (fonte: simulador, `catalogo_pecas.json`, `model.js`,
+`app.js`, `martelo.js`). Sem alterações no Python nem na base de dados.
+Testes: `BATERIA_GUARNICAO_20261211_v1.py` do simulador (8 casos na página verdadeira, com o custeio em simulação).
+
+**Guião de teste** (orçamento de testes 261226_02)
+
+1. Orçamentos › abrir o 261226_02 › **Configurar 3D** › **+ Artigo** (2400 × 1000 × 600) com caixa e 2 portas.
+2. Painel do artigo › «Peças do artigo» › ligar **Guarnição esq.**: aparece uma régua de 70 mm à frente do móvel, de
+   cima a baixo, com a aba para trás do lado esquerdo (ver de cima: faz um «L»). Na lista ao lado está
+   «Guarnição Produzida[2222]».
+3. Ligar **Guarnição dir.**, **de cima** e **de baixo**: as de cima e de baixo ficam entre as duas verticais.
+4. **Preço de …**: no detalhe aparecem 4 linhas «Guarnição Produzida» e 4 «Enchimento Guarnição», com as medidas do
+   desenho (2400 × 70, 860 × 70, 2400 × 75, 860 × 75).
+5. Clicar na guarnição esquerda › «Arestas» › **Direita = 30**: a frente passa a 100 mm e a pega fica verde.
+   **Esquerda = 12**: passa do volume, pega vermelha. Repor arestas.
+6. Na lista da guarnição esquerda escolher **Guarnição Compra L**: a régua fica mais fina (15 mm) e no painel, em
+   «Ferragens», aparece a barra de 2500 × 70 × 15/25, 1 unidade. Na guarnição de cima escolher o mesmo: barra de
+   2200 × 70 × 12/25, 1 unidade.
+7. Mudar a largura do artigo para **3200**: a guarnição de cima passa a contar **2 unidades** da barra de 2500 (12 mm).
+8. Artigo novo **2500 × 150 × 600**, sem mais nada › ligar **Guarnição esq.** › no painel, «Largura da frente» = **0**:
+   a frente fica com 150 mm. **Gravar na biblioteca** com o nome «GUARNICAO_L»: fica disponível para os outros artigos.

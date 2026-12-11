@@ -931,6 +931,168 @@ window.CATALOGO_PECAS = {
         }
       ]
     },
+    "guarnicao": {
+      "n": "Guarnição",
+      "cat": "estrutura",
+      "forma": "placa",
+      "coloc": "guarnicao",
+      "eixos": "yxz",
+      "unico_por": "pos",
+      "params": {
+        "pos": {
+          "n": "Onde",
+          "op": {
+            "E": "Esquerda",
+            "D": "Direita",
+            "C": "Cima",
+            "B": "Baixo"
+          },
+          "def": "E"
+        },
+        "lg": {
+          "n": "Largura da frente (0 = a do artigo)",
+          "def": 70
+        },
+        "aba": {
+          "n": "Aba para trás (faz o «L»)",
+          "op": {
+            "S": "Enchimento [2000]",
+            "C": "Enchimento [0000]",
+            "N": "Sem aba"
+          },
+          "def": "S"
+        },
+        "la": {
+          "n": "Largura da aba",
+          "def": 75
+        },
+        "alt": {
+          "n": "Comprimento (0 = total)",
+          "def": 0
+        },
+        "sobe": {
+          "n": "Afastar do início (chão / esquerda)",
+          "def": 0
+        },
+        "recuo": {
+          "n": "Recuo da frente",
+          "def": 0
+        }
+      },
+      "medidas": {
+        "COMP": "GC",
+        "LARG": "GL"
+      },
+      "material": "frente",
+      "orla": "2222",
+      "vm_def": "GUARNICAO_PRODUZIDA_2222",
+      "aba_cod": {
+        "S": "ENCHIMENTO_GUARNICAO_2000",
+        "C": "ENCHIMENTO_GUARNICAO_0000"
+      },
+      "compra": "GUARNICAO_COMPRA_L",
+      "aba_compra": 25,
+      "desenho": "caixa",
+      "ajuda": "Guarnição em «L»: a frente tapa a folga entre o móvel e a parede e fica sempre à frente das outras peças; a aba (enchimento) vai para trás, do lado de fora. Esquerda e direita vão de cima a baixo; cima e baixo ficam entre elas. Produzida = 2 peças (guarnição + enchimento); de compra = barra em L, à unidade",
+      "ferragens": [
+        {
+          "grupo": "guarnicao_l",
+          "n": "Guarnição de compra em L (barra)",
+          "tipo_mp": "ACESSORIOS",
+          "se": "COMPRA_L",
+          "barra": {
+            "chave": "FERRAGEM_GUARNICAO_COMPRA_L",
+            "ref": "FER0136",
+            "esp": "12 if POS_C or POS_B else 15"
+          },
+          "qtd": "CEIL(COMP / BARRA) if BARRA > 0 else 1"
+        }
+      ],
+      "vm": [
+        {
+          "n": "Enchimento Guarnição[0000]",
+          "orla": "0000",
+          "cod": "ENCHIMENTO_GUARNICAO_0000"
+        },
+        {
+          "n": "Enchimento Guarnição[2000]",
+          "orla": "2000",
+          "cod": "ENCHIMENTO_GUARNICAO_2000"
+        },
+        {
+          "n": "Guarnição Compra L",
+          "orla": "0000",
+          "cod": "GUARNICAO_COMPRA_L"
+        },
+        {
+          "n": "Guarnição Produzida[2222]",
+          "orla": "2222",
+          "cod": "GUARNICAO_PRODUZIDA_2222"
+        },
+        {
+          "n": "Remate Vertical[2220]",
+          "orla": "2220",
+          "cod": "REMATE_VERTICAL_2220"
+        },
+        {
+          "n": "Rodapé[0000]",
+          "orla": "0000",
+          "cod": "RODAPE_0000"
+        },
+        {
+          "n": "Rodapé[2200]",
+          "orla": "2200",
+          "cod": "RODAPE_2200"
+        },
+        {
+          "n": "Rodapé[2222]",
+          "orla": "2222",
+          "cod": "RODAPE_2222"
+        },
+        {
+          "n": "Rodateto[0000]",
+          "orla": "0000",
+          "cod": "RODATETO_0000"
+        },
+        {
+          "n": "Rodateto[2200]",
+          "orla": "2200",
+          "cod": "RODATETO_2200"
+        },
+        {
+          "n": "Rodateto[2222]",
+          "orla": "2222",
+          "cod": "RODATETO_2222"
+        }
+      ]
+    },
+    "guarnicao_aba": {
+      "n": "Enchimento da guarnição",
+      "cat": "interno",
+      "forma": "placa",
+      "coloc": "guarnicao_aba",
+      "eixos": "yzx",
+      "medidas": {
+        "COMP": "GC",
+        "LARG": "GL"
+      },
+      "material": "corpo",
+      "orla": "2000",
+      "desenho": "caixa",
+      "ajuda": "Aba de trás da guarnição em «L» (peça «Enchimento Guarnição» da Biblioteca)",
+      "vm": [
+        {
+          "n": "Enchimento Guarnição[0000]",
+          "orla": "0000",
+          "cod": "ENCHIMENTO_GUARNICAO_0000"
+        },
+        {
+          "n": "Enchimento Guarnição[2000]",
+          "orla": "2000",
+          "cod": "ENCHIMENTO_GUARNICAO_2000"
+        }
+      ]
+    },
     "portas": {
       "n": "Portas de abrir",
       "cat": "frente",
@@ -2294,5 +2456,4 @@ window.CATALOGO_PECAS = {
     "ref": "FER0106",
     "cent": 10
   }
-}
-;
+};

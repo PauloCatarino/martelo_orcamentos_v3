@@ -302,7 +302,7 @@ const Model = (() => {
     const semFr = env.semFr != null ? env.semFr : !hasFronts(m);
     const vsmI = env.vsmI || (m.martelo && REGRAS.itens[m.martelo.item_id]) || null; // ValueSet do item (artigo ja criado no orcamento)
     // com material proprio na peca fica tambem o que seria por defeito (def), para o painel mostrar as prioridades da linha
-    const matDe = (o, tipoKey, key) => { const df = matPadrao(p, m, o, tipoKey, key, semFr, vsmI); return o && o.mat ? {ref: matFor(p, m, o, key), chave: df.chave, def: df.ref, defRegra: df.regra} : df; };
+    const matDe = (o, tipoKey, key, sf = semFr) => { const df = matPadrao(p, m, o, tipoKey, key, sf, vsmI); return o && o.mat ? {ref: matFor(p, m, o, key), chave: df.chave, def: df.ref, defRegra: df.regra} : df; };
     const espOf = (o, key) => o ? esp(matDe(o, o.tipo, key).ref) : 0;
     const ESPf = esp(vsGet(p, m, "frente")), tBody = esp(vsGet(p, m, "corpo"));
     const zf = zoneFronts(m), overlay = zf && !portas && !correr && !gx; // frentes por zona recobrem a caixa
@@ -349,8 +349,11 @@ const Model = (() => {
         if (por === "artigo") { if (artigoGroups.has(a.grupo)) continue; artigoGroups.add(a.grupo); }
         const ovr = (o.ferr && o.ferr[a.grupo]) || {};
         if (ovr.off) continue;
+        if (a.se && !ev(a.se, ctx, t.n + " / " + a.n)) continue; // regra so para certas variantes (ex.: guarnicao de compra)
         const fp = !ovr.ref && a.vs ? ferrPadrao(p, m, a.vs, semFr) : {};
         let ref = ovr.ref || fp.ref || null;
+        if (!ref && a.barra) ref = barraDe(a, ctx);
+        if (a.barra) ctx = {...ctx, BARRA: +((MP[ref] || {}).comp) || 0};
         if (!ref && a.escolha) for (const e of a.escolha) { if (!e.se || ev(e.se, ctx, t.n) === true) { ref = e.ref; break; } }
         if (!ref) ref = a.ref || null;
         let q = ovr.q != null && ovr.q !== "" ? +ovr.q : ev(a.qtd, ctx, t.n + " / " + a.n);
@@ -367,12 +370,24 @@ const Model = (() => {
       }
       return out;
     }
+    // Peca comprada em barra, a unidade (guarnicao de compra em «L»): escolhe-se a barra da mesma familia (a mesma
+    // descricao ate ao parentese) com a espessura pedida e o comprimento mais curto que chegue. So entram barras com
+    // preco; se nenhuma chegar, fica a mais comprida e a regra da quantidade conta 2 (ou mais) unidades.
+    function barraDe(a, ctx) {
+      const b = a.barra || {}, vs = REGRAS.vsm[b.chave], base = vs && MP[vs] ? vs : b.ref, B = MP[base]; if (!B) return base || null;
+      const raiz = String(B.d || "").split("(")[0].trim(), e = b.esp ? +ev(b.esp, ctx, a.n) || 0 : 0;
+      const fam = Object.keys(MP).filter(r => MP[r].un === B.un && raiz && String(MP[r].d || "").startsWith(raiz) && +MP[r].comp > 0);
+      const daEsp = e ? fam.filter(r => Math.abs((+MP[r].esp || 0) - e) < 0.5) : fam, comPreco = (daEsp.length ? daEsp : fam).filter(r => +MP[r].preco > 0);
+      const lista = (comPreco.length ? comPreco : daEsp.length ? daEsp : fam).sort((x, y) => MP[x].comp - MP[y].comp);
+      return lista.find(r => +MP[r].comp >= (+ctx.COMP || 0)) || lista[lista.length - 1] || base;
+    }
     // coloca uma placa (ou barra) do catálogo; origin(s) devolve [x0,y0,z0] relativos ao artigo
     function piece(o, tipoKey, ctx0, origin, extra = {}) {
       // «Tipo de peça» (como no imos): a posição é a mesma, mas a peça pode ser de outro tipo
       // (uma porta no sítio da lateral, um painel fixo no sítio da porta…). Material, orla e ferragens seguem esse tipo.
-      const t = T[tipoKey], tk = (o.como && T[o.como]) || t, mi = tk.material ? matDe(o, tipoKey, tk.material) : null, material = mi && mi.ref;
-      const Esp = t.forma === "placa" ? esp(material) : (t.h || 20);
+      // extra.mat / extra.esp / extra.noCut: peca comprada feita (nao e placa cortada): so se desenha, o custo vem da ferragem
+      const t = T[tipoKey], tk = (o.como && T[o.como]) || t, mi = extra.mat === undefined && tk.material ? matDe(o, tipoKey, tk.material, extra.semFr) : null, material = extra.mat !== undefined ? extra.mat : mi && mi.ref;
+      const Esp = extra.esp || (t.forma === "placa" ? esp(material) : (t.h || 20));
       const ctx = {...S, ...params(o), ...ctx0, ESP: Esp};
       const med = extra.medidas || t.medidas;
       const C = ev(med.COMP, ctx, t.n), Lg = med.LARG ? ev(med.LARG, ctx, t.n) : (t.h || 30);
@@ -385,7 +400,7 @@ const Model = (() => {
       const rctx = {...ctx, COMP: cutL, LARG: cutW};
       const part = {key: extra.key || o.id, tipo: tipoKey, name: extra.name || t.n, role: extra.role || t.cat, kind: t.forma === "placa" ? (t.desenho === "sapateira" ? "sapateira" : "board") : t.desenho || t.forma,
         desenho: t.desenho, eixos, mod: m.id, inst: extra.instId || o.id, x: X + b.x0, y: Y0 + b.y0, z: Z0 + b.z0, w: ext(b, "x"), h: ext(b, "y"), d: ext(b, "z"), mat: material, mi: mi || undefined,
-        cut: t.forma === "placa" ? {L: cutL, W: cutW, T: Esp, o: String(o.orla || tk.orla || "0000")} : null,
+        cut: t.forma === "placa" && !extra.noCut ? {L: cutL, W: cutW, T: Esp, o: String(o.orla || tk.orla || "0000")} : null,
         como: o.como || undefined,
         hw: extra.noHw ? [] : ferragens(o, tk, rctx, "peca"), sel: extra.sel || {type: "peca", mod: m.id, inst: o.id}, ctx: rctx, ...extra.part};
       parts.push(part);
@@ -462,6 +477,31 @@ const Model = (() => {
       else if (col === "rodape_pvc") { const pt = piece(o, "rodape_pvc", {}, () => [bx0, +o.p.sobe || 0, CD - (+o.p.recuo || 0) - 12]); if (pt) { pt.h = +o.p.alt; pt.d = 12; } }
       else if (col === "remate_v") piece(o, "remate_v", {}, s => [o.p.lado === "D" ? ax1 - s[0] : ax0, +o.p.sobe || 0, m.d - (+o.p.recuo || 0) - s[2]], o.p.rodar === "S" ? {eixos: "yzx"} : {});
       else if (col === "lateral_acab") piece(o, "lateral_acab", {}, s => [o.p.lado === "D" ? m.w - s[0] : 0, +o.p.sobe || 0, 0]);
+      else if (col === "guarnicao") {
+        // Guarnicao em «L»: a FRENTE fica sempre a frente do volume (ve-se inteira; as outras pecas ficam atras) e a ABA
+        // (enchimento) vai para tras, do lado de fora. Esquerda / direita vao de cima a baixo; cima / baixo ficam entre elas.
+        // Nao mexe nas medidas da caixa. Produzida = 2 pecas cortadas; de compra = barra em L, a unidade (so desenho + ferragem).
+        const pos = o.p.pos || "E", vert = pos === "E" || pos === "D", compra = (o.vm || t.vm_def) === t.compra, ad = o.adj || {};
+        const gOf = q => find("guarnicao", i => (i.p.pos || "E") === q);
+        const lgOf = g => !g ? 0 : Math.max(0, (+g.p.lg > 0 ? +g.p.lg : m.w) + (g.p.pos === "D" ? +(g.adj || {}).x0 || 0 : +(g.adj || {}).x1 || 0));
+        const hx0 = lgOf(gOf("E")), hx1 = m.w - lgOf(gOf("D")), sobe = +o.p.sobe || 0;
+        const GL = +o.p.lg > 0 ? +o.p.lg : (vert ? m.w : m.h), GC = +o.p.alt > 0 ? +o.p.alt : (vert ? m.h : hx1 - hx0) - sobe;
+        const zf = m.d - (+o.p.recuo || 0), c0 = {GC, GL, COMPRA_L: compra ? 1 : 0};
+        const regra = (t.ferragens || []).find(a => a.barra), ovr = (o.ferr || {}).guarnicao_l || {};
+        const bar = compra ? (ovr.ref || (regra ? barraDe(regra, {...S, ...params(o), ...c0, COMP: GC}) : null)) : null;
+        const semFrG = semFr && E.some(i => ["lateral", "teto", "fundo", "costas"].includes(i.tipo)); // so num roupeiro a serio
+        const nome = {E: "esq.", D: "dir.", C: "de cima", B: "de baixo"}[pos];
+        const face = piece(o, "guarnicao", c0, s => vert ? [pos === "D" ? m.w - s[0] : 0, sobe, zf] : [hx0 + sobe, pos === "C" ? m.h - s[1] : 0, zf],
+          {eixos: vert ? "yxz" : "xyz", name: "Guarnição " + nome, semFr: semFrG, ...(compra ? {esp: +((MP[bar] || {}).esp) || (vert ? 15 : 12), noCut: true, mat: bar || null} : {})});
+        if (face && (compra || o.p.aba !== "N")) {
+          const LA = compra ? (+t.aba_compra || 25) : (+o.p.la > 0 ? +o.p.la : m.d), adjA = {};
+          (vert ? ["y0", "y1"] : ["x0", "x1"]).forEach(k => { if (ad[k]) adjA[k] = ad[k]; }); // a aba acompanha o comprimento da frente
+          const oa = {id: o.id, p: {}, vm: (t.aba_cod || {})[o.p.aba], orla: o.p.aba === "C" ? "0000" : undefined, mat: null, adj: adjA, ferr: {}};
+          piece(oa, "guarnicao_aba", {GC, GL: LA}, s => vert ? [pos === "D" ? m.w - s[0] : 0, sobe, zf - s[2]] : [hx0 + sobe, pos === "C" ? m.h - s[1] : 0, zf - s[2]],
+            {eixos: vert ? "yzx" : "xzy", key: o.id + ":aba", name: compra ? "Guarnição " + nome + " (aba)" : "Enchimento da guarnição " + nome, role: "estrutura", instId: o.id, adj: adjA, noHw: true, semFr: semFrG,
+              sel: {type: "peca", mod: m.id, inst: o.id}, ...(compra ? {esp: 8, noCut: true, mat: bar || null} : {})});
+        }
+      }
       else if (col === "painel") {
         const ax = {V: "yzx", H: "xzy", F: "yxz"}[o.p.orient] || "yzx";
         piece(o, "painel", {}, () => [+o.p.x || 0, +o.p.y || 0, +o.p.z || 0], {eixos: ax});
@@ -631,7 +671,7 @@ const Model = (() => {
     // ferragens «por artigo» das peças do interior (ex.: transformador LED)
     for (const lf of leaves) for (const it of lf.node.items) if (((T[it.tipo] || {}).ferragens || []).some(a => a.por === "artigo")) conjunto(it, it.tipo, {LM: lf.w, PM: lf.d, HM: lf.h});
     // lacagem das frentes
-    if (m.lacagem) parts.forEach(pt => { if (pt.role === "door" || pt.role === "front" || (pt.role === "estrutura" && (pt.tipo === "rodateto" || pt.tipo === "remate_v"))) pt.lacquer = m.lacagem; });
+    if (m.lacagem) parts.forEach(pt => { if (pt.role === "door" || pt.role === "front" || (pt.role === "estrutura" && (pt.tipo === "rodateto" || pt.tipo === "remate_v" || pt.tipo === "guarnicao"))) pt.lacquer = m.lacagem; });
     // ferragens avulsas do artigo
     if (m.avulsas && m.avulsas.length) parts.push({key: m.id + ":av", name: "Ferragens avulsas", role: "hw", kind: "none", mod: m.id, hw: m.avulsas.map(a => ({grupo: "avulsa", n: (MP[a.ref] || {}).d || a.ref, ref: a.ref, q: +a.q || 0})), sel: {type: "module", mod: m.id}});
     for (const pt of parts) if (pt.sel && pt.sel.type === "item" && !pt.item && pt.sel.item) pt.item = pt.sel.item;

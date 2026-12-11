@@ -30,7 +30,7 @@
 
   // ---------- do desenho para a configuração ----------
   // variante escolhida de uma peça (campo «vm» do catálogo = peças da Biblioteca do Martelo)
-  const PADRAO = {remate_v: "REMATE_VERTICAL_2220", lateral_acab: "LATERAL_ACABAMENTO_2222", rodape: "RODAPE_2200", rodateto: "RODATETO_2200"};
+  const PADRAO = {remate_v: "REMATE_VERTICAL_2220", lateral_acab: "LATERAL_ACABAMENTO_2222", rodape: "RODAPE_2200", rodateto: "RODATETO_2200", guarnicao: "GUARNICAO_PRODUZIDA_2222", guarnicao_aba: "ENCHIMENTO_GUARNICAO_2000"};
   function variante(o, tipo) {
     const t = T[tipo], vm = (t && t.vm) || []; if (!vm.length) return null;
     const escolhida = vm.find(v => v.cod === o.vm); if (escolhida) return escolhida;
@@ -53,7 +53,7 @@
   let ORC_VS = {}, ORC_VS_SIM = {}; // ValueSet do orçamento: pelas chaves do Martelo e pelas do desenho
   // material ou ferragem escolhidos só para uma peça: vão para o Martelo como «trocas» dessa peça
   const CHV = {dobradica: "FERRAGEM_DOBRADICA", puxador: "FERRAGEM_PUXADOR", pe: "FERRAGEM_PE_NIVELADOR", pes: "FERRAGEM_PE_NIVELADOR", suporte: "FERRAGEM_SUPORTE_PRATELEIRA",
-    corredica: "FERRAGEM_CORREDICA", varao: "FERRAGEM_VARAO", suporte_varao: "FERRAGEM_SUPORTE_LATERAL_VARAO"};
+    corredica: "FERRAGEM_CORREDICA", varao: "FERRAGEM_VARAO", suporte_varao: "FERRAGEM_SUPORTE_LATERAL_VARAO", guarnicao_l: "FERRAGEM_GUARNICAO_COMPRA_L"};
   let TOPO = null; // o artigo (item) que se esta a traduzir: o ValueSet do item e o dele
   // «parts» = pecas desenhadas: o que uma REGRA escolheu (roupeiro sem portas -> material do caixote, varao preto)
   // tambem tem de ir como troca, porque o custeio sozinho iria buscar a prioridade 1 da linha da peca
@@ -85,7 +85,7 @@
     const refs = f => [...new Set(hw.filter(f).map(x => x.ref).filter(Boolean))];
     const maisUsado = f => { const c = {}; parts.filter(p => p.cut && p.mat && f(p)).forEach(p => { c[p.mat] = (c[p.mat] || 0) + p.cut.L * p.cut.W; }); return Object.keys(c).sort((a, b) => c[b] - c[a])[0]; };
     const frente = p => p.role === "door" || p.role === "front" || (p.tipo === "gaveta_int" && p.role === "item");
-    const porFora = p => ["lateral_acab", "remate_v", "rodateto", "rodape"].includes(p.tipo);
+    const porFora = p => ["lateral_acab", "remate_v", "rodateto", "rodape", "guarnicao", "guarnicao_aba"].includes(p.tipo);
     const pecas = t => arts.flatMap(a => a.estrutura.filter(o => o.tipo === t));
     const abrir = parts.filter(p => p.tipo === "portas" && p.role === "door").length, correr = parts.filter(p => p.tipo === "portas_correr" && p.cut).length;
     const gav = parts.filter(p => p.slide && p.cut && p.role !== "drawerbox" && frente(p)).length;
@@ -106,6 +106,7 @@
     pecas("rodateto").slice(0, 1).forEach(o => linhas.push("Rodateto H" + o.p.alt));
     const la = pecas("lateral_acab").length; if (la) linhas.push(la > 1 ? "Laterais Acabamento" : "Lateral Acabamento");
     const rv = pecas("remate_v").length; if (rv) linhas.push(rv > 1 ? "Remates Verticais (Parede)" : "Remate Vertical (Parede)");
+    const gn = pecas("guarnicao").length; if (gn) linhas.push(gn > 1 ? "Guarnições" : "Guarnição");
     if (pecas("recorte_pilar").length) linhas.push("Recorte Pilar 'L'");
     if (pecas("recorte_viga").length) linhas.push("Recorte Viga");
     [...new Set(arts.filter(a => a.mmod).map(a => a.mmod.nome))].forEach(n => linhas.push("Módulo " + n));
@@ -220,6 +221,21 @@
             if (!toca.length) avisos.push(t.n + ": não toca em nenhuma peça, por isso não leva operação de CNC");
           }
         } else if (o.tipo === "portas_correr") fora(t.n);
+        else if (o.tipo === "guarnicao") {
+          // Guarnição em «L». De compra: uma só linha (a ferragem da Biblioteca), à unidade, com a barra escolhida pela regra
+          // (2 unidades se o comprimento passar da barra). Produzida: a frente (variante escolhida) e a aba («Enchimento
+          // Guarnição»), cada uma com a medida desenhada.
+          const meus = layout.parts.filter(x => x.inst === o.id), face = meus.find(x => x.key === o.id), aba = meus.find(x => x.key === o.id + ":aba");
+          if (cod && cod === t.compra) {
+            const b = face && (face.hw || []).find(x => x.grupo === "guarnicao_l");
+            if (b && b.q > 0) junta(lista, cod, {...extra0, qt: Math.round(b.q * 1000) / 1000, trocas: b.ref ? {FERRAGEM_GUARNICAO_COMPRA_L: b.ref} : undefined});
+            else avisos.push("Guarnição de compra sem barra (foi tirada nas ferragens): não entra no custeio");
+          } else if (cod && face && face.cut) {
+            junta(lista, cod, {...extra0, trocas: trocasDe(o, art, meus.filter(x => x !== aba)), qt: 1, comp: Math.round(face.cut.L), larg: Math.round(face.cut.W)});
+            const ca = aba && aba.cut && (t.aba_cod || {})[o.p.aba];
+            if (ca) junta(lista, ca, {...extra0, trocas: trocasDe({id: o.id}, art, [aba]), qt: 1, comp: Math.round(aba.cut.L), larg: Math.round(aba.cut.W)});
+          } else fora(t.n);
+        }
         else if (["remate_v", "lateral_acab", "rodape", "rodateto"].includes(o.tipo) && cod) {
           // remates, laterais de acabamento, rodapé e rodateto vão com a medida desenhada (largura do remate, altura do
           // rodapé…): as fórmulas da biblioteca têm medidas fixas (remate 100, rodapé 75) ou nenhuma (painel de acabamento)
