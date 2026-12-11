@@ -5462,7 +5462,7 @@ Testes: `BATERIA_PUXADOR_J_20261211_v1.py` do simulador (19 verificações).
     a linha do puxador na descrição passa a ter «gavetas: 300 mm». Voltar a pôr **0**: largura toda e sem medidas.
 11. Os blocos de 3 gavetas interiores (sem puxador) não têm rasgo.
 
-### Orçamentos: configurador 3D — biblioteca de modelos: mudar de grupo a arrastar e notas do modelo (2026-12-11, POR TESTAR)
+### Orçamentos: configurador 3D — biblioteca de modelos: mudar de grupo a arrastar e notas do modelo (2026-12-11, TESTADO)
 
 Pedido do Paulo (11-12): um modelo que fosse parar ao grupo errado não tinha forma fácil de mudar; e queria notas
 associadas a cada modelo, para ajudar na pesquisa e na escolha.
@@ -5492,3 +5492,10 @@ Testes: `BATERIA_BIBLIOTECA_20261211_v1.py` do simulador (12 verificações, num
 5. Em «Procurar na biblioteca…» escrever **tv gavetas**: fica só esse modelo. Apagar a pesquisa.
 6. Carregar outra vez em **✍**, apagar o texto › OK: a nota desaparece.
 7. Fechar e voltar a abrir o «Configurar 3D»: os grupos e as notas ficaram guardados.
+
+**Validação recebida (11-12-2026):** o Paulo testou no ecrã o arrastar entre grupos e as notas: «biblioteca testada e ok».
+
+No mesmo dia, a pedido dele, os nomes dos 11 modelos da biblioteca do PC dele foram revistos e todos ficaram com nota
+(a biblioteca vive fora do repositório, em `%LOCALAPPDATA%`; cópia anterior em `passos\_ARQUIVO\`). Regra dos nomes:
+`RP_<n>_PORTAS_<interior>`, com `PRAT`, `VARAO`, `GVT`, `GVT_INT` (gavetas interiores) e `GVT_EXT` (exteriores). O modelo do
+passo 1 do guião chama-se agora `RP_NICHO_TV+4_GVT_EXT+2_PORTAS_CIMA`.
