@@ -375,6 +375,32 @@ class PontePassos(QObject):
         self._fila.waitForDone()
 
 
+def injetar_materias_primas(vista) -> None:
+    """Give a 3D page the raw materials straight from the database.
+
+    Vão num script que corre antes dos da página (``window.MATERIAS_PRIMAS``): assim
+    os preços são os de agora e não ficam em nenhum ficheiro do programa. Serve a janela
+    «Configurar 3D» e a página escondida que tira as imagens para o PDF «Desenhos 3D».
+    """
+    from PySide6.QtWebEngineCore import QWebEngineScript
+
+    try:
+        with SessionLocal() as session:
+            materias = dados_passos.materias_para_configurador(session)
+    except Exception as erro:  # noqa: BLE001 -- sem materiais a página abre na mesma
+        diario_bordo.registar_erro("Configurar 3D", f"matérias-primas: {erro}", erro=erro)
+        materias = {}
+    script = QWebEngineScript()
+    script.setName("martelo-materias-primas")
+    script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
+    script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
+    script.setRunsOnSubFrames(False)
+    script.setSourceCode(
+        "window.MATERIAS_PRIMAS = " + json.dumps(materias, ensure_ascii=False, default=str) + ";"
+    )
+    vista.page().scripts().insert(script)
+
+
 class OrcamentoPassosDialog(QDialog):
     """Full-size window with the steps, the 3D view and the real cost."""
 
@@ -437,28 +463,7 @@ class OrcamentoPassosDialog(QDialog):
         self.vista.load(QUrl.fromLocalFile(str(PAGINA)))
 
     def _injetar_materias_primas(self) -> None:
-        """Give the 3D page the raw materials straight from the database.
-
-        Vão num script que corre antes dos da página (``window.MATERIAS_PRIMAS``): assim
-        os preços são os de agora e não ficam em nenhum ficheiro do programa.
-        """
-        from PySide6.QtWebEngineCore import QWebEngineScript
-
-        try:
-            with SessionLocal() as session:
-                materias = dados_passos.materias_para_configurador(session)
-        except Exception as erro:  # noqa: BLE001 -- sem materiais a página abre na mesma
-            diario_bordo.registar_erro("Configurar 3D", f"matérias-primas: {erro}", erro=erro)
-            materias = {}
-        script = QWebEngineScript()
-        script.setName("martelo-materias-primas")
-        script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
-        script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
-        script.setRunsOnSubFrames(False)
-        script.setSourceCode(
-            "window.MATERIAS_PRIMAS = " + json.dumps(materias, ensure_ascii=False, default=str) + ";"
-        )
-        self.vista.page().scripts().insert(script)
+        injetar_materias_primas(self.vista)
 
     def _acordar_imagem(self) -> None:
         """Make the browser draw again after a long reading.

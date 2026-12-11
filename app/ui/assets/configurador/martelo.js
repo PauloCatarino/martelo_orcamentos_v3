@@ -336,7 +336,30 @@
     const itens = {}; (d.itens || []).forEach(it => { if (it.vs && Object.keys(it.vs).length) itens[it.id] = it.vs; });
     Object.assign(M.REGRAS, {chaves: d.chaves || {}, mapa: VSMAP, grupos: CHV, ops: d.vs_ops || {}, variante, vsm: d.vs || {}, itens});
   }
-  window.MARTELO_CFG = {configDe, descricaoAuto, descricaoMista, ligaRegras, ids: mapa => { IDS = mapa; }, vs: mapa => { ORC_VS = mapa || {}; }, mods: lista => { MODS = lista || []; }, maquinas: lista => { if (lista) MAQ = lista; return MAQ; }};
+  // ---------- fotografias do artigo para o PDF «Desenhos 3D» (Relatórios do Martelo) ----------
+  // Duas imagens em perspetiva: portas fechadas e portas abertas. Nas abertas as portas ficam quase transparentes,
+  // porque o que interessa é ver o interior. A câmara fica do lado que tem lateral de acabamento (o lado que se vê
+  // na obra); entre paredes fica mais de frente, para não mostrar a lateral em cru. Sem cotas nem números de zonas.
+  function fotoDe(m, aberto, W, H) {
+    const V = S.view, ui = S.ui, f = M.foot(m);
+    ui.isolate = m.id; ui.cotas = false; ui.zonas = false; ui.hideWall = true; ui.doorMode = aberto ? "open" : "closed"; S.sel = null; S.render();
+    V.renderer.setPixelRatio(1); V.renderer.setSize(W, H, false); V.persp.aspect = W / H; V.persp.updateProjectionMatrix(); V.aspect = W / H;
+    const lados = m.estrutura.filter(o => o.tipo === "lateral_acab").map(o => o.p.lado);
+    const sinal = lados.includes("D") && !lados.includes("E") ? 1 : -1, angulo = lados.length ? (aberto ? 0.4 : 0.52) : (aberto ? 0.3 : 0.36);
+    V.mode = "orbit"; V.cam = V.persp; V.theta = sinal * angulo; V.phi = 0.16;
+    const folga = aberto ? 1 : 0;
+    V.fit({x0: f.x - folga * 420, x1: f.x + f.w + folga * 420, y1: m.elev + m.h, d: f.d + folga * 500});
+    for (let i = 0; i < 90; i++) V.tick(); // as portas abrem aos poucos: chegar ao fim do movimento
+    if (aberto) {
+      for (const {pivot} of V.doorObjs || []) pivot.traverse(o => { if (o.material && !Array.isArray(o.material)) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = o.isMesh ? 0.16 : 0.3; o.material.depthWrite = false; } });
+    }
+    return V.snapshot();
+  }
+  function fotos(itemId, W, H) {
+    const m = S.P.modules.find(x => x.martelo && x.martelo.item_id === itemId); if (!m) return null;
+    return {fechado: fotoDe(m, false, W || 1700, H || 1500), aberto: fotoDe(m, true, W || 1700, H || 1500)};
+  }
+  window.MARTELO_CFG = {configDe, descricaoAuto, descricaoMista, ligaRegras, fotos, pronto: false, ids: mapa => { IDS = mapa; }, vs: mapa => { ORC_VS = mapa || {}; }, mods: lista => { MODS = lista || []; }, maquinas: lista => { if (lista) MAQ = lista; return MAQ; }};
   if (!(window.qt && window.QWebChannel)) return; // fora do Martelo (HTML aberto à mão): só fica a tradução, para testes
 
   // ---------- ecrã ----------
@@ -581,6 +604,7 @@
       const alvo = primeiro || P.modules.find(m => !(m.martelo && m.martelo.item_id));
       escolhe(alvo ? alvo.id : "todos");
       if (primeiro) guardaJa();
+      window.MARTELO_CFG.pronto = true; // (o exportador dos «Desenhos 3D» espera por isto)
     } catch (e) { diz("Sem ligação ao Martelo: " + e.message); }
   }
   new QWebChannel(qt.webChannelTransport, c => { B = c.objects.martelo; B.resposta.connect(resposta); iniciar(); });

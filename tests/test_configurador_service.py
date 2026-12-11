@@ -534,3 +534,65 @@ def test_pagina_3d_recebe_so_o_que_o_valueset_do_item_tem_de_diferente(base, mon
     itens = {item["id"]: item["vs"] for item in pedidos.responder("cfg_inicio", {})["itens"]}
 
     assert itens == {igual: {}, outro: {"MATERIAL_LATERAIS": "PLC2"}}
+
+
+# ---------- PDF «Desenhos 3D» (Relatórios): serviço e página escondida que só lê ----------
+
+def test_exportar_desenhos_3d_so_leva_os_itens_com_imagens(base, monkeypatch, tmp_path) -> None:  # noqa: F811
+    from pypdf import PdfReader
+
+    from app.services.orcamento_export_service import OrcamentoExportService
+    from test_desenhos_3d_pdf_export import _png
+
+    servico = ConfiguradorService(base.engine)
+    sem_3d = servico.criar(base.versao, _config(base.peca)).item_id
+    com_3d = servico.criar(base.versao, _config(base.peca, nome="R2", codigo="R2")).item_id
+    monkeypatch.setattr(
+        OrcamentoExportService, "resolver_pasta_versao", lambda self, _versao, criar=False: tmp_path
+    )
+
+    with Session(base.engine) as s:
+        caminho = OrcamentoExportService(s).exportar_desenhos_3d(
+            base.versao, {com_3d: {"fechado": _png(), "aberto": _png()}}
+        )
+        assert _contar(base, OrcamentoItem) == 2  # nada muda no orçamento
+
+    assert caminho == tmp_path / "Desenhos_3D_269999_01.pdf"
+    paginas = PdfReader(str(caminho)).pages
+    assert len(paginas) == 1
+    texto = paginas[0].extract_text()
+    # o item 1 não tem imagens: fica de fora e o outro mantém o número do orçamento
+    assert "Item 2" in texto and "R2" in texto and "Cliente de teste" in texto
+    assert sem_3d != com_3d
+
+    with Session(base.engine) as s, pytest.raises(ValueError, match="desenho 3D"):
+        OrcamentoExportService(s).exportar_desenhos_3d(base.versao, {})
+
+
+def test_pagina_dos_desenhos_3d_so_le(base, monkeypatch, tmp_path) -> None:  # noqa: F811
+    from sqlalchemy.orm import sessionmaker
+
+    from app.ui.dialogs import desenhos_3d_captura as captura
+    from app.ui.dialogs import orcamento_passos_dialog as janela
+
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(janela, "SessionLocal", sessionmaker(bind=base.engine, future=True))
+    desenhado = _config(base.peca, desenho={"name": "R1"})
+    item_id = ConfiguradorService(base.engine).criar(base.versao, desenhado).item_id
+    # um rascunho de quem está a montar: não pode entrar nas imagens
+    pedidos = janela.PedidosPassos(base.engine, base.versao, 7)
+    pedidos.responder("cfg_guardar", {"projeto": {"title": "rascunho"}, "biblioteca": [{"id": "L1"}]})
+    so_leitura = captura.PedidosSoLeitura(base.engine, base.versao, None)
+
+    inicio = so_leitura.responder("cfg_inicio", {})
+
+    assert inicio["rascunho"] is None and inicio["biblioteca"] == [] and inicio["pedido"] == []
+    assert [item["id"] for item in inicio["itens"]] == [item_id]
+    assert inicio["itens"][0]["desenho"] is not None
+    # guardar não escreve nada e o resto é recusado
+    assert so_leitura.responder("cfg_guardar", {"projeto": {"title": "outro"}}) is True
+    assert pedidos.responder("cfg_inicio", {})["rascunho"]["projeto"]["title"] == "rascunho"
+    for acao in ("cfg_criar", "cfg_atualizar", "cfg_simular", "criar", "valueset"):
+        with pytest.raises(ValueError, match="só lê"):
+            so_leitura.responder(acao, {"config": _config(base.peca), "item_id": item_id})
+    assert _contar(base, OrcamentoItem) == 1

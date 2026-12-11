@@ -5249,3 +5249,34 @@ Testes: `BATERIA_DESCRICAO_20261211_v1.py` do simulador (14 verificações).
 3. Desligar o **Rodateto**: a linha sai. Meter um **Varão**: aparece «- 1 Varão».
 4. **Criar … no Martelo**: no orçamento, a descrição do item é a da caixa.
 5. Abrir o rodapé em placa › «Ferragens»: já não há grampas. Trocar para **Rodapé PVC**: tem o perfil e as grampas.
+
+### Orçamentos › Relatórios: botão «Exportar Desenhos 3D» (2026-12-11, POR TESTAR)
+
+Pedido do Paulo (11-12): dar ao cliente, ao lado do orçamento, as imagens 3D dos itens feitos no «Configurar 3D».
+Ele validou primeiro um PDF de ensaio do 261173_01 e pediu: portas abertas quase transparentes (o que interessa é o
+interior), câmara do lado que tem lateral de acabamento, sem logótipo, PDF à parte (nem todos os itens têm 3D).
+
+- **Botão novo** na barra de exportações do «Relatório de Orçamento», a seguir ao Plano de Corte: **Exportar Desenhos 3D**.
+- Gera `Desenhos_3D_<n.º>_<versão>.pdf` na pasta da versão: uma página A4 ao baixo por item, com duas imagens em
+  perspetiva (**portas fechadas** e **portas abertas**), o código, o título, Altura × Largura × Profundidade e o número
+  do item no orçamento. **Sem preços e sem logótipo.** Os itens sem desenho 3D ficam de fora; se nenhum tiver, avisa.
+- As imagens saem do desenho **gravado no item** (não do rascunho de quem está a montar), tiradas por uma página do
+  configurador que não se vê e que só pode ler: nada é gravado no orçamento. Demora cerca de 1 segundo por item.
+- Não entra no «Exportar TUDO» (é opcional).
+
+Código: `app/services/desenhos_3d_pdf_export.py` (PDF), `OrcamentoExportService.exportar_desenhos_3d`,
+`app/ui/dialogs/desenhos_3d_captura.py` (página escondida, `PedidosSoLeitura`), botão em `orcamento_relatorios_page.py`,
+e `fotos()` em `martelo.js` (fonte no simulador). Testes: `tests/test_desenhos_3d_pdf_export.py` e 2 em
+`tests/test_configurador_service.py`.
+
+**Guião de teste**
+
+1. Orçamentos › abrir um orçamento com itens feitos no «Configurar 3D» (ex.: 261226_02) › separador **Relatórios** ›
+   **Relatório de Orçamento**.
+2. Carregar em **Exportar Desenhos 3D**: o cursor fica em espera, a linha de estado diz «Desenhos 3D: RP_… (1 de N)…» e
+   no fim aparece «PDF dos desenhos 3D criado em: …».
+3. **Abrir Pasta** › abrir `Desenhos_3D_<n.º>_<versão>.pdf`: uma página por item, portas fechadas à esquerda e abertas
+   (transparentes, a ver-se o interior) à direita; sem preços.
+4. Num orçamento só com itens feitos à mão: o botão diz que não há desenhos 3D para exportar.
+5. Mudar um item no «Configurar 3D» sem carregar em «Atualizar … no Martelo» e exportar outra vez: o PDF mostra o que está
+   gravado no orçamento, não o rascunho.

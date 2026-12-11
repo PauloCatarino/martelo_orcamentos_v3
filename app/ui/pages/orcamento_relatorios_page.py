@@ -61,6 +61,7 @@ from app.services.custeio_auditoria_service import (
     CusteioAuditoriaService,
     resumir_saude_versao,
 )
+from app.services.configurador_service import ConfiguradorService
 from app.services.orcamento_export_service import OrcamentoExportService
 from app.services.orcamento_historico_service import OrcamentoHistoricoService
 from app.services.orcamento_item_service import OrcamentoItemService
@@ -478,6 +479,15 @@ class OrcamentoRelatoriosPage(QWidget):
             "Gera o plano de corte das placas em PDF (otimizado) na pasta da obra."
         )
         self.exportar_plano_corte_button.clicked.connect(self._exportar_plano_corte)
+        self.exportar_desenhos_3d_button = QPushButton("Exportar Desenhos 3D")
+        self.exportar_desenhos_3d_button.setToolTip(
+            "Gera um PDF só com os desenhos 3D dos itens feitos no «Configurar 3D»: "
+            "uma página por item, com as portas fechadas e abertas, sem preços.\n"
+            "Fica na pasta desta versão, para juntar ao orçamento do cliente. "
+            "Os itens sem desenho 3D ficam de fora."
+        )
+        self.exportar_desenhos_3d_button.clicked.connect(self._exportar_desenhos_3d)
+        self._captura_3d = None
         self.enviar_email_button = QPushButton("Enviar Orçamento por Email")
         self.enviar_email_button.setToolTip(
             "Gera/anexa o PDF do orçamento e abre o email para confirmação antes de enviar."
@@ -507,6 +517,7 @@ class OrcamentoRelatoriosPage(QWidget):
         barra.addWidget(self.exportar_resumo_button)
         barra.addWidget(self.exportar_phc_button)
         barra.addWidget(self.exportar_plano_corte_button)
+        barra.addWidget(self.exportar_desenhos_3d_button)
         barra.addWidget(self.enviar_email_button)
 
         tab = QWidget()
@@ -1060,6 +1071,92 @@ class OrcamentoRelatoriosPage(QWidget):
 
         QMessageBox.information(
             self, "Plano de Corte", f"Plano de corte criado em:\n{caminho}"
+        )
+
+    def _exportar_desenhos_3d(self) -> None:
+        """PDF com as imagens 3D (portas fechadas e abertas) dos itens do configurador."""
+        diario_bordo.registar_acao("Exportar desenhos 3D")
+        if self._captura_3d is not None:
+            return  # já está a gerar
+        if not REPORTLAB_DISPONIVEL:
+            QMessageBox.warning(
+                self,
+                "Desenhos 3D",
+                "A biblioteca 'reportlab' não está instalada.\n"
+                "Instale-a (pip install reportlab) para gerar o PDF dos desenhos 3D.",
+            )
+            return
+        try:
+            with SessionLocal() as session:
+                itens = [
+                    (item.id, item.codigo or item.item or f"Item {item.id}")
+                    for item in OrcamentoItemService(session).list_items_by_versao(
+                        self.orcamento_versao_id
+                    )
+                ]
+            com_desenho = ConfiguradorService(SessionLocal.kw["bind"]).itens_com_desenho(
+                [item_id for item_id, _nome in itens]
+            )
+        except SQLAlchemyError as erro:
+            QMessageBox.critical(
+                self,
+                "Desenhos 3D",
+                f"Não foi possível ler os itens do orçamento:\n{explicar_erro_de_ficheiro(erro)}",
+            )
+            return
+        itens = [item for item in itens if item[0] in com_desenho]
+        if not itens:
+            QMessageBox.information(
+                self,
+                "Desenhos 3D",
+                "Este orçamento não tem itens feitos no «Configurar 3D»: "
+                "não há desenhos 3D para exportar.",
+            )
+            return
+
+        # O navegador interno só é carregado quando se pede este PDF.
+        from app.ui.dialogs.desenhos_3d_captura import Captura3D  # noqa: PLC0415
+
+        self.exportar_desenhos_3d_button.setEnabled(False)
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        self._captura_3d = Captura3D(self.orcamento_versao_id, itens, self)
+        self._captura_3d.progresso.connect(self.status_label.setText)
+        self._captura_3d.terminou.connect(self._desenhos_3d_prontos)
+        self._captura_3d.falhou.connect(self._desenhos_3d_falharam)
+        self._captura_3d.comecar()
+
+    def _fim_captura_3d(self) -> None:
+        QApplication.restoreOverrideCursor()
+        self.exportar_desenhos_3d_button.setEnabled(True)
+        if self._captura_3d is not None:
+            self._captura_3d.deleteLater()
+            self._captura_3d = None
+
+    def _desenhos_3d_falharam(self, motivo: str) -> None:
+        self._fim_captura_3d()
+        self.status_label.setText("Desenhos 3D: não foi possível gerar o PDF.")
+        QMessageBox.warning(
+            self, "Desenhos 3D", f"Não foi possível tirar as imagens 3D:\n{motivo}"
+        )
+
+    def _desenhos_3d_prontos(self, imagens: dict) -> None:
+        self._fim_captura_3d()
+        try:
+            with SessionLocal() as session:
+                caminho = OrcamentoExportService(session).exportar_desenhos_3d(
+                    self.orcamento_versao_id, imagens
+                )
+        except (ValueError, SQLAlchemyError, RuntimeError, OSError) as erro:
+            self.status_label.setText("Desenhos 3D: não foi possível gerar o PDF.")
+            QMessageBox.critical(
+                self,
+                "Desenhos 3D",
+                f"Não foi possível gerar o PDF dos desenhos 3D:\n{explicar_erro_de_ficheiro(erro)}",
+            )
+            return
+        self.status_label.setText(f"Desenhos 3D: PDF criado com {len(imagens)} item(ns).")
+        QMessageBox.information(
+            self, "Desenhos 3D", f"PDF dos desenhos 3D criado em:\n{caminho}"
         )
 
     def _avisar_custeio_desatualizado(self, acao: str) -> bool:

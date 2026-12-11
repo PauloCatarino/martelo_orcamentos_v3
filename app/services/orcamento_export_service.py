@@ -436,3 +436,61 @@ class OrcamentoExportService:
         )
 
         return output
+
+    def exportar_desenhos_3d(
+        self, orcamento_versao_id: int, imagens: dict[int, dict[str, bytes]]
+    ) -> Path:
+        """PDF «Desenhos 3D» na pasta da versão, só com os itens que têm imagens.
+
+        ``imagens`` = id do item -> ``{"fechado": png, "aberto": png}``, tiradas pela
+        página do configurador 3D (portas fechadas e abertas). Os itens entram pela
+        ordem do orçamento; os que não foram feitos no configurador ficam de fora.
+        Levanta ``ValueError`` sem pasta configurada ou sem nenhuma imagem.
+        """
+        # Só aqui: o Pillow e o reportlab só se carregam quando se pede este PDF.
+        from app.services.desenhos_3d_pdf_export import (  # noqa: PLC0415
+            PaginaDesenho3D,
+            gerar_pdf_desenhos_3d,
+        )
+
+        orcamento = self.orcamento_service.get_orcamento_by_versao_id(orcamento_versao_id)
+        if orcamento is None:
+            raise ValueError("Orçamento não encontrado para esta versão.")
+        paginas = []
+        itens = OrcamentoItemService(self.session).list_items_by_versao(orcamento_versao_id)
+        for numero, item in enumerate(itens, start=1):
+            fotos = imagens.get(item.id)
+            if not fotos:
+                continue
+            paginas.append(
+                PaginaDesenho3D(
+                    numero=numero,
+                    codigo=item.codigo or item.item or "",
+                    titulo=(item.descricao or "").strip().split("\n")[0].strip(),
+                    altura=item.altura,
+                    largura=item.largura,
+                    profundidade=item.profundidade,
+                    quantidade=item.quantidade,
+                    fechado=fotos.get("fechado"),
+                    aberto=fotos.get("aberto"),
+                )
+            )
+        if not paginas:
+            raise ValueError("Não há nenhum desenho 3D para exportar.")
+
+        pasta = self.resolver_pasta_versao(orcamento_versao_id, criar=True)
+        if pasta is None:
+            raise ValueError(
+                "Defina a 'Pasta base dos Orcamentos' em Configurações → Caminhos."
+            )
+        num_versao = (
+            f"{orcamento.num_orcamento}_"
+            f"{export_paths.subpasta_versao(orcamento.numero_versao)}"
+        )
+        return gerar_pdf_desenhos_3d(
+            pasta / f"Desenhos_3D_{num_versao}.pdf",
+            num_versao=num_versao,
+            cliente=(getattr(orcamento, "cliente_nome", "") or "").strip(),
+            ref_cliente=(getattr(orcamento, "ref_cliente", "") or "").strip(),
+            paginas=paginas,
+        )
