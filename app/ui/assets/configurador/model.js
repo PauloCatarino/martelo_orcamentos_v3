@@ -245,6 +245,14 @@ const Model = (() => {
   // senão fica na peça deitada (prateleira, teto, fundo) mais próxima dessa altura. Devolve onde fica (mm) ou null.
   const TICTAC_ALT = 1050;
   const ePuxadorTicTac = ref => /TIC[\s-]?TAC|PUSH/i.test(((MP[ref] || {}).d || "") + " " + (ref === "FER0105" ? "TIC-TAC" : ""));
+  // ---------- Puxador «J» fresado na aresta da porta ----------
+  // O cliente define o comprimento e a altura; o preço é sempre o mesmo. pj_c = 0: por defeito (200 mm centrados a 1050 mm
+  // do chão). pj_c > 0: comprimento pedido, a começar a pj_a mm do chão (0 = desde a base da porta). Cabe sempre na porta.
+  const ePuxadorJ = ref => ref === "FER0103" || /FRESAD/i.test((MP[ref] || {}).d || "");
+  function puxadorJ(p, pj) {
+    const c = +(pj && pj.c) || 0, a = +(pj && pj.a) || 0, len = Math.min(c > 0 ? c : 200, p.h);
+    return {y: clamp(c > 0 ? a : TICTAC_ALT - len / 2, p.y, p.y + p.h - len), len};
+  }
   function ticTac(p, parts, elev) {
     if (!p || !p.door || p.door.sliding) return null;
     const esq = p.door.hinge === "L", aresta = esq ? p.x + p.w : p.x, dentro = esq ? -1 : 1; // «dentro» = para o lado das dobradiças
@@ -678,7 +686,7 @@ const Model = (() => {
           : [s.x + fl, y0 + fb, CD + 1],
         // com outro tipo de peça no sítio da porta (lateral, costas) fica um painel fixo: não abre nem leva dobradiças
         o.como ? {key: o.id + ":po" + i, name: T[o.como].n + " (frente) " + (i + 1), role: "estrutura", sel: {type: "peca", mod: m.id, inst: o.id, door: i}}
-          : {key: o.id + ":po" + i, name: "Porta " + (i + 1), role: "door", part: {door: {hinge, sliding, i}}, sel: {type: "peca", mod: m.id, inst: o.id, door: i}});
+          : {key: o.id + ":po" + i, name: "Porta " + (i + 1), role: "door", part: {door: {hinge, sliding, i, pj: {c: +o.p.pj_c || 0, a: +o.p.pj_a || 0}}}, sel: {type: "peca", mod: m.id, inst: o.id, door: i}});
       });
       if (!o.como) conjunto(o, o.tipo, {HF, LF, N: spans.length});
     }
@@ -890,5 +898,5 @@ const Model = (() => {
 
   return {CAT, T, MP, PROD, FRONT, uid, clone, clamp, leaf, item, inst, itemH, artigo, caixa, cols, TEMPLATES, BOARDS, boardsAll, mpByTipo, decor, esp, isBoard,
     newProject, walk, eachMod, findMod, findNode, findItem, findInst, splitLeaf, divide, redivide, parseDiv, divExpr, mergeAt, joinGroup, collectItems, putSub, takeSub,
-    layout, flat, cost, check, fitWall, repack, parseCommand, reid, migrate, addInst, vsGet, matFor, foot, inRow, defaults, pesAlt, REGRAS, matPadrao, ferrPadrao, hasFronts, corBranca, ticTac, ePuxadorTicTac};
+    layout, flat, cost, check, fitWall, repack, parseCommand, reid, migrate, addInst, vsGet, matFor, foot, inRow, defaults, pesAlt, REGRAS, matPadrao, ferrPadrao, hasFronts, corBranca, ticTac, ePuxadorTicTac, ePuxadorJ, puxadorJ};
 })();

@@ -96,7 +96,9 @@
     const corpo = maisUsado(p => !frente(p) && !porFora(p) && p.role !== "drawerbox" && p.role !== "back"), fr = maisUsado(frente);
     if (corpo) linhas.push("Interiores " + MPd(corpo));
     if (fr) linhas.push("Frentes " + MPd(fr));
-    refs(x => x.tipo_mp === "PUXADOR").forEach(r => linhas.push("Puxador " + MPd(r)));
+    // puxador «J» com medidas pedidas pelo cliente: vão escritas (só quando alguém as definiu numa porta)
+    const medidasJ = r => { if (!M.ePuxadorJ(r)) return ""; const s = [...new Set(pecas("portas").filter(o => +o.p.pj_c > 0).map(o => `${+o.p.pj_c} mm, ` + (+o.p.pj_a > 0 ? `a ${+o.p.pj_a} mm do chão` : "desde a base da porta")))]; return s.length ? " (" + s.join(" / ") + ")" : ""; };
+    refs(x => x.tipo_mp === "PUXADOR").forEach(r => linhas.push("Puxador " + MPd(r) + medidasJ(r)));
     refs(x => x.tipo_mp === "DOBRADICAS").forEach(r => linhas.push("Dobradiças " + MPd(r)));
     if (gav) { const c = refs(x => x.grupo === "corredica"); linhas.push(`${gav} Gaveta${gav > 1 ? "s" : ""}` + (c.length ? " # Corrediças " + c.map(MPd).join(" / ") : "")); }
     const ac = {}; hw.filter(x => x.ac && x.ref).forEach(x => { ac[x.ref] = (ac[x.ref] || 0) + x.q; });
@@ -108,7 +110,8 @@
     pecas("rodape_pvc").slice(0, 1).forEach(o => linhas.push("Rodapé PVC/Alumínio H" + o.p.alt));
     pecas("rodateto").slice(0, 1).forEach(o => linhas.push("Rodateto H" + o.p.alt));
     const la = pecas("lateral_acab").length; if (la) linhas.push(la > 1 ? "Laterais Acabamento" : "Lateral Acabamento");
-    const rv = pecas("remate_v").length; if (rv) linhas.push(rv > 1 ? "Remates Verticais (Parede)" : "Remate Vertical (Parede)");
+    // (só os remates de parede: os enchimentos de 35 mm do bloco de gavetas são outra variante da mesma peça e não contam aqui)
+    const rv = pecas("remate_v").filter(o => !/ENCHIMENTO|GUARNICAO/i.test(o.vm || "")).length; if (rv) linhas.push(rv > 1 ? "Remates Verticais (Parede)" : "Remate Vertical (Parede)");
     const gn = pecas("guarnicao").length; if (gn) linhas.push(gn > 1 ? "Guarnições" : "Guarnição");
     if (pecas("recorte_pilar").length) linhas.push("Recorte Pilar 'L'");
     if (pecas("recorte_viga").length) linhas.push("Recorte Viga");

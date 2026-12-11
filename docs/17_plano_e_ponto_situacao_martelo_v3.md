@@ -5411,3 +5411,40 @@ Testes: `BATERIA_GUARNICAO_20261211_v1.py` do simulador (casos g9 e g10 novos).
    desce até ficar tapado pela guarnição de baixo; as portas descem com ele.
 3. Repetir no módulo da esquerda. Pôr **20**: o caixote sobe 20 mm. Pôr **0**: volta ao sítio dos pés.
 4. **Preço de RP_01**: o preço não muda com este valor.
+
+### Orçamentos: configurador 3D — puxador «J» fresado com comprimento e altura; linha dos remates na descrição (2026-12-11, POR TESTAR)
+
+Pedido do Paulo (11-12), ao validar o 261238_01: o puxador «J» é fresado na aresta da porta e o cliente pede o
+comprimento e a altura (ex.: «até 120»); o preço é sempre o mesmo. E a descrição automática escrevia «Remates
+Verticais (Parede)» por causa dos enchimentos do bloco de gavetas.
+
+- **Puxador «J» fresado** (`FER0103`, ou qualquer puxador com «FRESADO» na descrição) numa porta de abrir: deixa de
+  ser a barra preta na frente e passa a ser um **rasgo na aresta livre da porta** (lado oposto às dobradiças).
+- No painel das portas aparece o grupo **«Puxador «J» fresado»** com 2 campos: **Comprimento (mm)** e **Altura a
+  partir do chão (mm)**. Comprimento 0 = por defeito (200 mm, à altura dos puxadores: 1050 mm do chão). Altura 0 =
+  o puxador começa na base da porta. O puxador cabe sempre na porta (numa porta alta suspensa fica em baixo).
+- Botão **«Aplicar a todas as portas do roupeiro»**: copia as duas medidas para as portas de todos os módulos.
+- **Descrição do item:** com comprimento definido, a linha do puxador leva as medidas, por exemplo
+  «Puxador PUXADOR "J" FRESADO (1200 mm, desde a base da porta)» ou «(200 mm, a 1000 mm do chão)». Sem medidas, fica
+  como antes.
+- **Preço:** não muda (a mesma ferragem, 1 por porta). As medidas ficam guardadas no desenho do item.
+- **Descrição, remates:** a linha «Remate(s) Vertical(is) (Parede)» conta só os remates de parede; os enchimentos de
+  35 mm do bloco de gavetas (réguas sem orla, para a gaveta não bater na porta nem na dobradiça) continuam no preço e
+  na lista do custeio, mas já não aparecem como remates.
+
+Testes: `BATERIA_PUXADOR_J_20261211_v1.py` do simulador (19 verificações).
+
+**Guião de teste** (orçamento 261238_01, ou um igual no 261226_02)
+
+1. **Orçamentos** › abrir o 261238_01 › **Configurar 3D** › abrir o RP_01. Com as portas fechadas, cada porta tem um
+   rasgo cinzento curto (200 mm) na aresta do lado do puxador, a meio da altura; já não há barras pretas.
+2. Clicar numa porta do módulo da esquerda. No painel, grupo **«Puxador «J» fresado»**: **Comprimento = 1200**,
+   **Altura a partir do chão = 0**. O rasgo dessas 2 portas passa a ir da base da porta até 1,20 m.
+3. Carregar em **«Aplicar a todas as portas do roupeiro»**: as portas do módulo da direita ficam iguais.
+4. Separador da **descrição** do artigo: a linha do puxador diz «(1200 mm, desde a base da porta)».
+5. Mudar para **Comprimento = 200** e **Altura = 1000**: o rasgo fica curto, a começar a 1 m do chão; a descrição
+   passa a dizer «(200 mm, a 1000 mm do chão)».
+6. **Preço de RP_01**: igual ao de antes de mexer nas medidas.
+7. Abrir o **RP_02** (sem remates de parede): na descrição não aparece a linha «Remates Verticais (Parede)».
+   No **RP_01** aparece «Remate Vertical (Parede)» (um só).
+8. No **RP_03**, as 2 portas por cima do nicho (tic-tac) não têm rasgo.

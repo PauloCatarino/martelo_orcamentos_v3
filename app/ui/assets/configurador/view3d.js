@@ -230,7 +230,16 @@ class View3D {
               marca.position.set((p.door.hinge === "L" ? 1 : -1) * (W / 2 - 0.04), H > 1.2 ? 1.05 - (p.y * S + H / 2) : 0, -D / 2 - 0.003); mesh.add(marca);
             }
           }
-          if (frontal && pux && !ticTacPorta) {
+          // puxador «J» fresado: um rasgo na aresta livre da porta (lado oposto às dobradiças), com o comprimento e a altura pedidos
+          const jPorta = !!pux && !ticTacPorta && p.role === "door" && !p.door.sliding && Model.ePuxadorJ(pux.ref);
+          if (jPorta) {
+            const pj = Model.puxadorJ(p, p.door.pj), lar = 0.018;
+            const rasgo = new THREE.Mesh(new THREE.BoxGeometry(lar, pj.len * S, D + 0.003), Object.assign(new THREE.MeshStandardMaterial({color: 0x8a8a86, roughness: 0.85}), {_tmp: true}));
+            rasgo.position.set((p.door.hinge === "L" ? 1 : -1) * (W / 2 - lar / 2 + 0.0008), (pj.y + pj.len / 2 - (p.y + p.h / 2)) * S, 0);
+            rasgo.add(new THREE.LineSegments(new THREE.EdgesGeometry(rasgo.geometry), edgeMat));
+            mesh.add(rasgo);
+          }
+          if (frontal && pux && !ticTacPorta && !jPorta) {
             const hm = this.material("", "rail"), knobT = /FER0105|TIC/i.test(pux.ref || "") ? "push" : /FER0130|CONCHA/i.test(pux.ref || "") ? "knob" : "bar";
             const knob = knobT === "knob"
               ? new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.012, 16), hm)
