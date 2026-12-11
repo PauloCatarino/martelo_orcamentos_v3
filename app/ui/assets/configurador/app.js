@@ -1489,11 +1489,12 @@
           h("p", {class: "muted"}, "Pegas vermelhas: medidas nos 6 lados · azul em baixo: mover no chão · azul em cima: subir/descer. O íman encosta aos lados, à frente, atrás e por cima dos outros artigos."));
         if (window.MARTELO_CFG && MARTELO_CFG.descricaoAuto) { // dentro do Martelo: o texto que vai para a linha do item no orçamento
           let auto = ""; try { auto = MARTELO_CFG.descricaoAuto(m); } catch (e) { auto = String(m.name).toUpperCase(); }
-          const ta = h("textarea", {class: "cmd", rows: Math.min(12, Math.max(4, (m.desc || auto).split("\n").length + 1)), "aria-label": "Descrição no orçamento"}); ta.value = m.desc || auto;
-          ta.addEventListener("change", () => change(() => { const v = ta.value.trim(); if (!v || v === auto) delete m.desc; else m.desc = v; }));
+          let agora = m.desc || auto; try { if (m.desc && MARTELO_CFG.descricaoMista) agora = MARTELO_CFG.descricaoMista(m); } catch (e) {}
+          const ta = h("textarea", {class: "cmd", rows: Math.min(14, Math.max(4, agora.split("\n").length + 1)), "aria-label": "Descrição no orçamento"}); ta.value = agora;
+          ta.addEventListener("change", () => change(() => { const v = ta.value.trim(); if (!v || v === auto) { delete m.desc; delete m.descAuto; } else { m.desc = v; m.descAuto = auto; } }));
           box.append(h("h4", {}, "Descrição no orçamento"), ta,
-            h("p", {class: "muted"}, m.desc ? "Escrita à mão: fica assim mesmo que o desenho mude." : "Automática: segue o desenho (materiais, ferragens, gavetas, remates). Pode mudá-la aqui: a 1.ª linha é o título, as outras começam por «- »."));
-          if (m.desc) box.append(h("div", {class: "row"}, btn("Voltar à automática", () => change(() => { delete m.desc; }), "ghost")));
+            h("p", {class: "muted"}, m.desc ? "Escrita à mão: o título e as linhas que mudou ficam. O que mudar depois no desenho (rodapé, rodateto, puxador, gavetas, varões…) entra ou sai sozinho nas linhas em que não mexeu, e vai para o item ao criar ou atualizar." : "Automática: segue o desenho (materiais, ferragens, gavetas, remates). Pode mudá-la aqui: a 1.ª linha é o título, as outras começam por «- »."));
+          if (m.desc) box.append(h("div", {class: "row"}, btn("Voltar à automática", () => change(() => { delete m.desc; delete m.descAuto; }), "ghost")));
         }
       }
       // janela das peças da estrutura

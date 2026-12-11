@@ -663,15 +663,6 @@ window.CATALOGO_PECAS = {
       },
       "material": "corpo",
       "orla": "2200",
-      "ferragens": [
-        {
-          "grupo": "grampa",
-          "n": "Grampas de rodapé",
-          "tipo_mp": "PES",
-          "ref": "FER0062",
-          "qtd": "CEIL(COMP / 600) + 1"
-        }
-      ],
       "desenho": "caixa",
       "ajuda": "Placa por baixo do fundo, alinhada com a frente. Pode ir para um lado ou para trás (um por posição) e rodar 90°. «À frente dos pés»: não levanta o móvel, fica só a tapar os pés dos módulos",
       "variantes": [
@@ -737,6 +728,13 @@ window.CATALOGO_PECAS = {
           "tipo_mp": "RODAPE",
           "vs": "rodape_pvc",
           "qtd": "COMP / 1000"
+        },
+        {
+          "grupo": "grampa",
+          "n": "Grampas de rodapé",
+          "tipo_mp": "PES",
+          "ref": "FER0062",
+          "qtd": "CEIL(COMP / 600) + 1"
         }
       ],
       "desenho": "barra_escura",
@@ -2296,4 +2294,5 @@ window.CATALOGO_PECAS = {
     "ref": "FER0106",
     "cent": 10
   }
-};
+}
+;

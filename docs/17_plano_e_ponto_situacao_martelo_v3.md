@@ -5224,3 +5224,28 @@ Testes: `BATERIA_MEDIDAS_ZONA_20261211_v1.py` do simulador (18 verificações, c
 5. Escrever **700** em Largura L: a coluna da direita fica com 700 e a da esquerda com o resto.
 6. Apagar o valor da profundidade (ou **Voltar à profundidade da zona**): volta a 580.
 7. Painel do artigo › ligar **Rodapé (placa)** e **Rodateto**: nascem com 75 mm e 70 mm.
+
+### Orçamentos: configurador 3D — descrição escrita à mão acompanha o desenho; grampas só no rodapé de PVC (2026-12-11, POR TESTAR)
+
+Pedidos do Paulo (11-12, depois de gravar e validar os 4 roupeiros do 261173_01).
+
+- **Descrição do item escrita à mão:** antes ficava parada («fica assim mesmo que o desenho mude»), e por isso o
+  RP_01_ALL não ganhou as linhas do rodapé e do rodateto. Agora o título e as linhas que o utilizador mudou ficam, e o
+  que mudar depois no desenho entra ou sai sozinho nas linhas em que ele não mexeu (rodapé, rodateto, puxador,
+  dobradiças, gavetas, varões, remates…). Vai para o item ao **Criar** ou **Atualizar**. O desenho guarda a descrição
+  automática do momento em que se escreveu (`descAuto`), que é a base da comparação; numa descrição antiga, sem base, só
+  se juntam as linhas de assuntos que ela ainda não tem.
+- **Grampas:** o **rodapé em placa** deixa de levar grampas no desenho; passam para o **rodapé de PVC**, que é quem as usa
+  (no custeio já era assim: a peça «RODAPE_PVC/ALUM+GRAMPAS»).
+
+Testes: `BATERIA_DESCRICAO_20261211_v1.py` do simulador (14 verificações).
+
+**Guião de teste** (orçamento de testes 261226_02)
+
+1. **Configurar 3D** › artigo com caixa e 2 portas › painel do artigo › **Descrição no orçamento**: mudar a linha do
+   puxador para «- Puxador tic-tac» e o título. Por baixo passa a dizer «Escrita à mão: o título e as linhas que mudou ficam…».
+2. Ligar **Rodapé (placa)** e **Rodateto**: na caixa aparecem «- Rodapé H75» e «- Rodateto H70», a seguir aos pés; o
+   título e o puxador continuam como os escreveu.
+3. Desligar o **Rodateto**: a linha sai. Meter um **Varão**: aparece «- 1 Varão».
+4. **Criar … no Martelo**: no orçamento, a descrição do item é a da caixa.
+5. Abrir o rodapé em placa › «Ferragens»: já não há grampas. Trocar para **Rodapé PVC**: tem o perfil e as grampas.

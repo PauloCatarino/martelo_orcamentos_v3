@@ -113,9 +113,34 @@
     const titulo = np ? `ROUPEIRO ${np} PORTA${np > 1 ? "S" : ""} ${abrir ? "ABRIR" : "CORRER"}` : String(m.name).toUpperCase();
     return [titulo, ...linhas.map(l => "- " + l)].join("\n");
   }
+  // Descrição escrita à mão que acompanha o desenho. O utilizador muda o título ou uma linha (ex.: «Puxador tic-tac») e
+  // essas ficam; mas o que mudar depois no desenho (juntar rodapé, tirar o varão, mais gavetas) entra ou sai sozinho nas
+  // linhas em que ele não mexeu. m.descAuto = a descrição automática do momento em que escreveu (a base da comparação);
+  // sem ela (descrições antigas), só se juntam as linhas de assuntos que a descrição ainda não tem.
+  const linhasDe = t => String(t || "").split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+  const assunto = l => { const n = l.replace(/^-\s*/, "").replace(/^\d+\s+/, "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); return /^var/.test(n) ? "var" : /^(recor|modul)/.test(n) ? n : n.slice(0, 5); };
+  function descricaoMista(m) {
+    const auto = descricaoAuto(m); if (!(m.desc && m.desc.trim())) return auto;
+    if (m.descAuto === auto) return m.desc.trim();
+    const U = linhasDe(m.desc), N = linhasDe(auto), aU = new Set(U.slice(1).map(assunto));
+    const B = m.descAuto ? linhasDe(m.descAuto).slice(1) : N.slice(1).filter(l => aU.has(assunto(l)));
+    const sB = new Set(B), sN = new Set(N.slice(1));
+    const R = U.filter((l, i) => i === 0 || !(sB.has(l) && !sN.has(l))); // o desenho deixou de ter: sai, se não foi mexida
+    const meus = new Set(U.slice(1).filter(l => !sB.has(l)).map(assunto)); // assuntos que o utilizador escreveu ou mudou
+    for (let i = 1; i < N.length; i++) {
+      const l = N[i]; if (sB.has(l) || R.includes(l) || meus.has(assunto(l))) continue;
+      let pos = -1;
+      for (let k = i - 1; k >= 1 && pos < 0; k--) { const j = R.indexOf(N[k]); if (j >= 0) pos = j + 1; } // a seguir à linha automática anterior
+      for (let k = i + 1; k < N.length && pos < 0; k++) { const j = R.indexOf(N[k]); if (j >= 0) pos = j; }
+      R.splice(pos < 0 ? R.length : pos, 0, l);
+    }
+    return R.join("\n");
+  }
+  // depois de criar ou atualizar o item: a descrição escrita à mão fica já com o que o desenho mudou
+  const assentaDescricao = m => { if (m.desc && m.desc.trim()) { const mista = descricaoMista(m); m.desc = mista; m.descAuto = descricaoAuto(m); } };
   // texto do painel -> formato do Martelo (cada linha «- …» fica recuada com um TAB, como nos itens feitos à mão)
   const descricaoDe = m => {
-    let t = (m.desc && m.desc.trim()) || descricaoAuto(m); if (m.note) t += "\n- " + m.note;
+    let t = descricaoMista(m); if (m.note) t += "\n- " + m.note;
     return t.split(/\r?\n/).map(l => l.trim()).filter(Boolean).map((l, i) => i && l[0] === "-" ? "\t- " + l.replace(/^-\s*/, "") : l).join("\n");
   };
 
@@ -311,7 +336,7 @@
     const itens = {}; (d.itens || []).forEach(it => { if (it.vs && Object.keys(it.vs).length) itens[it.id] = it.vs; });
     Object.assign(M.REGRAS, {chaves: d.chaves || {}, mapa: VSMAP, grupos: CHV, ops: d.vs_ops || {}, variante, vsm: d.vs || {}, itens});
   }
-  window.MARTELO_CFG = {configDe, descricaoAuto, ligaRegras, ids: mapa => { IDS = mapa; }, vs: mapa => { ORC_VS = mapa || {}; }, mods: lista => { MODS = lista || []; }, maquinas: lista => { if (lista) MAQ = lista; return MAQ; }};
+  window.MARTELO_CFG = {configDe, descricaoAuto, descricaoMista, ligaRegras, ids: mapa => { IDS = mapa; }, vs: mapa => { ORC_VS = mapa || {}; }, mods: lista => { MODS = lista || []; }, maquinas: lista => { if (lista) MAQ = lista; return MAQ; }};
   if (!(window.qt && window.QWebChannel)) return; // fora do Martelo (HTML aberto à mão): só fica a tradução, para testes
 
   // ---------- ecrã ----------
@@ -432,13 +457,13 @@
           linha.preco = r.preco; linha.n = r.linhas.length; linha.avisos = linha.avisos.concat(r.avisos || []);
           linha.semMat = [...new Set(r.linhas.filter(l => (l.tipo === "PECA" || l.tipo === "FERRAGEM") && !l.ref && !/^OPERACAO/.test(l.cod || "")).map(l => l.cod))];
           m.martelo.preco = r.preco; const it = ITENS.find(x => x.id === m.martelo.item_id); if (it) it.preco = r.preco;
-          linha.nota = "atualizado (item " + m.martelo.item_id + ")";
+          linha.nota = "atualizado (item " + m.martelo.item_id + ")"; assentaDescricao(m);
         } else {
           diz(`${criar ? "A criar" : "A calcular"} ${m.name}…`);
           const r = await pede(criar ? "cfg_criar" : "cfg_simular", {config: c.config});
           linha.preco = r.preco; linha.custo = r.custo; linha.n = r.linhas.length; linha.avisos = linha.avisos.concat(r.avisos || []);
           linha.semMat = [...new Set(r.linhas.filter(l => (l.tipo === "PECA" || l.tipo === "FERRAGEM") && !l.ref && !/^OPERACAO/.test(l.cod || "")).map(l => l.cod))];
-          if (criar) { m.martelo = {item_id: r.item_id, preco: r.preco}; ITENS.push({id: r.item_id, nome: m.name, H: m.h, L: m.w, P: m.d, qt: m.qty, preco: r.preco}); linha.nota = "criado (item " + r.item_id + ")" + (r.desenho_guardado === false ? " · desenho não guardado (falta a migração)" : ""); }
+          if (criar) { assentaDescricao(m); m.martelo = {item_id: r.item_id, preco: r.preco}; ITENS.push({id: r.item_id, nome: m.name, H: m.h, L: m.w, P: m.d, qt: m.qty, preco: r.preco}); linha.nota = "criado (item " + r.item_id + ")" + (r.desenho_guardado === false ? " · desenho não guardado (falta a migração)" : ""); }
           else m.martelo_preco = r.preco;
         }
       } catch (e) { linha.erro = e.message; }
