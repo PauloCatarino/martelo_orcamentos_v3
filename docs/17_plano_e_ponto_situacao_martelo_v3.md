@@ -5280,3 +5280,30 @@ e `fotos()` em `martelo.js` (fonte no simulador). Testes: `tests/test_desenhos_3
 4. Num orçamento só com itens feitos à mão: o botão diz que não há desenhos 3D para exportar.
 5. Mudar um item no «Configurar 3D» sem carregar em «Atualizar … no Martelo» e exportar outra vez: o PDF mostra o que está
    gravado no orçamento, não o rascunho.
+
+### Orçamentos: configurador 3D — puxador tic-tac desenhado dentro do móvel, atrás da porta (2026-12-11, POR TESTAR)
+
+Pedido do Paulo (11-12): o tic-tac não se vê por fora; os outros puxadores continuam na frente da porta.
+
+- **Puxador tic-tac** (`FER0105`, ou qualquer puxador com «TIC-TAC» / «PUSH» na descrição) numa porta de abrir: deixa de
+  aparecer na frente da porta. Passa a ser desenhado **dentro do móvel**, atrás da porta, **do lado oposto às
+  dobradiças**, e não roda com a porta. Um por porta (2 portas = 2 fechos).
+- **Onde fica preso:** a altura de referência são os **1050 mm do chão** (ou o mais perto disso que a porta deixar).
+  Se junto à aresta livre da porta houver uma peça ao alto (lateral, divisória), fica nela, a essa altura. Senão fica na
+  peça deitada mais próxima dessa altura: por baixo de uma prateleira ou do teto, ou por cima do fundo.
+- **Outros puxadores:** continuam desenhados na frente da porta, como antes.
+- Só muda o desenho: o custeio continua com 1 puxador por porta. Gavetas não mudaram.
+
+Testes: `BATERIA_TICTAC_20261211_v1.py` do simulador (25 verificações na página verdadeira).
+
+**Guião de teste** (orçamento de testes 261226_02)
+
+1. **Configurar 3D** › artigo com caixa e **2 portas** › clicar numa porta › «Ferragens» › Puxador › escolher o
+   **FECHO TIC-TAC** (`FER0105`); aceitar mudar também na outra porta.
+2. Com as portas **Fechadas**: a frente fica lisa, sem puxador.
+3. Com as portas **Abertas** (ou «Sem portas»): vêem-se 2 fechos azuis ao meio, um de cada lado da junta das portas,
+   no fundo do móvel (interior vazio).
+4. Meter uma **prateleira** perto de 1 m de altura: os fechos passam para baixo dela.
+5. Dividir o artigo em 2 colunas (divisória ao meio): os fechos passam para a divisória, a 1050 mm do chão, um de cada lado.
+6. Artigo de **1 porta**: o fecho fica na lateral do lado oposto às dobradiças; trocar o lado das dobradiças e ele muda de lateral.
+7. Trocar o puxador para o «J» fresado: os fechos desaparecem e o puxador volta a ver-se na frente das portas.

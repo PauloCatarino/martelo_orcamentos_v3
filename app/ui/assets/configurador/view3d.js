@@ -122,6 +122,8 @@ class View3D {
       I.position.set(-(top.x + top.w / 2) * S, 0, -top.d / 2 * S); G.add(I); parent.add(G); return I;
     };
     for (const {m, top} of layouts) { this.topOf.set(m.id, top.id); if (!this.gm.has(top.id)) { this.gm.set(top.id, mkGroup(top, this.model)); this.go.set(top.id, mkGroup(top, this.over)); } }
+    const pecasDoTopo = new Map(); // todas as peças de cada artigo (o próprio e os blocos lá dentro)
+    for (const {L, top} of layouts) pecasDoTopo.set(top.id, (pecasDoTopo.get(top.id) || []).concat(L.parts));
     for (const {m, L, top} of layouts) {
       if (ui.isolate && top.id !== ui.isolate) continue; // artigo isolado: os outros não se desenham
       const GM = this.gm.get(top.id);
@@ -206,7 +208,29 @@ class View3D {
           const isPux = x => x.grupo === "puxador" || x.tipo_mp === "PUXADOR" || (Model.MP[x.ref] || {}).tipo === "PUXADOR";
           const frontal = p.role === "door" || (p.slide && (p.role === "front" || p.tipo === "gaveta_int"));
           const pux = (p.hw || []).find(isPux);
-          if (frontal && pux) {
+          const ticTacPorta = !!pux && p.role === "door" && !p.door.sliding && (/FER0105/i.test(pux.ref || "") || Model.ePuxadorTicTac(pux.ref));
+          if (ticTacPorta) {
+            // fecho tic-tac: não se vê por fora. Fica dentro do móvel, atrás da porta, do lado oposto às dobradiças,
+            // preso à peça mais próxima da altura dos puxadores (não roda com a porta)
+            const tt = Model.ticTac(p, pecasDoTopo.get(top.id), top.elev);
+            if (tt) {
+              const g = new THREE.Group(), corpo = Object.assign(new THREE.MeshStandardMaterial({color: 0x4f5aa8, roughness: 0.55}), {_tmp: true}), chapa = Object.assign(new THREE.MeshStandardMaterial({color: 0xe4dca6, roughness: 0.7}), {_tmp: true});
+              const base = new THREE.Mesh(new THREE.BoxGeometry(tt.eixo === "y" ? 0.02 : 0.003, tt.eixo === "y" ? 0.003 : 0.02, 0.055), chapa);
+              const cil = new THREE.Mesh(new THREE.CylinderGeometry(0.0065, 0.0065, 0.046, 14), corpo); cil.rotation.x = Math.PI / 2;
+              const ponta = new THREE.Mesh(new THREE.CylinderGeometry(0.0038, 0.0038, 0.008, 12), chapa); ponta.rotation.x = Math.PI / 2; ponta.position.z = 0.027;
+              const fora = tt.lado * 0.0095; // o corpo fica afastado da peça meio diâmetro (mais a chapa)
+              if (tt.eixo === "y") { base.position.y = tt.lado * 0.0015; cil.position.y = fora; ponta.position.y = fora; }
+              else { base.position.x = tt.lado * 0.0015; cil.position.x = fora; ponta.position.x = fora; }
+              g.add(base, cil, ponta);
+              g.position.set(tt.x * S, tt.y * S, (Math.min(tt.z, p.z) - 33) * S);
+              g.traverse(o => { if (o.isMesh) o.userData = {part: p}; });
+              GM.add(g);
+            } else { // sem peça por perto: uma marca na face de TRÁS da porta
+              const marca = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.004, 12), this.material("", "dark")); marca.rotation.x = Math.PI / 2;
+              marca.position.set((p.door.hinge === "L" ? 1 : -1) * (W / 2 - 0.04), H > 1.2 ? 1.05 - (p.y * S + H / 2) : 0, -D / 2 - 0.003); mesh.add(marca);
+            }
+          }
+          if (frontal && pux && !ticTacPorta) {
             const hm = this.material("", "rail"), knobT = /FER0105|TIC/i.test(pux.ref || "") ? "push" : /FER0130|CONCHA/i.test(pux.ref || "") ? "knob" : "bar";
             const knob = knobT === "knob"
               ? new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.012, 16), hm)

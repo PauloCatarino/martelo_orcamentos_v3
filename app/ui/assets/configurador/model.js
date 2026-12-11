@@ -238,6 +238,38 @@ const Model = (() => {
     return {ref};
   }
 
+  // ---------- Fecho tic-tac (puxador de pressão) ----------
+  // O tic-tac não se vê por fora: fica DENTRO do móvel, atrás da porta, do lado oposto às dobradiças, preso a uma
+  // peça do interior. Altura de referência dos puxadores: 1050 mm do chão (ou o mais perto disso que a porta deixar).
+  // Se junto à aresta livre da porta houver uma peça ao alto (lateral, divisória), fica nela, à altura de referência;
+  // senão fica na peça deitada (prateleira, teto, fundo) mais próxima dessa altura. Devolve onde fica (mm) ou null.
+  const TICTAC_ALT = 1050;
+  const ePuxadorTicTac = ref => /TIC[\s-]?TAC|PUSH/i.test(((MP[ref] || {}).d || "") + " " + (ref === "FER0105" ? "TIC-TAC" : ""));
+  function ticTac(p, parts, elev) {
+    if (!p || !p.door || p.door.sliding) return null;
+    const esq = p.door.hinge === "L", aresta = esq ? p.x + p.w : p.x, dentro = esq ? -1 : 1; // «dentro» = para o lado das dobradiças
+    const xPorta = aresta + dentro * 45, yRef = clamp(TICTAC_ALT, p.y + 60, Math.max(p.y + 60, p.y + p.h - 60)); // (as alturas das peças já contam do chão)
+    let melhor = null;
+    const tenta = c => { if (!melhor || c.dist < melhor.dist - 0.5 || (Math.abs(c.dist - melhor.dist) <= 0.5 && c.pref < melhor.pref)) melhor = c; };
+    for (const o of parts || []) {
+      if (o === p || o.kind !== "board" || !o.w || ["door", "front", "drawerbox", "void", "hw", "back"].includes(o.role)) continue;
+      const zf = o.z + o.d; if (zf > p.z + 1.5 || zf < p.z - 90) continue; // a frente da peça tem de chegar junto à porta
+      if (o.w <= 45 && o.h > 100) { // ao alto (lateral, divisória), encostada à aresta livre da porta
+        if (Math.abs(o.x + o.w / 2 - aresta) > 60) continue;
+        if (o.y > p.y + p.h - 60 || o.y + o.h < p.y + 60) continue;
+        const y = clamp(yRef, o.y + 30, o.y + o.h - 30), x = dentro < 0 ? o.x : o.x + o.w;
+        tenta({dist: Math.abs(y - yRef), pref: Math.abs(x - xPorta), x, y, z: zf, eixo: "x", lado: dentro, peca: o.name, key: o.key});
+      } else if (o.h <= 45 && o.w > 100) { // deitada (prateleira, teto, fundo) que passa pela aresta livre
+        if (xPorta < o.x + 8 || xPorta > o.x + o.w - 8) continue;
+        if (o.y + o.h < p.y - 40 || o.y > p.y + p.h + 40) continue;
+        const cima = o.tipo === "fundo" || o.y <= p.y + 80; // por baixo da peça (prateleira, teto); só no fundo fica por cima
+        const y = cima ? o.y + o.h : o.y;
+        tenta({dist: Math.abs(y - yRef), pref: 100, x: xPorta, y, z: zf, eixo: "y", lado: cima ? 1 : -1, peca: o.name, key: o.key});
+      }
+    }
+    return melhor;
+  }
+
   // ---------- Geometria ----------
   const AX = {x: 0, y: 1, z: 2};
   function boxFrom(eixos, C, Lg, E) { const s = [0, 0, 0]; s[AX[eixos[0]]] = C; s[AX[eixos[1]]] = Lg; s[AX[eixos[2]]] = E; return s; }
@@ -799,5 +831,5 @@ const Model = (() => {
 
   return {CAT, T, MP, PROD, FRONT, uid, clone, clamp, leaf, item, inst, itemH, artigo, caixa, cols, TEMPLATES, BOARDS, boardsAll, mpByTipo, decor, esp, isBoard,
     newProject, walk, eachMod, findMod, findNode, findItem, findInst, splitLeaf, divide, redivide, parseDiv, divExpr, mergeAt, joinGroup, collectItems, putSub, takeSub,
-    layout, flat, cost, check, fitWall, repack, parseCommand, reid, migrate, addInst, vsGet, matFor, foot, inRow, defaults, pesAlt, REGRAS, matPadrao, ferrPadrao, hasFronts, corBranca};
+    layout, flat, cost, check, fitWall, repack, parseCommand, reid, migrate, addInst, vsGet, matFor, foot, inRow, defaults, pesAlt, REGRAS, matPadrao, ferrPadrao, hasFronts, corBranca, ticTac, ePuxadorTicTac};
 })();
