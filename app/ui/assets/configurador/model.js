@@ -253,6 +253,9 @@ const Model = (() => {
     const c = +(pj && pj.c) || 0, a = +(pj && pj.a) || 0, len = Math.min(c > 0 ? c : 200, p.h);
     return {y: clamp(c > 0 ? a : TICTAC_ALT - len / 2, p.y, p.y + p.h - len), len};
   }
+  // nas frentes de gaveta o «J» é fresado na aresta de CIMA, ao comprido: por defeito a largura toda da frente; com
+  // comprimento pedido fica centrado. Devolve o comprimento (mm).
+  const puxadorJGaveta = (p, pj) => { const c = +(pj && pj.c) || 0; return c > 0 ? Math.min(c, p.w) : p.w; };
   function ticTac(p, parts, elev) {
     if (!p || !p.door || p.door.sliding) return null;
     const esq = p.door.hinge === "L", aresta = esq ? p.x + p.w : p.x, dentro = esq ? -1 : 1; // «dentro» = para o lado das dobradiças
@@ -560,7 +563,7 @@ const Model = (() => {
         // folgas de cada frente: as do conjunto (gx.adj) mais as so desta gaveta (gx.gadj[i])
         const aG = (gx.gadj || {})[i], adjF = aG ? {...(gx.adj || {})} : gx.adj;
         if (aG) for (const [k, v] of Object.entries(aG)) adjF[k] = (adjF[k] || 0) + (+v || 0);
-        const f = piece(gx, "gavetas_ext", {N: n, LF: fx1 - fx0, ALT: alt}, () => [fx0 + fl, fyB + i * alt + fv / 2, CD + 1], {key: gx.id + ":f" + i, name: "Frente gaveta " + (i + 1), role: "front", adj: adjF, part: {slide, gav: i}});
+        const f = piece(gx, "gavetas_ext", {N: n, LF: fx1 - fx0, ALT: alt}, () => [fx0 + fl, fyB + i * alt + fv / 2, CD + 1], {key: gx.id + ":f" + i, name: "Frente gaveta " + (i + 1), role: "front", adj: adjF, part: {slide, gav: i, pj: {c: +gx.p.pj_c || 0}}});
         caixaGaveta(gx, "gavetas_ext", {LM: xi1 - xi0, PM: CD - 30}, X + xi0 + 13, Y0 + yBox + 20 + i * alt, f ? f.z : Z0 + CD + 1, f ? f.w : 0, alt, sel, slide, !!f && f.hw.some(x => x.grupo === "corredica"), n - i);
       }
       if (fundo && yF + zone + tBody < yT - 40) // travessa por cima das gavetas
@@ -898,5 +901,5 @@ const Model = (() => {
 
   return {CAT, T, MP, PROD, FRONT, uid, clone, clamp, leaf, item, inst, itemH, artigo, caixa, cols, TEMPLATES, BOARDS, boardsAll, mpByTipo, decor, esp, isBoard,
     newProject, walk, eachMod, findMod, findNode, findItem, findInst, splitLeaf, divide, redivide, parseDiv, divExpr, mergeAt, joinGroup, collectItems, putSub, takeSub,
-    layout, flat, cost, check, fitWall, repack, parseCommand, reid, migrate, addInst, vsGet, matFor, foot, inRow, defaults, pesAlt, REGRAS, matPadrao, ferrPadrao, hasFronts, corBranca, ticTac, ePuxadorTicTac, ePuxadorJ, puxadorJ};
+    layout, flat, cost, check, fitWall, repack, parseCommand, reid, migrate, addInst, vsGet, matFor, foot, inRow, defaults, pesAlt, REGRAS, matPadrao, ferrPadrao, hasFronts, corBranca, ticTac, ePuxadorTicTac, ePuxadorJ, puxadorJ, puxadorJGaveta};
 })();

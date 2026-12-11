@@ -239,7 +239,15 @@ class View3D {
             rasgo.add(new THREE.LineSegments(new THREE.EdgesGeometry(rasgo.geometry), edgeMat));
             mesh.add(rasgo);
           }
-          if (frontal && pux && !ticTacPorta && !jPorta) {
+          // nas frentes de gaveta o «J» é um rasgo deitado, na aresta de cima
+          const jGaveta = !!pux && frontal && p.role !== "door" && Model.ePuxadorJ(pux.ref);
+          if (jGaveta) {
+            const alt = 0.018, rasgo = new THREE.Mesh(new THREE.BoxGeometry(Model.puxadorJGaveta(p, p.pj) * S, alt, D + 0.003), Object.assign(new THREE.MeshStandardMaterial({color: 0x8a8a86, roughness: 0.85}), {_tmp: true}));
+            rasgo.position.set(0, H / 2 - alt / 2 + 0.0008, 0);
+            rasgo.add(new THREE.LineSegments(new THREE.EdgesGeometry(rasgo.geometry), edgeMat));
+            mesh.add(rasgo);
+          }
+          if (frontal && pux && !ticTacPorta && !jPorta && !jGaveta) {
             const hm = this.material("", "rail"), knobT = /FER0105|TIC/i.test(pux.ref || "") ? "push" : /FER0130|CONCHA/i.test(pux.ref || "") ? "knob" : "bar";
             const knob = knobT === "knob"
               ? new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.012, 16), hm)

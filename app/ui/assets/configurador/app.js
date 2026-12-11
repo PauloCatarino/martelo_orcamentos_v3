@@ -1651,6 +1651,11 @@
         h("p", {class: "muted"}, "Fresado na aresta da porta, do lado oposto às dobradiças. As medidas são as que o cliente pede: mudam o desenho e a descrição do item; o preço é o mesmo."),
         h("div", {class: "row"}, Object.assign(btn("Aplicar a todas as portas do roupeiro", () => change(() => { const f = Model.findMod(P, m.id), c = +o.p.pj_c || 0, a = +o.p.pj_a || 0; todasAsPortas(f ? f.top : m, i => { i.p.pj_c = c; i.p.pj_a = a; }); }), "ghost"), {title: "Copia este comprimento e esta altura para as portas de todos os módulos deste roupeiro"})));
     }
+    if (tipo === "gavetas_ext" && parts.some(p => (p.hw || []).some(x => Model.ePuxadorJ(x.ref)))) {
+      box.append(h("h4", {}, "Puxador «J» fresado"),
+        h("div", {class: "grid2"}, field("Comprimento (mm)", num(+o.p.pj_c || 0, v => o.p.pj_c = Math.max(0, +v || 0), {step: 10}), "0 = a largura toda da frente")),
+        h("p", {class: "muted"}, "Fresado na aresta de cima de cada frente, ao comprido (com comprimento, fica centrado). Muda o desenho e a descrição do item; o preço é o mesmo."));
+    }
     // medidas e fórmulas
     if (main && main.cut) box.append(h("h4", {}, "Medida de corte"), h("p", {}, h("b", {}, `${mm(main.cut.L)} × ${mm(main.cut.W)} × ${main.cut.T} mm`), parts.filter(p => p.cut && p.role !== "drawerbox").length > 1 ? ` (${parts.filter(p => p.cut && p.role !== "drawerbox").length} peças)` : ""),
       h("div", {class: "formula"}, `COMP = ${t.medidas.COMP} · LARG = ${t.medidas.LARG || "—"}`));

@@ -5448,3 +5448,16 @@ Testes: `BATERIA_PUXADOR_J_20261211_v1.py` do simulador (19 verificações).
 7. Abrir o **RP_02** (sem remates de parede): na descrição não aparece a linha «Remates Verticais (Parede)».
    No **RP_01** aparece «Remate Vertical (Parede)» (um só).
 8. No **RP_03**, as 2 portas por cima do nicho (tic-tac) não têm rasgo.
+
+**Puxador «J» nas frentes de gaveta** (pedido do Paulo no mesmo dia, depois de validar as portas)
+
+- Numa frente de gaveta com o puxador «J» (normalmente gavetas exteriores) o rasgo fica **deitado, na aresta de cima**
+  da frente, em vez da barra. Por defeito ocupa a largura toda da frente.
+- No painel das gavetas exteriores, grupo **«Puxador «J» fresado»** › **Comprimento (mm)**: 0 = a largura toda; com um
+  valor, o rasgo fica centrado e a descrição do item leva «(gavetas: 300 mm)». O preço não muda.
+
+9. No **RP_03** do 261238_01, as 4 gavetas exteriores têm um rasgo cinzento ao comprido, na aresta de cima de cada
+   frente; já não têm a barra preta.
+10. Clicar numa frente › grupo «Puxador «J» fresado» › **Comprimento = 300**: os 4 rasgos ficam com 300 mm, centrados;
+    a linha do puxador na descrição passa a ter «gavetas: 300 mm». Voltar a pôr **0**: largura toda e sem medidas.
+11. Os blocos de 3 gavetas interiores (sem puxador) não têm rasgo.

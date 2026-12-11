@@ -97,7 +97,7 @@
     if (corpo) linhas.push("Interiores " + MPd(corpo));
     if (fr) linhas.push("Frentes " + MPd(fr));
     // puxador «J» com medidas pedidas pelo cliente: vão escritas (só quando alguém as definiu numa porta)
-    const medidasJ = r => { if (!M.ePuxadorJ(r)) return ""; const s = [...new Set(pecas("portas").filter(o => +o.p.pj_c > 0).map(o => `${+o.p.pj_c} mm, ` + (+o.p.pj_a > 0 ? `a ${+o.p.pj_a} mm do chão` : "desde a base da porta")))]; return s.length ? " (" + s.join(" / ") + ")" : ""; };
+    const medidasJ = r => { if (!M.ePuxadorJ(r)) return ""; const s = [...new Set(pecas("portas").filter(o => +o.p.pj_c > 0).map(o => `${+o.p.pj_c} mm, ` + (+o.p.pj_a > 0 ? `a ${+o.p.pj_a} mm do chão` : "desde a base da porta"))), ...new Set(pecas("gavetas_ext").filter(o => +o.p.pj_c > 0 && !((o.ferr || {}).puxador || {}).off).map(o => `gavetas: ${+o.p.pj_c} mm`))]; return s.length ? " (" + s.join(" / ") + ")" : ""; };
     refs(x => x.tipo_mp === "PUXADOR").forEach(r => linhas.push("Puxador " + MPd(r) + medidasJ(r)));
     refs(x => x.tipo_mp === "DOBRADICAS").forEach(r => linhas.push("Dobradiças " + MPd(r)));
     if (gav) { const c = refs(x => x.grupo === "corredica"); linhas.push(`${gav} Gaveta${gav > 1 ? "s" : ""}` + (c.length ? " # Corrediças " + c.map(MPd).join(" / ") : "")); }
