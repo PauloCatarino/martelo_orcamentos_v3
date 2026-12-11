@@ -5196,7 +5196,7 @@ Testes: `BATERIA_ARESTAS_20261211_v1.py` do simulador (28 simulações na págin
 6. Pega da **frente**: puxar para fora da zona fica vermelha; alinhada com a frente da zona fica amarela.
 7. Escolher o **teto** e puxar a pega da direita para dentro da lateral: vermelha; de volta ao sítio: encosta e volta a azul.
 
-### Orçamentos: configurador 3D — medidas de um módulo dentro de uma zona (profundidade própria) e rodapé / rodateto a 75 mm (2026-12-11, POR TESTAR)
+### Orçamentos: configurador 3D — medidas de um módulo dentro de uma zona (profundidade própria), rodapé a 75 mm e rodateto a 70 mm (2026-12-11, POR TESTAR)
 
 Pedidos do Paulo (11-12, 3.ª mensagem do dia, ao corrigir o RP_01_ALL do 261173_01: a coluna da direita é menos funda).
 
@@ -5207,7 +5207,7 @@ Pedidos do Paulo (11-12, 3.ª mensagem do dia, ao corrigir o RP_01_ALL do 261173
     Vazio = a profundidade da zona. Com profundidade própria aparece **«fica encostado»: Atrás (parede)** (por defeito)
     ou **À frente**, e o botão **Voltar à profundidade da zona**.
 - No custeio, as peças desse módulo saem com a profundidade dele (laterais, teto, fundo, prateleiras mais estreitos).
-- **Rodapé e rodateto** novos nascem com **75 mm** de altura (antes 80 e 50). Os que já estão desenhados não mudam.
+- **Rodapé** novo nasce com **75 mm** de altura e **rodateto** com **70 mm** (antes 80 e 50). Os que já estão desenhados não mudam.
   O rodapé de PVC continua a 100.
 
 Testes: `BATERIA_MEDIDAS_ZONA_20261211_v1.py` do simulador (18 verificações, com o custeio em simulação).
@@ -5223,4 +5223,4 @@ Testes: `BATERIA_MEDIDAS_ZONA_20261211_v1.py` do simulador (18 verificações, c
 4. Em «fica encostado» escolher **À frente**: o módulo avança e as portas ficam alinhadas com as do vizinho.
 5. Escrever **700** em Largura L: a coluna da direita fica com 700 e a da esquerda com o resto.
 6. Apagar o valor da profundidade (ou **Voltar à profundidade da zona**): volta a 580.
-7. Painel do artigo › ligar **Rodapé (placa)** e **Rodateto**: nascem com 75 mm.
+7. Painel do artigo › ligar **Rodapé (placa)** e **Rodateto**: nascem com 75 mm e 70 mm.

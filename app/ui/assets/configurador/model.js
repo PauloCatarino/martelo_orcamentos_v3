@@ -747,7 +747,7 @@ const Model = (() => {
     else if (portas != null) { drop("portas"); m.estrutura.push(inst("portas", {n: portas})); }
     if (gav != null && key !== "inferior_gav") { drop("gavetas_ext"); m.estrutura.push(inst("gavetas_ext", {n: gav, alt: key === "inferior" ? 254 : 190})); }
     if (/pes/.test(s)) { drop("rodape"); drop("pes"); m.estrutura.push(inst("pes", {alt: 100})); }
-    if (/rodateto|remate/.test(s)) m.estrutura.push(inst("rodateto", {alt: 75}));
+    if (/rodateto|remate/.test(s)) m.estrutura.push(inst("rodateto", {alt: 70}));
     if (vaos && vaos > 1) m.root = cols(vaos);
     const first = m.root.kids ? m.root.kids[0] : m.root;
     const H = layout({vs: CAT.valueset}, m).rect.h;

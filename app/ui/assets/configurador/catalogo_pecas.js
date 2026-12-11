@@ -796,7 +796,7 @@ window.CATALOGO_PECAS = {
       "params": {
         "alt": {
           "n": "Altura",
-          "def": 75
+          "def": 70
         },
         "recuo": {
           "n": "Recuo da frente",
