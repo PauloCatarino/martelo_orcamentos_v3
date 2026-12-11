@@ -5195,3 +5195,32 @@ Testes: `BATERIA_ARESTAS_20261211_v1.py` do simulador (28 simulações na págin
 5. Largar a pega a 3 ou 4 mm da lateral sem Alt: salta para a lateral e fica amarela.
 6. Pega da **frente**: puxar para fora da zona fica vermelha; alinhada com a frente da zona fica amarela.
 7. Escolher o **teto** e puxar a pega da direita para dentro da lateral: vermelha; de volta ao sítio: encosta e volta a azul.
+
+### Orçamentos: configurador 3D — medidas de um módulo dentro de uma zona (profundidade própria) e rodapé / rodateto a 75 mm (2026-12-11, POR TESTAR)
+
+Pedidos do Paulo (11-12, 3.ª mensagem do dia, ao corrigir o RP_01_ALL do 261173_01: a coluna da direita é menos funda).
+
+- **Painel de um módulo que está dentro de uma zona › «Medidas desta zona»:** três campos.
+  - **Altura A** e **Largura L**: mudam a divisão do artigo de fora (a zona vizinha fica com o resto). Ficam bloqueados
+    quando a zona ocupa toda a altura (ou toda a largura) do artigo: aí a medida é a do artigo.
+  - **Profund. P**: profundidade só deste módulo, menor do que a da zona (ex.: coluna de 400 num roupeiro de 580).
+    Vazio = a profundidade da zona. Com profundidade própria aparece **«fica encostado»: Atrás (parede)** (por defeito)
+    ou **À frente**, e o botão **Voltar à profundidade da zona**.
+- No custeio, as peças desse módulo saem com a profundidade dele (laterais, teto, fundo, prateleiras mais estreitos).
+- **Rodapé e rodateto** novos nascem com **75 mm** de altura (antes 80 e 50). Os que já estão desenhados não mudam.
+  O rodapé de PVC continua a 100.
+
+Testes: `BATERIA_MEDIDAS_ZONA_20261211_v1.py` do simulador (18 verificações, com o custeio em simulação).
+
+**Guião de teste** (orçamento de testes 261226_02)
+
+1. **Configurar 3D** › **+ Artigo** 2500 × 2000 × 580 › no painel, «Dividir em colunas» **2** › meter um módulo da
+   Biblioteca (roupeiro de 2 portas) em cada coluna.
+2. Clicar no módulo da direita (modo **Artigo**, ou duas vezes em **Auto**): no painel aparece **Medidas desta zona**
+   com Altura (bloqueada), Largura e Profund. P.
+3. Escrever **400** em Profund. P: o módulo da direita fica menos fundo, encostado atrás; o da esquerda não muda. O preço
+   em baixo desce.
+4. Em «fica encostado» escolher **À frente**: o módulo avança e as portas ficam alinhadas com as do vizinho.
+5. Escrever **700** em Largura L: a coluna da direita fica com 700 e a da esquerda com o resto.
+6. Apagar o valor da profundidade (ou **Voltar à profundidade da zona**): volta a 580.
+7. Painel do artigo › ligar **Rodapé (placa)** e **Rodateto**: nascem com 75 mm.

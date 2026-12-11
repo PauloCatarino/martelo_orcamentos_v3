@@ -52,7 +52,7 @@ const Model = (() => {
 
   function caixa(o = {}) {
     const E = [inst("lateral", {lado: "E"}), inst("lateral", {lado: "D"}), inst("teto"), inst("fundo"), inst("costas")];
-    if (o.pes) E.push(inst("pes", {alt: o.pes})); else if (o.rod !== 0) E.push(inst("rodape", {alt: o.rod || 80}));
+    if (o.pes) E.push(inst("pes", {alt: o.pes})); else if (o.rod !== 0) E.push(inst("rodape", {alt: o.rod || 75}));
     if (o.gav) E.push(inst("gavetas_ext", {n: o.gav, alt: o.gavAlt || 190}));
     if (o.portas) E.push(inst("portas", {n: o.portas, dist: o.dist || "iguais", dob: o.dob || "E"}));
     if (o.correr) E.push(inst("portas_correr", {n: o.correr}));
@@ -525,9 +525,12 @@ const Model = (() => {
     function laySub(node, r) {
       const sub = node.sub, front = hasFronts(sub), ovl = overlay && front;
       // o sub-artigo toma as medidas da zona (valores escritos no próprio objeto para o resto do ecrã os ler)
-      sub.x = X + r.x; sub.elev = Y0 + r.y; sub.w = r.w; sub.h = r.h; sub.d = r.d + (ovl ? ESPf + 2 : 0); sub.zin = Z0 + r.z; sub.dentro = env.top || m.id; sub.qty = 1;
+      // profundidade propria (sub.pd): o modulo pode ser menos fundo do que a zona (ex.: coluna de 400 num roupeiro de 580);
+      // fica encostado atras (a parede) ou, com sub.pal = "F", alinhado pela frente. Sem ela, toma a profundidade da zona.
+      const dZona = r.d + (ovl ? ESPf + 2 : 0), dSua = +sub.pd > 0 ? clamp(+sub.pd, 100, dZona) : dZona;
+      sub.x = X + r.x; sub.elev = Y0 + r.y; sub.w = r.w; sub.h = r.h; sub.d = dSua; sub.dzona = dZona; sub.zin = Z0 + r.z + (sub.pal === "F" ? dZona - dSua : 0); sub.dentro = env.top || m.id; sub.qty = 1;
       const pp = Object.assign({}, p, {vs: {...p.vs, ...m.vs}, vsa: {...p.vsa, ...m.vs}});
-      const SL = layout(pp, sub, {sub: true, semFr, vsmI, z: Z0 + r.z, over: ovl ? {...r.o, B: r.o.nb ? r.o.b : r.y + (isSub ? ov.B || 0 : 0), T: r.o.nt ? r.o.t : m.h - (r.y + r.h) + (isSub ? ov.T || 0 : 0)} : null, top: env.top || m.id});
+      const SL = layout(pp, sub, {sub: true, semFr, vsmI, z: sub.zin, over: ovl ? {...r.o, B: r.o.nb ? r.o.b : r.y + (isSub ? ov.B || 0 : 0), T: r.o.nt ? r.o.t : m.h - (r.y + r.h) + (isSub ? ov.T || 0 : 0)} : null, top: env.top || m.id});
       subs.push({m: sub, L: SL, host: node.id, parent: m}, ...SL.subs);
       SL.errs.forEach(e => errs.push(sub.name + ": " + e));
     }
@@ -744,7 +747,7 @@ const Model = (() => {
     else if (portas != null) { drop("portas"); m.estrutura.push(inst("portas", {n: portas})); }
     if (gav != null && key !== "inferior_gav") { drop("gavetas_ext"); m.estrutura.push(inst("gavetas_ext", {n: gav, alt: key === "inferior" ? 254 : 190})); }
     if (/pes/.test(s)) { drop("rodape"); drop("pes"); m.estrutura.push(inst("pes", {alt: 100})); }
-    if (/rodateto|remate/.test(s)) m.estrutura.push(inst("rodateto", {alt: 50}));
+    if (/rodateto|remate/.test(s)) m.estrutura.push(inst("rodateto", {alt: 75}));
     if (vaos && vaos > 1) m.root = cols(vaos);
     const first = m.root.kids ? m.root.kids[0] : m.root;
     const H = layout({vs: CAT.valueset}, m).rect.h;
@@ -759,7 +762,7 @@ const Model = (() => {
     return {modules: Array.from({length: Math.min(qty || 1, 12)}, (_, i) => { const c = reid(clone(m)); if (qty > 1) c.name = m.name + " " + (i + 1); return c; })};
   }
   function reid(m) {
-    m.id = uid("m"); delete m.dentro; delete m.zin;
+    m.id = uid("m"); delete m.dentro; delete m.zin; delete m.dzona;
     delete m.martelo; delete m.martelo_preco; delete m.pedido; delete m.refaz;
     m.estrutura.forEach(i => { i.id = uid("e"); });
     walk(m.root, n => { n.id = uid("v"); if (n.items) n.items.forEach(i => { i.id = uid("p"); }); if (n.sub) reid(n.sub); });

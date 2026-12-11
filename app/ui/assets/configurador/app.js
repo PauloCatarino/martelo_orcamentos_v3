@@ -318,6 +318,12 @@
     if (Model.inRow(m)) P.modules.forEach(o => { if (o !== m && Model.inRow(o) && o.x >= right - 1) o.x += d; });
     m.w = v;
   }
+  // caminho da raiz até uma zona: [{parent, index}] (os grupos por onde se passa e em que filho)
+  function caminhoZona(m, id) {
+    let out = null;
+    const rec = (node, cam) => { if (node.id === id) { out = cam; return; } (node.kids || []).forEach((k, i) => { if (!out) rec(k, [...cam, {parent: node, index: i}]); }); };
+    rec(m.root, []); return out || [];
+  }
   function setKidSize(m, parent, index, v) {
     const L = Model.layout(P, m), info = L.nodes[parent.id]; if (!info) return;
     const sizes = info.sizes.slice(), n = sizes.length;
@@ -1462,7 +1468,19 @@
       box.append(h("div", {class: "insp-head"}, h("div", {class: "thumb", html: svgFront(m, 64, 56)}), h("div", {}, h("h3", {}, m.name), h("small", {}, `A × L × P: ${dims3(m)}` + (noMartelo() ? (sub ? "" : " · " + precoArtigo(m)) : " · " + eur(modPrice))))));
       box.append(field("Nome", txt(m.name, v => m.name = v)));
       if (m.mmod) box.append(h("p", {class: "note"}, `Módulo do Martelo «${m.mmod.nome}»: o desenho é aproximado. O custo vem do módulo da Biblioteca de Módulos, com as medidas deste bloco; as peças mudadas aqui não mudam o custo.`));
-      if (sub) box.append(h("p", {class: "note"}, `Está dentro de uma zona de «${host.m.name}»: as medidas vêm da zona e mudam com ela.`),
+      if (sub) {
+        // medidas da zona onde o módulo está: altura e largura mudam a divisão do artigo de fora; a profundidade pode ser só dele
+        const cam = caminhoZona(host.m, host.node.id), gH = [...cam].reverse().find(c => c.parent.dir === "h"), gV = [...cam].reverse().find(c => c.parent.dir === "v");
+        const campo = (rot, val, g, eixo) => g
+          ? field(rot, num(val, v => setKidSize(host.m, g.parent, g.index, v)), "muda a zona")
+          : field(rot, (() => { const i = num(val, () => {}); i.disabled = true; i.title = `A zona ocupa toda a ${eixo} de «${host.m.name}»: para a mudar, divida o artigo ou mude a medida dele`; return i; })(), "a do artigo");
+        const iP = num(m.d, v => { if (v == null || !(v > 0) || v >= (m.dzona || m.d) - 0.5) { delete m.pd; delete m.pal; } else m.pd = clamp(Math.round(v), 100, 1200); }, {allowEmpty: true});
+        iP.title = "Profundidade só deste módulo (menos fundo do que a zona). Vazio = a profundidade da zona";
+        box.append(h("h4", {}, "Medidas desta zona"), h("div", {class: "grid3"}, campo("Altura A", m.h, gH, "altura"), campo("Largura L", m.w, gV, "largura"), field("Profund. P", iP, m.pd ? `própria (zona: ${mm(m.dzona || m.d)})` : "a da zona")));
+        if (m.pd) box.append(field("Módulo menos fundo: fica encostado", seg(m.pal === "F" ? "F" : "T", {T: "Atrás (parede)", F: "À frente"}, v => { if (v === "F") m.pal = "F"; else delete m.pal; })),
+          h("div", {class: "row"}, btn("Voltar à profundidade da zona", () => change(() => { delete m.pd; delete m.pal; }), "ghost")));
+      }
+      if (sub) box.append(h("p", {class: "note"}, `Está dentro de uma zona de «${host.m.name}»: a altura e a largura são as da zona (mudam com ela); a profundidade pode ser só deste módulo.`),
         h("div", {class: "row wrap"}, btn("Ir para a zona", () => { sel = {type: "leaf", mod: m.id, leaf: (biggestLeaf(m) || {}).id}; if (!sel.leaf) sel = {type: "module", mod: host.m.id}; render(); }, "ghost"), btn("Pôr solto no ambiente", () => extractSub(m), "ghost"), btn("Gravar na biblioteca", () => saveToLib(m)), btn("Tirar da zona", removeSel, "danger")));
       else {
         box.append(h("div", {class: "grid3"}, field("Altura A", num(m.h, v => m.h = clamp(v, 150, 3400))), field("Largura L", num(m.w, v => setWidth(m, v))), field("Profund. P", num(m.d, v => m.d = clamp(v, 150, 1200)))));
@@ -1939,7 +1957,7 @@
   const ICONS = window.SIM_ICONS || {}; ICONS.lateral_acab = ICONS.lateral_acab || ICONS.lateral;
   render(); view.fit();
   if (!localStorage.getItem(KEY + "-seen")) { setTimeout(() => $("#helpdlg").showModal(), 500); localStorage.setItem(KEY + "-seen", "1"); }
-  window.SIM = {estadoAresta: (a, end) => estadoAresta(edgePart(), a, end), poeAresta: (a, end, v, iman) => { const t = target(sel, true); return t ? poeAresta(t.o.adj, a, end, v, iman) : null; }, coresArestas: () => coresArestas(target(sel)), edgePart: () => edgePart(),
+  window.SIM = {caminhoZona, setKidSize: (m, parent, index, v) => change(() => setKidSize(m, parent, index, v)), estadoAresta: (a, end) => estadoAresta(edgePart(), a, end), poeAresta: (a, end, v, iman) => { const t = target(sel, true); return t ? poeAresta(t.o.adj, a, end, v, iman) : null; }, coresArestas: () => coresArestas(target(sel)), edgePart: () => edgePart(),
     get P() { return P; }, set P(v) { P = Model.migrate(v); sel = null; }, get sel() { return sel; }, set sel(v) { sel = v; }, get layouts() { return layouts; }, get cost() { return costNow; }, get warns() { return warns; }, get lib() { return lib; }, set lib(v) { lib = Array.isArray(v) ? v : []; },
     view, render, renderLeft, Model, pecasDoArtigo, target, partsOf, addItem, addStruct, divideLeaf, insertInZone, insertModule, leafById, ui, moveIntoZone, extractSub, openCtx, clickAt, copyZone, pasteZone, joinZones, searchMP};
 })();
