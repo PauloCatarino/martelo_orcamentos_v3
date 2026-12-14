@@ -32,7 +32,7 @@ async function iniciar() {
   try {
     D = await pede('inicio');
     S = D.rascunho || {a: [], vs: {}, f: 0, i: 0, v: 'p', hi: null, pag: {f: 0, p: 0}};
-    S.hi = null; S.f = S.f === 3 ? 3 : 0;
+    S.hi = null; S.f = 0;
     juntaItens(); tela(); calcula(); carregaTudo();
     pede('desenhos').then(x => { DES = x; if (S.f < 2) tela(); }, e => { DES = []; diz('Não foi possível ler a pasta do orçamento: ' + e.message); tela(); });
   } catch (e) { $('#m').innerHTML = `<div class="q"><p>Não foi possível abrir: ${esc(e.message)}</p></div>`; }
@@ -155,8 +155,8 @@ function sugere(L) {
   return r;
 }
 function novoArtigo(L) {
-  const ant = [...S.a].reverse().find(a => !a.man && a.H), n = Math.max(0, ...S.a.filter(a => !a.man).map(a => +(/^R(\d+)$/.exec(a.n) || [0, 0])[1])) + 1;
-  return {u: uid(), n: 'R' + n, H: ant ? ant.H : 2500, L, P: ant ? ant.P : 600, qt: 1, s: ['p', 'p'], m: sugere(L || 1000), px: [], aj: {}, vs: {}, st: 0, ok: 0, txt: null, des: {...(ant ? ant.des : S.pag)}};
+  const ant = [...S.a].reverse().find(a => !a.man && a.H), n = Math.max(0, ...[...S.a.map(a=>a.n),...(D?.artigos3d||[]).flatMap(i=>[i.codigo,i.nome])].map(nome => +(/^R(?:P_)?(\d+)$/i.exec(nome) || [0, 0])[1])) + 1;
+  return {u: uid(), n: 'RP_' + String(n).padStart(2,'0'), H: ant ? ant.H : 2500, L, P: ant ? ant.P : 600, qt: 1, s: ['p', 'p'], m: sugere(L || 1000), px: [], aj: {}, vs: {}, st: 0, ok: 0, txt: null, des: {...(ant ? ant.des : S.pag)}};
 }
 const LIM = {H: [500, 3200], L: [250, 9000], P: [150, 1200]};
 function medida(a, k, v) {
@@ -273,13 +273,43 @@ function tela() {
 const vai = f => { if (S.f === 2 && f !== 2) cam = {y: -.5, p: .22, z: 1}; S.f = f; S.hi = null; tela(); scrollTo(0, 0); guarda(); };
 
 function t0() {
-  const semVS = !Object.keys(D.vs).length, o = D.orcamento, r = S.a.filter(a => !a.man && (a.L || !a.item));
-  $('#m').innerHTML = `<div class="g2"><section>${htmlDesenho()}</section><section><h1>${esc(o.codigo)} · ${esc(o.cliente)}</h1><p class="mu">${o.ref ? 'Pedido ' + esc(o.ref) : ''}</p>
- <h2>1. Materiais do orçamento</h2>${semVS ? '<div class="q"><p><b>Este orçamento ainda não tem materiais (ValueSet).</b> Comece por escolher um modelo.</p></div>' : `<p class="mu">${['MATERIAL_PORTAS', 'MATERIAL_LATERAIS', 'FERRAGEM_PUXADOR', 'FERRAGEM_DOBRADICA', 'FERRAGEM_CORREDICA'].map(k => escolha(null, k).nome).filter(Boolean).map(esc).join(' · ')}</p>`}<div class="r"><button id="mo" class="${semVS ? 'p' : ''}" title="Escolher os materiais e ferragens que valem para todo o orçamento">${semVS ? 'Escolher os materiais' : 'Ver e mudar os materiais'}</button></div>
- <h2 style="margin-top:20px">2. Roupeiros do desenho</h2><p class="mu">Escreva as medidas que vê no desenho. O resto monta-se a seguir, um de cada vez.</p>
- <div class="sc"><table><tr><th>Artigo</th><th>Altura H</th><th>Largura L</th><th>Prof. P</th><th>Qt.</th><th></th></tr>
- ${r.map(a => `<tr data-u="${a.u}"><td><input data-k="n" value="${esc(a.n)}" title="Nome do artigo" style="width:90px"></td>${['H', 'L', 'P'].map(k => `<td><input type="number" data-k="${k}" value="${a[k] || ''}" title="Em milímetros" style="width:84px"></td>`).join('')}<td><input type="number" data-k="qt" value="${a.qt}" min="1" title="Quantidade" style="width:58px"></td><td>${a.item ? '<span class="o" title="Este item já está no orçamento">no Martelo</span>' : `<button data-k="x" title="Tirar ${esc(a.n)}">×</button>`}</td></tr>`).join('')}
- </table></div><div class="r" style="margin-top:10px"><button id="na" title="Juntar mais um roupeiro">Juntar roupeiro</button>${DES && DES.length ? '<button id="li" title="Propõe medidas, módulos e materiais a partir do desenho">Ler o desenho com IA</button>' : ''}${r.length ? `<button class="p" id="go" ${semVS ? 'disabled' : ''} title="Montar os roupeiros passo a passo">${r.some(a => !a.item) ? 'Começar a montar' : 'Abrir os roupeiros'}</button>` : ''}</div></section></div>`;
+  const semVS = !Object.keys(D.vs).length, o = D.orcamento, r = S.a.filter(a=>!a.man&&!a.item);
+  const lista=D.artigos3d||[], opcoes=new Set(lista.map(i=>i.item_led).filter(Boolean));
+  const existentes=lista.filter(i=>!opcoes.has(i.id));
+  const medidas=i=>['H','L','P'].map(k=>i[k]||'—').join(' × ');
+  $('#m').innerHTML = `<div class="g2"><section>${htmlDesenho()}</section><section style="min-width:0">
+  <h1>${esc(o.codigo)} · ${esc(o.cliente)}</h1>
+  <div class="r" style="margin:14px 0">${D.bloqueio?`<p>🔒 ${esc(D.bloqueio)}</p>`:""}<button class="p" title="Ver todos os artigos e o rascunho no configurador." id="go">Abrir projeto completo</button>
+  <button id="vs3">ValueSet do orçamento</button><button id="mo">Materiais por passos</button></div>
+  ${semVS?'<p class="q">Escolha um modelo no ValueSet do orçamento antes de calcular.</p>':''}
+  <h2>Itens do orçamento · ${existentes.length}</h2>
+  <p class="mu">Escolha um item para continuar no 3D. As opções LED acompanham o móvel.</p>
+  <div class="sc"><table><tr><th>Código · Item</th><th>A × L × P (mm)</th><th>Qt.</th><th>Preço/un.</th><th>Abrir</th></tr>
+  ${existentes.map(i=>`<tr><td style="overflow-wrap:anywhere;max-width:230px"><b>${esc(i.nome||'')}</b><br>${esc(i.item||'')}<br><small>${esc(i.tipo||'')}</small></td>
+  <td>${medidas(i)}</td><td>${i.qt}</td><td>${eur(i.preco)}</td><td>${i.editavel?`<div class="r"><button class="p" data-abrir="${i.id}">${i.desenhado?'3D':'Desenhar'}</button><button data-vs="${i.id}">ValueSet</button>${!D.bloqueio&&!i.desenhado&&!i.preco?`<button data-remover="${i.id}">Remover</button>`:''}</div>`:'Manual / especial'}</td></tr>`).join('')}
+  </table></div>
+  <h2 style="margin-top:20px">Novos artigos · ${r.length}</h2>
+  <p class="mu">Remover aqui elimina apenas uma linha do pedido. Os itens gravados são geridos no Martelo.</p>
+  <div class="sc"><table><tr><th>Artigo</th><th>Altura</th><th>Largura</th><th>Prof.</th><th>Qt.</th><th></th></tr>
+  ${r.map(a=>`<tr data-u="${esc(a.u)}"><td><input data-k="n" value="${esc(a.n)}" style="width:100%"></td>${['H','L','P','qt'].map(k=>`<td><input type="number" min="1" data-k="${k}" value="${a[k]||''}" style="width:74px"></td>`).join('')}<td><button data-k="x">Remover</button></td></tr>`).join('')}
+  </table></div><div class="r" style="margin-top:10px"><button id="na">+ Artigo</button>${DES?.length?'<button id="li">Ler o desenho com IA</button>':''}</div></section></div>`;
+  async function abrir(id,vs) {
+    clearTimeout(gT);
+    try { await pede('guardar',S); } catch(e) {return aviso(e.message);}
+    location.href='../configurador/index.html?item='+(id||'')+'&vs='+(vs?1:0);
+  }
+  $$('[data-remover]').forEach(b=>b.onclick=async()=>{
+    const i=existentes.find(x=>x.id===+b.dataset.remover);
+    try {
+      if(await pede('cfg_remover_pedido',{id:i.id,codigo:i.nome})) {
+        D.artigos3d=D.artigos3d.filter(x=>x!==i);D.itens=D.itens.filter(x=>x.id!==i.id);
+        S.a=S.a.filter(x=>x.item!==i.id);tela();guarda();
+      }
+    } catch(e) {aviso(e.message);}
+  });
+  $('#vs3').onclick=()=>abrir(null,true);
+  $$('[data-abrir]').forEach(b=>b.onclick=()=>abrir(b.dataset.abrir,false));
+  $$('[data-vs]').forEach(b=>b.onclick=()=>abrir(b.dataset.vs,true));
   ligaDesenho(S.pag); $('#mo').onclick = () => vai(3); if ($('#li')) $('#li').onclick = lerDesenho;
   $('#na').onclick = () => { S.a.push(novoArtigo(null)); tela(); guarda(); const l = $$('[data-k=L]').pop(); if (l) l.focus(); };
   $$('[data-u] [data-k]').forEach(i => {
@@ -292,8 +322,7 @@ function t0() {
   if ($('#go')) $('#go').onclick = async e => {
     const f = S.a.find(a => !a.man && !a.item && !a.L); if (f) return aviso(`Falta a largura de ${f.n}.`);
     if (e.shiftKey) { S.i = Math.max(0, S.a.findIndex(a => !a.man && !a.fim)); sel = 0; vai(1); calcula(); return; }
-    clearTimeout(gT); try { await pede('guardar', S); } catch (x) { /* abre na mesma */ }
-    location.href = '../configurador/index.html';
+    await abrir(null,false);
   };
 }
 

@@ -45,6 +45,8 @@ function moduloLido(d) {
 }
 function artigoLido(r, pags) {
   const a = novoArtigo(null), pag = pags[r.pagina - 1];
+  // Só características estruturadas. O desenho original fica no ecrã do pedido.
+  a.proposta3d = {divisoes:r.divisoes, led:!!r.led, correr:!!r.de_correr};
   Object.assign(a, {n: r.nome || a.n, qt: Math.max(1, r.quantidade || 1), H: r.altura || a.H, L: r.largura, P: r.profundidade || a.P, duv: [...r.duvidas], s: [r.lado_esquerdo, r.lado_direito].map(l => l === 'vista' ? 'v' : 'p')});
   if (pag) a.des = {f: pag.f, p: pag.pagina};
   if (!r.altura) a.duv.push('A altura não está no desenho'); if (!r.profundidade) a.duv.push('A profundidade não está no desenho');

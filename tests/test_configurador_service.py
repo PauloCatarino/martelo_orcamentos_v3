@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.models import OrcamentoItem, OrcamentoItemConfiguracao
@@ -20,6 +20,12 @@ def test_criar_grava_o_item_e_o_desenho(base) -> None:  # noqa: F811
 
     assert montado.preco_unitario > 0
     assert servico.ler(montado.item_id) == config
+    from app.services.orcamento_passos_service import OrcamentoPassosService
+    consulta = OrcamentoPassosService(base.engine)
+    antes = consulta.ler_item(base.versao, montado.item_id)
+    detalhe = consulta.ler_item(base.versao, montado.item_id, comparar_3d=True)
+    assert any(l.get("origem_3d") for l in detalhe["linhas"])
+    assert consulta.ler_item(base.versao, montado.item_id) == antes
     with Session(base.engine) as s:
         linha = s.query(OrcamentoItemConfiguracao).one()
         assert (linha.orcamento_item_id, linha.versao_formato) == (montado.item_id, VERSAO_FORMATO)
@@ -402,6 +408,13 @@ def test_operacoes_manuais_do_desenho_entram_no_custeio(base) -> None:  # noqa: 
         ("MONTAGEM GAVETEIRO", "MANUAL", 1.0, 60.0, 20.0),
         ("MONTAGEM GAVETA", "MANUAL", 3.0, 90.0, 30.0),
     ]
+    for resultado in (montado, servico.simular(base.versao, config)):
+        ops = {l["u"]: l for l in resultado.linhas if l["tipo"] == "OPERACAO_MANUAL"}
+        assert set(ops) == {"o1", "o2"}
+        assert ops["o2"]["minutos"] == 90
+        assert ops["o2"]["maquina"] == "MANUAL"
+        assert ops["o2"]["total_unidades"] == 3
+        assert ops["o2"]["custo"] == 30
     assert montado.custo_produzido - sem.custo_produzido == 50
     assert montado.avisos == []
     # refazer o item a partir do desenho não duplica as operações
@@ -513,8 +526,12 @@ def test_pagina_3d_recebe_as_prioridades_do_valueset(base, monkeypatch, tmp_path
 
     inicio = pedidos.responder("cfg_inicio", {})
 
+    opcao = inicio["vs_prioridades"]["MATERIAL_LATERAIS"][-1]
+    assert (opcao["ref"], opcao["nome"], opcao["p"]) == ("PLC1", "Opcao 3", 3)
+    assert Decimal(opcao["material"]["preco_liquido"]) == Decimal(opcao["preco_liquido"]) == 12
+    assert opcao["unidade"] == "M2" and "id" not in opcao["material"]
     # prioridade 1 primeiro; a mesma placa nao se repete; a opcao inativa nao entra
-    assert inicio["vs_ops"] == {
+    assert {k: [{f: x[f] for f in ("ref", "nome", "p")} for x in v] for k,v in inicio["vs_ops"].items()} == {
         "MATERIAL_LATERAIS": [
             {"ref": "PLC1", "nome": "AGL BRANCO 19MM", "p": 1},
             {"ref": "PLC2", "nome": "Opcao 2", "p": 2},
@@ -589,6 +606,8 @@ def test_pagina_dos_desenhos_3d_so_le(base, monkeypatch, tmp_path) -> None:  # n
     assert inicio["rascunho"] is None and inicio["biblioteca"] == [] and inicio["pedido"] == []
     assert [item["id"] for item in inicio["itens"]] == [item_id]
     assert inicio["itens"][0]["desenho"] is not None
+    monkeypatch.setattr(so_leitura, "_cfg_textura", lambda dados: dados["descricao"])
+    assert so_leitura.responder("cfg_textura", {"ref":"PLC1", "descricao":"SONAE_M6342"}) == "SONAE_M6342"
     # guardar não escreve nada e o resto é recusado
     assert so_leitura.responder("cfg_guardar", {"projeto": {"title": "outro"}}) is True
     assert pedidos.responder("cfg_inicio", {})["rascunho"]["projeto"]["title"] == "rascunho"
@@ -596,3 +615,261 @@ def test_pagina_dos_desenhos_3d_so_le(base, monkeypatch, tmp_path) -> None:  # n
         with pytest.raises(ValueError, match="só lê"):
             so_leitura.responder(acao, {"config": _config(base.peca), "item_id": item_id})
     assert _contar(base, OrcamentoItem) == 1
+
+
+def test_grupos_gavetas_preservam_origem_e_quantidades(base):
+    from app.models.def_peca_componente import DefPecaComponente
+    from app.repositories.def_peca_repository import DefPecaRepository
+
+    with Session(base.engine) as s:
+        repo = DefPecaRepository(s)
+        pai = repo.create_def_peca(codigo="GAVETA_CAIXA_MADEIRA", nome="Gaveta",
+                                   descricao=None, grupo="GAVETAS", tipo_peca="COMPOSTA")
+        s.flush()
+        pid = pai.id
+        componentes = {"LADO_GAVETA": 2, "FUNDO_GAVETA_0000": 1,
+                       "TRASEIRA_GAVETA": 1, "FRENTE_GAVETA": 1}
+        for ordem, (cod, qt) in enumerate(componentes.items(), 1):
+            p = repo.create_def_peca(codigo=cod, nome=cod, descricao=None, grupo="GAVETAS",
+                                     tipo_peca="SIMPLES", chave_valueset_material="MATERIAL_LATERAIS")
+            s.flush()
+            s.add(DefPecaComponente(def_peca_pai_id=pid, def_peca_componente_id=p.id,
+                                    ordem=ordem, quantidade=qt, formula_comp="450", formula_larg="120"))
+        s.commit()
+    config = _config(base.peca, estrutura=[
+        {"u": "c1", "peca_id": pid, "qt": 1, "comp": 160, "larg": 540},
+        {"u": "c2", "peca_id": pid, "qt": 2, "comp": 220, "larg": 540},
+    ])
+    servico = ConfiguradorService(base.engine)
+    sim = servico.simular(base.versao, config)
+    gravado = servico.criar(base.versao, config)
+    reaberto = servico.simular(base.versao, servico.ler(gravado.item_id))
+    for resultado in (sim, gravado, reaberto):
+        assert resultado.preco_unitario == gravado.preco_unitario
+        for u, n in (("c1", 1), ("c2", 2)):
+            linhas = [l for l in resultado.linhas if l["u"] == u and l["tipo"] == "PECA"]
+            assert all(l["composta"] == "GAVETA_CAIXA_MADEIRA" and
+                       l["orla_variante"] is not None for l in linhas)
+            assert {l["cod"]: l["total_unidades"] for l in linhas} == {
+                cod: qt*n for cod, qt in componentes.items()
+            }
+            assert all(l["custo"] > 0 for l in linhas)
+
+
+def test_componentes_seletivos(base):
+    from copy import deepcopy
+    from decimal import Decimal
+    _maquina(base)
+    servico = ConfiguradorService(base.engine)
+    cfg = _config(base.peca, desenho={"name":"Móvel"}, operacoes=[
+        dict(u="o1",zona="a",descricao="Furação",maquina="MANUAL",minutos=60,qt=1),
+        dict(u="o2",zona="a",descricao="Acerto",maquina="MANUAL",minutos=30,qt=1)])
+    cfg["estrutura"].append(dict(u="f1",ref="FER1",qt=2))
+    item = servico.criar(base.versao,cfg)
+    proposta = deepcopy(cfg)
+    proposta["item_base"] = item.item_id
+    proposta["estrutura"][-1]["qt"] = 4
+    for op in proposta["operacoes"]:
+        op["minutos"] = 90
+    def verificar(*args):
+        return servico.precos_linhas(base.versao,item.item_id,proposta,item.revisao,*args,componentes=True)
+    linhas = verificar()["linhas"]
+    assert len(linhas)==3, linhas
+    aceites = [x["chave"] for x in linhas if "o2:" not in x["chave"]]
+    plano = verificar(aceites)
+    assert Decimal(plano["depois"])>Decimal(plano["antes"])
+    assert _operacoes_do_item(base,item.item_id)[0][3]==60
+    verificar(aceites,plano)
+    assert [l[3] for l in _operacoes_do_item(base,item.item_id)]==[90,30]
+    from app.models import OrcamentoItemCusteioLinha as Linha
+    with Session(base.engine) as db:
+        assert db.query(Linha).filter_by(orcamento_item_id=item.item_id,ref_le="FER1",ativo=True).one().quantidade==4
+
+
+def test_seguir_material_nicho(base):
+    from app.models import OrcamentoValuesetLinha
+    from decimal import Decimal
+    with Session(base.engine) as db:
+        db.add(OrcamentoValuesetLinha(
+            orcamento_versao_id=base.versao, chave="MATERIAL_PAINEL_ACABAMENTO",
+            codigo_opcao="NICHO", nome_opcao="Nicho local", padrao=True, prioridade=1,
+            ordem=2, ref_le="PLC1", descricao_no_orcamento="Nicho local",
+            preco_liquido=Decimal("12.34"), unidade="M2", esp_mp=Decimal(19),
+            editado_localmente=True, ativo=True))
+        db.commit()
+    cfg = _config(base.peca)
+    cfg["estrutura"] = [dict(cfg["estrutura"][0],u=f"nicho{i}",qt=1,
+        trocas={"*MATERIAL":{"ref":"PLC1","seguir":"MATERIAL_PAINEL_ACABAMENTO"}})
+        for i in range(4)]
+    r=ConfiguradorService(base.engine).simular(base.versao,cfg)
+    paineis=[l for l in r.linhas if l["u"].startswith("nicho")]
+    assert len(paineis)==4
+    assert all(l["preco"]==12.34 and l["mat"]=="Nicho local" and l["custo"]>0 for l in paineis)
+    assert any(l["u"]=="p1" and l["preco"]==6 for l in r.linhas)
+
+
+def test_orla_seletiva_e_desistencia(base):
+    from app.models import DefPeca, OrcamentoValuesetLinha, OrcamentoItemCusteioLinha as Linha
+    from decimal import Decimal
+    servico = ConfiguradorService(base.engine)
+    cfg = _config(base.peca,desenho={"name":"Orlas"})
+    with Session(base.engine) as db:
+        vs = db.query(OrcamentoValuesetLinha).filter_by(orcamento_versao_id=base.versao).first()
+        vs.coresp_orla_0_4="ORL1"
+        vs.preco_orla_0_4_m2=Decimal("17")
+        db.commit()
+    item = servico.criar(base.versao,cfg)
+    with Session(base.engine) as db:
+        db.get(DefPeca,base.peca).orla_c1=1
+        db.commit()
+    def sim(*args):
+        return servico.precos_linhas(base.versao,item.item_id,dict(cfg,item_base=item.item_id),
+                                      item.revisao,*args,componentes=True)
+    propostas=sim()["linhas"]
+    assert len(propostas)>=2 and propostas[0]["chave"].startswith("Orlas")
+    aceites=[propostas[0]["chave"]]
+    plano=sim(aceites)
+    assert sim()["linhas"]==propostas
+    sim(aceites,plano)
+    with Session(base.engine) as db:
+        placas=db.query(Linha).filter_by(orcamento_item_id=item.item_id,tipo_linha="PECA",ativo=True).all()
+        assert sum(bool(l.custo_orlas) for l in placas)==1
+
+
+def test_pes_referencia_sem_peca_e_textura_local(base):
+    from app.models.def_peca_componente import DefPecaComponente
+    from app.models.def_regra_quantidade import DefRegraQuantidade
+    from app.services.orcamento_passos_dados_service import regras_pes, texturas_imos
+    from types import SimpleNamespace
+    with Session(base.engine) as db:
+        regra = DefRegraQuantidade(codigo="PES", nome="Pés", expressao="4 if COMP < 650 else 6")
+        db.add(regra)
+        db.flush()
+        db.add(DefPecaComponente(def_peca_pai_id=base.peca, tipo_componente="FERRAGEM",
+            referencia_componente="PES", def_regra_quantidade_id=regra.id, ordem=1))
+        db.flush()
+        assert regra.expressao in regras_pes(db).values()
+    placa = SimpleNamespace(nome_imos="", descricao="AGL_MLM_SONAE_CARVALHO_M6342_19MM")
+    assert texturas_imos(placa)[0] == "IN_M6342"
+
+
+def test_unioes_p2_do_orcamento_so_na_falta_da_opcao_do_item(base):
+    from app.models import OrcamentoValuesetLinha, OrcamentoItemValuesetLinha
+    from app.services.orcamento_item_custeio_linha_service import OrcamentoItemCusteioLinhaService
+    from decimal import Decimal
+    item = ConfiguradorService(base.engine).criar(base.versao, _config(base.peca)).item_id
+    with Session(base.engine) as db:
+        servico = OrcamentoItemCusteioLinhaService(db)
+        chave = "FERRAGEM_UNIOES"
+        def linha(cls, p, ref, **destino):
+            db.add(cls(**destino, chave=chave, codigo_opcao=ref, nome_opcao=ref,
+                padrao=p==1, prioridade=p, ordem=p, ref_le=ref,
+                preco_liquido=Decimal("0.0125"), unidade="UND", ativo=True))
+            db.flush()
+        linha(OrcamentoItemValuesetLinha, 1, "CAVILHA", orcamento_item_id=item)
+        assert servico._resolver_valueset_por_chave(item, chave, 2) is None
+        linha(OrcamentoValuesetLinha, 2, "PARAFUSO", orcamento_versao_id=base.versao)
+        assert servico._resolver_valueset_por_chave(item, chave, 2).ref_le == "PARAFUSO"
+        linha(OrcamentoItemValuesetLinha, 2, "LOCAL", orcamento_item_id=item)
+        assert servico._resolver_valueset_por_chave(item, chave, 2).ref_le == "LOCAL"
+        assert servico._resolver_valueset_por_chave(item, chave, 1).ref_le == "CAVILHA"
+
+
+def test_acrescentar_p2_sem_alterar_cavilha(base):
+    from app.models import OrcamentoValuesetLinha
+    from app.services.orcamento_passos_service import OrcamentoPassosService
+    from app.services.orcamento_passos_dados_service import opcoes_valueset
+    chave = "FERRAGEM_UNIOES"
+    with Session(base.engine) as db:
+        db.add(OrcamentoValuesetLinha(orcamento_versao_id=base.versao, chave=chave,
+            codigo_opcao="CAV", nome_opcao="Cavilha", prioridade=1, ordem=1,
+            padrao=True, ref_le="FER145", ativo=True))
+        db.commit()
+    servico = OrcamentoPassosService(base.engine)
+    escolha = {chave: {"ref":"FER145", "parafuso":"FER1"}}
+    servico.gravar_valueset_orcamento(base.versao, escolha, {chave:"FER145"})
+    with Session(base.engine) as db:
+        unioes = opcoes_valueset(db, base.versao, todas=True)[chave]
+        assert [(x["p"], x["ref"]) for x in unioes] == [(1, "FER145"), (2, "FER1")]
+        assert float(unioes[1]["preco_liquido"]) == 20
+    import pytest
+    with pytest.raises(ValueError, match="prioridades"):
+        servico.gravar_valueset_orcamento(base.versao, escolha, {chave:"FER145"})
+
+
+def test_descricao_local_diferente_protege_placa_na_selecao(base):
+    from app.models import OrcamentoItemCusteioLinha as Linha
+    from decimal import Decimal
+    import pytest
+    servico = ConfiguradorService(base.engine)
+    cfg = _config(base.peca, desenho={"name":"Nicho"})
+    item = servico.criar(base.versao, cfg)
+    with Session(base.engine) as db:
+        placa = db.scalar(select(Linha).where(Linha.orcamento_item_id==item.item_id,
+                                               Linha.tipo_linha=="PECA", Linha.ref_le=="PLC1"))
+        placa.descricao_no_orcamento = "SONAE_M6342"
+        placa.preco_liquido = Decimal("14.50")
+        placa.material_editado_localmente = True
+        db.commit()
+        ident = placa.id
+    args = base.versao, item.item_id, dict(cfg,item_base=item.item_id), item.revisao
+    for componentes in (False, True):
+        plano = servico.precos_linhas(*args,componentes=componentes)
+        alerta = next(x for x in plano["divergencias"] if "SONAE_M6342" in x)
+        with pytest.raises(ValueError,match="seleção"):
+            servico.precos_linhas(*args,[alerta.split(" · ")[0]],componentes=componentes)
+    with Session(base.engine) as db:
+        placa = db.get(Linha,ident)
+        assert placa.preco_liquido == Decimal("14.50") and placa.descricao_no_orcamento=="SONAE_M6342"
+
+
+@pytest.mark.parametrize("campo,motivo", [
+    ("override_manual", "bloqueio manual"),
+    ("quantidade_editada_localmente", "quantidade manual"),
+    ("material_editado_localmente", "preço ou descrição manual"),
+])
+def test_protecao_apos_previsao_ferragem(base, campo, motivo):
+    from app.models import OrcamentoItemCusteioLinha as Linha
+    from decimal import Decimal
+    servico = ConfiguradorService(base.engine)
+    cfg = _config(base.peca, desenho={"name":"Móvel"})
+    cfg["estrutura"].append(dict(u="f1",ref="FER1",qt=2))
+    item = servico.criar(base.versao, cfg)
+    proposta = dict(cfg, item_base=item.item_id)
+    proposta["estrutura"][-1]["qt"] = 4
+
+    def comparar(*args):
+        return servico.precos_linhas(base.versao, item.item_id, proposta, item.revisao,
+                                      *args, componentes=True)
+
+    def ferragem(db):
+        return db.query(Linha).filter_by(orcamento_item_id=item.item_id,ref_le="FER1",ativo=True).one()
+
+    linha = comparar()["linhas"][0]
+    assert Decimal(linha["impacto"]) == Decimal(linha["novo"]) - Decimal(linha["anterior"]) > 0
+    selecao = [linha["chave"]]
+    plano = comparar(selecao)
+    with Session(base.engine) as db:
+        reg = ferragem(db)
+        setattr(reg, campo, True)
+        if campo == "material_editado_localmente":
+            reg.preco_liquido = Decimal("123")
+        db.commit()
+    with pytest.raises(ValueError):
+        comparar(selecao, plano)
+    nova = comparar()
+    assert not nova["linhas"] and motivo in nova["protegidas"][0]
+    with Session(base.engine) as db:
+        reg = ferragem(db)
+        assert reg.quantidade == 2 and getattr(reg, campo)
+        if campo == "material_editado_localmente":
+            assert reg.preco_liquido == 123
+
+
+def test_impacto_da_orla_inclui_maquina_sem_duplicar_cnc():
+    from types import SimpleNamespace
+    from decimal import Decimal
+    from app.services.configurador_service import _custo_componente
+    linha = SimpleNamespace(custo_orlas=Decimal("1.50"), custo_orlagem=Decimal("0.70"), custo_cnc=3)
+    assert _custo_componente(linha, "Orlas", "custo_orlas") == Decimal("2.20")
+    assert _custo_componente(linha, "CNC", "custo_cnc") == 3

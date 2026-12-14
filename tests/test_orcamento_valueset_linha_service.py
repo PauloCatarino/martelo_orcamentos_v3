@@ -695,6 +695,7 @@ def test_copiar_snapshot_devolve_campos_sem_chave(monkeypatch) -> None:
 def test_colar_snapshot_mantem_chave_e_recalcula(monkeypatch) -> None:
     service, session = _service(monkeypatch)
     snapshot = {
+        "descricao_no_orcamento": "POLYREY G077", "nome_opcao": "EGGER",
         "ref_le": "FRT0001",
         "unidade": "m2",
         "comp_mp": Decimal("2750"),
@@ -708,6 +709,7 @@ def test_colar_snapshot_mantem_chave_e_recalcula(monkeypatch) -> None:
 
     payload = _FakeRepository.updated_payload
     assert payload["id"] == 5
+    assert payload["nome_opcao"] == "POLYREY G077"
     assert payload["prioridade"] == 2
     assert payload["ref_le"] == "FRT0001"
     assert payload["unidade"] == "m2"

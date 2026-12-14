@@ -452,6 +452,18 @@ class _FakeSession:
     def expire_all(self) -> None:
         pass
 
+    # Linhas do ValueSet do ORCAMENTO devolvidas a uma consulta direta (parafusos P2 das unioes).
+    linhas_orcamento: list = []
+
+    def scalars(self, _consulta):
+        linhas = list(_FakeSession.linhas_orcamento)
+
+        class _Resultado:
+            def all(self):
+                return linhas
+
+        return _Resultado()
+
 
 def _reset() -> None:
     _FakeRepository.all_rows = []
@@ -1272,6 +1284,45 @@ def test_associado_nao_cai_para_prioridade_um_quando_prioridade_dois_vazia(
     assert associado.get("mat_default") is None
     assert associado.get("ref_le") is None
     assert "Prioridade ValueSet 2 não configurada" in associado["observacoes"]
+
+
+def test_associado_unioes_p2_em_falta_no_artigo_vem_do_valueset_do_orcamento(
+    monkeypatch,
+) -> None:
+    """Os parafusos entram por regra, como as cavilhas: se o artigo so tem a P1,
+    a P2 das unioes vem do ValueSet do orcamento. Nunca se trocam por cavilhas."""
+    service, _ = _service(monkeypatch)
+    _FakePecaRepository.pecas = {
+        1: _peca(id=1, codigo="PRATELEIRA_FIXA", natureza="MATERIAL"),
+        2: _peca(
+            id=2,
+            codigo="SISTEMAS_UNIAO",
+            natureza="FERRAGEM",
+            chave_valueset_material="FERRAGEM_UNIOES",
+        ),
+    }
+    _FakeComponenteRepository.componentes = [
+        _componente(
+            id=21,
+            def_peca_pai_id=1,
+            def_peca_componente_id=2,
+            prioridade_valueset=2,
+        )
+    ]
+    _FakeItemValuesetRepository.defaults_by_chave_prioridade = {
+        ("FERRAGEM_UNIOES", 1): _vs_linha(
+            chave="FERRAGEM_UNIOES", codigo_opcao="CAVILHA_8X35"
+        )
+    }
+    monkeypatch.setattr(_FakeSession, "linhas_orcamento", [
+        _vs_linha(chave="FERRAGEM_UNIOES", prioridade=2, codigo_opcao="PARAFUSO_4X40", ref_le="FERPAR")
+    ])
+
+    service.adicionar_pecas_da_biblioteca(10, [1])
+
+    associado = _FakeRepository.created_payloads[1]
+    assert associado.get("ref_le") == "FERPAR"
+    assert "não configurada" not in (associado.get("observacoes") or "")
 
 
 def test_associado_com_opcao_prioridade_sem_material_mantem_mat_default_vazio(

@@ -1,0 +1,886 @@
+"""Ensaio autónomo com Qt, sem ligação ao Martelo nem a ficheiros de trabalho."""
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--enable-unsafe-swiftshader --use-angle=swiftshader"
+from PySide6.QtCore import QTimer, QUrl
+from PySide6.QtWidgets import QApplication
+from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile
+
+
+class Pagina(QWebEnginePage):
+    def javaScriptConsoleMessage(self, level, msg, line, source):
+        print(line, msg[:300])
+
+
+app = QApplication([])
+perfil = QWebEngineProfile()
+page = Pagina(perfil)
+pasta = Path(__file__).resolve().parents[1] / "app/ui/assets/configurador"
+html = (pasta / "index.html").read_text(encoding="utf-8")
+html = html.replace('<script src="qrc:///qtwebchannel/qwebchannel.js"></script>', """
+<script>
+window.onerror=(msg,url,line,col,error)=>console.log(msg+" "+line+" "+error?.stack); window.qt={}; function QWebChannel(_,cb){
+  let responder;
+  cb({objects:{martelo:{resposta:{connect(f){responder=f}},dizer(s){console.log(s)},
+    pedir(id,acao,dados){
+      if(acao==="cfg_atualizar" || acao==="cfg_criar") window.gravouItem=true;
+      if(acao==="cfg_guardar" && window.falhaGravar){setTimeout(()=>responder(id,JSON.stringify({erro:"disco cheio (ensaio)"})),0);return;}
+      if(acao==="cfg_guardar") window.local3d=JSON.parse(dados);
+      if(acao==="cfg_valueset") window.gravadoVS=JSON.parse(dados);
+      if(acao==="cfg_transferir" && JSON.parse(dados).artigo)window.transferencia=JSON.parse(dados).artigo;
+      if(acao==="cfg_aplicar_precos") window.gravouPrecos=JSON.parse(dados);
+      const linhasPreco=["A","B"].map(chave=>({chave,nome:"Placa "+chave,qt:"2",unidade:"M2",medidas:["400","500"],anterior:"4",novo:"5",impacto:chave==="A"?"2.50":"-1"}));
+      const ok=acao==="cfg_prever_precos"?{linhas:linhasPreco,protegidas:["FER1 · quantidade manual"],antes:"405.07",depois:"406.25"}:
+        acao==="cfg_aplicar_precos"?{preco:406.25,revisao:"r2"}:acao==="cfg_transferir"?window.transferencia:acao==="item"?{item:{preco:405.07},linhas:[]}:acao==="cfg_escolher_vs"?{codigo:"Exemplo",grupos:{MATERIAL_PORTAS:[{p:1,ref:"PLC1",nome:"Branco"},{p:2,ref:"PLC2",nome:"Nogueira H1307"}],FERRAGEM_DOBRADICA:[{p:1,ref:"FER0038"}]},refs:{MATERIAL_PORTAS:"PLC1",FERRAGEM_DOBRADICA:"FER0038"}}:
+        acao==="cfg_valueset"?{vs:{MATERIAL_PORTAS:"PLC1",MATERIAL_LATERAIS:"PLC1"},vs_ops:{}}:
+        acao==="cfg_textura"?window.amostraReal:acao==="cfg_inicio"?{codigo:"Teste",versao:1,vs:{MATERIAL_LATERAIS:"PLC1",MATERIAL_PORTAS:"PLC2"},
+      maquinas:[{codigo:"CNC",nome:"CNC",custo_hora:60},{codigo:"CNC_5_EIXOS",nome:"CNC 5 eixos",custo_hora:60}],pecas:{},
+      itens:[{id:13,nome:"RP_01",H:2477,L:1000,P:440,qt:2,editavel:true,vs:{MATERIAL_PORTAS:"PLC1"},
+        revisao:"pedido-1",preco:405.07,protegido:"Custeio alterado"},{id:14,nome:"RP_02",editavel:true,preco:0}],biblioteca:[]}:{preco:100,custo:50,linhas:[]};
+      setTimeout(()=>responder(id,JSON.stringify({ok})),0);
+    }}}});
+}
+</script>""")
+# Apenas no ensaio, permitir passar do pedido sem desenho ao artigo já associado.
+script_teste = (pasta / "martelo.js").read_text(encoding="utf-8").replace(
+    "ITENS = d.itens || [];", "ITENS = d.itens || []; window.itensTeste=ITENS;")
+html = html.replace('<script src="martelo.js"></script>', "<script>" + script_teste + "</script>")
+html = html.replace('<script src="model.js">', """<script>
+Object.assign(window.MATERIAS_PRIMAS,{
+ FER0017:{d:"Teste 3",un:"UND",preco:5}, PLC1:{d:"Branco",esp:19,fam:"PLACAS",un:"M2",preco:10},PLC2:{d:"Carvalho",esp:19,fam:"PLACAS",un:"M2",preco:20},
+ CAL:{d:"Versaline",un:"ML"}, TRA:{d:"Transformador 24V 60W",un:"UN"},
+ SEN:{d:"S41 PIR",un:"UN"}, CAB:{d:"Cabo",un:"UN"},
+ FER0038:{d:"SENSOR S41",un:"UND"},FER0122:{d:"TOUCH S15",un:"UND"},FER0121:{d:"TOUCH S3",un:"UND"},
+ FER0144:{d:"CALHA VERSALINE",un:"ML"},FER0033:{d:"CABO REDE",un:"UND"},FER0142:{d:"CABO LED",un:"UND"}});
+</script><script src="model.js">""")
+ensaio = """
+(()=>{try {
+ const s=window.SIM, c=window.MARTELO_CFG;
+ if(!c?.pronto)return "Falha no arranque " + [typeof s,typeof c,document.body.innerText.slice(-350),document.querySelector("#mt-est")?.textContent];
+ const vinculado=s.P.modules[0];
+ if(!vinculado || vinculado.h!==2477 || vinculado.d!==440 || vinculado.qty!==2 ||
+   vinculado.vsChaves.MATERIAL_PORTAS!=="PLC1" || vinculado.martelo.item_id!==13 ||
+   s.sel?.mod!==vinculado.id || c.configDe(vinculado).config.item_base!==13)
+    throw Error("pedido sem desenho");
+ const m=Model.artigo({estrutura:Model.caixa({portas:1}),h:2600,w:1100});
+ m.root.items.push(Model.item("led",1900,{orient:"H"}));
+ m.estrutura[0].mat="=@MATERIAL_PORTAS";
+ s.P.modules=[m];s.sel={type:"module",mod:m.id};s.render();
+ const verificar=(ok,msg)=>{if(!ok)throw Error(msg)};
+ verificar(s.warns.some(w=>w.text.includes("duas portas")), "aviso porta");
+ const testeAro=m.estrutura.find(x=>x.tipo==="portas");
+ for(const perfil of ["V07","V01-52"]) {
+   s.sel={type:"peca",mod:m.id,inst:testeAro.id};
+   testeAro.aro={perfil,cor:"Preto",vidro:"Incolor",preco:141.54,nome:"Giuditta"};
+   s.render();
+   verificar(document.body.textContent.includes("Compra por porta"),"menu de porta de alumínio");
+   const folha=s.layouts[0].L.parts.find(p=>p.aro);
+   verificar(folha&&!folha.cut&&!folha.hw.length&&Math.abs(folha.d-(perfil==="V07"?20:21.2))<.01,"perfil "+perfil);
+   const compradas=c.configDe(m).config.estrutura.filter(p=>p.porta_comprada);
+   verificar(compradas.length===1 && compradas[0].porta_comprada.preco===141.54,"compra "+perfil);
+ }
+ verificar(!s.copiaParaLib(m,"Teste").estrutura.find(x=>x.aro).aro.preco,"cotação local na biblioteca");
+ testeAro.aro.extras="ambos";
+ testeAro.ferr={dobradica:{ref:"FER0015"},puxador:{ref:"FER0105"}};
+ s.render();
+ const extrasAro=c.configDe(m).config.estrutura;
+ verificar(extrasAro.some(p=>p.ref==="FER0015"&&p.qt>0)&&extrasAro.some(p=>p.ref==="FER0105"&&p.qt===1),"extras aro");
+ testeAro.ferr={};
+ delete testeAro.aro;s.sel={type:"module",mod:m.id};
+ m.vsLocal={MATERIAL_PORTAS:{ref_le:"PLC2",descricao_no_orcamento:"Nogueira H1307/ST19"}};
+ s.render();
+ verificar(s.layouts[0].L.parts.find(p=>p.inst===m.estrutura[0].id).nomeLocal==="Nogueira H1307/ST19","nome local");
+ delete m.vsLocal;s.render();
+ verificar(s.layouts[0].L.parts.some(p=>p.inst===m.estrutura[0].id&&p.mat==="PLC2"),"material");
+ document.querySelectorAll("dialog[open]").forEach(d=>d.close());
+ document.querySelector("#t-vs").click();
+ verificar(document.querySelector("dialog[open] select"),"ValueSet");
+ document.querySelector("dialog[open]").close();
+ verificar(!Array.from(document.querySelectorAll("#mt-row button")).some(b=>b.textContent==="LED"),"botão global");
+ const outro=Model.artigo({name:"Sem luz",x:1300,estrutura:Model.caixa({portas:2})});
+ s.P.modules.push(outro);s.sel={type:"module",mod:outro.id};s.render();
+ verificar(!Array.from(document.querySelectorAll("button")).some(b=>b.textContent==="Configurar sistema LED"),"ocultar no artigo sem luz");
+ s.sel={type:"item",mod:m.id,leaf:m.root.id,item:m.root.items[0].id};s.render();
+ const led=Array.from(document.querySelectorAll("button")).find(b=>b.textContent==="Configurar sistema LED");
+ led.click(); verificar(document.querySelector("dialog[open] select"),"LED");
+ const dialogo=document.querySelector('dialog[open] select[aria-label="Comando"]').closest("dialog");
+ verificar(dialogo.querySelector("b").textContent==="Iluminação · "+m.name,"artigo selecionado");
+ const campo=k=>Array.from(dialogo.querySelectorAll("select,input")).find(e=>e.getAttribute("aria-label")===k);
+ verificar(campo("Referência sensor").value==="FER0038" && campo("Rasgo de fio (min/m)").value==="2","referências");
+ verificar(campo("Consumo estimado por sensor (W)").value==="3" && campo("Transformador").value==="TRA","consumo e sugestão");
+ campo("Comando").value="S3";campo("Comando").dispatchEvent(new Event("input"));
+ verificar(campo("Referência sensor").value==="FER0121","S3");
+ campo("Comando").value="S15";campo("Comando").dispatchEvent(new Event("input"));
+ verificar(campo("Referência sensor").value==="FER0122","S15");
+ campo("Máquina para os rasgos").value="CNC";campo("Máquina para os rasgos").dispatchEvent(new Event("input"));
+ dialogo.querySelector("button.primary").click();
+ verificar(m.luz?.sensor==="FER0122" && !outro.luz,"apenas artigo ativo");
+ verificar(c.configDe(m).config.led_separado.estrutura.some(p=>p.ref==="FER0122"),"S15 no custeio");
+ m.luz={separado:true,tipo:"S41",wm:12,ws:0.5,trafo:"TRA",sensor:"SEN",calha:"CAL",rede:"CAB",cabo:"CAB",cavidade:3,maq:"CNC",minCalha:2,minFio:1};
+ s.render();
+ const grupos=c.gruposLed(s.layouts[0].L.parts);
+ verificar(grupos.length===1 && grupos[0].apoio && Math.abs(grupos[0].x-grupos[0].porta.x-grupos[0].porta.w+50)<0.001,"S41 lateral");
+ verificar(s.view.gm.get(m.id).children.filter(x=>x.name==="S41").length===2,"S41 3D");
+ verificar(c.sugestaoLed([["a",{d:"36W"}],["b",{d:"60W"}]],121).n===3,"vários transformadores");
+ m.luz.nTrafo=2;
+ const r=c.configDe(m).config.led_separado;
+ verificar(r.estrutura.find(x=>x.ref==="TRA").qt===2 && r.estrutura.find(x=>x.ref==="CAB").qt===2,"quantidades");
+ verificar(r.estrutura.length===5&&r.operacoes.length===3,"composição LED");
+ const medidas=c.medirLed(m,[{tipo:"led",kind:"led",w:1000,h:8,y:1900}],m.luz);
+ verificar(medidas.fios===0.84 && medidas.watts===12.5 && medidas.necessario===15,"rasgos");
+ m.root.items[0].p.orient="V";m.root.items[0].p.lado="A";s.render();
+ verificar(c.configDe(m).config.led_separado.estrutura.filter(x=>x.ref==="CAL").length===2,"par vertical");
+ // LED vertical nas duas laterais: um cabo distribuidor Y por par; numa só lateral não leva.
+ Model.MP.FER0031={d:"CABO DISTRIBUIDOR Y PROLINE",un:"UND"};
+ verificar(c.medirLed(m,s.layouts[0].L.parts,m.luz).pares===1,"par de calhas verticais");
+ verificar(c.configDe(m).config.led_separado.estrutura.filter(x=>x.ref==="FER0031"&&x.qt===1).length===1,"cabo Y por defeito num desenho antigo");
+ m.luz.caboY="";
+ verificar(!c.configDe(m).config.led_separado.estrutura.some(x=>x.ref==="FER0031"),"sem cabo Y por escolha");
+ delete m.luz.caboY; m.root.items[0].p.lado="E"; s.render();
+ verificar(!c.configDe(m).config.led_separado.estrutura.some(x=>x.ref==="FER0031"),"uma só lateral não leva cabo Y");
+ m.root.items[0].p.lado="A"; s.render();
+ // O LED fica num só sítio. Sem «Configurar sistema LED», vale o sistema por defeito em item separado:
+ // a calha nunca entra ao mesmo tempo no custeio do móvel e no item LED.
+ {
+   c.ids({CALHA_LED:701});
+   const guardada=m.luz; delete m.luz; s.render();
+   const auto=c.configDe(m);
+   verificar(auto.config.led_separado?.estrutura.filter(x=>x.ref==="FER0144").length===2 &&
+     auto.config.led_separado.estrutura.some(x=>x.ref==="FER0031"&&x.qt===1) &&
+     !JSON.stringify([auto.config.pecas,auto.config.estrutura]).includes("701") && !auto.config.estrutura.some(x=>x.ref==="FER0144") &&
+     auto.avisos.some(a=>a.includes("item LED separado")) && auto.config.desenho.luz?.separado===true,
+     "LED por defeito em item separado "+JSON.stringify(auto.avisos));
+   // sem referência de calha válida o sistema por defeito não se monta: a calha fica no móvel, como antes, com aviso
+   const calha=Model.MP.FER0144; delete Model.MP.FER0144;
+   const antigo=c.configDe(m);
+   verificar(!antigo.config.led_separado && JSON.stringify(antigo.config.pecas).includes("701") &&
+     antigo.avisos.some(a=>a.includes("só entrou a calha")),"sem sistema possível "+JSON.stringify(antigo.avisos));
+   Model.MP.FER0144=calha;
+   m.luz=guardada; s.render();
+   verificar(!JSON.stringify(c.configDe(m).config.pecas).includes("701"),"com sistema definido a calha não entra no móvel");
+   c.ids({});
+ }
+ delete Model.MP.FER0031;
+ m.luz.separado=false;
+ verificar(c.configDe(m).config.estrutura.some(x=>x.ref==="TRA"),"incluído");
+ s.lib=[{n:"Duas",cat:"Roupeiros",m:Model.artigo({estrutura:Model.caixa({portas:2})})},
+        {n:"Uma",cat:"Roupeiros",m:Model.artigo({estrutura:Model.caixa({portas:1})})}];
+ verificar(c.candidatosIA({H:2600,L:1100,P:600,proposta3d:{divisoes:[{portas:1}],correr:false,led:false}})[0].l.n==="Uma","modelo IA");
+ m.vsChaves={MATERIAL_PORTAS:"PLC1"};s.render();
+ verificar(s.layouts[0].L.parts.some(p=>p.inst===m.estrutura[0].id&&p.mat==="PLC1"),"seguir alteração de porta");
+ const par=[{role:"door",mod:"sup",inst:"a",x:0,y:1500,w:475,h:980,door:{hinge:"L"}},
+  {role:"door",mod:"sup",inst:"a",x:475,y:1500,w:475,h:980,door:{hinge:"R"}},
+  {role:"door",mod:"inf",inst:"b",x:0,y:0,w:475,h:900,door:{hinge:"R"}},
+  {tipo:"led",kind:"led",w:895,h:8,x:15,y:1900},{cut:{},x:0,y:2461,w:950,h:19}];
+ verificar(c.gruposLed(par).length===1 && c.gruposLed(par)[0].x===475,"só portas iluminadas");
+ par[3].y=200; verificar(c.gruposLed(par)[0].x===50,"dobradiça direita");
+ verificar(c.medirLed(m,par,{tipo:"S3",ws:1}).sensores===1,"touch S3");
+ {
+   const lav=Model.TEMPLATES.lavandaria.make();
+   const refs=["BAR","SUP","SAN","RES6","RES8","RES9","RES10"];
+   refs.forEach(ref=>Model.MP[ref]={un:ref==="BAR"?"ML":"UND",preco:5,d:ref});
+   lav.vsGrupos={FERRAGEM_PERFIL_LL:[{p:1,ref:"BAR"}],FERRAGEM_TERMINAIS_PERFIL_LL:[{p:1,ref:"SUP"}],
+     FERRAGEM_FUNDO_ALUMINIO:[600,800,900,1000].map((w,i)=>({p:i+1,ref:refs[i+3],nome:"RESGUARDO MOD "+w+" (16)"}))};
+   c.ids({LATERAL_2111:601,LATERAL_2222:602,"FUNDO_2200+PES":603,"PORTA_SIMPLES+DOBRADICA+PUXADOR":604});
+   s.P.modules=[lav];s.sel={type:"module",mod:lav.id};s.render();
+   let falha="";
+   // Tanque sem referência: fica só no desenho, não entra no custeio e não trava (resposta do Paulo, 14-12-2026).
+   const semTanque=c.configDe(lav);
+   verificar(!semTanque.config.estrutura.some(x=>x.ref==="SAN") && semTanque.avisos.some(a=>a.includes("Tanque só desenhado")) &&
+     semTanque.config.estrutura.some(x=>x.ref==="BAR" && x.qt===2) && semTanque.config.estrutura.some(x=>x.ref==="SUP" && x.qt===4),
+     "tanque só no desenho "+JSON.stringify(semTanque.avisos));
+   lav.lavandaria.tanque="SAN";
+   for(const [i,w] of [600,800,900,1000].entries()){
+     lav.w=w;s.render();
+     const l=s.layouts[0].L, linhas=c.configDe(lav).config.estrutura;
+     verificar(l.parts.find(x=>x.name?.includes("Costa baixa"))?.h===250,"altura costa");
+     verificar(linhas.filter(x=>x.peca_id===601).length===2 && linhas.some(x=>x.peca_id===602 && x.larg===250) &&
+       linhas.some(x=>x.peca_id===603) && linhas.some(x=>x.ref===refs[i+3] && x.qt===1) &&
+       linhas.some(x=>x.ref==="BAR" && x.qt===2 && x.comp===l.tanque.w) && linhas.some(x=>x.ref==="SUP" && x.qt===4)
+       && linhas.some(x=>x.ref==="SAN" && x.qt===1),"lavandaria "+JSON.stringify(linhas));
+   }
+   lav.w=700;s.render();falha="";
+   try{c.configDe(lav)}catch(e){falha=e.message}
+   verificar(falha.includes("Resguardo"),"largura sem resguardo");
+   // Escolha manual do resguardo e depois mudança de largura: a escolha mantém-se e há aviso.
+   // Os pés vêm só do fundo composto (FUNDO_2200+PES): nunca uma peça PES a mais.
+   c.ids({LATERAL_2111:601,LATERAL_2222:602,"FUNDO_2200+PES":603,"PORTA_SIMPLES+DOBRADICA+PUXADOR":604,PES:605});
+   lav.w=600;lav.lavandaria.resguardo="RES6";s.render();
+   let cfgL=c.configDe(lav);
+   verificar(!cfgL.avisos.some(a=>a.includes("escolhido à mão")) && !cfgL.config.estrutura.some(x=>x.peca_id===605) &&
+     cfgL.config.estrutura.filter(x=>x.peca_id===603).length===1,"resguardo manual certo e pés só no fundo "+JSON.stringify(cfgL.avisos));
+   lav.w=800;s.render();cfgL=c.configDe(lav);
+   verificar(cfgL.config.estrutura.some(x=>x.ref==="RES6"&&x.qt===1) && !cfgL.config.estrutura.some(x=>x.ref==="RES8") &&
+     cfgL.avisos.some(a=>a.includes("escolhido à mão")&&a.includes("800")) && !cfgL.config.estrutura.some(x=>x.peca_id===605),
+     "largura mudada após escolha manual "+JSON.stringify(cfgL.avisos));
+   lav.lavandaria.resguardo="";s.render();
+   verificar(c.configDe(lav).config.estrutura.some(x=>x.ref==="RES8"),"voltar ao resguardo automático");
+   refs.forEach(ref=>delete Model.MP[ref]);
+ }
+ {
+   // Lavandaria · coluna alta de canto cego: dois caixotes (1900 + resto), porta a toda a altura, painel de canto fixo.
+   verificar(!Array.from(document.querySelectorAll(".lib-card,.card")).some(x=>x.textContent.includes("1 porta + tanque")),"tanque fora da biblioteca");
+   const antes={mods:s.P.modules,pri:Model.REGRAS.prioridades};
+   Model.REGRAS.prioridades={...antes.pri,FERRAGEM_PE_NIVELADOR:[{p:1,ref:"FER0015"},{p:2,ref:"FER0017"}],FERRAGEM_DOBRADICA:[{p:1,ref:"FER0015"},{p:3,ref:"FER0017"}]};
+   c.ids({LATERAL_2011:801,LATERAL_2000:802,TETO_2000:803,FUNDO_2000:804,COSTA_ONS_0000:805,"PRAT_AMOV[2111]+SUP_PRAT":806,
+     PES:807,"PORTA_SIMPLES+DOBRADICA+PUXADOR":808,REMATE_VERTICAL_2222:809});
+   for(const lado of ["E","D"]) {
+     const col=Model.TEMPLATES["lavColuna"+lado].make();
+     s.P.modules=[col];s.sel={type:"module",mod:col.id};s.render();
+     verificar(!s.warns.some(w=>w.level==="erro"||w.tipo==="erro"),"coluna sem erros "+JSON.stringify(s.warns.map(w=>w.text)));
+     const partes=s.layouts.flatMap(l=>l.L.parts), de=(t,f=()=>true)=>partes.filter(p=>p.tipo===t&&p.cut&&f(p));
+     const cegas=de("lateral",p=>p.name==="Lateral do canto cego"), lats=de("lateral",p=>p.name!=="Lateral do canto cego");
+     verificar(lats.filter(p=>Math.round(p.cut.L)===1900).length===2 && lats.filter(p=>Math.round(p.cut.L)===500).length===2,"laterais 1900 + resto");
+     verificar(cegas.length===2 && cegas.every(p=>Math.round(p.cut.W)===530),"lateral de canto 530 em cima e em baixo");
+     verificar(de("teto").length===2 && de("fundo").length===2 && de("costas").length===2,"dois caixotes");
+     const painel=de("remate_v")[0], porta=partes.find(p=>p.role==="door");
+     verificar(de("remate_v").length===1 && Math.round(painel.w)===640 && Math.round(painel.h)===2400,"painel de canto 640 a toda a altura");
+     verificar(Math.round(porta.w)===517 && porta.h>2300 && (lado==="E"?porta.x>painel.x:porta.x<painel.x),"porta do lado aberto");
+     verificar(de("prateleira").length===4 && partes.filter(p=>p.kind==="varao").length===0,"4 prateleiras e sem varão");
+     col.w=1300;s.render();
+     const p2=s.layouts.flatMap(l=>l.L.parts);
+     verificar(Math.round(p2.find(p=>p.tipo==="remate_v").w)===640 && Math.round(p2.find(p=>p.role==="door").w)===657,"a largura do móvel muda a porta, não o painel");
+     col.w=1160;s.render();
+     const cfg=c.configDe(col).config, todas=[...cfg.estrutura,...cfg.pecas], n=id=>todas.filter(x=>x.peca_id===id).reduce((q,x)=>q+x.qt,0);
+     verificar(n(801)===4 && n(802)===2 && n(803)===2 && n(804)===2 && n(805)===2 && n(806)===4 && n(807)===6 && n(808)===1 && n(809)===1,
+       "peças da coluna "+JSON.stringify(todas.map(x=>[x.peca_id,x.qt])));
+     verificar(todas.find(x=>x.peca_id===807).trocas?.FERRAGEM_PE_NIVELADOR==="FER0017" && todas.find(x=>x.peca_id===808).trocas?.FERRAGEM_DOBRADICA==="FER0017","pés P2 e dobradiça de canto P3");
+     verificar(cfg.operacoes.some(o=>o.maquina==="MANUAL" && o.minutos===35 && o.qt===1),"montagem do módulo de cima 35 min");
+     verificar(cfg.descricao.startsWith("COLUNA DE CANTO 1 PORTA ABRIR") && cfg.descricao.includes("painel de canto 640 mm"),"descrição "+cfg.descricao);
+   }
+   s.P.modules=antes.mods;Model.REGRAS.prioridades=antes.pri;c.ids({});
+ }
+ {
+   // Tampo com dois vidros (caso RP_05 do 261244_01): cada vidro, ao m², segue com as medidas da abertura livre.
+   Model.MP.VID={d:"VIDRO INCOLOR",tipo:"VIDRO",un:"M2",preco:50};
+   const ilha=Model.artigo({name:"Ilha",w:1640,h:1000,d:650,estrutura:Model.caixa({rod:0}),tampoJF:"duplo",
+     avulsas:[{ref:"VID",q:1,vidroJF:"E"},{ref:"VID",q:1,vidroJF:"D"},{ref:"FER0017",q:3}]});
+   const antesIlha=s.P.modules; s.P.modules=[ilha];s.sel={type:"module",mod:ilha.id};s.render();
+   const linhasIlha=c.configDe(ilha).config.estrutura, vid=linhasIlha.filter(x=>x.ref==="VID");
+   verificar(vid.length===2 && vid.every(x=>x.qt===1 && x.comp===620 && x.larg===450),"vidros do tampo com medidas "+JSON.stringify(vid));
+   verificar(linhasIlha.some(x=>x.ref==="FER0017" && x.qt===3 && x.comp===undefined),"as outras ferragens soltas mantêm a quantidade");
+   s.P.modules=antesIlha; delete Model.MP.VID;
+ }
+ {
+   // Lavandaria · 5 módulos novos (3D 12.14j) e a máquina de lavar só para o desenho.
+   const antes={mods:s.P.modules,pri:Model.REGRAS.prioridades};
+   Model.REGRAS.prioridades={...antes.pri,FERRAGEM_PE_NIVELADOR:[{p:1,ref:"FER0015"},{p:2,ref:"FER0017"}]};
+   c.ids({LATERAL_2111:701,TETO_2100:702,FUNDO_2200:703,"COSTA_INS_0000+RASGO":704,"COSTA_INS_0000+RASGO+PENDURAIS":705,
+     "PRAT_AMOV[2111]+SUP_PRAT":706,PES:707,"PORTA_SIMPLES+DOBRADICA+PUXADOR":708,TRAVESSA_2200:709,FUNDO_ACABAMENTO_2222:710,
+     DIVISORIA_2000:711,LATERAL_ACABAMENTO_2222:712,TAMPO_ACABAMENTO_2222:713,"GAVETA_CAIXA_MADEIRA+PUXADOR":714,
+     FRENTE_GAVETA:715,FUNDO_GAVETA_2222:716,CORREDICA:717,PUXADOR:718});
+   // Regra do Paulo: os modelos criados por IA entram na biblioteca do utilizador (notas, grupo, alterar, tirar).
+   verificar(["lavColunaE","lavColunaD","lavInf1","lavMaq","lavSup1","lavSup2","lavDesp","lavObjMaq"].every(k=>s.lib.filter(l=>l.fab===k && l.cat==="Lavandarias" && l.m && l.code).length===1),"modelos de lavandaria na biblioteca editável "+JSON.stringify(s.lib.map(l=>l.fab)));
+   { const copia=s.lib; s.lib=copia; verificar(s.lib.filter(l=>l.fab).length===10,"semear não duplica"); }
+   for(const k of ["lavInf1","lavMaq","lavSup1","lavSup2","lavDesp","lavObjMaq"])
+     verificar(Model.TEMPLATES[k]?.cat==="Lavandarias","modelo de lavandaria: "+k);
+   const monta=k=>{
+     const m=Model.TEMPLATES[k].make(); s.P.modules=[m];s.sel={type:"module",mod:m.id};s.render();
+     verificar(!s.warns.some(w=>w.level==="erro"||w.tipo==="erro"),k+" sem erros "+JSON.stringify(s.warns.map(w=>w.text)));
+     const cfg=c.configDe(m).config, todas=[...cfg.estrutura,...cfg.pecas];
+     return {m,cfg,todas,n:id=>todas.filter(x=>x.peca_id===id).reduce((q,x)=>q+x.qt,0),partes:s.layouts.flatMap(l=>l.L.parts)};
+   };
+   const op=(cfg,min,qt=1)=>cfg.operacoes.some(o=>o.maquina==="MANUAL" && o.minutos===min && o.qt===qt);
+   {
+     const {m,cfg,todas,n}=monta("lavInf1");
+     verificar(m.w===600 && m.h===880 && m.d===600,"inferior 600 × 880 × 600");
+     verificar(n(701)===2 && n(702)===1 && n(703)===1 && n(704)===1 && n(706)===1 && n(707)===4 && n(708)===1,"peças do inferior "+JSON.stringify(todas.map(x=>[x.peca_id,x.qt])));
+     verificar(todas.find(x=>x.peca_id===707).trocas?.FERRAGEM_PE_NIVELADOR==="FER0017","pés pela prioridade 2");
+     verificar(op(cfg,30) && cfg.descricao.startsWith("MÓDULO INFERIOR DE LAVANDARIA 1 PORTA"),"montagem 30 min e descrição "+cfg.descricao);
+   }
+   for(const np of [1,2]) {
+     const {m,cfg,todas,n,partes}=monta("lavSup"+np);
+     verificar(m.h===900 && m.d===350 && m.w===(np>1?1000:600) && m.elev>0,"superior de parede "+np);
+     verificar(n(701)===2 && n(702)===1 && n(703)===1 && n(704)===1 && n(705)===0 && n(706)===np && n(708)===np && n(709)===2 && n(710)===1 && n(707)===0,
+       "peças do superior "+np+" "+JSON.stringify(todas.map(x=>[x.peca_id,x.qt])));
+     verificar(np===1 || partes.filter(p=>p.tipo==="divisoria" && p.cut).length===1,"superior de 2 portas com divisória");
+     const trav=todas.filter(x=>x.peca_id===709), acab=todas.find(x=>x.peca_id===710);
+     verificar(trav.every(x=>x.comp===862 && x.larg===100) && acab.comp===m.w && acab.larg===350,"travessas e fundo de acabamento com medidas");
+     m.h=1000;m.w=700;s.render();
+     const t2=c.configDe(m).config.estrutura;
+     verificar(t2.filter(x=>x.peca_id===709).every(x=>x.comp===962) && t2.find(x=>x.peca_id===710).comp===700,"travessas e fundo seguem as medidas do módulo");
+     verificar(op(cfg,30) && !todas.some(x=>/REMATE/.test(String(x.peca_id))),"montagem 30 min e sem remates");
+   }
+   {
+     const {m,cfg,todas,n}=monta("lavDesp");
+     const divs=Object.values(cfg.divisores||{}).filter(x=>x.peca_id===706).length;
+     verificar(cfg.arvore.divisao==="1:1:1:1:1:1" && divs===5,"despenseiro com 5 prateleiras pelo divisor "+JSON.stringify(cfg.arvore).slice(0,200));
+     verificar(m.w===600 && m.h===2500 && n(707)===4 && n(708)===1 && n(704)===1 && op(cfg,40),"despenseiro "+JSON.stringify(todas.map(x=>[x.peca_id,x.qt])));
+   }
+   {
+     const {m,cfg,todas,n,partes}=monta("lavMaq");
+     verificar(m.w===650 && m.h===1410 && m.d===600,"coluna da máquina 650 × 1410 × 600");
+     verificar(n(707)===4 && n(701)===2 && n(702)===1 && n(703)===1 && n(704)===1 && n(714)===1,"caixote de baixo "+JSON.stringify(todas.map(x=>[x.peca_id,x.qt])));
+     verificar(n(715)===1 && n(716)===1 && n(717)===1 && n(718)===1,"gaveta de correr: frente + fundo + corrediça + puxador");
+     const gavetao=partes.find(p=>p.name==="Frente gaveta 1"), fr=partes.find(p=>p.name==="Frente gaveta 2");
+     verificar(fr.caixa==="C" && fr.hw.some(x=>x.grupo==="corredica") && partes.filter(p=>p.name==="Corrediça" && p.y>fr.y-1).length===2
+       && partes.filter(p=>p.name==="Fundo gaveta de correr").length===1 && !partes.some(p=>p.name==="Lateral gaveta" && p.y>fr.y-1),"gaveta de correr com corrediça desenhada e só fundo");
+     { // o tipo é por gaveta e edita-se: passa a gaveta normal e volta a de correr
+       let cxb=null; Model.walk(m.root,nd=>{ if(nd.sub && !nd.sub.lavandaria) cxb=nd.sub; });
+       const gx=cxb.estrutura.find(o=>o.tipo==="gavetas_ext");
+       verificar(gx.caixas[1]==="C" && gx.alturas[1]===70,"tipo e altura por gaveta");
+       gx.alturas[0]=200; gx.alturas[1]=170; gx.caixas[1]="N"; s.render();
+       verificar(s.layouts.flatMap(l=>l.L.parts).filter(p=>p.name==="Lateral gaveta").length===4,"passa a gaveta normal");
+       gx.alturas[0]=300; gx.alturas[1]=70; gx.caixas[1]="C"; s.render();
+       gx.ferr.puxador={off:true}; s.render();
+       const semPux=c.configDe(m).config.pecas;
+       verificar(!semPux.some(x=>x.peca_id===718) && semPux.some(x=>x.peca_id===715),"sem puxador, como numa gaveta normal "+JSON.stringify(semPux.map(x=>x.peca_id)));
+       delete gx.ferr.puxador; s.render();
+     }
+     verificar(Math.round(gavetao.h)===297 && Math.round(fr.h)===67 && fr.y>gavetao.y+gavetao.h-.01,"gavetão de 300 e frente de 70 por cima");
+     verificar(n(712)===2 && n(713)===1 && n(710)===1 && !partes.some(p=>p.tipo==="costas" && p.y>400),"caixote da máquina em acabamento 2222");
+     verificar(cfg.operacoes.length===2 && cfg.operacoes.some(o=>o.descricao==="MONTAGEM GAVETEIRO" && o.minutos===30 && o.qt===1) && cfg.operacoes.some(o=>o.descricao==="MONTAGEM GAVETA" && o.minutos===15 && o.qt===2),"montagem: gaveteiro 30 min e 2 gavetas de 15 min "+JSON.stringify(cfg.operacoes));
+     verificar(c.configDe(m).avisos.some(a=>a.includes("fundo de alumínio")),"fundo de alumínio sem referência só avisa");
+     Model.MP.ALU={d:"RESGUARDO ALUMINIO 650",un:"UND",preco:9};
+     let cx=null; Model.walk(m.root,nd=>{ if(nd.sub?.lavandaria) cx=nd.sub; });
+     cx.lavandaria.resguardo="ALU";s.render();
+     const c2=c.configDe(m);
+     verificar(c2.config.pecas.some(x=>x.ref==="ALU" && x.qt===1) && !c2.avisos.some(a=>a.includes("fundo de alumínio")),"fundo de alumínio escolhido entra no custeio");
+     verificar(!c2.config.pecas.some(x=>/maquina|máquina/i.test(JSON.stringify(x))) && s.layouts.some(l=>l.L.maquina),"máquina desenhada e fora do custeio");
+     delete Model.MP.ALU;
+   }
+   {
+     // Gaveta de correr no interior de um roupeiro (botão «+ Gaveta de correr»).
+     const rp=Model.TEMPLATES.roupeiro.make(); s.P.modules=[rp];s.sel={type:"module",mod:rp.id};s.render();
+     let lf=null; Model.walk(rp.root,nd=>{ if(nd.items && !lf) lf=nd; });
+     s.addItem("gaveta_int",lf.id,300,{caixa:"C",alt:70}); s.render();
+     const ps=s.layouts.flatMap(l=>l.L.parts), linhas=c.configDe(rp).config.pecas;
+     verificar(ps.some(p=>p.name==="Fundo gaveta de correr") && ps.filter(p=>p.name==="Corrediça").length===2 && !ps.some(p=>p.name==="Lateral gaveta"),"gaveta de correr interior desenhada");
+     verificar(linhas.filter(x=>x.peca_id===715).length===1 && linhas.filter(x=>x.peca_id===716).length===1 && linhas.filter(x=>x.peca_id===717).length===1,"gaveta de correr interior no custeio "+JSON.stringify(linhas.map(x=>x.peca_id)));
+   }
+   {
+     // Profundidade da caixa = corrediça aplicada: 500 por defeito, a maior que couber, e a mais próxima das matérias-primas.
+     const MPs=window.MATERIAS_PRIMAS;
+     Object.assign(MPs,{ZC500:{d:"CORRED. ENSAIO (500MM) SOFT",tipo:"CORREDICAS",un:"UND",preco:1},ZC400:{d:"CORRED. ENSAIO (400MM) SOFT",tipo:"CORREDICAS",un:"UND",preco:1}});
+     const mede=(prof)=>{ const m=Model.TEMPLATES.lavMaq.make(); m.d=prof; let cxb=null; Model.walk(m.root,nd=>{ if(nd.sub && !nd.sub.lavandaria) cxb=nd.sub; });
+       cxb.estrutura.find(o=>o.tipo==="gavetas_ext").ferr.corredica={ref:"ZC500"};
+       s.P.modules=[m];s.sel={type:"module",mod:m.id};s.render();
+       const L=s.layouts.find(l=>l.m===cxb).L, ps=L.parts;
+       return {m,L,lat:ps.find(p=>p.name==="Lateral gaveta"),fd:ps.find(p=>p.name==="Fundo gaveta de correr"),fr:ps.filter(p=>p.role==="front")}; };
+     let r=mede(600);
+     verificar(r.lat.cut.L===500 && r.fd.cut.W===500 && r.fd.cx==="fundo_gaveta" && r.fr.every(f=>f.hw.find(x=>x.grupo==="corredica").ref==="ZC500") && !r.L.notasGavetas.length,"caixa de 500 com a corrediça de 500 "+r.lat.cut.L+" "+r.fd.cut.W+" "+r.fd.cx);
+     r=mede(520); // cabe a de 450, que não existe nesta família: vai a de 400 para custeio, com aviso; a caixa fica a 450
+     verificar(r.lat.cut.L===450 && r.fd.cut.W===450 && r.fr.every(f=>f.hw.find(x=>x.grupo==="corredica").ref==="ZC400") && r.L.notasGavetas.some(t=>/450 mm não existe/.test(t) && /400 mm/.test(t)),"corrediça mais próxima "+JSON.stringify(r.L.notasGavetas));
+     const linhas=c.configDe(r.m).config.pecas;
+     verificar(linhas.find(x=>x.peca_id===717).trocas.FERRAGEM_CORREDICA==="ZC400" && linhas.find(x=>x.peca_id===714).trocas.FERRAGEM_CORREDICA==="ZC400" && linhas.find(x=>x.peca_id===716).larg===450,"corrediça aplicada segue para o custeio "+JSON.stringify(linhas.filter(x=>[714,716,717].includes(x.peca_id))));
+     r=mede(470); // cabe a de 400, que existe
+     verificar(r.lat.cut.L===400 && r.fr.every(f=>f.hw.find(x=>x.grupo==="corredica").ref==="ZC400") && r.L.notasGavetas.every(t=>!/não existe/.test(t)),"corrediça de 400 "+r.lat.cut.L+JSON.stringify(r.L.notasGavetas));
+     delete MPs.ZC500; delete MPs.ZC400;
+   }
+   {
+     // Lavandaria em L: dois artigos a direito (um por parede), com os módulos dentro de zonas.
+     const MPs=window.MATERIAS_PRIMAS, postas=["PLC0029","PLC0056","FER0059","FER0065","FER0064","ZBAR","ZSUP","ZRES"].filter(r=>!MPs[r]);
+     for(const r of postas) MPs[r]=/^PLC/.test(r)?{...MPs.PLC2,d:"ENSAIO "+r}:{un:r==="ZBAR"||r==="FER0065"?"ML":"UND",preco:5,d:"ENSAIO "+r};
+     const pri=Model.REGRAS.prioridades;
+     Model.REGRAS.prioridades={...pri,FERRAGEM_DOBRADICA:[{p:1,ref:"FER0015"},{p:3,ref:"FER0017"}]};
+     c.ids({...Object.fromEntries(["LATERAL_2111","TETO_2100","FUNDO_2200","COSTA_INS_0000+RASGO","PRAT_AMOV[2111]+SUP_PRAT","PES","PORTA_SIMPLES+DOBRADICA+PUXADOR","FUNDO_ACABAMENTO_2222","LATERAL_ACABAMENTO_2222","TAMPO_ACABAMENTO_2222"].map((k,i)=>[k,[701,702,703,704,706,707,708,710,712,713][i]])),
+       REMATE_VERTICAL_2222:720,"RODAPE_PVC/ALUM+GRAMPAS":721,"VARAO+SUPORTES":722,"FUNDO_2200+PES":723,LATERAL_2222:724,LATERAL_2011:725,LATERAL_2000:726,COSTA_ONS_0000:727});
+     const linhasDe=k=>{ const m=Model.TEMPLATES[k].make();
+       m.vsGrupos={FERRAGEM_PERFIL_LL:[{p:1,ref:"ZBAR"}],FERRAGEM_TERMINAIS_PERFIL_LL:[{p:1,ref:"ZSUP"}],FERRAGEM_FUNDO_ALUMINIO:[{p:1,ref:"ZRES",nome:"RESGUARDO MOD 600 (16)"}]};
+       s.P.modules=[m];s.sel={type:"module",mod:m.id};s.render();
+       const cfg=c.configDe(m).config, todas=[...cfg.estrutura,...cfg.pecas], n=id=>todas.filter(x=>(x.peca_id||x.ref)===id).reduce((q,x)=>q+(+x.qt||0),0);
+       return {m,cfg,todas,n,subs:s.layouts.filter(l=>l.m!==m)}; };
+     const e=linhasDe("lavLEsq"), canto=e.subs.find(l=>/canto/.test(l.m.name));
+     verificar(e.m.w===4070 && e.m.h===2500 && e.m.d===630 && Math.round(canto.m.w)===1090,"lado esquerdo 4070 × 630 com canto de 1090 "+Math.round(canto?.m.w));
+     verificar(e.n(720)===2 && e.n(708)===4 && e.n(721)===3 && e.n(722)===1 && Math.abs(e.n("FER0065")-.49)<.001 && e.n(704)===2 && e.n(714)===0,"lado esquerdo: 2 remates, 4 portas, 3 rodapés + 0,49 m, 1 varão, sem gavetas "+JSON.stringify([e.n(720),e.n(708),e.n(721),e.n(722),e.n("FER0065"),e.n(704)]));
+     verificar(e.todas.find(x=>x.peca_id===720 && x.larg===550) && e.todas.find(x=>x.peca_id===708 && x.larg===537) && e.todas.find(x=>x.peca_id===722).comp==="LM","canto: painel 550 e porta 537");
+     verificar(e.todas.filter(x=>x.peca_id===707).every(x=>x.trocas?.FERRAGEM_PE_NIVELADOR==="FER0059") && e.cfg.vs.MATERIAL_LATERAIS?.ref==="PLC0029" && e.cfg.vs.MATERIAL_PORTAS?.ref==="PLC0056","pés boné e ValueSet do artigo "+JSON.stringify(e.cfg.vs).slice(0,200));
+     const d=linhasDe("lavLDir");
+     verificar(d.m.w===1960 && d.m.d===600 && d.n(708)===2 && d.n(721)===1 && Math.abs(d.n("FER0065")-.6)<.001 && d.n("FER0064")===2 && d.n(712)===2 && d.n(713)===1 && d.n(710)===1 && d.n(706)===15,"lado direito: 2 portas, rodapé + dobra + 2 cantos, módulo aberto "+JSON.stringify([d.n(708),d.n(721),d.n("FER0065"),d.n("FER0064"),d.n(712),d.n(706)]));
+     verificar(d.todas.filter(x=>x.trocas?.["*MATERIAL"]==="PLC0056").length===10,"módulo aberto todo em MDF B3002 "+d.todas.filter(x=>x.trocas?.["*MATERIAL"]==="PLC0056").length);
+     verificar(["lavLEsq","lavLDir"].every(k=>s.lib.some(l=>l.fab===k && l.cat==="Lavandarias")),"lavandaria em L na biblioteca editável");
+     { // mover sem arrastar: campos, passos e encosto em L no painel do artigo
+       const esq=Model.TEMPLATES.lavLEsq.make(), dir=Model.TEMPLATES.lavLDir.make(); dir.rot=90; dir.x=5000;
+       s.P.modules=[esq,dir]; s.sel={type:"module",mod:dir.id}; s.render();
+       const botao=t=>[...document.querySelectorAll("#inspector button, aside button, button")].find(b=>b.textContent.trim()===t);
+       verificar(botao("Em L à direita") && botao("+100") && document.body.textContent.includes("Mover no chão"),"painel «Mover no chão»");
+       botao("Em L à direita").click();
+       const f=Model.foot(s.P.modules[1]), g=Model.foot(s.P.modules[0]);
+       verificar(Math.round(f.x+f.w)===Math.round(g.x+g.w) && Math.round(f.z)===Math.round(g.z+g.d),"encosto em L à direita "+JSON.stringify([f,g]));
+       const x0=s.P.modules[1].x; botao("+100").click();
+       verificar(s.P.modules[1].x===x0+100,"passo de 100 mm");
+     }
+     for(const r of postas) delete MPs[r]; Model.REGRAS.prioridades=pri;
+   }
+   {
+     const obj=Model.TEMPLATES.lavObjMaq.make(); s.P.modules=[obj];s.sel={type:"module",mod:obj.id};s.render();
+     verificar(s.layouts.some(l=>l.L.maquina && l.L.maquina.w===600) && !s.layouts.flatMap(l=>l.L.parts).some(p=>p.cut),"objeto máquina: desenho sem peças");
+     let recusou=false; try{c.configDe(obj);}catch(e){recusou=/só desenho/.test(e.message);}
+     verificar(recusou,"objeto máquina não vai para o custeio");
+   }
+   {
+     // Tipo de vidro do tampo: escolhe-se entre os vidros ao m² das Matérias-Primas.
+     Model.MP.VA={d:"VIDRO A",tipo:"VIDRO",un:"M2",preco:20};Model.MP.VB={d:"VIDRO B",tipo:"VIDRO",un:"M2",preco:30};Model.MP.VC={d:"ARESTA VIDRO",tipo:"VIDRO",un:"ML",preco:3};
+     const ilha=Model.artigo({name:"Ilha",w:1640,h:1000,d:650,estrutura:Model.caixa({rod:0}),tampoJF:"duplo",avulsas:[{ref:"VA",q:1,vidroJF:"E"},{ref:"VA",q:1,vidroJF:"D"}]});
+     s.P.modules=[ilha];s.sel={type:"module",mod:ilha.id};s.render();
+     const sv=document.querySelector('select[aria-label="Tipo de vidro do tampo"]');
+     verificar(sv && Array.from(sv.options).some(o=>o.value==="VB") && !Array.from(sv.options).some(o=>o.value==="VC"),"lista de vidros ao m²");
+     sv.value="VB";sv.onchange();
+     verificar(ilha.avulsas.every(a=>a.ref==="VB") && c.configDe(ilha).config.estrutura.filter(x=>x.ref==="VB").length===2,"o vidro escolhido segue para o custeio");
+     delete Model.MP.VA;delete Model.MP.VB;delete Model.MP.VC;
+   }
+   s.P.modules=antes.mods;Model.REGRAS.prioridades=antes.pri;c.ids({});
+ }
+ Model.REGRAS.ops.FERRAGEM_DOBRADICA=[{p:3,ref:"FER0017"},{p:1,ref:"FER0015"}];
+ c.ids({"COSTA_ONS_0000":507,"LATERAL_2011":501,"REMATE_VERTICAL_2222":502,"PES":503,"PORTA_SIMPLES+DOBRADICA+PUXADOR":504,
+   "PRAT_AMOV[2111]+SUP_PRAT":505,"VARAO+SUPORTES":506});
+ for(const lado of ["E","D"]) {
+   const canto=Model.TEMPLATES["canto"+lado].make();
+   canto.vsChaves={MATERIAL_LATERAIS:"PLC1"};
+   s.P.modules=[canto];s.sel={type:"module",mod:canto.id};s.render();
+   const ps=s.layouts[0].L.parts,porta=ps.find(p=>p.role==="door"),rem=ps.find(p=>p.tipo==="remate_v"),
+     cego=ps.find(p=>p.name==="Lateral do canto cego");
+   verificar(cego?.mat==="PLC1" && rem?.w===150 && porta.w>400 && porta.w<420 && porta.h>2500,"medidas canto "+lado+" "+[cego?.mat,rem?.w,porta?.w,porta?.h]);
+   verificar((lado==="E"?cego.x<porta.x:cego.x>porta.x) && porta.door.hinge===(lado==="E"?"L":"R"),"espelho");
+   verificar(ps.filter(p=>p.kind==="pe").length===6,"seis pés");
+   const cfg=c.configDe(canto).config;
+   verificar(cfg.estrutura.some(p=>p.peca_id===501 && p.larg===Math.round(cego.w)) &&
+     cfg.estrutura.some(p=>p.peca_id===502 && p.larg===150) &&
+     cfg.estrutura.some(p=>p.peca_id===504 && p.trocas?.FERRAGEM_DOBRADICA==="FER0017") && cfg.estrutura.some(p=>p.peca_id===507) && cfg.estrutura.filter(p=>p.peca_id===501).length===3,"canto custeio "+JSON.stringify(cfg.estrutura));
+   verificar(cfg.pecas.filter(p=>p.peca_id===505 && p.comp<500).length===3 && cfg.pecas.some(p=>p.peca_id===506),"meias prateleiras "+JSON.stringify(cfg.pecas));
+ }
+ {
+   const rp=Model.artigo({w:1800,h:2500,d:600,root:Model.cols(2)});
+   const direita=rp.root.kids[1].sub=Model.artigo({root:Model.cols(2)});
+   const nicho=direita.root.kids[0].sub=Model.artigo({estrutura:Model.caixa({portas:0})});
+   const ch="MATERIAL_PAINEL_ACABAMENTO", decor="AGL_MLM_SONAE_CARVALHO_M6342_19MM";
+   for(const p of nicho.estrutura) p.mat="=@"+ch;
+   rp.martelo={item_id:808};rp.vsChaves={[ch]:"PLC1"};
+   Model.REGRAS.opsItem[808]={[ch]:[{ref:"PLC1",p:1,nome:decor}]};
+   s.P.modules=[rp];s.sel=null;s.render();
+   const salvo=JSON.parse(JSON.stringify(c.configDe(rp).config.desenho));
+   verificar(Object.values(salvo.texturas3d||{}).includes(decor) && !salvo.vsLocal,"descrição perdida no desenho");
+   delete Model.REGRAS.opsItem[808];
+   const nomes=()=>Model.layout(s.P,salvo).subs.flatMap(l=>l.L.parts).filter(p=>p.mod===nicho.id && p.cut).map(p=>p.nomeLocal);
+   verificar(nomes().length>=5 && nomes().every(n=>n===decor),"reabrir nicho sem dados da edição local");
+   Model.REGRAS.opsItem[808]={[ch]:[{ref:"PLC1",p:1,nome:"H1307/ST19"}]};
+   verificar(nomes().every(n=>n==="H1307/ST19"),"atualização da descrição do item");
+   delete Model.REGRAS.opsItem[808];
+   salvo.vsChaves[ch]="PLC2";
+   verificar(!nomes().includes(decor),"textura antiga noutra referência");
+ }
+ {
+   const portasJ=Model.artigo({w:1800,h:2400,d:600,root:Model.cols(3)});
+   portasJ.root.virt=true;
+   const gruposJ=portasJ.root.kids.map((n,i)=>{
+     n.sub=Model.artigo({estrutura:Model.caixa({portas:2})});
+     const portas=n.sub.estrutura.find(o=>o.tipo==="portas");
+     portas.ferr.puxador={ref:i===2?"FER0105":"FER0103"};
+     return portas;
+   });
+   s.P.modules=[portasJ];
+   s.sel={type:"peca",mod:portasJ.root.kids[0].sub.id,inst:gruposJ[0].id};s.render();
+   const mudarJ=v=>{
+     const campo=[...document.querySelectorAll("label.fld")].find(l=>l.textContent.startsWith("Altura a partir do chão")).querySelector("input");
+     campo.value=v;campo.dispatchEvent(new Event("change"));
+     verificar(document.querySelector("#askdlg").open,"pergunta J");
+   };
+   mudarJ(750);
+   document.querySelector("#askdlg button.ghost").click();
+   verificar(gruposJ[0].p.pj_a===750 && !gruposJ[1].p.pj_a,"apenas primeira porta");
+   mudarJ(800);
+   document.querySelector("#askdlg button.primary").click();
+   verificar(gruposJ[1].p.pj_a===800 && !gruposJ[2].p.pj_a,"propagação só a J");
+   const rv=Model.REGRAS.ops;
+   rv.FERRAGEM_VARAO=[{p:2,ref:"FER0017"},{p:1,ref:"FER0038"}];
+   rv.FERRAGEM_SUPORTE_LATERAL_VARAO=[{p:1,ref:"FER0122"},{p:2,ref:"FER0121"}];
+   const aberto=Model.artigo({estrutura:Model.caixa({gav:2}),root:Model.leaf([Model.item("varao",1500)])});
+   for(const [ref,barra,sup] of [["PLC1","FER0038","FER0122"],["PLC2","FER0017","FER0121"]]) {
+     aberto.vsChaves={MATERIAL_LATERAIS:ref};
+     const ferr=Model.layout(s.P,aberto).parts.find(p=>p.kind==="varao").hw;
+     verificar(ferr.some(f=>f.ref===barra)&&ferr.some(f=>f.ref===sup),"prioridade de varão "+ref);
+   }
+   const roupeiro=Model.artigo({estrutura:Model.caixa({portas:2,rodateto:70}),root:Model.leaf([Model.item("varao",1500)])});
+   const door=roupeiro.estrutura.find(x=>x.tipo==="portas");
+   verificar(door.p.cobre_b==="S" && door.p.cobre_c==="S","cobertura predefinida");
+   const remate=Model.addInst(roupeiro,"remate_v",{lado:"E"}).inst;
+   verificar(remate.vm==="REMATE_VERTICAL_2222" && remate.p.lr===100 && remate.p.rodar==="S","remate de parede");
+   for(const ref of ["PLC1","PLC2"]) {
+     const artigo=Model.reid(Model.clone(roupeiro));
+     artigo.vsChaves={MATERIAL_LATERAIS:ref};
+     s.P.modules=[artigo];s.sel={type:"module",mod:artigo.id};s.render();
+     document.querySelector('input[aria-label="Portas de abrir"]').click();
+     const aviso=document.querySelector("#askdlg");
+     verificar(aviso.open===(ref==="PLC2"),"aviso de varão ao tirar portas "+ref);
+     if(aviso.open) {verificar(aviso.textContent.includes("Silk preto"),"notificação Silk");aviso.close();}
+   }
+   delete rv.FERRAGEM_VARAO;delete rv.FERRAGEM_SUPORTE_LATERAL_VARAO;
+ }
+ const emU=Model.artigo({w:3080,h:2560,d:1610,root:Model.cols(4)});
+ emU.root.virt=true;emU.root.sizes=[600,null,null,600];
+ emU.root.kids.forEach((f,i)=>f.sub=Model.artigo({estrutura:Model.caixa({pes:75}),pd:i===1||i===2?600:null,retorno:i===0?90:i===3?-90:0}));
+ s.P.modules=[emU];s.sel=null;s.render();
+ verificar(s.layouts.length===5 && s.layouts[1].m.w===1610 && s.layouts[2].m.w===940,"retornos U");
+ for(const [i,x] of [[1,300],[4,2780]]) {
+   const m=s.layouts[i].m;
+   const ponto=new THREE.Vector3(m.x+805,0,300).multiplyScalar(s.view.S).applyMatrix4(s.view.mw.get(m.id)).multiplyScalar(1/s.view.S);
+   verificar(Math.abs(ponto.x-x)<0.01 && Math.abs(ponto.z-805)<0.01,"centro retorno "+i+" "+ponto.toArray());
+ }
+ c.ids({"GAVETA_CAIXA_MADEIRA":801,"GAVETA_CAIXA_MADEIRA+PUXADOR":802});
+ for(const tipo of ["prateleira","prateleira_fixa"]) {
+   const pr=Model.artigo({estrutura:Model.caixa({pes:75}),w:940,h:2100});
+   const div=Model.divide(pr,pr.root.id,"h","1:1",false);
+   div.pt=tipo;
+   div.sx={0:{mat:"PLC2",p:{varao:"S"}}};
+   const fundo=pr.estrutura.find(x=>x.tipo==="fundo");
+   fundo.vm="FUNDO[2000]+PES";
+   Model.REGRAS.pes[fundo.vm]="4 if COMP <= 850 else 6";
+   s.P.modules=[pr];s.sel={type:"sep",mod:pr.id,node:div.id,index:0};s.render();
+   const prats=s.layouts[0].L.parts;
+   verificar(document.querySelector('select[aria-label="Material da peça"]') && prats.some(x=>x.role==="fixshelf" && x.mat==="PLC2"),tipo+" mat_default");
+   verificar(prats.filter(p=>p.tipo==="pes").length===6,"regra fundo");
+   delete Model.REGRAS.pes[fundo.vm];
+ }
+ const sap=Model.artigo({estrutura:Model.caixa({}),w:800,h:1250,d:400});
+ const incl=Model.item("sapateira",200);
+ sap.root.items.push(incl);
+ s.P.modules=[sap];s.sel={type:"item",mod:sap.id,leaf:sap.root.id,item:incl.id};s.render();
+ const frenteSap=()=>s.layouts[0].L.parts.find(p=>p.batente);
+ verificar(frenteSap()?.cut.W===70 && document.querySelector('select[aria-label="Material da régua"]'),"régua de 70");
+ incl.batente={alt:85,mat:"PLC2"};
+ s.render();
+ c.ids({"FRENTE_GAVETA":911,"GAVETA_CAIXA_MADEIRA":801,"GAVETA_CAIXA_MADEIRA+PUXADOR":802});
+ verificar(frenteSap().mat==="PLC2" && c.configDe(sap).config.pecas.some(x=>x.peca_id===911 && x.larg===85 && x.trocas["*MATERIAL"]==="PLC2"),"régua independente");
+ const fundoPe=Model.artigo({estrutura:Model.caixa({pes:0}),w:920,h:2400,d:600});
+ const basePe=fundoPe.estrutura.find(x=>x.tipo==="fundo");
+ basePe.vm="FUNDO[2000]+PES";basePe.un=[{id:"unPe",k:"pes"}];
+ Model.REGRAS.pes[basePe.vm]="4 if COMP < 650 and LARG < 800 else 6 if COMP >= 650 and LARG < 800 else 8";
+ for(const [w,d,q] of [[920,600,6],[540,600,4],[930,950,8]]){
+   fundoPe.w=w;fundoPe.d=d;
+   verificar(Model.layout(s.P,fundoPe).parts.some(p=>p.hw?.some(x=>x.un==="unPe" && x.q===q)),"pés por fundo "+q);
+ }
+ delete Model.REGRAS.pes[basePe.vm];
+ const rp8=Model.artigo({estrutura:Model.caixa({gav:1,rod:0}),h:375,w:500,d:600});
+ const gav8=rp8.estrutura.find(o=>o.tipo==="gavetas_ext");
+ gav8.p.alt=0;
+ s.P.modules=[rp8];s.sel={type:"module",mod:rp8.id};s.render();
+ const caixa8=()=>s.layouts[0].L.parts.filter(p=>p.role==="drawerbox" && p.cut).map(p=>[p.y,p.h]);
+ const semAjuste=caixa8();
+ gav8.gadj={0:{y0:65}};s.render();
+ verificar(semAjuste.length>=4 && JSON.stringify(semAjuste)===JSON.stringify(caixa8()) &&
+   caixa8().every(([y,h])=>y>=s.layouts[0].L.S.BASE+19 && y+h<=375),"proteção fundo RP08");
+ const arm=Model.artigo({estrutura:Model.caixa({gav:3,rod:0}),h:900,w:700});
+ const gx=arm.estrutura.find(o=>o.tipo==="gavetas_ext");
+ s.P.modules=[arm]; s.sel={type:"peca",mod:arm.id,inst:gx.id,key:gx.id+":f0"}; s.render();
+ const desenho=()=>s.layouts[0].L;
+ const encaixa=()=>{
+   const ps=desenho().parts, caixas=ps.filter(p=>p.role==="drawerbox" && p.cut);
+   verificar(caixas.length>=4 && caixas.every(p=>{
+     const f=ps.find(q=>q.slide===p.slide && (q.role==="front"||q.tipo==="gaveta_int"));
+     return f && p.x>=f.x-.01 && p.y>=f.y-.01 && p.x+p.w<=f.x+f.w+.01 && p.y+p.h<=f.y+f.h+.01;
+   }),"caixas dentro das frentes");
+ };
+ const ocupar=()=>[...document.querySelectorAll("button")].find(b=>b.textContent==="Ocupar zona por igual").click();
+ verificar(!desenho().parts.some(p=>p.key===gx.id+":tr") && desenho().rect.h>250,"sem travessa");
+ ocupar(); verificar(desenho().rect.h===0 && gx.p.alt===0,"preencher exterior");
+ gx.alturas={0:160}; gx.gadj={0:{x0:-60,y1:-49}};s.render();encaixa();
+ verificar(desenho().parts.find(p=>p.gav===0).h===108,"altura individual");
+ const conf=c.configDe(arm),cfgG=conf.config;
+ const ambas=[{tipo:"PECA",cod:"LADO_GAVETA",ref:"PLC1",qt:2,custo:10,cnc_min:3},
+              {tipo:"PECA",cod:"FUNDO_GAVETA",ref:"PLC1",qt:1,custo:5}];
+ const uniao={tipo:"FERRAGEM",cod:"SISTEMAS_UNIAO",ref:"FER",preco:1,custo:2,qt:2,prioridade:2};
+ const teto={...uniao,composta:"TETO",k:"a:2"},fundo={...uniao,composta:"FUNDO",k:"b:2",qt:4};
+ const trocadas=c.compararLinhas({item:{preco:1},linhas:[teto,fundo]},{preco:1,linhas:[{...fundo,qt:2},{...teto,qt:4}]});
+ verificar(trocadas.length===2 && trocadas.every(t=>t.includes("P2") && t.includes("quantidade")),"uniões compensadas");
+ const duplas=c.compararLinhas({item:{preco:1},linhas:[{...teto,k:"db:1",origem_3d:"a:2"},{...teto,k:"db:2",origem_3d:"b:2",qt:4}]},
+   {preco:1,linhas:[{...teto,k:"b:2"},{...teto,k:"a:2",qt:4}]});
+ verificar(duplas.length===2 && duplas.every(t=>t.includes("quantidade")),"duas compostas iguais com origens diferentes");
+ const exclusivas=c.compararLinhas({item:{preco:1},linhas:[teto]},{preco:1,linhas:[fundo]});
+ verificar(exclusivas.some(t=>t.includes("só no custeio")) && exclusivas.some(t=>t.includes("só na simulação")),"origens");
+ {
+   // Conferência legível: peça de origem, motivos de custo zero, exclusões manuais e linhas ambíguas.
+   const paiA={k:"c1:1:TETO",tipo:"PECA_COMPOSTA",cod:"TETO_2111+UNIOES",nome:"Teto",c:964,l:580,custo:0};
+   const paiB={...paiA,k:"c2:1:TETO"};
+   const cav={tipo:"FERRAGEM",cod:"SISTEMAS_UNIAO",vs:"FERRAGEM_UNIOES",ref:"FER1",prioridade:1,qt:4,preco:1,custo:4,composta:"TETO_2111+UNIOES"};
+   const comp=(antes,depois,extra={})=>c.compararLinhas({item:{preco:1},linhas:antes,...extra},{preco:1,linhas:depois});
+   const legivel=comp([paiA,{...cav,k:"c1:2:U",pai:paiA.k,origem_3d:"c1:2:U"},paiB,{...cav,k:"c2:2:U",pai:paiB.k,origem_3d:"c2:2:U"}],
+     [paiA,{...cav,k:"c1:2:U",pai:paiA.k},paiB,{...cav,k:"c2:2:U",pai:paiB.k,qt:6,custo:6}]);
+   verificar(legivel.length===1 && legivel[0].includes("Peça Teto · 964 × 580 mm · n.º 2 de 2") && legivel[0].includes("P1") && !legivel[0].includes("c2:"),"origem legível "+legivel);
+   const prioridades=comp([paiA,{...cav,k:"c1:2:U",pai:paiA.k}],[paiA,{...cav,k:"c1:2:U",pai:paiA.k},{...cav,prioridade:2,ref:"FER2",k:"c1:3:U",pai:paiA.k}]);
+   verificar(prioridades.length===1 && prioridades[0].includes("só na simulação 3D") && prioridades[0].includes("P2"),"P2 separado de P1 "+prioridades);
+   const motivo=l=>comp([],[{tipo:"FERRAGEM",cod:"PES",k:"x",qt:4,...l}])[0];
+   verificar(motivo({ref:"FER9",preco:null,custo:0}).includes("preço em falta"),"preço em falta");
+   verificar(motivo({ref:"FER9",preco:0,custo:0}).includes("registado a 0,00 €"),"preço zero registado");
+   verificar(motivo({custo:0}).includes("referência em falta"),"referência em falta");
+   verificar(motivo({ref:"FER9",preco:2,qt:0,custo:0}).includes("quantidade zero"),"quantidade zero");
+   verificar(motivo({ref:"FER9",preco:2,custo:8}).includes("8,00") && !motivo({ref:"FER9",preco:2,custo:8}).includes("sem custo"),"custo normal");
+   const semPreco={tipo:"FERRAGEM",cod:"PES",k:"x",ref:"FER9",qt:4,preco:null,custo:0};
+   verificar(comp([semPreco],[semPreco]).some(t=>t.includes("preço em falta")),"linha sem preço igual nos dois lados");
+   const excl=comp([paiA],[paiA,{...cav,k:"c1:2:U",pai:paiA.k}],{excluidas_3d:["c1:2:U"]});
+   verificar(excl.length===1 && excl[0].includes("retirada à mão"),"exclusão manual "+excl);
+   const manual=comp([{...cav,k:"m:1:X",mao:["quantidade"]}],[],{excluidas_3d:[]});
+   verificar(manual[0].includes("alterada à mão no custeio (quantidade)") && manual[0].includes("sem origem no desenho"),"linha manual "+manual);
+   const antigas=[{...cav,k:"a"},{...cav,k:"b"}];
+   verificar(!comp(antigas,[{...cav,k:"z1"},{...cav,k:"z2"}]).length,"composição antiga igual");
+   const amb=comp(antigas,[{...cav,k:"z1",qt:5,custo:5},{...cav,k:"z2",qt:6,custo:6}]);
+   verificar(amb.length===2 && amb.every(t=>t.startsWith("Correspondência ambígua · só para conferência")),"ambíguas "+amb);
+   const troca=comp([{...cav,k:"a"}],[{...cav,k:"a",ref:"FER7"}]);
+   verificar(troca.length===2 && troca.some(t=>t.includes("só no custeio gravado")&&t.includes("FER1")) &&
+     troca.some(t=>t.includes("só na simulação 3D")&&t.includes("FER7")),"mudança de referência "+troca);
+   const placa={tipo:"PECA",cod:"LATERAL_2111",k:"p",ref:"PLC1",qt:1,preco:10,custo:10,orlas:{codigo:"2111",bandas:[{ref:"ORL1",ml:3.2,custo:1}]},ops_ativas:["CORTE"]};
+   const orl=comp([placa],[{...placa,orlas:{codigo:"2011",bandas:[{ref:"ORL1",ml:2.6,custo:.8}]},ops_ativas:["CORTE","FURACAO"]}]);
+   verificar(orl.length===1 && orl[0].includes("orlas 2111") && orl[0].includes("2011") && orl[0].includes("FURACAO"),"orlas e operações "+orl);
+ }
+ const antesG={item:{preco:100},linhas:ambas};
+ verificar(!c.compararLinhas(antesG,{preco:100,linhas:ambas.slice().reverse()}).length,"ordem das linhas");
+ const repetidas=[{...ambas[0],preco:5},{...ambas[0],preco:7}];
+ const difPreco=c.compararLinhas({item:{preco:20},linhas:repetidas},
+   {preco:20,linhas:repetidas.map(x=>({...x,preco:6}))});
+ verificar(difPreco.length===2 && difPreco[0].includes("líquido"),"diferenças compensadas");
+ verificar(c.conferirGavetas({config:{},orlasPrevistas:[{cod:"LAT",u:"f1",orla:"2011"}]},
+    [{u:"f1",tipo:"PECA",orlas:{codigo:"2000",bandas:[]}}]).some(x=>x.includes("2011")),"orlas diferentes");
+ const orlada={...ambas[0],orlas:{codigo:"2000",bandas:[{esp:"1,0",previsto:2,ml:0,custo:0}]}};
+ verificar(c.conferirGavetas({config:{}},[orlada]).length===2,"orla sem metros e custo");
+ verificar(c.compararLinhas({item:{preco:10},linhas:[{...orlada,detalhe_ops:[{tempo:1}]}]},
+  {preco:10,linhas:[{...orlada,detalhe_ops:[{tempo:2}]}]}).some(x=>x.includes("parâmetros")),"parâmetros de operação");
+ const difG=c.compararLinhas(antesG,{preco:100,linhas:[{...ambas[0],qt:3,custo:15,cnc_min:0}]});
+ verificar(difG.some(x=>x.includes("PLC1 · Branco")),"descrição da placa");
+ const local={tipo:"FERRAGEM",cod:"DOBRADICA",mat:"Designação local",ref:"FER0017",qt:1,custo:2};
+ verificar(c.compararLinhas({item:{preco:5},linhas:[]},{preco:5,linhas:[local]}).some(x=>x.includes("FER0017 · Designação local")),"descrição da ferragem local");
+ verificar(difG.length===2 && difG.some(x=>x.includes("min CNC")),"troca de função com preço e quantidade iguais");
+ verificar(conf.gavetas.length===2 && conf.gavetas[1].caixas.length===8 && !cfgG.gavetas,"grupos por medida");
+ const linhasG=cfgG.operacoes.map(o=>({u:o.u,tipo:"OPERACAO_MANUAL",qt:o.qt,maquina:o.maquina,minutos:o.qt*o.minutos,custo:10}));
+ for(const g of conf.gavetas) {
+   const f=g.frentes[0],q=g.frentes.length;
+   const placa=(cod,ref,qt=q)=>linhasG.push({u:g.u,tipo:"PECA",cod,ref,qt,custo:1});
+   placa("FRENTE_GAVETA",f.mat);
+   placa("LADO_GAVETA",g.caixas.find(x=>x.name.includes("Lateral")).mat,2*q);
+   placa("TRASEIRA_GAVETA 2000",g.caixas.find(x=>x.name.includes("Costas")).mat);
+   placa("FUNDO_GAVETA_0000",g.caixas.find(x=>x.name.includes("Fundo")).mat);
+   for(const x of f.hw) linhasG.push({u:g.u,tipo:"FERRAGEM",cod:x.grupo.toUpperCase(),ref:x.ref,qt:q*x.q,custo:1});
+ }
+ const paineisVidro=["E","D"].map(u=>({u,ref:"FER0078",qt:.279,custo:5}));
+ const validarVidros=ls=>c.conferirGavetas({config:{estrutura:paineisVidro}},ls);
+ verificar(!validarVidros(paineisVidro).length,"dois vidros independentes");
+ verificar(validarVidros([{...paineisVidro[0],qt:.558,custo:10}]).length===2,"área certa em apenas uma abertura");
+ verificar(validarVidros([paineisVidro[0],{...paineisVidro[1],custo:0}]).length===1,"vidro sem preço");
+ const auditar=ls=>c.conferirGavetas(conf,ls);
+ const orlasDuplas=linhasG.flatMap(l=>l.cod==="LADO_GAVETA" && l.u===conf.gavetas[1].u?
+    [{...l,qt:l.qt-1,orlas:{codigo:conf.gavetas[1].caixas.find(p=>p.name.includes("Lateral")).cut.o,bandas:[]}},
+     {...l,qt:1,orlas:{codigo:"2121",bandas:[]}}]:[l]);
+ const erroOrla=auditar(orlasDuplas);
+ verificar(erroOrla.length===1 && erroOrla[0].includes("Grupo 2") && erroOrla[0].includes("2121"),"orla em lateral repetida "+erroOrla);
+ const composta={tipo:"PECA",u:"c8",cod:"PORTA",composta:"CONJUNTO",orla_variante:"2011",orlas:{codigo:"2001",bandas:[]}};
+ verificar(c.conferirGavetas({config:{}},[composta]).some(x=>x.includes("L1 1 → 0")),"aresta da peça composta");
+ verificar(!auditar(linhasG).length,"auditoria sem diferenças "+auditar(linhasG));
+ for(const cod of ["LADO_GAVETA","FUNDO_GAVETA_0000","FRENTE_GAVETA","TRASEIRA_GAVETA 2000","CORREDICA","PUXADOR"]) {
+   const faltam=auditar(linhasG.filter(l=>l.cod!==cod || l.u!==conf.gavetas[1].u));
+   verificar(faltam.length===1 && faltam[0].includes("Grupo 2"),"omissão de "+cod+" "+faltam);
+ }
+ verificar(auditar(linhasG.map(l=>l.cod==="LADO_GAVETA"?{...l,qt:l.qt+1}:l)).length===2,"laterais duplicadas");
+ verificar(auditar(linhasG.slice(1)).some(a=>a.includes("operação em falta")),"montagem ausente");
+ verificar(auditar(linhasG.map(l=>l.minutos?{...l,minutos:1}:l)).length===2,"minutos divergentes");
+ verificar(auditar(linhasG.map(l=>({...l,custo:0}))).some(a=>a.includes("sem custo")),"custo zero");
+ verificar(cfgG.estrutura.some(p=>p.peca_id===802 && p.qt===1 && p.comp===108) &&
+   cfgG.estrutura.some(p=>p.peca_id===802 && p.qt===2),"frentes exteriores agrupadas por medida");
+ s.P.modules=[cfgG.desenho];s.render();encaixa();
+ verificar(desenho().parts.find(p=>p.gav===0).h===108,"reabrir desenho com ajustes");
+ s.P.modules=[arm];
+ arm.h=1050;s.render();verificar(desenho().rect.h===0,"repartir após redimensionar");
+ gx.alturas={0:1120};s.render();verificar(desenho().problemasGavetas.length>0,"excesso");
+ arm.estrutura=Model.caixa({rod:0});
+ const g1=Model.item("gaveta_int",0),g2=Model.item("gaveta_int",190);
+ arm.root.items=[g1,g2];s.sel={type:"item",mod:arm.id,item:g1.id,leaf:arm.root.id};s.render();
+ ocupar();verificar(Math.abs(g2.y+g2.p.alt-desenho().rect.h)<.01 && g2.y-g1.p.alt===4,"folga interior");
+ g1.adj={x0:-80,y1:-85};s.render();encaixa();
+ const fi=desenho().parts.find(p=>p.tipo==="gaveta_int");
+ verificar(c.configDe(arm).config.pecas.some(p=>p.peca_id===801 && p.comp===Math.round(fi.h) && p.larg===Math.round(fi.w)),"custeio frente interior "+JSON.stringify(c.configDe(arm).config.pecas));
+ c.ids({});
+ const prat=Model.item("prateleira",900);arm.root.items.push(prat);g1.p.alt=100;s.render();ocupar();
+ verificar(g1.p.alt===100 && arm.root.items.includes(prat),"preserva prateleira");
+ const estreito=Model.artigo({estrutura:Model.caixa({portas:2}),w:360});
+ s.P.modules=[estreito]; s.sel=null; s.render();
+ verificar(s.warns.some(w=>w.text.includes("reduzir o número")), "portas estreitas");
+ estreito.w=450;s.render();
+ verificar(!s.warns.some(w=>w.text.includes("reduzir o número")), "portas entre 200 e 250 mm");
+ s.ui.left="lib"; s.renderLeft();
+ (async()=>{
+   const espera=()=>new Promise(resolve=>setTimeout(resolve,70));
+   const guardar3d=document.querySelector("#mt-gravar3d");
+   window.local3d=null;
+   const criacaoAnterior=window.gravouItem;
+   guardar3d.click();await espera();
+   verificar(window.local3d?.projeto.modules[0].id===s.P.modules[0].id && guardar3d.textContent.includes("Gravado") &&
+      window.gravouItem===criacaoAnterior,"gravar só desenho");
+   const botao=nome=>Array.from(document.querySelectorAll("dialog[open] button")).find(b=>b.textContent.startsWith(nome));
+   m.vsChaves={};s.P.modules=[m,outro];s.sel={type:"module",mod:m.id};s.render();
+   m.vsLocal={MATERIAL_PORTAS:{ref_le:"PLC2",descricao_no_orcamento:"SONAE_M6342",preco_liquido:"14.50",unidade:"M2",coresp_orla_0_4:"ORL4"}};
+   m.vsChaves={MATERIAL_PORTAS:"PLC2"};
+   c.editor(m);
+   const teclaVS=(nome,key)=>document.querySelector('dialog[open] select[aria-label="'+nome+'"]').dispatchEvent(new KeyboardEvent("keydown",{key,ctrlKey:true,bubbles:true}));
+   teclaVS("MATERIAL PORTAS","c");teclaVS("MATERIAL LATERAIS","v");
+   verificar(document.querySelector('dialog[open] select[aria-label="MATERIAL LATERAIS"]').closest("dialog").textContent.includes("14,50") && !m.vsLocal.MATERIAL_LATERAIS,"prévia local");
+   botao("Aplicar ao artigo").click();await espera();
+   verificar(m.vsLocal.MATERIAL_LATERAIS.coresp_orla_0_4==="ORL4" && m.vsLocal.MATERIAL_LATERAIS.chave==="MATERIAL_LATERAIS","colar placa");
+   m.vsChaves={};m.vsLocal={};
+   c.editor(m);botao("Materiais").click();botao("Importar modelo").click();await espera();
+   verificar(!m.vsChaves?.MATERIAL_PORTAS && !window.gravadoVS,"importação alterou o artigo");
+   botao("Simular diferença").click();await espera();
+   verificar(!m.vsChaves.MATERIAL_PORTAS && !window.gravadoVS,"prévia alterou o artigo");
+   botao("Aplicar ao artigo").click();await espera();
+   verificar(m.vsChaves.MATERIAL_PORTAS==="PLC1" && !m.vsChaves.FERRAGEM_DOBRADICA &&
+      !outro.vsChaves?.MATERIAL_PORTAS && !window.gravadoVS,"destino artigo");
+   verificar(s.layouts[0].L.parts.some(p=>p.inst===m.estrutura[0].id&&p.mat==="PLC1"),"seguir portas");
+   c.editor(null);botao("Materiais").click();botao("Importar modelo").click();await espera();
+   verificar(!window.gravadoVS,"orçamento gravado sem aplicar");
+   botao("Gravar ValueSet").click();await espera();
+   verificar(Object.keys(window.gravadoVS.escolhas).length===1 && window.gravadoVS.escolhas.MATERIAL_PORTAS.ref==="PLC1" &&
+      window.gravadoVS.escolhas.MATERIAL_PORTAS.grupo[1].p===2 && window.gravadoVS.base.MATERIAL_PORTAS==="PLC2","destino orçamento "+JSON.stringify(window.gravadoVS));
+   document.querySelector("#helpdlg")?.close();
+   for(let i=0;i<45 && !document.querySelector("#mt-rever");i++) await espera();
+   const rever=document.querySelector("#mt-rever");
+   verificar(rever,"botão de avisos"); rever.click();
+   const revisao=document.querySelector("dialog[open]");
+   verificar(revisao?.textContent.includes("Sem linhas de custeio"),"lista de avisos");
+   revisao.querySelector("button").click();
+   const fecho=JSON.parse(window.detalhesFecho3D());
+   verificar(fecho.artigos.length===window.estadoFecho3D() && fecho.artigos.every(a=>a.nome),"identificação ao fechar");
+   verificar(window.estadoFecho3D()>0,"aviso ao fechar "+window.estadoFecho3D()+" "+Array.from(document.querySelectorAll("dialog[open]")).map(x=>x.id));
+   Array.from(document.querySelectorAll("button")).find(b=>b.textContent==="Verificar orçamento 3D").click();
+   for(let i=0;i<40 && !document.querySelector("#modal-body").textContent.includes("Sem linhas de custeio");i++) await espera();
+   verificar(document.querySelector("#modal-body").textContent.includes("Sem linhas de custeio"),"conferência");
+   document.querySelector("#helpdlg")?.close();
+   s.P.modules=[vinculado]; s.sel=null; s.render();
+   await espera();
+   const lote=[...document.querySelectorAll("button")].find(b=>b.textContent==="Atualizar todos");
+   lote.click(); await espera();
+   verificar(!window.gravouItem && document.querySelector("#modal-body").textContent.includes("Custeio protegido"),"lote protegido");
+   verificar(document.querySelector("#modal-body").textContent.includes("Nenhum item atualizado"),"resumo protegido");
+   document.querySelector("#helpdlg")?.close();
+   Model.REGRAS.ops.FERRAGEM_DOBRADICA=[{p:3,ref:"FER0017"}];
+   s.sel={type:"module",mod:vinculado.id};s.ui.left="lib";s.ui.libQ="canto cego";s.render();
+   const cartao=document.querySelector('[aria-label="Canto cego direito"]');
+   verificar(cartao,"cartão da biblioteca");
+   [...cartao.querySelectorAll("button")].find(b=>b.textContent==="Aplicar ao artigo").click();
+   botao("Aplicar ao desenho").click();
+   const aplicado=s.P.modules[0];
+   verificar(aplicado.martelo.item_id===13 && aplicado.h===2477 && aplicado.canto.lado==="D" &&
+     aplicado.vsChaves.MATERIAL_PORTAS==="PLC1" && !window.gravouItem,"canto no pedido existente");
+   [...document.querySelectorAll("button")].find(b=>b.textContent==="Comparar / versão").click();await espera();
+   verificar(botao("Criar nova versão"),"comparação "+[...document.querySelectorAll("dialog[open]")].map(d=>d.textContent.slice(0,90)));
+   const quadro=botao("Criar nova versão").closest("dialog");
+   for(let i=0;i<10 && !quadro.textContent.includes("Preço unitário gravado");i++) await espera();
+   verificar(quadro.textContent.includes("Preço unitário gravado") && !quadro.textContent.includes("Pré-visualizar atualização seletiva"),quadro.textContent);
+   quadro.close();
+   const tab=nome=>[...document.querySelectorAll("button")].find(b=>b.textContent===nome);
+   window.itensTeste.find(x=>x.id===13).desenho={name:"Teste"};
+   tab("Comparar / versão").click();await espera();await espera();
+   botao("Operações, ferragens e orlas").click();await espera();
+   verificar(botao("Pré-visualizar alterações").disabled,"componentes desmarcados");
+   botao("Escolher preços por linha").click();await espera();
+   const opcoesPreco=[...document.querySelectorAll('dialog[open] select[aria-label^="Preço de"]')];
+   verificar(opcoesPreco.length===2 && botao("Pré-visualizar preços aceites").disabled,"manter por defeito");
+   opcoesPreco[0].value="sim";opcoesPreco[0].dispatchEvent(new Event("change"));
+   const textoImpacto=opcoesPreco[0].closest("dialog").textContent;
+   verificar(textoImpacto.includes("impacto escolhido +2,50") && textoImpacto.includes("FER1 · quantidade manual"),"impacto e proteção "+textoImpacto.slice(-800));
+   botao("Pré-visualizar preços aceites").click();await espera();
+   verificar(!window.gravouPrecos,"prévia gravou");botao("Gravar só os preços aceites").click();await espera();
+   botao("Gravar preços").click();await espera();await espera();
+   verificar(window.gravouPrecos?.aceites.join()==="A" && aplicado.martelo.revisao==="r2","gravação seletiva");
+   botao("Criar nova versão").closest("dialog").close();
+   tab("Copiar artigo").click();await espera();
+   verificar(window.transferencia && !window.transferencia.martelo && !window.transferencia.vsChaves,"cópia limpa");
+   const inicial=s.P.modules.length;
+   tab("Colar artigo").click();await espera();botao("Sim").click();await espera();
+   const copia=s.P.modules.at(-1);
+   verificar(s.P.modules.length===inicial+1 && copia.name==="RP_03" && copia.id!==aplicado.id &&
+    !copia.martelo && copia.pendente3d && copia.canto.lado==="D" && !window.gravouItem,"colagem independente "+copia.name);
+   const uniao={cod:"SISTEMAS_UNIAO",vs:"FERRAGEM_UNIOES",tipo:"FERRAGEM",prioridade:2,qt:8};
+   const falta={item:{preco:99},linhas:[uniao,uniao]};
+   const difUnioes=c.compararLinhas(falta,{preco:99,linhas:[uniao,uniao]});
+   verificar(difUnioes.some(t=>t.includes("16") && t.includes("P2") && t.includes("Gravado")),"parafusos em falta no custeio gravado");
+   const prova=document.createElement("canvas");
+   prova.width=16;prova.height=16;
+   const pincel=prova.getContext("2d");
+   pincel.fillStyle="#995522";pincel.fillRect(0,0,16,16);
+   const anteriorIVIS=window.amostraReal;
+   window.amostraReal=prova.toDataURL();
+   const amostra=s.view.material("PLC1","","SONAE_M6342_19MM");
+   const fotoId=77777;
+   const expositor=Model.artigo({estrutura:Model.caixa({portas:2}),w:900,h:2200,d:400});
+   expositor.martelo={item_id:fotoId};s.P.modules=[expositor];
+   verificar(c.fotos(fotoId,360,320).aguardar,"captura antecipada");
+   let imagens;
+   for(let i=0;i<20;i++){await espera();imagens=c.fotos(fotoId,360,320);if(!imagens.aguardar)break;}
+   verificar(amostra.map.image.width===16 && imagens.aberto.startsWith("data:image/png") && imagens.fechado.startsWith("data:image/png"),"textura antes das duas capturas");
+   window.amostraReal=anteriorIVIS;
+   // Falha de escrita: o botão nunca diz «Gravado» e volta ao normal quando a gravação passa.
+   window.falhaGravar=true;guardar3d.click();await espera();
+   verificar(guardar3d.textContent.startsWith("Por gravar") && !guardar3d.textContent.includes("Gravado"),"sucesso indevido "+guardar3d.textContent);
+   await window.guardaJa();
+   verificar(guardar3d.textContent.startsWith("Por gravar"),"gravação automática falhada sem sinal no botão");
+   window.falhaGravar=false;guardar3d.click();await espera();
+   verificar(guardar3d.textContent.includes("Gravado"),"gravar depois da falha "+guardar3d.textContent);
+   window.testeVS="OK";
+ })().catch(e=>window.testeVS=e.stack);
+ if (window.amostraReal) {
+   Model.MP.PLC0043={d:"H3395 ST12",textura:true,esp:19,fam:"PLACAS",un:"M2"};
+   const mat=s.view.material("PLC0043");
+   c.textura("PLC0043").then(tex=>window.resultadoReal=tex && mat.map===tex && tex.image.width===1024 ? "OK" : "Falha na textura real");
+   return "Aguardar";
+ }
+ return "Aguardar";
+ }catch(e){return e.stack}})()
+"""
+def resultado(valor):
+    if valor == "Aguardar":
+        QTimer.singleShot(200, lambda: page.runJavaScript("window.testeVS && window.testeVS!=='OK' ? window.testeVS : window.testeVS && (!window.amostraReal || window.resultadoReal) ? (window.resultadoReal || 'OK') : 'Aguardar'", resultado))
+        return
+    print(valor)
+    app.exit(0 if valor == "OK" else 1)
+
+
+with TemporaryDirectory() as tmp:
+    ficheiro = Path(tmp) / "teste.html"
+    ficheiro.write_text(html.replace("<head>", f'<head><base href="{pasta.as_uri()}/">'), encoding="utf-8")
+    def executar(ok):
+        if os.environ.get("TESTE_H3395") == "1":
+            import sys
+            import json
+            sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+            from app.ui.dialogs.orcamento_passos_dialog import PedidosPassos
+            amostra = PedidosPassos._cfg_textura(None, {"ref":"PLC0043"})
+            assert amostra
+            page.runJavaScript("window.amostraReal=" + json.dumps(amostra) + ";void 0")
+        QTimer.singleShot(900, lambda: page.runJavaScript(ensaio, resultado))
+
+    page.loadFinished.connect(executar)
+    url = QUrl.fromLocalFile(str(ficheiro))
+    url.setQuery("item=13")
+    passos = pasta.parent / "passos"
+    entrada = (passos / "passos.html").read_text(encoding="utf-8")
+    entrada = entrada.replace('<script src="qrc:///qtwebchannel/qwebchannel.js"></script>', """
+    <script>
+    window.qt={};function QWebChannel(_,cb){
+      let resp;
+      const orcamento={codigo:"ORC",cliente:"Teste"};
+      const artigos3d=[{id:13,nome:"RP_01",item:"Piso 1",tipo:"Roupeiro",editavel:true,H:2477,L:1000,P:440,qt:2,item_led:14},
+                       {id:14,nome:"LED-RP_01",qt:2}];
+      cb({objects:{martelo:{resposta:{connect(f){resp=f}},dizer(){},
+        pedir(id,a){setTimeout(()=>resp(id,JSON.stringify({ok:a==="inicio"?{orcamento,artigos3d,itens:[],modulos:[],vs:{}}:[]})),0)}
+      }}});
+    }</script>""")
+    pagina_pedido = Pagina(perfil)
+    def validar_pedido(ok):
+        if not ok:
+            app.exit(3)
+            return
+        QTimer.singleShot(400,lambda:pagina_pedido.runJavaScript("""
+        (()=>{
+          if(!document.querySelector('[data-abrir="13"]') || document.querySelector('[data-abrir="14"]')
+            || !document.querySelector('[data-vs="13"]') || !document.querySelector('#go'))return false;
+          document.querySelector('#na').click();
+          document.querySelector('[data-k="x"]').click();
+          return !document.querySelector('[data-k="x"]');
+        })()""",lambda v:page.load(url) if v else app.exit(4)))
+    pagina_pedido.loadFinished.connect(validar_pedido)
+    pagina_pedido.setHtml(entrada,QUrl.fromLocalFile(str(passos/"passos.html")))
+    QTimer.singleShot(35000, lambda: app.exit(2))
+    codigo = app.exec()
+    del pagina_pedido
+    del page
+    del perfil
+    raise SystemExit(codigo)

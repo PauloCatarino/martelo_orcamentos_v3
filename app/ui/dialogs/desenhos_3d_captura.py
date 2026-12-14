@@ -31,8 +31,10 @@ class PedidosSoLeitura(janela_3d.PedidosPassos):
         if acao == "cfg_inicio":
             saida = super().responder(acao, dados)
             # só o que está gravado nos itens: nem o rascunho, nem o «Pedido», nem a biblioteca
-            saida.update(rascunho=None, pedido=[], biblioteca=[])
+            saida.update(rascunho=None, pedido=[], biblioteca=[], recuperado=[])
             return saida
+        if acao == "cfg_textura":
+            return super().responder(acao, dados)
         if acao == "cfg_guardar":
             return True
         raise ValueError("a exportação dos desenhos 3D só lê o orçamento")
@@ -54,6 +56,7 @@ class Captura3D(QObject):
         self._itens = list(itens)
         self._imagens: dict[int, dict[str, bytes]] = {}
         self._tentativas = 0
+        self._esperas_textura = 0
         self._acabou = False
         self.ponte = janela_3d.PontePassos(
             PedidosSoLeitura(SessionLocal.kw["bind"], orcamento_versao_id, None), self
@@ -120,6 +123,15 @@ class Captura3D(QObject):
             fotos = json.loads(texto or "null") or {}
         except (TypeError, ValueError):
             fotos = {}
+        if self._acabou:
+            return
+        if fotos.get("aguardar"):
+            self._esperas_textura += 1
+            if self._esperas_textura > _TENTATIVAS:
+                return self._falhar(f"{nome} · tempo excedido a carregar texturas IVIS. Verifique a ligação à biblioteca.")
+            QTimer.singleShot(_ESPERA_MS, lambda: self._seguinte(indice))
+            return
+        self._esperas_textura = 0
         if fotos.get("erro"):
             diario_bordo.registar_erro("Desenhos 3D", f"{nome}: {fotos['erro']}")
         imagens = {

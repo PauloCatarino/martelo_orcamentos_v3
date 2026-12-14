@@ -346,10 +346,19 @@ class OrcamentoItemsPage(QWidget):
         try:
             with SessionLocal() as session:
                 item_service = OrcamentoItemService(session)
-                # Sync prices with the costing already stored on the lines (light:
-                # no full pipeline recompute), so the list reflects the costing
-                # without needing the "Atualizar Custos" button.
-                item_service.aplicar_precos_da_versao(self.orcamento_versao_id)
+                # Versão em trabalho: os preços acompanham o custeio já gravado nas
+                # linhas (leve, sem recalcular a pipeline), quer o item venha do
+                # configurador 3D quer tenha sido custeado à mão na tabela.
+                # Versão enviada ou bloqueada: mostra exatamente os preços gravados.
+                from app.services.relatorio_consumos_service import RelatorioConsumosService
+                consumos = RelatorioConsumosService(session)
+                if consumos.versao_em_trabalho(self.orcamento_versao_id):
+                    item_service.aplicar_precos_da_versao(self.orcamento_versao_id)
+                elif consumos.custeio_desatualizado(self.orcamento_versao_id):
+                    self.status_label.setText(
+                        "Versão enviada ou bloqueada · preços gravados mantidos. "
+                        "Use Atualizar Custos apenas se pretender recalcular."
+                    )
                 items = item_service.list_items_com_suplementos_by_versao(
                     self.orcamento_versao_id
                 )

@@ -20,7 +20,9 @@ def test_main_window_has_navigation_tree() -> None:
 
     assert "QTreeWidget" in source
     assert "self.nav_tree" in source
-    assert "ESTILO_ARVORE_NAV" in source
+    # O estilo da barra lateral sai do tema (claro ou escuro), escolhido no botao do cabecalho.
+    assert "tema.estilo_navegacao" in source
+    assert "self.tema_button" in source
     assert "_on_nav_item_clicked" in source
     assert "QPushButton(\"In" not in source
 

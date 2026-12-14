@@ -350,3 +350,48 @@ ESTILO_CAMPO_BLOQUEADO = (
     f" color: {CAMPO_BLOQUEADO_TEXTO};"
     f" border: 1px solid {CINZA_CASTANHO}; border-radius: 4px;"
 )
+
+
+def aparencia_guardada():
+    from PySide6.QtCore import QSettings
+    return QSettings("LE", "MarteloV3").value("ui/escuro", False, type=bool)
+
+
+def estilo_navegacao(escuro):
+    if not escuro:
+        return ESTILO_ARVORE_NAV
+    return ESTILO_ARVORE_NAV + """
+        QTreeWidget#navTree { background-color: #292b30; }
+        QTreeWidget#navTree::item { color: #faf4ee; }
+        QTreeWidget#navTree::item:hover { background-color: #474950; }
+        QTreeWidget#navTree::item:selected { background-color: #76472e; color: white; }
+    """
+
+
+def aplicar_aparencia(app, escuro, guardar=False):
+    """As grelhas usam fundos por célula, incluindo alertas em cores claras."""
+    from PySide6.QtCore import QSettings
+    from PySide6.QtGui import QColor, QPalette
+    app.setProperty("marteloEscuro", bool(escuro))
+    if guardar:
+        QSettings("LE", "MarteloV3").setValue("ui/escuro", bool(escuro))
+    fundo, texto = ("#22252a", "#f7f5f2") if escuro else ("#f5f4f2", "#342920")
+    paleta = QPalette()
+    for papel, cor in dict(Window=fundo, WindowText=texto, Base="#ffffff",
+            AlternateBase="#f7f2eb", Text="#28231f", Button="#faf7f3",
+            ButtonText="#35281f", Highlight="#63412a", HighlightedText="#ffffff",
+            ToolTipBase="#fffaf4", ToolTipText="#28231f", PlaceholderText="#68625c",
+            Link="#175a90").items():
+        paleta.setColor(getattr(QPalette.ColorRole, papel), QColor(cor))
+    app.setPalette(paleta)
+    app.setStyleSheet(ESTILO_GLOBAL + """
+        QTableView, QListView, QTreeView, QMenu, QLineEdit, QComboBox,
+        QAbstractSpinBox, QTextEdit, QPlainTextEdit { background-color: white; color: #28231f; }
+        QMenu::item:selected, QAbstractItemView::item:selected { background-color: #63412a; color: white; }
+        QToolTip { color: #28231f; background-color: #fffaf4; }
+    """ + ("""
+        QPushButton#authenticatedUserInfo { color: #fffaf4; }
+        QMenu { background-color: #30343b; color: #faf4ee; }
+        QGroupBox::title { color: #f2cfac; }
+        QTabWidget::pane { background-color: #22252a; }
+    """ if escuro else ""))

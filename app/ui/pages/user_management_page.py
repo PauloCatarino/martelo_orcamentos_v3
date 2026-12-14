@@ -180,6 +180,10 @@ class UserManagementPage(QWidget):
         buttons = QHBoxLayout()
         buttons.addWidget(self.new_button)
         buttons.addWidget(self.password_button)
+        self.postos_button = QPushButton("Versões por posto")
+        self.postos_button.setToolTip("Consultar a última versão executada por utilizador e computador e comparar com o instalador publicado.")
+        self.postos_button.clicked.connect(self._versoes_postos)
+        buttons.addWidget(self.postos_button)
         buttons.addStretch()
         buttons.addWidget(self.reload_button)
         buttons.addWidget(self.save_button)
@@ -297,6 +301,76 @@ class UserManagementPage(QWidget):
             f"{len(users)} utilizador(es). Escolha o departamento, marque os "
             "menus visíveis e clique em Gravar acessos para aplicar."
         )
+
+    def _versoes_postos(self):
+        from app.core.session import app_session
+        from app.services.atualizacao_service import AtualizacaoService
+        from app.services.versoes_postos import listar, estado
+        from PySide6.QtWidgets import QAbstractItemView
+        if getattr(app_session.current_user, "role", "").casefold() != "admin":
+            QMessageBox.warning(self, "Versões", "Apenas para administradores.")
+            return
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Martelo V3 · Versões por posto")
+        dlg.resize(1180, 560)
+        layout = QVBoxLayout(dlg)
+        resumo = QLabel()
+        resumo.setWordWrap(True)
+        layout.addWidget(resumo)
+        filtro = QLineEdit()
+        filtro.setPlaceholderText("Filtrar por utilizador, computador, versão ou estado…")
+        layout.addWidget(filtro)
+        tabela = QTableWidget(0, 9)
+        tabela.setHorizontalHeaderLabels(["Utilizador", "Computador", "Último início", "Executada",
+                                          "Instalada", "Origem", "Compilação", "Estado da execução", "Estado da instalação"])
+        tabela.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        tabela.setAlternatingRowColors(True)
+        tabela.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        layout.addWidget(tabela)
+
+        def filtrar():
+            for i in range(tabela.rowCount()):
+                valores = " ".join(tabela.item(i, j).text() for j in range(tabela.columnCount()))
+                tabela.setRowHidden(i, filtro.text().casefold() not in valores.casefold())
+
+        def atualizar():
+            tabela.setSortingEnabled(False)
+            tabela.setRowCount(0)
+            try:
+                with SessionLocal() as db:
+                    existe, linhas = listar(db)
+                    alvo = AtualizacaoService(db).estado().disponivel
+            except Exception:
+                resumo.setText("Consulta indisponível. Verifique a ligação, a migração e as permissões.")
+                return
+            tabela.setRowCount(len(linhas))
+            for i, (user, pc, versao, instalada, origem, build, data) in enumerate(linhas):
+                situacao = estado(versao, alvo, origem)
+                instalacao = estado(instalada, alvo, "Instalador") if instalada else "Desconhecida"
+                valores = (user, pc, str(data)[:19] if data else None, versao, instalada,
+                           origem, build, situacao, instalacao)
+                for j, valor in enumerate(valores):
+                    cel = QTableWidgetItem(valor or "—")
+                    if (j in (3, 7) and situacao == "Atualizar") or (j in (4, 8) and instalacao == "Atualizar"):
+                        cel.setForeground(QColor("#ad320d"))
+                    tabela.setItem(i, j, cel)
+            tabela.resizeColumnsToContents()
+            tabela.setSortingEnabled(True)
+            filtrar()
+            total = len({r[0] for r in linhas})
+            conhecidos = len({r[0] for r in linhas if r[1]})
+            msg = "Sem registo pode significar uma versão antiga ou ausência de novo início de sessão."
+            if not existe:
+                msg = "Recolha ainda inativa. Falta a migração 20261213_125 ou o acesso à tabela."
+            resumo.setText(f"Publicada {alvo or 'indisponível'} · {conhecidos} de {total} utilizadores com registo. "
+                           "A execução e a instalação são comparadas separadamente com a publicação no último registo disponível. " + msg)
+        from PySide6.QtGui import QColor
+        filtro.textChanged.connect(filtrar)
+        recarregar = QPushButton("Atualizar consulta")
+        recarregar.clicked.connect(atualizar)
+        layout.addWidget(recarregar)
+        atualizar()
+        dlg.exec()
 
     def _new_user(self) -> None:
         dialog = NewUserDialog(self)

@@ -509,6 +509,7 @@ class OrcamentoRepository:
         self.session.flush()
 
         map_item: dict[int, int] = {}
+        ids_linhas_3d = {}
         itens = self.session.execute(
             select(OrcamentoItem)
             .where(OrcamentoItem.orcamento_versao_id == origem.id)
@@ -527,7 +528,7 @@ class OrcamentoRepository:
             self.session.add(novo_item)
             self.session.flush()
             map_item[item.id] = novo_item.id
-            _copiar_desenho_3d(self.session, item.id, novo_item.id)
+
 
             variaveis = self.session.execute(
                 select(OrcamentoItemVariavel)
@@ -630,6 +631,12 @@ class OrcamentoRepository:
                 if novo_pai is not None:
                     nova_linha.linha_pai_id = novo_pai.id
             self.session.flush()
+            ids_linhas_3d.update({str(i):str(l.id) for i,l in map_linha.items()})
+
+        from app.services.orcamento_retrato_service import verificar_copia
+        verificar_copia(self.session, map_item, {int(k):int(v) for k,v in ids_linhas_3d.items()})
+        for antigo, novo in map_item.items():
+            _copiar_desenho_3d(self.session, antigo, novo, map_item, ids_linhas_3d)
 
         return OrcamentoVersaoCriada(
             orcamento_id=nova_versao.orcamento_id,
@@ -705,7 +712,16 @@ class OrcamentoRepository:
         if versao is None:
             return False
 
-        versao.estado = estado
+        from app.domain.orcamento_estados import ESTADO_ENVIADO
+        if estado == ESTADO_ENVIADO:
+            from app.services.orcamento_retrato_service import arquivar
+            self.session.refresh(versao, with_for_update=True)
+            if versao.estado != estado:
+                versao.estado = estado
+                self.session.flush()
+                arquivar(self.session, versao.id)
+        else:
+            versao.estado = estado
         self.session.flush()
 
         return True
@@ -975,7 +991,7 @@ class OrcamentoRepository:
         )
 
 
-def _copiar_desenho_3d(session: Session, item_id: int, novo_item_id: int) -> None:
+def _copiar_desenho_3d(session: Session, item_id: int, novo_item_id: int, mapa=None, ids_linhas=None, *, retrato=None) -> None:
     """Copy the 3D configurator drawing of one item to its copy.
 
     Sem isto, a versão nova (ou o item duplicado) ficava com o custeio mas sem o desenho
@@ -987,16 +1003,37 @@ def _copiar_desenho_3d(session: Session, item_id: int, novo_item_id: int) -> Non
 
     if not inspecionar(session.connection()).has_table(OrcamentoItemConfiguracao.__tablename__):
         return
-    desenho = session.execute(
+    desenho = retrato or session.execute(
         select(OrcamentoItemConfiguracao).where(
             OrcamentoItemConfiguracao.orcamento_item_id == item_id
         )
     ).scalar_one_or_none()
     if desenho is not None:
+        import json
+        from app.services.orcamento_passos_service import _Edicao
+
+        texto = desenho.config_json
+        dados = json.loads(texto)
+        if isinstance(dados, dict) and ("_marca" in dados or "_item_led" in dados):
+            versao = session.get(OrcamentoItem, novo_item_id).orcamento_versao_id
+            editor = _Edicao(session, versao)
+            for campo in ("_origens", "_medidas"):
+                if campo in dados:
+                    dados[campo] = {ids_linhas[k]: v for k,v in dados[campo].items()
+                                    if ids_linhas and k in ids_linhas}
+            if "_marca" in dados:
+                dados["_marca"] = editor.ler(novo_item_id)["marca"]
+            if "_item_led" in dados:
+                associado = (mapa or {}).get(dados.pop("_item_led"))
+                dados.pop("_marca_led", None)
+                if associado:
+                    dados["_item_led"] = associado
+                    dados["_marca_led"] = editor.ler(associado)["marca"]
+            texto = json.dumps(dados, ensure_ascii=False, separators=(",", ":"))
         session.add(
             OrcamentoItemConfiguracao(
                 orcamento_item_id=novo_item_id,
                 versao_formato=desenho.versao_formato,
-                config_json=desenho.config_json,
+                config_json=texto,
             )
         )

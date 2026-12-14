@@ -384,6 +384,10 @@ class OrcamentoValuesetLinhaDialog(QDialog):
             self.operacoes_alteradas = True
 
     def _connect_recalculo(self) -> None:
+        # Só edições do utilizador. Abrir uma linha mantém o nome personalizado.
+        self.descricao_no_orcamento_input.textEdited.connect(
+            lambda texto: self.nome_opcao_input.setText(texto.strip()[:150])
+        )
         """Wire price recompute and local-edit detection to the input fields."""
         for widget in (self.preco_tabela_input, self.margem_input, self.desconto_input):
             widget.textChanged.connect(self._recalcular_preco_liquido)

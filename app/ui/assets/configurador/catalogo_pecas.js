@@ -115,7 +115,7 @@ window.CATALOGO_PECAS = {
         "LARG": "ALT - 40",
         "material": "gaveta",
         "orla": "2000",
-        "se": "CAIXA_M == 0"
+        "se": "CAIXA_M == 0 and CAIXA_C == 0"
       },
       {
         "n": "Costas gaveta",
@@ -123,7 +123,8 @@ window.CATALOGO_PECAS = {
         "COMP": "LM - 58",
         "LARG": "ALT - 60",
         "material": "gaveta",
-        "orla": "2000"
+        "orla": "2000",
+        "se": "CAIXA_C == 0"
       },
       {
         "n": "Frente intermédia gaveta",
@@ -140,7 +141,17 @@ window.CATALOGO_PECAS = {
         "COMP": "LM - 58",
         "LARG": "PM - 70",
         "material": "fundo_gaveta",
-        "orla": "0000"
+        "orla": "0000",
+        "se": "CAIXA_C == 0"
+      },
+      {
+        "n": "Fundo gaveta de correr",
+        "q": 1,
+        "COMP": "LM - 58",
+        "LARG": "PM - 70",
+        "material": "fundo_gaveta",
+        "orla": "2222",
+        "se": "CAIXA_C == 1"
       }
     ]
   },
@@ -921,6 +932,11 @@ window.CATALOGO_PECAS = {
           "cod": "ENCHIMENTO_GUARNICAO_2000"
         },
         {
+          "n": "Enchimento Guarnição[2222]",
+          "orla": "2222",
+          "cod": "ENCHIMENTO_GUARNICAO_2222"
+        },
+        {
           "n": "Guarnição Compra L",
           "orla": "0000",
           "cod": "GUARNICAO_COMPRA_L"
@@ -934,6 +950,11 @@ window.CATALOGO_PECAS = {
           "n": "Remate Vertical[2220]",
           "orla": "2220",
           "cod": "REMATE_VERTICAL_2220"
+        },
+        {
+          "n": "Remate Vertical[2222]",
+          "orla": "2222",
+          "cod": "REMATE_VERTICAL_2222"
         }
       ]
     },
@@ -1026,6 +1047,11 @@ window.CATALOGO_PECAS = {
           "cod": "ENCHIMENTO_GUARNICAO_2000"
         },
         {
+          "n": "Enchimento Guarnição[2222]",
+          "orla": "2222",
+          "cod": "ENCHIMENTO_GUARNICAO_2222"
+        },
+        {
           "n": "Guarnição Compra L",
           "orla": "0000",
           "cod": "GUARNICAO_COMPRA_L"
@@ -1039,6 +1065,11 @@ window.CATALOGO_PECAS = {
           "n": "Remate Vertical[2220]",
           "orla": "2220",
           "cod": "REMATE_VERTICAL_2220"
+        },
+        {
+          "n": "Remate Vertical[2222]",
+          "orla": "2222",
+          "cod": "REMATE_VERTICAL_2222"
         },
         {
           "n": "Rodapé[0000]",
@@ -1096,6 +1127,11 @@ window.CATALOGO_PECAS = {
           "n": "Enchimento Guarnição[2000]",
           "orla": "2000",
           "cod": "ENCHIMENTO_GUARNICAO_2000"
+        },
+        {
+          "n": "Enchimento Guarnição[2222]",
+          "orla": "2222",
+          "cod": "ENCHIMENTO_GUARNICAO_2222"
         }
       ]
     },
@@ -1305,7 +1341,8 @@ window.CATALOGO_PECAS = {
           "op": {
             "N": "Madeira",
             "F": "Madeira + frente interm.",
-            "M": "Lateral metálica"
+            "M": "Lateral metálica",
+            "C": "De correr (frente + fundo)"
           },
           "def": "N"
         }
@@ -1403,6 +1440,28 @@ window.CATALOGO_PECAS = {
           "cod": "GAVETA_CAIXA_MADEIRA",
           "set": {
             "caixa": "N"
+          },
+          "off": [
+            "puxador"
+          ]
+        },
+        {
+          "n": "GAVETA DE CORRER+PUXADOR",
+          "orla": "2222",
+          "cod": "GAVETA_CORRER+PUXADOR",
+          "set": {
+            "caixa": "C"
+          },
+          "on": [
+            "puxador"
+          ]
+        },
+        {
+          "n": "GAVETA DE CORRER",
+          "orla": "2222",
+          "cod": "GAVETA_CORRER",
+          "set": {
+            "caixa": "C"
           },
           "off": [
             "puxador"
@@ -1841,7 +1900,8 @@ window.CATALOGO_PECAS = {
           "op": {
             "N": "Madeira",
             "F": "Madeira + frente interm.",
-            "M": "Lateral metálica"
+            "M": "Lateral metálica",
+            "C": "De correr (frente + fundo)"
           },
           "def": "N"
         }
@@ -1931,6 +1991,25 @@ window.CATALOGO_PECAS = {
           "cod": "GAVETA_CAIXA_MADEIRA",
           "set": {
             "caixa": "N"
+          }
+        },
+        {
+          "n": "GAVETA DE CORRER+PUXADOR",
+          "orla": "2222",
+          "cod": "GAVETA_CORRER+PUXADOR",
+          "set": {
+            "caixa": "C"
+          },
+          "un": [
+            "puxador"
+          ]
+        },
+        {
+          "n": "GAVETA DE CORRER",
+          "orla": "2222",
+          "cod": "GAVETA_CORRER",
+          "set": {
+            "caixa": "C"
           }
         }
       ]

@@ -31,6 +31,8 @@
   // ---------- do desenho para a configuração ----------
   // variante escolhida de uma peça (campo «vm» do catálogo = peças da Biblioteca do Martelo)
   const PADRAO = {remate_v: "REMATE_VERTICAL_2220", lateral_acab: "LATERAL_ACABAMENTO_2222", rodape: "RODAPE_2200", rodateto: "RODATETO_2200", guarnicao: "GUARNICAO_PRODUZIDA_2222", guarnicao_aba: "ENCHIMENTO_GUARNICAO_2000"};
+  // Objetos só de desenho (ex.: máquina de lavar): aparecem no 3D e nunca vão para o custeio.
+  const soDesenho = m => !!(m && m.objeto);
   function variante(o, tipo) {
     const t = T[tipo], vm = (t && t.vm) || []; if (!vm.length) return null;
     const escolhida = vm.find(v => v.cod === o.vm); if (escolhida) return escolhida;
@@ -47,6 +49,7 @@
     corpo: ["MATERIAL_LATERAIS", "MATERIAL_CAIXOTE", "MATERIAL_FUNDOS", "MATERIAL_TETOS", "MATERIAL_PRATELEIRAS", "MATERIAL_PRATELEIRAS_AMOVIVEIS", "MATERIAL_PRATELEIRAS_FIXAS", "MATERIAL_DIVISORIAS"],
     frente: ["MATERIAL_PORTAS", "MATERIAL_FRENTES"], costas: ["MATERIAL_COSTAS"],
     gaveta: ["MATERIAL_LADOS_GAVETA", "MATERIAL_GAVETAS", "MATERIAL_TRASEIRA_GAVETA"], fundo_gaveta: ["MATERIAL_FUNDO_GAVETA"],
+    rodape_pvc: ["FERRAGEM_RODAPE_PVC_ALUM"], led: ["ILUMINACAO_CALHA_LED"], transformador: ["ILUMINACAO_TRANSFORMADOR"], corredica: ["FERRAGEM_CORREDICA"],
     dobradica: ["FERRAGEM_DOBRADICA"], puxador: ["FERRAGEM_PUXADOR"], pe: ["FERRAGEM_PE_NIVELADOR"], varao: ["FERRAGEM_VARAO"],
     suporte_varao: ["FERRAGEM_SUPORTE_LATERAL_VARAO", "FERRAGEM_SUPORTE_VARAO"], suporte_prateleira: ["FERRAGEM_SUPORTE_PRATELEIRA"],
   };
@@ -59,7 +62,7 @@
   // tambem tem de ir como troca, porque o custeio sozinho iria buscar a prioridade 1 da linha da peca
   function trocasDe(o, art, parts) {
     const t = {}, minhas = (parts || []).filter(p => p.inst === o.id);
-    if (o.mat) { const ref = o.mat[0] === "=" ? M.vsGet(S.P, art, o.mat.slice(1)) : o.mat; if (ref) t["*MATERIAL"] = ref; }
+    if (o.mat) { const ref = o.mat[0] === "=" ? minhas.find(p=>p.mat)?.mat || M.vsGet(S.P, art, o.mat.slice(1)) : o.mat; if (ref) t["*MATERIAL"] = o.mat.startsWith("=@") ? {ref,seguir:o.mat.slice(2)} : ref; }
     else {
       const pr = minhas.find(p => p.mi && p.mi.regra && p.mat);
       const natural = pr && pr.mi.chave ? (M.REGRAS.itens[((TOPO || {}).martelo || {}).item_id] || {})[pr.mi.chave] || M.REGRAS.vsm[pr.mi.chave] : null;
@@ -73,7 +76,6 @@
     for (const x of minhas.flatMap(p => p.hw || [])) if (x.regra && x.ref && CHV[x.grupo] && !t[CHV[x.grupo]]) t[CHV[x.grupo]] = x.ref;
     return Object.keys(t).length ? t : undefined;
   }
-  const pecasComMaterial = m => { let n = false; M.walk(m.root, x => { if ((x.items || []).some(o => o.mat && o.tipo === "prateleira")) n = true; }); return n; };
   const DIVISOR = {v: "DIVISORIA", d: "PAINEL"};
   const PT = {prateleira: "PRATELEIRA_AMOVIVEL", teto: "TETO", fundo: "FUNDO"};
   const TIPO_DIV = {DIVISORIA: "divisoria", PAINEL: "painel", PRATELEIRA_AMOVIVEL: "prateleira", PRATELEIRA_FIXA: "prateleira_fixa", TETO: "teto", FUNDO: "fundo"};
@@ -83,7 +85,7 @@
   // Sai do que está desenhado (materiais e ferragens verdadeiros); no painel do artigo pode ser mudada à mão (m.desc).
   function descricaoAuto(m) {
     const ls = S.layouts.filter(l => l.top === m || l.m === m), parts = ls.flatMap(l => l.L.parts), arts = ls.map(l => l.m);
-    const MPd = ref => String((M.MP[ref] || {}).d || ref || "").trim();
+    const MPd = (ref,f=()=>true) => String(parts.find(p=>p.mat===ref && p.nomeLocal && f(p))?.nomeLocal || (M.MP[ref] || {}).d || ref || "").trim();
     const hw = parts.flatMap(p => p.hw || []);
     const refs = f => [...new Set(hw.filter(f).map(x => x.ref).filter(Boolean))];
     const maisUsado = f => { const c = {}; parts.filter(p => p.cut && p.mat && f(p)).forEach(p => { c[p.mat] = (c[p.mat] || 0) + p.cut.L * p.cut.W; }); return Object.keys(c).sort((a, b) => c[b] - c[a])[0]; };
@@ -94,8 +96,13 @@
     const gav = parts.filter(p => p.slide && p.cut && p.role !== "drawerbox" && frente(p)).length;
     const linhas = [];
     const corpo = maisUsado(p => !frente(p) && !porFora(p) && p.role !== "drawerbox" && p.role !== "back"), fr = maisUsado(frente);
-    if (corpo) linhas.push("Interiores " + MPd(corpo));
-    if (fr) linhas.push("Frentes " + MPd(fr));
+    if(m.canto?.painel) linhas.push("Canto cego "+(m.canto.lado==="E"?"esquerdo":"direito")+" · painel de canto "+m.canto.largura+" mm");
+    else if(m.canto) linhas.push("Canto cego "+(m.canto.lado==="E"?"esquerdo":"direito")+
+      " · zona cega "+m.canto.largura+" mm"+pecas("remate_v").filter(o=>o.canto).map(o=>" · remate "+o.p.lr+" mm").join(""));
+    if (corpo) linhas.push("Interiores " + MPd(corpo,p=>!frente(p)&&!porFora(p)));
+    for(const ar of new Set(parts.filter(p=>p.aro).map(p=>p.aro)))
+      linhas.push([ar.nome,"aro "+ar.perfil,ar.cor,"vidro "+ar.vidro].join(" · "));
+    if (fr) linhas.push("Frentes " + MPd(fr,frente));
     // puxador «J» com medidas pedidas pelo cliente: vão escritas (só quando alguém as definiu numa porta)
     const medidasJ = r => { if (!M.ePuxadorJ(r)) return ""; const s = [...new Set(pecas("portas").filter(o => +o.p.pj_c > 0).map(o => `${+o.p.pj_c} mm, ` + (+o.p.pj_a > 0 ? `a ${+o.p.pj_a} mm do chão` : "desde a base da porta"))), ...new Set(pecas("gavetas_ext").filter(o => +o.p.pj_c > 0 && !((o.ferr || {}).puxador || {}).off).map(o => `gavetas: ${+o.p.pj_c} mm`))]; return s.length ? " (" + s.join(" / ") + ")" : ""; };
     refs(x => x.tipo_mp === "PUXADOR").forEach(r => linhas.push("Puxador " + MPd(r) + medidasJ(r)));
@@ -104,20 +111,20 @@
     const ac = {}; hw.filter(x => x.ac && x.ref).forEach(x => { ac[x.ref] = (ac[x.ref] || 0) + x.q; });
     Object.entries(ac).forEach(([r, q]) => linhas.push(`${Math.round(q)} Gaveta${q > 1 ? "s" : ""} com ${MPd(r)}`));
     const nVar = parts.filter(p => p.kind === "varao").length; if (nVar) linhas.push(`${nVar} Var${nVar > 1 ? "ões" : "ão"}`);
-    if (parts.some(p => p.tipo === "led")) linhas.push("Fita LED");
+    if (parts.some(p => p.tipo === "led")) linhas.push((m.luz || sistemaLed(m, parts)?.op)?.separado ? "LED opcional em item separado" : "Fita LED");
     refs(x => x.grupo === "pe" || (x.tipo_mp === "PES" && x.un)).forEach(r => linhas.push("Pés " + MPd(r)));
     pecas("rodape").slice(0, 1).forEach(o => linhas.push("Rodapé H" + o.p.alt));
     pecas("rodape_pvc").slice(0, 1).forEach(o => linhas.push("Rodapé PVC/Alumínio H" + o.p.alt));
     pecas("rodateto").slice(0, 1).forEach(o => linhas.push("Rodateto H" + o.p.alt));
     const la = pecas("lateral_acab").length; if (la) linhas.push(la > 1 ? "Laterais Acabamento" : "Lateral Acabamento");
     // (só os remates de parede: os enchimentos de 35 mm do bloco de gavetas são outra variante da mesma peça e não contam aqui)
-    const rv = pecas("remate_v").filter(o => !/ENCHIMENTO|GUARNICAO/i.test(o.vm || "")).length; if (rv) linhas.push(rv > 1 ? "Remates Verticais (Parede)" : "Remate Vertical (Parede)");
+    const rv = pecas("remate_v").filter(o => !o.canto && !/ENCHIMENTO|GUARNICAO/i.test(o.vm || "")).length; if (rv) linhas.push(rv > 1 ? "Remates Verticais (Parede)" : "Remate Vertical (Parede)");
     const gn = pecas("guarnicao").length; if (gn) linhas.push(gn > 1 ? "Guarnições" : "Guarnição");
     if (pecas("recorte_pilar").length) linhas.push("Recorte Pilar 'L'");
     if (pecas("recorte_viga").length) linhas.push("Recorte Viga");
     [...new Set(arts.filter(a => a.mmod).map(a => a.mmod.nome))].forEach(n => linhas.push("Módulo " + n));
     const np = abrir || correr;
-    const titulo = np ? `ROUPEIRO ${np} PORTA${np > 1 ? "S" : ""} ${abrir ? "ABRIR" : "CORRER"}` : String(m.name).toUpperCase();
+    const titulo = m.tit ? String(m.tit).toUpperCase() : np && m.canto?.caixotes ? `COLUNA DE CANTO ${np} PORTA${np > 1 ? "S" : ""} ABRIR` : np ? `ROUPEIRO ${np} PORTA${np > 1 ? "S" : ""} ${abrir ? "ABRIR" : "CORRER"}` : m.root?.kids?.some(n=>n.sub?.retorno) ? "CLOSET EM U SEM PORTAS" : String(m.name).toUpperCase();
     return [titulo, ...linhas.map(l => "- " + l)].join("\n");
   }
   // Descrição escrita à mão que acompanha o desenho. O utilizador muda o título ou uma linha (ex.: «Puxador tic-tac») e
@@ -151,16 +158,586 @@
     return t.split(/\r?\n/).map(l => l.trim()).filter(Boolean).map((l, i) => i && l[0] === "-" ? "\t- " + l.replace(/^-\s*/, "") : l).join("\n");
   };
 
+  const texturas = new Map(), pendentesIVIS = new Set();
+  function textura(ref, descricao="") {
+    const chave=JSON.stringify([ref,descricao]);
+    if (!B) return Promise.resolve(null);
+    if (!texturas.has(chave)) {
+      pendentesIVIS.add(chave);
+      texturas.set(chave, pede("cfg_textura", {ref,descricao}).then(url => {
+      if (!url) return null;
+      return new Promise(ok => new THREE.TextureLoader().load(url, t => {
+        t.colorSpace = THREE.SRGBColorSpace;
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        ok(t);
+      }, undefined, () => ok(null)));
+    }).catch(() => null).finally(()=>pendentesIVIS.delete(chave)));
+    }
+    return texturas.get(chave);
+  }
+
+  function materiaisDe(m) {
+    const vs = {};
+    for (const k of Object.keys(m.vs || {})) {
+      if (!m.vs[k]) continue;
+      const ref = M.vsGet(S.P, m, k);
+      if (!M.MP[ref]) throw Error("Referência inválida ou ligação circular em " + k);
+      const chaves = (VSMAP[k] || []).filter(ch => ch in ORC_VS);
+      if (!chaves.length && k === "rodape_pvc") continue;
+      if (!chaves.length) throw Error("Sem linha no ValueSet para " + k + ". Reveja o artigo.");
+      for (const ch of chaves) vs[ch] = {ref};
+    }
+    for (const [ch, ref] of Object.entries(m.vsChaves || {})) {
+      if (!M.MP[ref]) throw Error("Referência indisponível em " + ch);
+      vs[ch] = m.vsLocal?.[ch]?.ref_le===ref ? {ref,local:m.vsLocal[ch]} : {ref};
+    }
+    for(const [ch,grupo] of Object.entries(m.vsGrupos||{})) {
+      if(!grupo.length) continue;
+      (vs[ch] ||= {ref:null}).grupo=grupo;
+    }
+    const herdar = Object.keys(ORC_VS).filter(ch => !(ch in vs) && M.MP[ORC_VS[ch]] &&
+      categoria(ch)!=="OUTROS");
+    return {vs, herdar, base_vs:ORC_VS};
+  }
+
+  const categorias = {MATERIAIS:"Materiais", FERRAGENS:"Ferragens", SISTEMAS_CORRER:"Sistemas de correr",
+    ILUMINACAO:"Iluminação", ORLAS:"Orlas", ACABAMENTOS:"Acabamentos", ACESSORIOS:"Acessórios", OUTROS:"Outros"};
+  function categoria(ch) {
+    const g=M.REGRAS.vsGrupos?.[ch];
+    if (categorias[g]) return g;
+    if (/SISTEMAS?_CORRER/.test(ch)) return "SISTEMAS_CORRER";
+    return ({MATERIAL:"MATERIAIS",FERRAGEM:"FERRAGENS",ILUMINACAO:"ILUMINACAO",
+      ORLA:"ORLAS",ACABAMENTO:"ACABAMENTOS",ACESSORIO:"ACESSORIOS"})[ch.split("_")[0]] || "OUTROS";
+  }
+
+  function editor(m) {
+    let copiado=null, parafuso="";
+    const unioes="FERRAGEM_UNIOES";
+    const liquido=x=>{
+      const valor=x?.preco_liquido;
+      return valor==null || valor==="" || !Number.isFinite(+valor)?"Sem preço":
+        (+valor).toLocaleString("pt-PT",{minimumFractionDigits:2,maximumFractionDigits:4})+" €"+(x.unidade?"/"+x.unidade:"");
+    };
+    const dlg=h("dialog",{style:"width:min(1280px,94vw);max-height:88vh;overflow:auto;border:0;border-radius:12px;padding:22px"});
+    const base={...ORC_VS}, inicial={...m?.vsChaves};
+    let artigo=!!m, grupo="", copia={...(m?inicial:base)}, ocupado=false;
+    let locais=artigo?{...m.vsLocal}:{}, grupos=artigo?{...m.vsGrupos}:{};
+    const destino=h("select",{"aria-label":"Destino do ValueSet"},
+      m && h("option",{value:"item"},"Artigo · "+m.name+" (rascunho)"),h("option",{value:"orc"},"Orçamento · "+CODIGO));
+    const filtro=h("input",{placeholder:"Pesquisar linha, referência ou descrição…",style:"width:100%;padding:8px"});
+    const tabs=h("div",{class:"row",style:"flex-wrap:wrap"});
+    const info=h("div",{class:"muted",role:"status"});
+    const aplicar=h("button",{class:"btn primary"});
+    const importar=h("button",{class:"btn"},"Importar modelo ValueSet");
+    const grid=h("div",{style:"display:grid;grid-template-columns:minmax(155px,1fr) minmax(0,2fr) minmax(0,2fr);gap:8px;align-items:center"});
+    const anterior=()=>artigo ? inicial : base;
+    const alteradas=()=>[...new Set([...Object.keys(anterior()),...Object.keys(copia),...Object.keys(grupos)])].filter(k=>(k===unioes && parafuso) || grupos[k] !== (artigo?m.vsGrupos?.[k]:undefined) || copia[k]!==anterior()[k] || locais[k] !== (artigo?m.vsLocal?.[k]:undefined));
+    const normal=s=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
+    function linhas() {
+      resumo.textContent="";
+      const mudancas=alteradas();
+      aplicar.textContent=(artigo?"Aplicar ao artigo e simular":"Gravar ValueSet do orçamento")+" ("+mudancas.length+")";
+      aplicar.disabled=!mudancas.length || !!(bloqueio && !artigo);
+      aplicar.title=artigo?"Altera o rascunho deste artigo e simula o preço.":bloqueio || "Grava os padrões do orçamento e assinala os artigos para revisão.";
+      const chaves=[...new Set([...Object.keys(base),...Object.keys(inicial),...Object.keys(copia),...Object.keys(grupos)])].sort();
+      tabs.replaceChildren(...Object.entries({"":"Todos",...categorias,edit:"Editadas"}).map(([k,n])=>{
+        const qtd=k==="edit"?mudancas.length:chaves.filter(ch=>!k||categoria(ch)===k).length;
+        return h("button",{class:"btn small "+(grupo===k?"primary":"ghost"),onclick:()=>{grupo=k;linhas();}},n+" ("+qtd+")");
+      }));
+      importar.disabled=grupo==="edit";
+      importar.textContent="Importar modelo · "+(categorias[grupo]||"todas as categorias");
+      grid.replaceChildren(...["Linha","Orçamento",m?"Artigo · "+m.name:""].map(x=>h("b",{},x)));
+      for(const ch of chaves) {
+        if(grupo && (grupo==="edit"?!mudancas.includes(ch):categoria(ch)!==grupo)) continue;
+        const nome=ch.replaceAll("_"," "), ref=copia[ch]||base[ch];
+        const orcOps=M.REGRAS.prioridades?.[ch] || M.REGRAS.ops[ch] || [];
+        const disponiveis=[...(grupos[ch] || (artigo && M.REGRAS.opsItem?.[m.martelo?.item_id]?.[ch]) || orcOps)];
+        if(ch===unioes && artigo && !grupos[ch] && !disponiveis.some(x=>x.p===2)) {
+          const herdadas=orcOps.filter(x=>x.p===2);
+          if(herdadas.length===1) disponiveis.push({...herdadas[0],nome:herdadas[0].nome+" (do orçamento)"});
+        }
+        const local=locais[ch];
+        const alternativas=local?[{...local,ref:local.ref_le,p:1,nome:local.descricao_no_orcamento},...disponiveis.filter(x=>x.p>1)]:disponiveis;
+        const atual=alternativas.find(x=>x.ref===ref) || M.REGRAS.ops[ch]?.find(x=>x.ref===ref)
+          || (M.MP[ref] && {nome:M.MP[ref].d,preco_liquido:M.MP[ref].preco,unidade:M.MP[ref].un});
+        const etiqueta=r=>r ? ((M.REGRAS.ops[ch]||[]).find(x=>x.ref===r)?.nome || M.MP[r]?.d || "indisponível")+" · "+r : "—";
+        if(!normal([nome,...alternativas.map(x=>[x.ref,x.nome].join(" ")),etiqueta(ref),etiqueta(base[ch]),etiqueta(inicial[ch])].join(" ")).includes(normal(filtro.value))) continue;
+        const k=Object.keys(VSMAP).find(k=>VSMAP[k].includes(ch));
+        const herda=m?.vs?.[k]?M.vsGet(S.P,{...m,vsChaves:{}},k):base[ch];
+        const titulo=h("small",{},(mudancas.includes(ch)?"● ":"")+nome);
+        const opcoesVS=alternativas.length>1 || grupos[ch] ? h("details",{style:"grid-column:1/-1;background:#f8f4ef;border-radius:8px;padding:6px 12px;margin-bottom:6px"},
+          h("summary",{style:"cursor:pointer;font-weight:600"},nome+" · "+alternativas.length+" opções"),
+          h("div",{style:"display:grid;grid-template-columns:48px 1fr 100px 150px;gap:8px;padding:6px;color:#604c3e"},"Prior.","Descrição","Referência","Preço líquido"),
+          ...alternativas.map(x=>h("div",{style:"display:grid;grid-template-columns:48px 1fr 100px 150px;gap:8px;padding:6px;border-top:1px solid #dfd6cc"},
+            h("b",{},"P"+(x.p??"—")),x.nome||M.MP[x.ref]?.d||"Sem descrição",h("code",{},x.ref||"—"),h("strong",{},liquido(x))))) : null;
+        grid.append(titulo);
+        const op=Object.fromEntries((M.REGRAS.ops[ch]||[]).map(x=>[x.ref,x.ref+" · "+x.nome]));
+        if(artigo) {grid.append(h("small",{},etiqueta(base[ch])));}
+        if(!artigo && !ref) {grid.append(h("span",{},"—"),h("small",{},etiqueta(inicial[ch])));continue;}
+        const tipo=categoria(ch)==="MATERIAIS"?"PLACAS":M.MP[ref]?.tipo||"FERRAGENS";
+        const opts=artigo?{"":"Herdar · "+(herda?etiqueta(herda):"sem padrão"),...op}:{"":"Sem alteração",...op};
+        if(base[ch]) opts[base[ch]]=etiqueta(base[ch]);
+        const guardado=artigo && ITENS.find(x=>x.id===m.martelo?.item_id)?.vs_nomes?.[ch];
+        if(guardado?.nome && guardado.ref===ref) opts[ref]=guardado.nome+" · "+ref+" · local";
+        if(locais[ch]) opts[ref]=ref+" · "+(locais[ch].descricao_no_orcamento||locais[ch].nome_opcao||ref)+" · "+liquido(locais[ch]);
+        for(const x of alternativas) if(x.ref && !locais[ch] && !guardado?.nome && !opts[x.ref]) opts[x.ref]=x.nome+" · "+x.ref;
+        if(grupos[ch]) for(const x of alternativas) if(x.ref && !locais[ch]) opts[x.ref]=x.nome+" · "+x.ref+" · P"+(x.p??"—");
+        const el=S.refPicker(tipo,copia[ch]||"",opts,v=>{
+          if(ch===unioes) parafuso="";
+          delete locais[ch]; if(!v) delete grupos[ch];
+          if(v) copia[ch]=v; else if(!artigo && base[ch]) copia[ch]=base[ch]; else delete copia[ch];
+          linhas();
+        },nome,true);
+        el.style.cssText="width:100%;min-width:0;padding:6px";
+        const editar=h("button",{class:"btn small",title:"Editar só nesta versão",onclick:async()=>{
+          const origem=copia[ch]||herda;
+          if(!origem) {info.textContent="Selecione primeiro uma matéria-prima.";return;}
+          try {
+            ocupado=true;dlg.inert=true;
+            const local=await pede("cfg_linha_local",{chave:ch,ref:origem,item:artigo?m.martelo?.item_id:null,
+              local:locais[ch]||grupos[ch]?.find(x=>x.ref===origem),destino:destino.selectedOptions[0].textContent});
+            if(!local) return;
+            if(!M.MP[local.ref_le]) throw Error("Referência inválida. Volte a selecionar uma matéria-prima.");
+            if(ch===unioes) parafuso="";
+            copia[ch]=local.ref_le;locais[ch]=local;linhas();
+          } catch(e) {info.textContent=e.message;} finally {ocupado=false;dlg.inert=false;}
+        }},"Editar");
+        el.title=(el.selectedOptions[0]?.textContent||"")+" · "+liquido(atual);
+        if(ch.startsWith("MATERIAL_")) {
+          el.title+=" · Ctrl+C copia o material. Ctrl+V cola nesta linha.";
+          el.addEventListener("keydown",ev=>{
+            if(!ev.ctrlKey || !["c","v"].includes(ev.key.toLowerCase())) return;
+            ev.preventDefault();ev.stopPropagation();
+            if(ev.key.toLowerCase()==="c") {
+              const dados=local||atual?.material||(grupos[ch]&&atual);
+              copiado=ref?{ref,dados:dados?JSON.parse(JSON.stringify(dados)):null}:null;
+              info.textContent=copiado?"Copiado "+ref+" · "+(atual?.nome||etiqueta(ref)):"Selecione um material.";
+              return;
+            }
+            if(!copiado || !M.MP[copiado.ref]) {info.textContent="Copie primeiro um material disponível.";return;}
+            copia[ch]=copiado.ref;
+            if(copiado.dados) {
+              const {id,ordem,codigo_opcao,operacoes,modelo_codigo,...dados}=copiado.dados;
+              locais[ch]={...dados,chave:ch,ref_le:copiado.ref,prioridade:1,editado_localmente:true,origem_dados:"EDITADO_LOCALMENTE"};
+            } else delete locais[ch];
+            linhas();info.textContent=copiado.ref+" colado em "+nome+". Reveja antes de aplicar.";
+          });
+        }
+        grid.append(h("div",{style:"min-width:0"},h("div",{style:"display:flex;gap:4px;min-width:0"},el,editar),
+          h("small",{style:"display:block;overflow-wrap:anywhere;color:#594433"},(atual?.nome||etiqueta(ref))+" · "+liquido(atual))));
+        if(!artigo) grid.append(h("small",{},m?etiqueta(inicial[ch]||herda):""));
+        if(opcoesVS) grid.append(opcoesVS);
+        if(ch===unioes && !disponiveis.some(x=>x.p===2)) {
+          const painel=h("div",{style:"grid-column:1/-1;padding:8px;background:#fff2dc;color:#663c11;border-radius:6px"},
+            "P2 · Parafusos sem referência. ");
+          if(artigo) painel.append("Escolha os parafusos no ValueSet do orçamento.");
+          else if(grupos[ch] || locais[ch] || ref!==base[ch]) painel.append("Conclua a escolha da prioridade 1 antes de acrescentar os parafusos.");
+          else painel.append(S.refPicker("FERRAGENS",parafuso,{"":"Selecionar parafusos nas Matérias-Primas…"},v=>{
+            parafuso=v;linhas();
+          },"Parafusos P2",true));
+          grid.append(painel);
+        }
+      }
+    }
+    const descartar=async()=>!alteradas().length || await confirma("Descartar alterações por aplicar neste destino?","Descartar");
+    destino.onchange=async()=>{
+      if(await descartar()) {
+        parafuso=""; artigo=destino.value==="item"; copia={...anterior()}; grupos=artigo?{...m.vsGrupos}:{}; locais=artigo?{...m.vsLocal}:{}; grupo=""; filtro.value=""; info.textContent=""; linhas();
+      } else destino.value=artigo?"item":"orc";
+    };
+    importar.onclick=async()=>{
+      ocupado=true; dlg.inert=true; importar.disabled=true;
+      try {
+        const modelo=await pede("cfg_escolher_vs");
+        if(!modelo||!dlg.open) return;
+        const entradas=Object.keys(modelo.grupos||modelo.refs).map(ch=>[ch,modelo.refs[ch]]).filter(([ch])=>!grupo||categoria(ch)===grupo);
+        const falta=entradas.filter(([,r])=>r&&!M.MP[r]);
+        const indisponiveis=entradas.flatMap(([ch])=>(modelo.grupos?.[ch]||[]).filter(x=>x.ref&&!M.MP[x.ref]).map(x=>x.ref));
+        const validas=entradas.filter(x=>!falta.includes(x));
+        if(validas.length && alteradas().length && !await confirma("Substituir as escolhas coincidentes pelas do modelo?","Carregar")) return;
+        for(const [ch,r] of validas) {
+          if(ch===unioes) parafuso="";
+          if(r) copia[ch]=r; else delete copia[ch];
+          if(modelo.grupos?.[ch]) grupos[ch]=modelo.grupos[ch];
+          delete locais[ch];
+        }
+        filtro.value="";
+        info.textContent=modelo.codigo+" · "+validas.reduce((n,[k])=>n+(grupos[k]?.length||1),0)+" linhas carregadas. "+
+          (falta.length?"Sem referência ativa, mantidas como estavam: "+falta.map(([k])=>k).join(", "):"")+
+          (indisponiveis.length?" · Verifique as referências indisponíveis "+[...new Set(indisponiveis)].join(", "):"");
+        linhas();
+      } catch(e) {info.textContent=e.message;} finally {ocupado=false; dlg.inert=false; importar.disabled=grupo==="edit";}
+    };
+    const impacto=h("button",{class:"btn"},"Simular diferença");
+    const resumo=h("div",{role:"status",style:"white-space:pre-line;max-height:105px;overflow:auto"});
+    impacto.onclick=async()=>{
+      if(ocupado) return;
+      if(parafuso){resumo.textContent="Simule os parafusos após gravar a prioridade 2 no orçamento.";return;}
+      const artigos=(artigo?[m]:S.P.modules).filter(a=>!soDesenho(a));
+      if(!artigos.length) {resumo.textContent="Abra um artigo para comparar.";return;}
+      ocupado=true;dlg.inert=true;resumo.textContent="A comparar…";
+      try {
+        const antes=artigos.map(a=>configDe(a).config);
+        const anteriores=artigos.map(a=>[a.vsChaves,a.vsLocal,a.vsGrupos]);
+        const depois=[];
+        try {
+          artigos.forEach(a=>{
+            if(artigo) {a.vsChaves={...copia};a.vsLocal={...locais};a.vsGrupos={...grupos};return;}
+            a.vsChaves={...a.vsChaves};a.vsLocal={...a.vsLocal};a.vsGrupos={...a.vsGrupos};
+            for(const ch of alteradas()) {
+              if(a.vsChaves[ch] || Object.keys(a.vs||{}).some(k=>a.vs[k] && VSMAP[k]?.includes(ch))) continue;
+              if(grupos[ch]) a.vsGrupos[ch]=grupos[ch];
+              if(copia[ch]) a.vsChaves[ch]=copia[ch];
+              if(locais[ch]) a.vsLocal[ch]=locais[ch];
+            }
+          });
+          S.render();
+          artigos.forEach(a=>depois.push(configDe(a).config));
+        } finally {
+          artigos.forEach((a,i)=>{[a.vsChaves,a.vsLocal,a.vsGrupos]=anteriores[i];});
+          S.render();
+        }
+        let total=0;const valores=[];
+        for(const [i,a] of artigos.entries()) {
+          const x=await pede("cfg_simular",{config:antes[i]});
+          const y=await pede("cfg_simular",{config:depois[i]});
+          const dif=(y.preco-x.preco)*(a.qty||1);total+=dif;
+          valores.push(a.name+" · "+eur(x.preco)+" → "+eur(y.preco)+"/un · "+eur(dif));
+        }
+        resumo.textContent="Estimativa nos desenhos, sem opções LED separadas · "+eur(total)+"\n"+valores.join("\n");
+      } catch(e) {resumo.textContent="Comparação indisponível · "+e.message;}
+      finally {dlg.inert=false;ocupado=false;}
+    };
+    aplicar.onclick=async()=>{
+      if(ocupado||(!artigo && bloqueio)||!alteradas().length) return;
+      if(artigo) {
+        if(!S.P.modules.includes(m)) {info.textContent="Volte a selecionar o artigo.";return;}
+        S.change(()=>{m.vsChaves={...copia};m.vsLocal={...locais};m.vsGrupos={...grupos};delete m.martelo_preco;});
+        dlg.close(); precoAtivo(m); return;
+      }
+      const escolhas=Object.fromEntries(alteradas().map(ch=>[ch,{ref:copia[ch],local:locais[ch],grupo:grupos[ch]}]));
+      ocupado=true;dlg.inert=true;
+      try {
+        if(parafuso) escolhas[unioes]={ref:base[unioes],parafuso};
+        const d=await pede("cfg_valueset",{escolhas,base});
+        ++pN; ORC_VS=d.vs; M.REGRAS.vsm=d.vs; M.REGRAS.ops=d.vs_ops; M.REGRAS.prioridades=d.vs_prioridades;
+        for (const [k,chaves] of Object.entries(VSMAP)) {
+          const ch=chaves.find(c=>M.MP[ORC_VS[c]]);
+          if (ch) S.P.vs[k]=ORC_VS_SIM[k]=ORC_VS[ch];
+        }
+        S.P.modules.forEach(x=>{delete x.martelo_preco;x.pendente3d=true;});
+        S.limpaHistorico(); S.render(); guardaJa(); precoAtivo(); dlg.close();
+        diz("ValueSet gravado. Simule e atualize os artigos para confirmar os novos preços.");
+      } catch(e) {info.textContent=e.message;} finally {ocupado=false;dlg.inert=false;}
+    };
+    const fechar=async()=>{if(!ocupado && await descartar()) dlg.close();};
+    dlg.oncancel=e=>{e.preventDefault();fechar();};
+    const topo=h("div",{style:"position:sticky;top:0;background:white;z-index:1;display:grid;gap:8px;padding:8px 0"},
+      h("div",{class:"row",style:"flex-wrap:wrap"},h("b",{},"ValueSet"),destino,aplicar,h("button",{class:"btn",onclick:fechar},"Fechar")),
+      h("small",{},"Nos materiais, use Ctrl+C e Ctrl+V nos seletores para copiar entre linhas. O modelo inclui as linhas ativas e as respetivas prioridades. Expanda as opções de cada chave para as consultar. A pesquisa só filtra a vista. As peças com referência própria mantêm-na. O sistema LED já configurado mantém as suas escolhas. Grave o artigo no Martelo para atualizar o custeio."),
+      tabs,h("div",{class:"row"},importar,filtro,impacto),info,resumo);
+    dlg.append(topo,grid); filtro.oninput=linhas; linhas();
+    dlg.onclose=()=>dlg.remove(); document.body.append(dlg); dlg.showModal();
+  }
+
+  // Acessórios por artigo. Os comprimentos são estimativas para orçamento.
+  // Só contam portas que cobrem uma calha. As portas de outro bloco não consomem sensores.
+  function gruposLed(partes) {
+    const barras=partes.filter(p=>p.tipo==="led" && p.kind!=="none" && p.w>0 && p.h>0);
+    const conjuntos=new Map();
+    for (const p of partes) if (p.role==="door" && !p.door?.sliding) {
+      const k=p.mod+"|"+p.inst;
+      if (!conjuntos.has(k)) conjuntos.set(k,[]);
+      conjuntos.get(k).push(p);
+    }
+    const grupos=[];
+    for (const portas of conjuntos.values()) {
+      portas.sort((a,b)=>a.x-b.x);
+      for (let i=0;i<portas.length;i++) {
+        const a=portas[i], prox=portas[i+1];
+        const b=prox && a.door?.hinge==="L" && prox.door?.hinge==="R" ? portas[++i] : null;
+        const fim=(b||a).x+(b||a).w;
+        const leds=barras.filter(p=>p.x<fim && p.x+p.w>a.x && p.y<a.y+a.h && p.y+p.h>a.y);
+        if (!leds.length) continue;
+        const x=b ? (a.x+a.w+b.x)/2 : a.door?.hinge==="R" ? a.x+50 : fim-50;
+        const apoio=partes.filter(p=>p.cut && p.w>p.h && p.x<=x && p.x+p.w>=x &&
+          p.y+p.h>=a.y+a.h-40 && p.y<=a.y+a.h+60 && !["door","front"].includes(p.role))
+          .sort((p,q)=>Math.abs(p.y+p.h-a.y-a.h)-Math.abs(q.y+q.h-a.y-a.h))[0];
+        grupos.push({x,apoio,porta:a});
+      }
+    }
+    return grupos;
+  }
+  function medirLed(m, partes, op) {
+    const barras = partes.filter(p => p.tipo === "led" && p.kind !== "none" && p.w > 0 && p.h > 0);
+    const grupos = gruposLed(partes);
+    const comprimentos = barras.map(p => Math.round(Math.max(p.w,p.h)));
+    const metros = comprimentos.reduce((a,b)=>a+b,0)/1000;
+    const fios = barras.reduce((s,p)=>s+Math.max(0,m.h+(m.elev||0)-p.y-(p.h>p.w?p.h:0)),0)*1.2/1000;
+    const sensores = op.tipo==="sem" ? 0 : +op.quantidade || (["S15","S3"].includes(op.tipo) ? 1 : Math.max(1,grupos.length));
+    const watts = metros * (+op.wm || 12) + sensores*(+op.ws||0);
+    // calhas verticais aos pares na mesma zona (lateral esquerda e direita): cada par leva um cabo distribuidor Y
+    const verticais = {};
+    for (const p of barras) if (p.h > p.w) { const k = p.sel?.leaf ?? ""; verticais[k] = (verticais[k] || 0) + 1; }
+    const pares = Object.values(verticais).reduce((n, q) => n + Math.floor(q / 2), 0);
+    return {comprimentos,metros,fios,sensores,watts,necessario:watts*1.2,grupos,pares};
+  }
+  const potenciaLed = d => Number((d||"").match(/(\d+(?:[.,]\d+)?)\s*W\b/i)?.[1]?.replace(",",".") || 0);
+  function sugestaoLed(refs, necessario) {
+    return refs.map(([ref,x])=>{
+      const w=potenciaLed(x.d), n=Math.max(1,Math.ceil(necessario/w));
+      return {ref,n,w,total:n*w};
+    }).filter(x=>x.w>0).sort((a,b)=>a.n-b.n || a.total-b.total)[0];
+  }
+  const SENSORES_LED = {S41:"FER0038",S15:"FER0122",S3:"FER0121"};
+  // cabo distribuidor Y: por defeito o FER0031, se existir nas matérias-primas e for à unidade
+  const caboYPadrao = () => /^(UN|PC|PÇ|UD)/i.test(M.MP.FER0031?.un || "") ? "FER0031" : "";
+  // o sistema LED de um artigo: o que está gravado (m.luz) por cima dos valores por defeito
+  function ledPadrao(m, partes) {
+    const op = {separado:true,tipo:gruposLed(partes).length?"S41":"S15",wm:12,ws:3,cavidade:3,
+      maq:"CNC_5_EIXOS",minCalha:2,minFio:2,calha:"FER0144",rede:"FER0033",cabo:"FER0142",...m.luz};
+    op.sensor ||= SENSORES_LED[op.tipo];
+    if (!m.luz) {
+      const ref=M.vsGet(S.P,m,"@ILUMINACAO_CALHA_LED");
+      if (M.MP[ref]) op.calha=ref;
+      else if (!M.MP[op.calha]) op.calha=M.vsGet(S.P,m,"led");
+    }
+    if (op.caboY === undefined) op.caboY = caboYPadrao();
+    return op;
+  }
+  // O LED de um artigo fica num só sítio. Com «Configurar sistema LED» gravado vale o que lá está. Sem isso, e havendo
+  // calha desenhada, vale o sistema por defeito em ITEM LED SEPARADO: a calha não entra também no custeio do móvel.
+  // Se o sistema por defeito não se conseguir montar (falta uma referência ou a máquina), devolve null e a calha
+  // fica no móvel como antes, com aviso.
+  function sistemaLed(m, partes) {
+    const temLed = partes.some(p => p.tipo === "led" && p.kind !== "none" && p.w > 0 && p.h > 0);
+    if (!m.luz && !temLed) return null;
+    const op = m.luz ? {...m.luz} : {...ledPadrao(m, partes), autoTrafo: true};
+    if (op.autoTrafo) {
+      const oferta=Object.entries(M.MP).filter(([,x])=>/TRANSFORMADOR|PROLINE|DRIVER/i.test(x.d) &&
+        /24\s*V/i.test(x.d) && potenciaLed(x.d) && /^(UN|PC|PÇ|UD)/i.test(x.un));
+      const candidato=sugestaoLed(oferta,medirLed(m,partes,op).necessario);
+      if (candidato) { op.trafo=candidato.ref; op.nTrafo=candidato.n; }
+    }
+    if (m.luz) return {op, plano: planoLed(m, partes, op)};
+    try { const plano = planoLed(m, partes, op); return plano ? {op, plano, padrao: true} : null; }
+    catch (e) { return null; }
+  }
+  function opcoesLed(m) {
+    if (!m) return diz("Selecione primeiro o artigo.");
+    const partes = S.layouts.filter(l=>l.top===m).flatMap(l=>l.L.parts);
+    const sensoresRef=SENSORES_LED;
+    const op = ledPadrao(m, partes);
+    const automatico = !m.luz?.trafo || m.luz?.autoTrafo === true;
+    const dlg=h("dialog",{style:"width:min(720px,94vw);max-height:88vh;overflow:auto;border:0;border-radius:12px;padding:22px"});
+    const resumo=h("p",{style:"padding:12px;background:#f6eee5;line-height:1.6"});
+    const form=h("div",{style:"display:grid;grid-template-columns:1fr 1.6fr;gap:8px;align-items:center"});
+    const refs=Object.entries(M.MP).filter(([r,x])=>!M.isBoard(r) && /LED|PIR|SENSOR|TOUCH|TOQUE|TRANSFORMADOR|DRIVER|VERSALINE|PROLINE|CABO|ESSANI/i.test(x.d));
+    const transf=refs.filter(([,x])=>/TRANSFORMADOR|PROLINE|DRIVER/i.test(x.d) && /24\s*V/i.test(x.d) && potenciaLed(x.d) && /^(UN|PC|PÇ|UD)/i.test(x.un));
+    const dica=h("button",{class:"btn small",type:"button"});
+    let autoTrafo=automatico;
+    const atualizar=()=>{
+      const v=medirLed(m,partes,op);
+      const sugestao=sugestaoLed(transf,v.necessario);
+      const falta=v.sensores && (op.ws==null || op.ws==="");
+      resumo.textContent=v.comprimentos.length+" calha(s) · "+v.metros.toFixed(2)+" m · "+v.sensores+" sensor(es) · "+v.watts.toFixed(1)+" W · com reserva de 20%: "+v.necessario.toFixed(1)+" W · fio até ao topo (+20%): "+v.fios.toFixed(2)+" m.";
+      if (v.sensores && +op.ws===3) resumo.textContent+=" Consumo estimado de 3 W por sensor.";
+      if (op.tipo==="S41" && v.watts>60) resumo.textContent+=" S41 · confirme a distribuição por circuito.";
+      if (op.tipo==="S41" && (v.grupos.length!==v.sensores || v.grupos.some(g=>!g.apoio)))
+        resumo.textContent+=" Confirme a posição dos sensores sem porta ou teto correspondente.";
+      if (falta) resumo.textContent+=" Potência parcial. Introduza o consumo próprio por sensor.";
+      if (v.pares) resumo.textContent+=" "+v.pares+" par(es) de calhas verticais (laterais esq. e dir.): "+(op.caboY ? v.pares+" cabo(s) distribuidor Y." : "sem cabo distribuidor Y.");
+      dica.disabled=!sugestao || !v.metros || !!falta;
+      dica.textContent=sugestao ? "Usar "+sugestao.n+" × "+sugestao.w+" W · "+sugestao.ref : "Sem candidato 24 V";
+      const usar=()=>{op.trafo=trafo.value=sugestao.ref;op.nTrafo=numero.value=sugestao.n;};
+      if (!dica.disabled && autoTrafo) usar();
+      dica.onclick=()=>{autoTrafo=true;usar();};
+    };
+    function campo(nome,k,opts,placeholder="") {
+      const el=opts ? h("select",{},...opts.map(([v,n])=>h("option",{value:v},n))) : h("input",{type:"number",min:"0",step:"any",placeholder});
+      el.style.cssText="min-width:0;width:100%;padding:6px";
+      el.setAttribute("aria-label",nome); el.value=op[k]??"";
+      el.oninput=()=>{
+        op[k]=el.value;
+        if (k==="tipo") {
+          op.sensor=sensor.value=sensoresRef[op.tipo] || "";
+          op.ws=consumo.value="3"; op.quantidade=quantidade.value="";
+        }
+        if (k==="sensor") {
+          const tipo=Object.keys(sensoresRef).find(t=>sensoresRef[t]===op.sensor);
+          if (tipo && tipo!==op.tipo) {
+            op.tipo=comando.value=tipo; op.ws=consumo.value="3"; op.quantidade=quantidade.value="";
+          }
+        }
+        if (k==="trafo" || k==="nTrafo") autoTrafo=false;
+        atualizar();
+      };
+      form.append(h("label",{},nome),el); return el;
+    }
+    const lista=(padrao,k)=>[["","Escolher referência…"],...refs.filter(([r,x])=>r===op[k]||padrao.test(x.d)).map(([r,x])=>[r,r+" · "+x.d+" ("+x.un+")"])];
+    op.modo=op.separado?"sim":"nao";
+    campo("Preço","modo",[["sim","Item LED separado"],["nao","Incluído no móvel"]]);
+    campo("Calha integrada · 24 V / 3000 K","calha",lista(/VERSALINE|CALHA|FITA/i,"calha"));
+    campo("Potência da calha (W/m)","wm");
+    const comando=campo("Comando","tipo",[["S41","S41 · movimento PIR"],["S15","S15 · toque"],["S3","S3 · toque"],...(op.tipo==="S40"?[["S40","S40 · anterior"]]:[]),["sem","Sem sensor"]]);
+    const quantidade=campo("Grupos de portas / sensores","quantidade",null,"Auto · pares ou 1 toque");
+    const sensor=campo("Referência sensor","sensor",lista(/PIR|SENSOR|TOUCH|TOQUE/i,"sensor"));
+    const consumo=campo("Consumo estimado por sensor (W)","ws",null,"Confirmar na ficha");
+    const trafo=campo("Transformador","trafo",lista(/TRANSFORMADOR|PROLINE|DRIVER/i,"trafo"));
+    op.nTrafo ||= 1;
+    const numero=campo("N.º de transformadores","nTrafo");
+    form.append(h("span",{},"Sugestão com reserva"),dica);
+    campo("Cabo (1 por transformador)","rede",lista(/CABO|LIGAÇÃO/i,"rede"));
+    campo("Cabo de ligação (1 por calha)","cabo",lista(/CABO|LIGAÇÃO/i,"cabo"));
+    campo("Cabo distribuidor Y (1 por par de calhas verticais, laterais esq. e dir.)","caboY",[["","Sem cabo distribuidor Y"],...lista(/DISTRIBUIDOR/i,"caboY").slice(1)]);
+    campo("Máquina para os rasgos","maq",[["","Escolher máquina…"],...MAQ.filter(x=>x.custo_hora>0).map(x=>[x.codigo,x.codigo+" · "+x.nome])]);
+    campo("Rasgo de calha (min/m)","minCalha");
+    campo("Rasgo de fio (min/m)","minFio");
+    campo("Cavidade por sensor (€ de custo)","cavidade");
+    const erro=h("p",{style:"color:#962a1a"});
+    const aplicar=()=>{
+      op.separado=op.modo==="sim"; op.autoTrafo=autoTrafo;
+      try {
+        const plano=planoLed(m,partes,op);
+        if (!plano) throw Error("Falta inserir a calha no desenho.");
+        S.change(()=>{m.luz=op;}); dlg.close(); precoAtivo();
+      } catch(e) {erro.textContent=e.message;}
+    };
+    dlg.append(h("b",{},"Iluminação · "+m.name),resumo,form,erro,h("div",{class:"row"},
+      h("button",{class:"btn primary",onclick:aplicar},"Aplicar e simular"),
+      h("button",{class:"btn",onclick:()=>dlg.close()},"Cancelar")));
+    atualizar(); dlg.onclose=()=>dlg.remove(); document.body.append(dlg); dlg.showModal();
+  }
+  function planoLed(m,partes,op) {
+    const v=medirLed(m,partes,op);
+    if (!v.comprimentos.length) return null;
+    const estrutura=[], operacoes=[];
+    function adiciona(k,n,qt,comp,ref=op[k]) {
+      if (!qt) return;
+      const mp=M.MP[ref];
+      if (!mp) throw Error("LED · escolha "+n);
+      if (comp ? !/^ML/i.test(mp.un) : !/^(UN|PC|PÇ|UD)/i.test(mp.un)) throw Error(n+" · confirme a unidade "+(comp?"ML":"UN"));
+      estrutura.push({u:"led"+estrutura.length,ref,qt,comp});
+    }
+    if (!(+op.wm>0) || (v.sensores && (!Number.isInteger(v.sensores) || v.sensores<1 || op.ws==null || op.ws==="" || !(+op.ws>=0)))) throw Error("Confirme o consumo da calha e dos sensores e a quantidade inteira.");
+    for (const mm of v.comprimentos) adiciona("calha","calha",1,mm);
+    adiciona("sensor","sensor",v.sensores);
+    const nTrafo=Number(op.nTrafo ?? 1);
+    if (!Number.isInteger(nTrafo) || nTrafo<1) throw Error("Confirme a quantidade de transformadores.");
+    adiciona("trafo","transformador",nTrafo);
+    adiciona("rede","cabo do transformador",nTrafo);
+    adiciona("cabo","cabo da calha",v.comprimentos.length);
+    // LED vertical nas duas laterais: um cabo distribuidor Y por par (desenhos antigos sem o campo usam o de defeito)
+    const caboY = op.caboY === undefined ? caboYPadrao() : op.caboY;
+    if (v.pares && caboY) adiciona("caboY","cabo distribuidor Y",v.pares,undefined,caboY);
+    const hora=MAQ.find(x=>x.codigo===op.maq)?.custo_hora;
+    if (!(hora>0)) throw Error("Escolha uma máquina com custo/hora.");
+    function cnc(descricao,minutos,qt) {
+      if (!(minutos>0)) throw Error("Falta indicar o custo ou tempo de "+descricao);
+      operacoes.push({u:"cnc"+operacoes.length,descricao,maquina:op.maq,minutos,qt});
+    }
+    cnc("Rasgo LED · "+v.metros.toFixed(2)+" m",op.minCalha*v.metros,1);
+    if (v.fios>0) cnc("Passagem de fio · "+v.fios.toFixed(2)+" m",op.minFio*v.fios,1);
+    if (v.sensores) cnc("Cavidade sensor "+op.tipo,60*op.cavidade/hora,v.sensores);
+    return {nome:"LED "+m.name,codigo:("LED-"+m.name).slice(0,20),qt:m.qty||1,H:m.h,L:m.w,P:m.d,estrutura,operacoes,
+      descricao:"Iluminação "+m.name+" · "+v.metros.toFixed(2)+" m · "+v.sensores+" sensor(es) · "+v.watts.toFixed(1)+" W estimados"};
+  }
+
+  function candidatosIA(a) {
+    const d = a.proposta3d, divs = d.divisoes || [];
+    const soma = k => divs.reduce((n,x)=>n+(Number(x[k]) || 0),0);
+    return S.lib.filter(l=>!l.oculto && l.m?.root && /roupeir/i.test(l.cat || "") && !l.m.mmod).map(l=>{
+      const m = l.m;
+      let portas=0, gavetas=0, prateleiras=0, varoes=0, led=false, correr=false;
+      function contar(b) {
+        for (const o of b.estrutura || []) {
+          if (o.tipo==="portas" || o.tipo==="portas_correr") portas+=+o.p.n||1;
+          if (o.tipo==="portas_correr") correr=true;
+          if (o.tipo==="gavetas_ext") gavetas+=+o.p.n||1;
+        }
+        M.walk(b.root,n=>{
+          if (n.sub) contar(n.sub);
+          for (const o of n.items || []) {
+            if (o.tipo==="gaveta_int") gavetas++;
+            if (o.tipo==="prateleira") prateleiras++;
+            if (o.tipo==="varao") varoes++;
+            if (o.tipo==="led") led=true;
+          }
+        });
+      }
+      contar(m);
+      const dimensoes = Math.abs(m.w-a.L)/a.L+Math.abs(m.h-a.H)/a.H+Math.abs(m.d-a.P)/a.P;
+      const distancia = dimensoes*5 + (led!==d.led ? 2 : 0) + (divs.length ?
+        Math.abs(portas-soma("portas"))*20 + Math.abs(gavetas-soma("gavetas"))*3 +
+        Math.abs(prateleiras-soma("prateleiras")) + Math.abs(varoes-soma("varoes")-soma("varoes_extraiveis"))*2 : 0);
+      return {l,distancia,correr, resumo:[portas+" portas",gavetas+" gavetas",prateleiras+" prateleiras",varoes+" varões",led?"LED":"sem LED"].join(" · ")};
+    }).filter(x=>x.correr===!!d.correr).sort((a,b)=>a.distancia-b.distancia).slice(0,3);
+  }
+  async function modelosIA(a) {
+    const propostas=candidatosIA(a);
+    if (!propostas.length) return null;
+    return new Promise(ok=>{
+      const dlg=h("dialog",{style:"padding:22px;border:0;border-radius:12px;max-width:680px"});
+      function fim(l) { dlg.close(); dlg.remove(); ok(l); }
+      dlg.append(h("b",{},a.n+" · "+a.H+" × "+a.L+" × "+a.P+" mm"),
+        h("p",{},"Modelos de roupeiro por semelhança. Confirme a disposição, os materiais e as ferragens após adaptar."),
+        h("p",{},(a.duvidas || []).join(" · ")));
+      for (const x of propostas) dlg.append(h("p",{},h("button",{class:"btn",onclick:()=>fim(x.l)},x.l.n+" · "+x.resumo)));
+      dlg.append(h("button",{class:"btn ghost",onclick:()=>fim(null)},"Começar com volume vazio"));
+      dlg.oncancel=e=>{e.preventDefault();fim(null);};
+      document.body.append(dlg); dlg.showModal();
+    });
+  }
+  // Guardar só nomes da representação, sem os transformar em escolhas de custeio.
+  function comTexturas(m) {
+    const texturas3d={};
+    for(const l of S.layouts) if(l.top===m || l.m===m) {
+      for(const p of l.L.parts) if(p.chaveTextura && p.nomeLocal)
+        texturas3d[p.chaveTextura]=p.nomeLocal;
+    }
+    return {...m,texturas3d:Object.keys(texturas3d).length?texturas3d:m.texturas3d};
+  }
   function configDe(m) {
     const fl = S.layouts.find(l => l.m === m); if (!fl) throw new Error("artigo sem desenho");
+    for(const l of S.layouts.filter(l=>l.top===m || l.m===m)) {
+      const erro=l.L.problemasGavetas?.find(x=>/^(Caixa em colisão|Caixa fora do vão|Sem espaço.*caixa)/.test(x));
+      if(erro) throw Error(l.m.name+" · "+erro);
+    }
     TOPO = m;
+    if(soDesenho(m)) throw Error(m.name+" é só desenho: não vai para o custeio.");
+    const item_base=m.martelo?.item_id;
     const L = fl.L, avisos = [], estrutura = [], pecas = [], divisores = {}, extras = [], modulos = [];
+    if(m.tampoJF==="duplo"){
+      if(!(m.w>400 && m.d>200)) throw Error("Sem espaço para a travessa central e os dois vidros.");
+      const vidros=m.avulsas.filter(a=>a.vidroJF);
+      if(vidros.length!==2 || !["E","D"].every(k=>vidros.some(a=>a.vidroJF===k && a.q>0 &&
+          M.MP[a.ref]?.tipo==="VIDRO" && /^M[2²]$/i.test(M.MP[a.ref].un))))
+        throw Error("O tampo requer dois vidros em m². Verifique as referências e a área.");
+      if(!["esq","dir","frente","tras","centro"].every(k=>m.estrutura.filter(o=>o.faixaJF===k && o.vm==="TRAVESSA_2222").length===1))
+        avisos.push("Rever as cinco travessas [2222], incluindo a central de 200 mm.");
+      avisos.push("Dois vidros pela abertura livre. Confirmar encaixes, maquinação e grelhas. FER0096 cobre apenas o fundo de veludo.");
+    }
+    if(m.tampoJF==="vidro"){
+      if(m.w<=200 || m.d<=200) throw Error("Sem abertura para o vidro entre travessas de 100 mm.");
+      if(m.estrutura.filter(o=>o.faixaJF).length!==4 || !m.avulsas?.some(a=>a.vidroJF))
+        avisos.push("Ilha incompleta. Confirme as quatro travessas e a linha de vidro.");
+      avisos.push("Vidro estimado pela abertura livre. Confirmar encaixe, maquinação e custo das grelhas. FER0096 é apenas o fundo de veludo.");
+    }
+    if(!Object.keys(ORC_VS).length) avisos.push("ValueSet do orçamento vazio. Confirme os preços e referências antes de atualizar.");
+    const faltas=L.errs.filter(e=>e.includes("Prioridade em falta"));
+    if(faltas.length) throw Error([...new Set(faltas)].join(" · ")+" · reveja o ValueSet ou escolha outra referência.");
+    if(m.medidasPorConfirmar) avisos.push("Medidas incompletas no pedido. Confirme as dimensões propostas.");
+    if (m.proposta3d && !m.iaRevista) avisos.push("Proposta IA por rever: " +
+      (m.duvidas3d?.join(" · ") || "confirme interior, medidas e ferragens"));
+    for (const w of S.warns || []) {
+      if (w.level !== "info" && w.sel?.mod && M.findMod(S.P,w.sel.mod)?.top===m) avisos.push(w.text);
+    }
     const moduloDe = (b, medidas) => modulos.push({u: String(modulos.length + 1), modulo_id: b.mmod.id, nome: b.mmod.nome, ...medidas});
     if (m.mmod) { // o artigo inteiro é um módulo do Martelo
       moduloDe(m, {comp: "H", larg: "L", esp: "P"});
-      return {config: {codigo: String(m.name).slice(0, 20), nome: m.name, qt: m.qty || 1, H: Math.round(m.h), L: Math.round(m.w), P: Math.round(m.d),
-        descricao: descricaoDe(m), modulos, operacoes: (m.ops || []).map((o, i) => ({u: "o" + (i + 1), descricao: o.d, maquina: o.maq, minutos: +o.min, qt: +o.q || 1})),
-        desenho: JSON.parse(JSON.stringify(m))}, avisos: [], resumo: m.name};
+      return {config: {item_base, codigo: String(m.name).slice(0, 20), nome: m.name, qt: m.qty || 1, H: Math.round(m.h), L: Math.round(m.w), P: Math.round(m.d),
+        ...materiaisDe(m), descricao: descricaoDe(m), modulos, operacoes: (m.ops || []).map((o, i) => ({u: "o" + (i + 1), descricao: o.d, maquina: o.maq, minutos: +o.min, qt: +o.q || 1})),
+        desenho: JSON.parse(JSON.stringify({...comTexturas(m),pendente3d:undefined,vsChaves:m.vsChaves || {}}))}, avisos, resumo: m.name};
     }
     let n = 0;
     const id = cod => { if (IDS[cod] == null) { avisos.push(`«${cod}» não existe na Biblioteca de peças do Martelo`); return null; } return IDS[cod]; };
@@ -171,21 +748,99 @@
       for (const a of o.acess || []) if (a.ref) solta(lista, a.ref, {...extra, qt: (+a.q > 0 ? +a.q : 1) * (+a.gav > 0 ? 1 : vezes)});
       for (const u of o.un || []) if (u.ref && !u.k) solta(lista, u.ref, {...extra, qt: (+u.q > 0 ? +u.q : 1) * vezes});
     };
-    const junta = (lista, cod, extra = {}) => { const pid = cod && id(cod); if (pid) lista.push({u: "c" + (++n), peca_id: pid, ...extra}); };
+    const gavetas=[],orlasPrevistas=[];
+    const junta = (lista, cod, extra = {}) => {
+      const pid=cod && id(cod);
+      if(!pid) return;
+      const u="c"+(++n);
+      const {orlaPrevista,...campos}=extra;
+      if(orlaPrevista && /^[012]{4}$/.test(orlaPrevista))
+        orlasPrevistas.push({u,cod,orla:orlaPrevista});
+      lista.push({u, peca_id:pid, ...campos});
+      return u;
+    };
+    function registaGavetas(u,frentes,modulo) {
+      const slides=new Set(frentes.map(f=>f.slide));
+      const caixas=partes.filter(p=>p.mod===modulo && p.role==="drawerbox" && p.cut && slides.has(p.slide));
+      const nome="Grupo "+(gavetas.length+1)+" · "+frentes.map(f=>f.name).join(", ");
+      gavetas.push({u,frentes,caixas,nome});
+    }
+    // Corrediça trocada pela regra da profundidade (a de 500 mm não cabia): segue para o custeio a referência aplicada.
+    function comCorredica(trocas, frente) {
+      const c = frente && (frente.hw || []).find(x => x.grupo === "corredica" && x.ajustada && x.ref);
+      return c ? {...(trocas || {}), FERRAGEM_CORREDICA: c.ref} : trocas;
+    }
+    // Gaveta de correr: a mesma gaveta (frente, corrediça e puxador pelas mesmas regras), mas a caixa é só um fundo [2222].
+    // Vai peça a peça: FRENTE_GAVETA + FUNDO_GAVETA_2222 + CORREDICA (+ PUXADOR quando a frente o tem).
+    function gavetaCorrer(lista, extra0, o, art, todas, frentes, trocas) {
+      const falta = ["FRENTE_GAVETA", "FUNDO_GAVETA_2222", "CORREDICA"].filter(c => !id(c));
+      if (falta.length) avisos.push("Gaveta de correr: falta na Biblioteca de peças " + falta.join(", ") + ".");
+      const tr = trocas || {}, so = ch => tr[ch] ? {[ch]: tr[ch]} : undefined;
+      for (const f of frentes) {
+        const fd = todas.find(p => p.inst === o.id && p.slide === f.slide && p.role === "drawerbox" && p.cut && /de correr/.test(p.name));
+        junta(lista, "FRENTE_GAVETA", {...extra0, qt: 1, comp: Math.round(f.h), larg: Math.round(f.w), trocas: tr["*MATERIAL"] ? {"*MATERIAL": tr["*MATERIAL"]} : undefined});
+        if (fd) junta(lista, "FUNDO_GAVETA_2222", {...extra0, qt: 1, comp: Math.round(fd.cut.L), larg: Math.round(fd.cut.W)});
+        else avisos.push("Gaveta de correr sem fundo desenhado: reveja as medidas.");
+        const corr = (f.hw || []).find(x => x.grupo === "corredica" && x.q > 0);
+        if (corr) junta(lista, "CORREDICA", {...extra0, qt: Math.round(corr.q), trocas: so("FERRAGEM_CORREDICA")}); // sem escolha à mão vale a prioridade 1 do orçamento
+        const pux = (f.hw || []).find(x => x.grupo === "puxador" && x.q > 0);
+        if (pux) { if (id("PUXADOR")) junta(lista, "PUXADOR", {...extra0, qt: Math.round(pux.q), trocas: so("FERRAGEM_PUXADOR")}); else if (pux.ref) solta(lista, pux.ref, {...extra0, qt: pux.q}); }
+      }
+    }
     // operações manuais (mão de obra, montagem, CNC): as escritas no artigo e as da regra das gavetas
     const operacoes = [], RG = M.CAT.operacoes_regra || {}, autoOps = m.ops_auto !== false;
     const opera = (zona, r, qt) => { if (r && r.d && +r.min > 0 && qt > 0) operacoes.push({u: "o" + (++n), zona, descricao: r.d, maquina: r.maq, minutos: +r.min, qt}); };
     const opsDe = (art, zona) => { for (const o of art.ops || []) opera(zona, {d: o.d, maq: o.maq, min: o.min}, +o.q || 1); };
     const partes = S.layouts.filter(l => l.top === m || l.m === m).flatMap(l => l.L.parts);
     const acab = cod => /ACABAMENTO/.test(cod || ""); // painéis de acabamento: vão sempre com a medida desenhada
+    const sisLed = sistemaLed(m, partes); // o LED do artigo: gravado, por defeito (item separado) ou nenhum
 
     // peças de estrutura de um artigo (o próprio, ou um bloco dentro de uma zona)
     function estruturaDe(art, layout, lista, extra0) {
+      if(art.lavandaria) {
+        const {w,d,y,base}=layout.tanque, soPartes=art.lavandaria.partes;
+        if(!soPartes && (w<=160 || d<=200 || y-base<=300)) throw Error("Sem espaço para a representação do tanque.");
+        const nomes={barra:"Barra Albeam",suporte:"Suporte Albeam",tanque:"Tanque Sanidusa",resguardo:"Resguardo do fundo"};
+        for(const {id,ref,opcoes} of M.opcoesLavandaria(art,m)) {
+          // Tanque: é só representação no desenho (sem recorte). Só entra no custeio se tiver referência escolhida.
+          if(id==="tanque" && !ref) continue;
+          // Caixote da máquina: o fundo de alumínio sem referência não trava o artigo; fica o aviso.
+          if(soPartes && (!ref || !M.MP[ref])) { avisos.push(art.name+" · fundo de alumínio de proteção sem referência: escolha na secção Lavandaria do caixote da máquina."); continue; }
+          if(!ref || !M.MP[ref]) throw Error(art.name+" · "+nomes[id]+" sem referência. Escolha na secção Lavandaria do artigo.");
+          if(id==="resguardo" && art.lavandaria.resguardo===ref) {
+            // A escolha feita à mão mantém-se quando a largura muda: avisar em vez de trocar sozinho.
+            const nome=String(opcoes.find(x=>x.ref===ref)?.nome||M.MP[ref].d||"");
+            const medidas=(nome.match(/(?:^|[^0-9])([1-9][0-9]{2,3})(?![0-9])/g)||[]).map(t=>Number(t.replace(/[^0-9]/g,"")));
+            if(medidas.length && !medidas.includes(art.w))
+              avisos.push(art.name+" · resguardo escolhido à mão ("+ref+" · "+nome+") não indica a largura atual de "+art.w+" mm. Confirmar ou escolher outro na secção Lavandaria.");
+          }
+          const ml=/^ML/i.test(M.MP[ref].un||"");
+          solta(lista,ref,{...extra0,qt:id==="suporte"?4:id==="barra"?2:1,...(id==="barra" && ml?{comp:Math.round(w)}:{})});
+        }
+        if(!soPartes && !M.opcoesLavandaria(art,m).find(x=>x.id==="tanque")?.ref) avisos.push("Tanque só desenhado: não entra no custeio (escolha a referência na secção Lavandaria para o incluir).");
+      }
       for (const o of art.estrutura) {
         const t = T[o.tipo], v = variante(o, o.como || o.tipo), cod = v && v.cod;
-        const extraO = {...extra0, trocas: trocasDe(o, art, layout.parts)}, extra = extraO;
+        if(o.tipo==="portas" && !o.como && o.aro) {
+          const ar=o.aro, folhas=layout.parts.filter(p=>p.inst===o.id && p.aro);
+          if(!folhas.length || !(ar.preco>0) || !ar.nome?.trim()) throw Error(art.name+" · indique descrição e preço de compra por porta.");
+          for(const p of folhas) {
+            if(Math.min(p.h,p.w)<=(ar.perfil==="V07"?40:103.6)) throw Error("Porta demasiado pequena para o perfil.");
+            const descricao=[ar.nome,ar.perfil,ar.cor,ar.vidro,Math.round(p.h)+" × "+Math.round(p.w)+" mm"].join(" · ");
+            for(const x of p.hw||[]) {
+              if(!(x.q>0)) continue;
+              if(!x.ref) throw Error("Falta a referência de "+x.grupo+" da porta de aro.");
+              solta(lista,x.ref,{...extra0,qt:x.q});
+            }
+            solta(lista,"PORTA_ARO",{...extra0,qt:1,porta_comprada:{descricao,preco:+ar.preco}});
+          }
+          continue;
+        }
+        const orlaPrevista=layout.parts.some(p=>p.inst===o.id && p.cut) && !["gavetas_ext","gaveta_int"].includes(o.tipo)
+          ? String(v?.orla||o.orla||"") : "";
+        const extraO = {...extra0,orlaPrevista, trocas: trocasDe(o, art, layout.parts)}, extra = extraO;
         soltasDe(o, lista, extra0, Math.max(1, layout.parts.filter(p => p.inst === o.id && p.cut && p.role !== "drawerbox").length));
-        if (o.como) { // «tipo de peça» trocado: vai a peça desse tipo, com as medidas do sítio onde está
+        if (o.como || o.cego || (o.tipo==="teto" && o.recuoTampo!=null)) { // «tipo de peça» trocado: vai a peça desse tipo, com as medidas do sítio onde está
           const grupos = {};
           layout.parts.filter(p => p.inst === o.id && p.cut).forEach(p => { const k = Math.round(p.cut.L) + "x" + Math.round(p.cut.W); (grupos[k] = grupos[k] || {c: Math.round(p.cut.L), l: Math.round(p.cut.W), q: 0}).q++; });
           Object.values(grupos).forEach(g => junta(lista, cod, {...extra, qt: g.q, comp: g.c, larg: g.l}));
@@ -196,15 +851,35 @@
         } else if (o.tipo === "gavetas_ext") {
           const fr = layout.parts.filter(p => p.role === "front" && p.inst === o.id && p.cut);
           // frentes com folgas diferentes (por gaveta): uma linha por cada medida
-          const gr = {}; fr.forEach(p => { const k = Math.round(p.cut.W) + "x" + Math.round(p.cut.L); (gr[k] = gr[k] || {c: Math.round(p.cut.W), l: Math.round(p.cut.L), q: 0}).q++; });
-          Object.values(gr).forEach(g => junta(lista, cod || "GAVETA_CAIXA_MADEIRA+PUXADOR", {...extra, qt: g.q, comp: g.c, larg: g.l}));
+          const gr = {};
+          for (const p of fr) {
+            const k = Math.round(p.h)+"x"+Math.round(p.w)+"-"+(p.caixa==="C"?"C":"")+JSON.stringify(p.hw.map(x=>[x.grupo,x.ref,x.q]));
+            (gr[k] ||= []).push(p);
+          }
+          for(const grupo of Object.values(gr)) {
+            const f=grupo[0]; let trocas=trocasDe(o,art,grupo);
+            trocas=comCorredica(trocas,f);
+            if(f.caixa==="C") { gavetaCorrer(lista,extra0,o,art,layout.parts,grupo,trocas); continue; }
+            const u=junta(lista,cod || "GAVETA_CAIXA_MADEIRA+PUXADOR",
+              {...extra,trocas,qt:grupo.length,comp:Math.round(f.h),larg:Math.round(f.w)});
+            registaGavetas(u,grupo,art.id);
+          }
           if (fr.length && autoOps) { opera(extra0.zona, RG.gaveteiro, 1); opera(extra0.zona, RG.gaveta, fr.length); }
+        } else if (o.tipo === "painel" && o.pratCorrer) {
+          // Gaveta de correr: frente de gaveta + fundo de gaveta [2222] + corrediça (prioridade 1) + montagem de uma gaveta.
+          const fr = layout.parts.find(x => x.key === o.id && x.cut), fd = layout.parts.find(x => x.key === o.id + ":fd" && x.cut);
+          const falta = ["FRENTE_GAVETA", "FUNDO_GAVETA_2222", "CORREDICA"].filter(c => !id(c));
+          if (falta.length) avisos.push("Gaveta de correr: falta na Biblioteca de peças " + falta.join(", ") + ".");
+          if (fr) junta(lista, "FRENTE_GAVETA", {...extra0, qt: 1, comp: Math.round(fr.cut.L), larg: Math.round(fr.cut.W)});
+          if (fd) junta(lista, "FUNDO_GAVETA_2222", {...extra0, qt: 1, comp: Math.round(fd.cut.L), larg: Math.round(fd.cut.W)});
+          junta(lista, "CORREDICA", {...extra0, qt: 1});
+          if (autoOps) opera(extra0.zona, RG.gaveta, 1);
         } else if (o.tipo === "painel") {
           const p = layout.parts.find(x => x.inst === o.id && x.cut);
           if (p) junta(lista, cod, {...extra, qt: 1, comp: Math.round(p.cut.L), larg: Math.round(p.cut.W)});
         } else if (o.tipo === "pes") {
           const fundo = art.estrutura.find(x => x.tipo === "fundo"), vf = fundo && variante(fundo, "fundo");
-          if (!(vf && /\+PES/.test(vf.cod))) { const q = layout.parts.flatMap(p => p.hw || []).find(x => x.grupo === "pe"); junta(lista, "PES", {...extra, qt: q ? Math.round(q.q) : 4}); }
+          if (!(vf && /\+PES/.test(vf.cod))) { const q = layout.parts.filter(p=>p.inst===o.id).flatMap(p=>p.hw||[]).find(x=>x.grupo==="pe"); if(q) junta(lista,"PES",{...extra,qt:Math.round(q.q)}); }
         } else if (o.tipo === "rodape_pvc") {
           const p = layout.parts.find(x => x.inst === o.id && x.w);
           const tr = {...(extra.trocas || {})}; if (!tr.FERRAGEM_RODAPE_PVC_ALUM && art.vs && art.vs.rodape_pvc) tr.FERRAGEM_RODAPE_PVC_ALUM = art.vs.rodape_pvc;
@@ -255,7 +930,15 @@
       }
     }
     estruturaDe(m, L, estrutura, {});
-    for (const a of m.avulsas || []) solta(estrutura, a.ref, {qt: +a.q || 0}); // «Ferragens soltas do artigo»
+    for (const a of m.avulsas || []) { // «Ferragens soltas do artigo»
+      if (a.vidroJF && m.tampoJF) {
+        // Vidro do tampo (ao m²): vai uma linha por vidro com as medidas da abertura livre, para o custeio calcular a área.
+        const dois = m.tampoJF === "duplo";
+        const comp = Math.round(Math.max(0, m.w - (dois ? 400 : 200)) / (dois ? 2 : 1)), larg = Math.round(Math.max(0, m.d - 200));
+        if (comp > 0 && larg > 0) solta(estrutura, a.ref, {qt: 1, comp, larg});
+      }
+      else solta(estrutura, a.ref, {qt: +a.q || 0});
+    }
     opsDe(m);
     { // ferragens diversas (colas, parafusos, cavilhas, tampas): tantos cêntimos por cada peça cortada do artigo
       const DV = M.CAT.diversas || {}, cent = m.div != null ? +m.div : +DV.cent || 0, np = S.pecasDoArtigo ? S.pecasDoArtigo(m) : 0;
@@ -276,8 +959,8 @@
       const divisor = node.virt ? "VIRTUAL" : node.dir === "h" ? (PT[node.pt] || "PRATELEIRA_FIXA") : DIVISOR[node.dir];
       const divisao = node.kids.map((_, i) => { const z = node.sizes[i]; return z ? (z < 0.5 ? "0" : r1(z) + "mm") : String((node.ratio || [])[i] || 1); }).join(":");
       if (divisor !== "VIRTUAL") node.kids.slice(0, -1).forEach((_, i) => {
-        const sx = (node.sx || {})[i] || {}, tp = TIPO_DIV[divisor], v = variante({orla: sx.orla, vm: sx.vm}, tp);
-        const pid = v && id(v.cod); if (pid) divisores[node.id + ":" + i] = {peca_id: pid, trocas: trocasDe({id: node.id + ":" + i, ferr: sx.ferr, un: sx.un}, m, layout.parts)};
+        const sx = (node.sx || {})[i] || {}, tp = TIPO_DIV[divisor], v = variante({orla: sx.orla, vm: sx.vm,p:sx.p}, tp);
+        const pid = v && id(v.cod); if (pid) divisores[node.id + ":" + i] = {peca_id: pid, trocas: trocasDe({id: node.id + ":" + i, mat:sx.mat, ferr: sx.ferr, un: sx.un}, m, layout.parts)};
       });
       return {id: node.id, sentido: {v: "V", h: "H", d: "P"}[node.dir], divisao, divisor, filhos: node.kids.map(k => no(k, layout))};
     }
@@ -293,7 +976,7 @@
       // divisores dentro do bloco (prateleira fixa, divisória…): peças com a medida que têm
       sl.L.parts.filter(p => p.sel && p.sel.type === "sep" && p.cut).forEach(p => {
         const fn = M.findNode(sub, p.sel.node), sx = fn ? ((fn.node.sx || {})[p.sel.index] || {}) : {}, tp = TIPO_SEP[p.tipo], v = tp && variante({orla: sx.orla, vm: sx.vm, p: sx.p}, tp);
-        if (v) junta(pecas, v.cod, {zona: zonaBloco, qt: 1, comp: Math.round(p.cut.L), larg: Math.round(p.cut.W), trocas: trocasDe({id: p.sel.node + ":" + p.sel.index, ferr: sx.ferr, un: sx.un}, sub, sl.L.parts)});
+        if (v) junta(pecas, v.cod, {zona: zonaBloco, qt: 1, comp: Math.round(p.cut.L), larg: Math.round(p.cut.W), trocas: trocasDe({id: p.sel.node + ":" + p.sel.index, mat:sx.mat, ferr: sx.ferr, un: sx.un}, sub, sl.L.parts)});
       });
       M.walk(sub.root, n => {
         if (n.kids) return;
@@ -317,14 +1000,29 @@
         const t = T[it.tipo];
         soltasDe(it, pecas, {zona: z}, 1);
         if (it.tipo === "gaveta_int") ng++;
-        if (it.tipo === "prateleira") {
-          const v = variante(it, "prateleira"), tr = trocasDe(it, m, partes), trF = tr && Object.fromEntries(Object.entries(tr).filter(([k]) => k !== "*MATERIAL"));
-          if (acab(v.cod)) { const p = partes.find(x => x.sel && x.sel.item === it.id && x.cut); junta(pecas, v.cod, {zona: z, qt: 1, comp: p ? Math.round(p.cut.L) : "LM", larg: p ? Math.round(p.cut.W) : "PM", trocas: tr}); }
-          else if (trF && Object.keys(trF).length) junta(pecas, v.cod, {zona: z, qt: 1, trocas: trF}); // ferragem escolhida (ou da regra): vai sozinha, com a troca
+        if (it.tipo === "prateleira" || it.tipo === "sapateira") {
+          if(it.tipo==="sapateira") {
+            const frente=it.batente||{}, regua=partes.find(p=>p.batente && p.sel?.item===it.id);
+            if(regua) junta(pecas,frente.vm||"FRENTE_GAVETA",{zona:z,qt:1,comp:Math.round(regua.cut.L),larg:regua.cut.W,
+              trocas:trocasDe({...frente,id:regua.inst},m,partes)});
+            else avisos.push("Sapateira sem régua. Confirme as medidas da zona.");
+          }
+          const v = variante(it, "prateleira"), tr = trocasDe(it, m, partes);
+          if (it.tipo==="sapateira" || it.parcial || acab(v.cod)) { const p = partes.find(x => x.sel && x.sel.item === it.id && x.cut && !x.batente); junta(pecas, v.cod, {zona: z, qt: 1, orlaPrevista:p?.cut.o, comp: p ? Math.round(p.cut.L) : "LM", larg: p ? Math.round(p.cut.W) : "PM", trocas: tr}); }
+          else if (tr) junta(pecas, v.cod, {zona: z, qt: 1, trocas: tr}); // ferragem escolhida (ou da regra): vai sozinha, com a troca
           else conta[v.cod] = (conta[v.cod] || 0) + 1;
         }
         else if (it.tipo === "varao") junta(pecas, "VARAO+SUPORTES", {zona: z, qt: 1, comp: "LM", trocas: trocasDe(it, m, partes)});
-        else if (it.tipo === "gaveta_int") { const v = variante(it, "gaveta_int"); junta(pecas, (v && v.cod) || "GAVETA_CAIXA_MADEIRA", {zona: z, qt: 1, comp: Math.round(+it.p.alt || 180), larg: "LM", trocas: trocasDe(it, m, partes)}); }
+        else if (it.tipo === "gaveta_int" && it.p.caixa === "C") {
+          const frente = partes.find(p=>p.inst===it.id && p.tipo==="gaveta_int" && p.cut);
+          if(frente) gavetaCorrer(pecas,{zona:z},it,m,partes,[frente],comCorredica(trocasDe(it, m, partes),frente));
+          else avisos.push("Gaveta de correr sem frente válida.");
+        }
+        else if (it.tipo === "gaveta_int") { const v = variante(it, "gaveta_int"), frente = partes.find(p=>p.inst===it.id && p.tipo==="gaveta_int" && p.cut); const u=junta(pecas, (v && v.cod) || "GAVETA_CAIXA_MADEIRA", {zona: z, qt: 1, comp: Math.round(frente ? frente.h : +it.p.alt || 180), larg: frente ? Math.round(frente.w) : "LM", trocas: comCorredica(trocasDe(it, m, partes),frente)});
+          if(frente) registaGavetas(u,[frente],frente.mod);
+          else avisos.push("Gaveta interior sem frente válida.");
+        }
+        else if (it.tipo === "led" && sisLed) continue; // a calha vai no sistema LED (item separado ou incluído), nunca duas vezes
         else if (it.tipo === "led") { junta(pecas, "CALHA_LED", {zona: z, qt: it.p.orient === "V" && it.p.lado === "A" ? 2 : 1, comp: it.p.orient === "V" ? "HM" : "LM"}); avisos.push("Fita LED: só entrou a calha; transformador, cabos e sensor juntam-se no custeio (módulo «SISTEMA ILUMINACAO LED»)"); }
         else if (it.tipo === "calceiro") junta(pecas, "ACESSORIOS_PORTA_CALCAS", {zona: z, qt: 1});
         else fora(t ? t.n : it.tipo);
@@ -332,33 +1030,43 @@
       for (const [cod, q] of Object.entries(conta)) junta(pecas, cod, {zona: z, qt: q});
       if (ng && autoOps) { opera(z, RG.gaveteiro, 1); opera(z, RG.gaveta, ng); } // gavetas interiores de uma zona = um gaveteiro
     }
-    // materiais do artigo diferentes dos do orçamento: vão para o ValueSet do item, nas chaves do Martelo
-    const vs = {};
-    for (const [k, ref] of Object.entries(m.vs || {})) {
-      if (typeof ref !== "string" || ref[0] === "=" || ref === ORC_VS_SIM[k]) continue;
-      (VSMAP[k] || []).filter(ch => ORC_VS[ch] != null).forEach(ch => { vs[ch] = {ref}; });
-    }
-    if (pecasComMaterial(m)) avisos.push("Há prateleiras com material próprio: nas prateleiras esse material ainda não passa para o Martelo (mude-o no custeio)");
+    const {vs, herdar, base_vs} = materiaisDe(m);
     const r = L.rect, temInterior = r.w >= 1 && r.h >= 1 && r.d >= 1; // ex.: um gaveteiro não tem interior livre
     const arvore = temInterior ? no(m.root, L) : undefined;
+    const ledOp = sisLed?.op, luz = sisLed?.plano;
+    if (sisLed?.padrao) avisos.push("LED · sistema por defeito em item LED separado (calha, sensor, transformador e cabos). A calha não entra no custeio do móvel. Confirme em «Configurar sistema LED»");
+    if (luz && !ledOp.separado) { estrutura.push(...luz.estrutura); operacoes.push(...luz.operacoes); }
+    if (luz) {
+      if (ledOp.tipo==="S41" && medirLed(m,partes,ledOp).watts>60)
+        avisos.push("S41 · verifique a carga por circuito com a ficha de 60 W");
+      const d = M.MP[ledOp.trafo].d, w = d.match(/(\d+)\s*W\b/i);
+      if (!/24\s*V/i.test(d) || !w || potenciaLed(d)*(ledOp.nTrafo || 1) < medirLed(m,partes,ledOp).necessario)
+        avisos.push("LED · confirme tensão e potência do transformador escolhido");
+      if (ledOp.tipo !== "sem" && !M.MP[ledOp.sensor].d.toUpperCase().includes(ledOp.tipo))
+        avisos.push("LED · confirme o modelo do sensor");
+    }
     const linhas = [m.name.toUpperCase(), ...new Set(avisos)].join("\n- ");
     return {
       config: {
-        codigo: String(m.name).slice(0, 20), nome: m.name, qt: m.qty || 1, H: Math.round(m.h), L: Math.round(m.w), P: Math.round(m.d),
+        item_base, codigo: String(m.name).slice(0, 20), nome: m.name, qt: m.qty || 1, H: Math.round(m.h), L: Math.round(m.w), P: Math.round(m.d),
         descricao: descricaoDe(m),
         interior: temInterior ? {x: r1(r.x), y: r1(r.y), z: r1(r.z), largura: r1(r.w), altura: r1(r.h), profundidade: r1(r.d)} : undefined,
         espessura_divisor: M.esp(M.vsGet(S.P, m, "corpo")),
-        vs, arvore, estrutura, divisores, pecas, zonas_extra: extras, modulos, operacoes,
-        desenho: JSON.parse(JSON.stringify(m)), // o desenho completo, para o reabrir mais tarde tal como estava
+        led_separado: luz && ledOp.separado ? luz : undefined,
+        vs, herdar, base_vs, arvore, estrutura, divisores, pecas, zonas_extra: extras, modulos, operacoes,
+        desenho: JSON.parse(JSON.stringify({...comTexturas(m),pendente3d:undefined,luz:ledOp,vsChaves:m.vsChaves || {}})), // o desenho completo, para o reabrir mais tarde tal como estava
       },
-      avisos: [...new Set(avisos)], resumo: linhas,
+      gavetas, orlasPrevistas, avisos: [...new Set(avisos)], resumo: linhas,
     };
   }
 
   // regras do ValueSet do Martelo no motor do desenho: a linha de cada peca, as prioridades e o ValueSet de cada item
   function ligaRegras(d) {
+    M.REGRAS.pes=d.regras_pes||{};
+    M.REGRAS.prioridades=d.vs_prioridades;
+    M.REGRAS.opsItem=Object.fromEntries((d.itens||[]).map(i=>[i.id,i.vs_ops]));
     const itens = {}; (d.itens || []).forEach(it => { if (it.vs && Object.keys(it.vs).length) itens[it.id] = it.vs; });
-    Object.assign(M.REGRAS, {chaves: d.chaves || {}, mapa: VSMAP, grupos: CHV, ops: d.vs_ops || {}, variante, vsm: d.vs || {}, itens});
+    Object.assign(M.REGRAS, {chaves: d.chaves || {}, mapa: VSMAP, grupos: CHV, ops: d.vs_ops || {}, vsGrupos:d.vs_grupos || {}, variante, vsm: d.vs || {}, itens});
   }
   // ---------- fotografias do artigo para o PDF «Desenhos 3D» (Relatórios do Martelo) ----------
   // Duas imagens em perspetiva: portas fechadas e portas abertas. Nas abertas as portas ficam quase transparentes,
@@ -381,19 +1089,52 @@
   }
   function fotos(itemId, W, H) {
     const m = S.P.modules.find(x => x.martelo && x.martelo.item_id === itemId); if (!m) return null;
-    return {fechado: fotoDe(m, false, W || 1700, H || 1500), aberto: fotoDe(m, true, W || 1700, H || 1500)};
+    // Montar primeiro para solicitar também os materiais locais de todos os submódulos.
+    if(S.ui.isolate!==m.id || S.sel) {
+      S.ui.isolate=m.id; S.sel=null; S.ui.doorMode="closed"; S.render();
+    }
+    if(pendentesIVIS.size) return {aguardar:true};
+    const imagens={fechado: fotoDe(m, false, W || 1700, H || 1500), aberto: fotoDe(m, true, W || 1700, H || 1500)};
+    // Uma vista pode revelar materiais que a outra não chegou a pedir.
+    return pendentesIVIS.size ? {aguardar:true} : imagens;
   }
-  window.MARTELO_CFG = {configDe, descricaoAuto, descricaoMista, ligaRegras, fotos, pronto: false, ids: mapa => { IDS = mapa; }, vs: mapa => { ORC_VS = mapa || {}; }, mods: lista => { MODS = lista || []; }, maquinas: lista => { if (lista) MAQ = lista; return MAQ; }};
+  async function transferir(acao,L) {
+    try {
+      if (L) {
+        const modelo={n:L.n,cat:L.cat,m:S.copiaParaLib(L.m,L.n)};
+        if (await pede(acao,{modelo})) diz("Cópia guardada para importação.");
+        return;
+      }
+      const lista=await pede(acao);
+      if (!lista?.length) return;
+      const novos=[];
+      for (const x of lista) {
+        if (!x?.m?.root || !Array.isArray(x.m.estrutura) || typeof x.n!=="string" ||
+            typeof x.cat!=="string" || x.cat in Object.prototype ||
+            /<\/?[a-z!]/i.test(JSON.stringify(x)) ||
+            /"(__proto__|constructor|prototype)"\s*:/.test(JSON.stringify(x))) throw Error("Modelo inválido.");
+        if (S.lib.some(o=>o.n===x.n && o.cat===x.cat)) continue;
+        const m=M.reid(S.copiaParaLib(x.m,x.n));
+        M.migrate({modules:[m],versao:5}); M.layout(S.P,m);
+        novos.push({m,n:x.n,cat:x.cat,id:M.uid("L"),code:"MOD-"+M.uid("C"),date:new Date().toLocaleDateString("pt-PT")});
+      }
+      if (!novos.length) return diz("Os modelos já existem nesta biblioteca.");
+      if (!await confirma("Importar na minha biblioteca: "+novos.map(x=>x.n).join(", ")+"?", "Importar cópia")) return;
+      S.lib.push(...novos); S.renderLeft();
+      if (await guardaJa()) diz("Importados "+novos.length+" modelo(s).");
+    } catch(e) { diz("Importação ou exportação: "+e.message); }
+  }
+  window.MARTELO_CFG = {compararLinhas, conferirGavetas, transferir, proximoNome, gruposLed, sugestaoLed, candidatosIA, medirLed, planoLed, opcoesLed, editor, textura, custos: () => correr(false), configDe, descricaoAuto, descricaoMista, ligaRegras, fotos, pronto: false, ids: mapa => { IDS = mapa; }, vs: mapa => { ORC_VS = mapa || {}; }, mods: lista => { MODS = lista || []; }, maquinas: lista => { if (lista) MAQ = lista; return MAQ; }};
   if (!(window.qt && window.QWebChannel)) return; // fora do Martelo (HTML aberto à mão): só fica a tradução, para testes
 
   // ---------- ecrã ----------
   // Uma faixa por baixo do cabeçalho: os itens do orçamento em separadores (um artigo = um item),
   // e os botões do Martelo. «Todos» mostra os artigos lado a lado; um separador mostra só esse.
   document.head.append(h("style", {html: `
-#mt-row{display:flex;gap:8px;align-items:center;padding:6px 12px;background:#2b241f;color:#fff;font-size:13px}
+#mt-row{display:flex;overflow-x:auto;gap:8px;align-items:center;padding:6px 12px;background:#2b241f;color:#fff;font-size:13px}
 #mt-row button{border:0;border-radius:8px;padding:7px 11px;font:inherit;cursor:pointer;background:#f3ebe0;color:#2b241f;white-space:nowrap}
 #mt-row button.p{background:#b0402f;color:#fff}#mt-row button:disabled{opacity:.5;cursor:default}
-#mt-tabs{display:flex;gap:5px;overflow-x:auto;flex:1;min-width:0;padding:1px}
+#mt-tabs{display:flex;gap:5px;overflow-x:auto;flex:1;min-width:145px;padding:1px}
 #mt-tabs button{background:#4a3f37;color:#f3ebe0;text-align:left;line-height:1.15;padding:5px 11px}
 #mt-tabs button small{display:block;font-size:11px;opacity:.8}
 #mt-tabs button.on{background:#fffdf9;color:#2b241f;box-shadow:inset 0 -3px 0 #b0402f}
@@ -402,16 +1143,28 @@
 #mt-est{opacity:.85;max-width:300px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mt-t{width:100%;border-collapse:collapse;margin:8px 0}.mt-t td,.mt-t th{padding:7px 8px;border-bottom:1px solid #e6ddd0;text-align:left;vertical-align:top}
 .mt-t .n{text-align:right;white-space:nowrap}.mt-av{color:#9a5b00;font-size:12.5px}.mt-ok{color:#2e7d4f}.mt-er{color:#b0402f}`}));
-  let ITENS = [], ativo = "todos"; // "todos", o id de um artigo do desenho, ou "item:<id>" (item do Martelo sem desenho 3D)
+  let bloqueio = "", ITENS = [], ativo = "todos"; // "todos", o id de um artigo do desenho, ou "item:<id>" (item do Martelo sem desenho 3D)
   const estado = h("span", {id: "mt-est"}, "a ligar ao Martelo…");
   const tabs = h("div", {id: "mt-tabs"});
   const bPreco = h("button", {title: "Pede ao custeio do Martelo o preço, sem gravar nada", onclick: () => correr(false)}, "Preço do Martelo");
   const bCriar = h("button", {class: "p", title: "Cria no orçamento os artigos que ainda não foram criados (itens normais, com as linhas de custeio)", onclick: () => correr(true)}, "Criar no Martelo");
-  const bVoltar = h("button", {title: "Desenho do cliente, leitura com IA, materiais do orçamento e medidas dos roupeiros", onclick: () => { guardaJa(); location.href = "../passos/passos.html"; }}, "‹ Pedido e materiais");
-  const bTodos = h("button", {title: "Cria os artigos novos e atualiza TODOS os que já estão no orçamento", style: "display:none", onclick: () => correr(true, true)}, "Atualizar todos");
-  const row = h("div", {id: "mt-row"}, bVoltar, tabs, estado, bPreco, bCriar, bTodos);
+  const bVoltar = h("button", {title: "Desenho do cliente, leitura com IA, materiais do orçamento e medidas dos roupeiros", onclick: async () => { if (await guardaJa()) location.href = "../passos/passos.html"; }}, "‹ Pedido e materiais");
+  const bTodos = h("button", {title: "Atualiza apenas desenhos alterados sem proteção e cria os novos. Preserva os restantes custeios.", style: "display:none", onclick: () => correr(true, true)}, "Atualizar todos");
+  const gravar3d=h("button",{id:"mt-gravar3d",title:"Guarda o projeto completo neste computador, sem criar itens nem alterar o custeio.",onclick:async()=>{
+    gravar3d.disabled=true;
+    const edicao=edicaoLocal;
+    try {
+      if(await guardaJa()) {
+        if(edicao!==edicaoLocal) { diz("Rascunho guardado. Há alterações posteriores."); return; }
+        gravar3d.textContent="Gravar dados e 3D · ✓ Gravado às "+new Date().toLocaleTimeString("pt-PT");
+        diz("Rascunho local de "+CODIGO+" guardado neste computador. Custeio inalterado.");
+      } else gravar3d.textContent="Por gravar · Tentar de novo";
+    } catch(e) { gravar3d.textContent="Por gravar · Tentar de novo"; diz(e.message); }
+    finally { gravar3d.disabled=false; }
+  }},"Gravar dados e 3D");
+  const row = h("div", {id: "mt-row"}, bVoltar, tabs, estado, gravar3d, h("button",{title:"Compare linhas e preços ou duplique a versão gravada. A cópia não inclui alterações só em rascunho.",onclick:compararVersao},"Comparar / versão"), h("button",{title:"Simula todos os artigos e assinala diferenças de custeio, referências e quantidades sem alterar o orçamento.",onclick:()=>correr(false,true)},"Verificar orçamento 3D"), bPreco, bCriar, bTodos);
   document.querySelector("header").after(row);
-  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo";
+  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.14n";
   const diz = t => { estado.textContent = t; estado.title = t; if (B) B.dizer(t); };
 
   const artigoDe = id => S.P.modules.find(m => m.id === id);
@@ -426,7 +1179,37 @@
     const fs = S.P.modules.map(M.foot); m.x = fs.length ? Math.max(...fs.map(g => g.x + g.w)) + 300 : 0;
     S.P.modules.push(m); return m;
   }
-  function proximoNome() { const n = Math.max(0, ...S.P.modules.map(m => +(/^R(\d+)$/.exec(m.name) || [0, 0])[1]), ...ITENS.map(it => +(/^R(\d+)$/.exec(it.nome) || [0, 0])[1])) + 1; return "R" + n; }
+  function proximoNome() {
+    const nomes = [...S.P.modules.map(m=>m.name), ...ITENS.flatMap(i=>[i.codigo,i.nome])];
+    return "RP_"+String(1+Math.max(0,...nomes.map(n=>Number(/^R(?:P_)?(\d+)$/i.exec(n)?.[1]||0)))).padStart(2,"0");
+  }
+
+  async function transferirArtigo(copiar) {
+    try {
+      if (copiar) {
+        const original=alvo();
+        if (!original) return diz("Selecione o artigo a copiar.");
+        const artigo=M.reid(M.clone(original));
+        M.eachMod({modules:[artigo]}, mod=>{
+          for(const o of mod.estrutura||[]) {
+            if(o.aro) o.aro.preco=0;
+            delete o.aroAnterior;
+          }
+          for(const k of ["libId","iaRevista","texturas3d","vsGrupos","vsLocal","vsChaves","vs","pendente3d","proposta3d","duvidas3d","descricao","preco"]) delete mod[k];
+          mod.vs={}; mod.note="";
+        });
+        await pede("cfg_transferir",{artigo});
+        return diz(original.name+" copiado. Use «Colar artigo» no orçamento de destino.");
+      }
+      const c=M.reid(await pede("cfg_transferir"));
+      const name=proximoNome();
+      if(!await confirma("Colar "+c.name+" como "+name+" com o ValueSet do destino? As referências explícitas nas peças mantêm-se. Reveja o preço antes de gravar.")) return;
+      const novo=novoArtigo(name,c.h,c.w,c.d,1);
+      Object.assign(novo,c,{x:novo.x,z:0,name,qty:1,pendente3d:true});
+      escolhe(novo.id);
+      if(await guardaJa()) precoAtivo(novo);
+    } catch(e) { diz(String(e)); }
+  }
 
   function escolhe(qual) {
     ativo = qual;
@@ -452,19 +1235,560 @@
     tabs.append(h("button", {class: ativo === "todos" ? "on" : "", title: "Ver todos os artigos lado a lado", onclick: () => escolhe("todos")}, "Todos", h("small", {}, `${total} ${total === 1 ? "item" : "itens"}`)));
     mods.forEach(m => {
       const criado = m.martelo && m.martelo.item_id, preco = criado ? m.martelo.preco : m.martelo_preco;
-      tabs.append(h("button", {class: ativo === m.id ? "on" : "", title: `${m.name}: ${m.h} × ${m.w} × ${m.d} (A × L × P)` + (criado ? ` · item ${m.martelo.item_id} do orçamento` : " · ainda não está no orçamento"), onclick: () => escolhe(m.id)},
-        m.name, h("small", {}, (criado ? "no Martelo" : "novo") + (preco ? " · " + eur(preco) : ""))));
+      tabs.append(h("button", {class: ativo === m.id ? "on" : "", title: (bloqueio ? bloqueio+" " : "") + `${m.name}: ${m.h} × ${m.w} × ${m.d} (A × L × P)` + (criado ? ` · item ${m.martelo.item_id} do orçamento` : " · ainda não está no orçamento"), onclick: () => escolhe(m.id)},
+        m.name, h("small", {}, soDesenho(m) ? "só desenho · fora do custeio" : (bloqueio ? "🔒 "+(criado?"Bloqueado":"Rascunho") : criado ? (ITENS.find(i=>i.id===criado)?.protegido ? "🔒 Protegido" : "no Martelo") : "novo") + (preco ? " · " + eur(preco) : ""))));
     });
-    sd.forEach(it => tabs.append(h("button", {class: "sd" + (ativo === "item:" + it.id ? " on" : ""), title: "Item que já está no orçamento, feito sem o configurador 3D", onclick: () => escolhe("item:" + it.id)},
-      it.nome, h("small", {}, "sem desenho 3D · " + eur(it.preco)))));
+    sd.forEach(it => tabs.append(h("button", {class: "sd" + (ativo === "item:" + it.id ? " on" : ""), title: bloqueio || "Item que já está no orçamento, feito sem o configurador 3D", onclick: () => escolhe("item:" + it.id)},
+      it.nome, h("small", {}, (bloqueio?"🔒 ":"") + (it.opcao ? "opção LED · " : "sem desenho 3D · ") + eur(it.preco)))));
     tabs.append(h("button", {class: "mais", title: "Juntar um artigo novo: só o volume, para lhe pôr as medidas, as divisões e os módulos", onclick: () => { const m = novoArtigo(proximoNome(), 2500, 1000, 600, 1); guardaJa(); escolhe(m.id); }}, "+ Artigo"));
+    tabs.append(h("button",{title:"Copiar o desenho selecionado para este utilizador e posto. Substitui a cópia anterior e exclui o custeio e o ValueSet local.",onclick:()=>transferirArtigo(true)},"Copiar artigo"),
+      h("button",{title:"Criar um rascunho independente a partir da última cópia. Usa os materiais do destino e mantém as referências explícitas das peças.",onclick:()=>transferirArtigo(false)},"Colar artigo"));
     const m = alvo();
     bTodos.style.display = m && !artigoDe(ativo) ? "" : "none"; // em «Todos» com um artigo escolhido: fica também o botão para todos
     bCriar.textContent = m ? (m.martelo && m.martelo.item_id ? `Atualizar ${m.name} no Martelo` : `Criar ${m.name} no Martelo`) : "Criar / atualizar todos";
-    bCriar.title = m && m.martelo && m.martelo.item_id ? "Refaz as linhas de custeio SÓ deste item a partir do desenho (o item continua o mesmo; os outros artigos não mudam)" : m ? "Cria SÓ este artigo no orçamento, como item normal" : "Cria no orçamento os artigos novos, como itens normais, e atualiza os que já lá estão";
+    bCriar.title = m && m.martelo && m.martelo.item_id ? "Refaz as linhas de custeio SÓ deste item a partir do desenho (o item continua o mesmo; os outros artigos não mudam)" : m ? "Cria SÓ este artigo no orçamento, como item normal" : "Cria artigos novos e atualiza desenhos alterados sem proteção. Mantém os restantes custeios.";
+    if(m && ITENS.find(i=>i.id===m.martelo?.item_id)?.protegido) {
+      bCriar.textContent="Rever custeio protegido";
+      bCriar.title="Compara o gravado com a simulação. Só substitui após autorização individual.";
+    }
+    if(bloqueio) {
+      bCriar.disabled=bTodos.disabled=true;
+      bCriar.textContent="🔒 Versão bloqueada";
+      bCriar.title=bTodos.title=bloqueio;
+      bTodos.style.display="none";
+    }
     bPreco.textContent = m ? `Preço de ${m.name}` : "Preço de todos";
   }
+  function refDescrita(l) {
+    const nome=String(l.mat||"").trim()||M.MP[l.ref]?.d;
+    return [l.ref,nome && nome!==l.ref ? nome : ""].filter(Boolean).join(" · ");
+  }
+  function quadroComparacao(antes,depois) {
+    const tabela=h("table",{class:"mt-t",style:"width:100%"},h("tr",{},
+      ...["Linha de custeio","Qt. anterior","Líquido anterior","Custo anterior","Qt. nova","Líquido novo","Custo novo","Diferença"].map(t=>h("th",{},t))));
+    const valores=l=>l?[l.total_unidades??l.qt??"—",liquido(l.preco),eur(l.custo||0)]:["—","—","—"];
+    for(const [a,b,ambiguo] of paresCusteio(antes.linhas,depois.linhas)) {
+      const diferenca=(b?.custo||0)-(a?.custo||0);
+      const descricao=[rotuloLinha(a),rotuloLinha(b)].filter(Boolean);
+      const l=a||b;
+      const estado=ambiguo?"Correspondência ambígua":!a?"Só no 3D":!b?"Só no custeio":"";
+      const nome=[estado,l.composta,l.prioridade?"P"+l.prioridade:"",...new Set(descricao)].filter(Boolean).join(" · ")+(a?.mao?.length?" · manual ("+a.mao.join(", ")+")":"");
+      tabela.append(h("tr",{style:assinaturaLinha(a)!==assinaturaLinha(b)?"background:#fff1d9":""},
+        ...[nome,...valores(a),...valores(b),eur(diferenca)].map(v=>h("td",{},String(v)))));
+    }
+    return h("div",{},h("p",{},h("b",{},"Preço unitário gravado "+eur(antes.item.preco)+
+      "   →   proposto "+eur(depois.preco)+"   ·   diferença "+eur(depois.preco-antes.item.preco))),
+      tabela, ...compararLinhas(antes,depois).map(t=>h("p",{class:"muted"},t)));
+  }
+  async function compararVersao() {
+    if(bPreco.disabled) return;
+    const m=alvo(), id=m?.martelo?.item_id, it=ITENS.find(x=>x.id===id);
+    const painel=h("div"), aviso=h("p",{role:"status"}), botoes=h("div",{class:"row wrap"});
+    const d=h("dialog",{style:"width:min(1060px,94vw);max-height:88vh;overflow:auto;border:0;border-radius:14px;padding:22px"},
+      h("h3",{},CODIGO+" · "+(m?.name||"Orçamento")),botoes,aviso,painel);
+    let ocupado=false;
+    const tarefa=async fn=>{
+      if(ocupado)return;
+      ocupado=true;aviso.textContent="A calcular…";
+      try{await fn();}catch(e){aviso.textContent=e.message;}finally{ocupado=false;}
+    };
+    d.oncancel=e=>{if(ocupado)e.preventDefault();};
+    d.onclose=()=>d.remove();
+    document.body.append(d);d.showModal();
+    const botao=(texto,fn)=>h("button",{class:"btn small",onclick:()=>tarefa(fn)},texto);
+    botoes.append(botao("Manter custeio e fechar",()=>d.close()));
+    const duplicar=botao("Criar nova versão",async()=>{
+      aviso.textContent="";
+      if(!await confirma("Duplicar a versão gravada "+CODIGO+" com todos os itens e custeios? Alterações por gravar ficam neste rascunho. A janela continuará na versão original.","Duplicar versão"))return;
+      const nova=await pede("cfg_duplicar_versao",{});
+      duplicar.disabled=true;
+      painel.replaceChildren();
+      aviso.textContent="Versão "+nova.codigo+" criada. Abra-a na lista de orçamentos. Esta janela continua em "+CODIGO+".";
+    });
+    botoes.append(duplicar);
+    botoes.append(botao("Arquivo de envios",async()=>{
+      const registos=await pede("cfg_arquivo",{});
+      painel.replaceChildren();
+      aviso.textContent=registos.length?"Escolha uma data para comparar o custeio enviado com o gravado. A recuperação cria uma cópia completa.":"Sem retrato para esta versão. Os envios antigos não são reconstruídos a partir dos PDFs.";
+      if(!registos.length)return;
+      const lista=h("select",{title:"Data do registo e identificador do arquivo"});
+      for(const r of registos) lista.append(h("option",{value:String(r.id)},r.data+" · #"+r.id+(r.autor?" · utilizador "+r.autor:"")));
+      const detalhes=h("div");
+      lista.onchange=()=>detalhes.replaceChildren();
+      painel.append(lista,botao("Comparar com o gravado",async()=>{
+        const id=Number(lista.value);
+        const linhas=await pede("cfg_arquivo",{id});
+        if(Number(lista.value)!==id){aviso.textContent="Volte a comparar a data escolhida.";return;}
+        aviso.textContent=linhas.length+" registos diferentes · arquivo #"+id+" · textos limitados a 70 caracteres por campo.";
+        const tabela=h("table",{style:"table-layout:fixed;width:100%;overflow-wrap:anywhere"});
+        for(const [i,linha] of [["Artigo","Registo","No envio","Agora"],...linhas].entries())
+          tabela.append(h("tr",{},...linha.map(v=>h(i?"td":"th",{},v))));
+        const repor=botao("Recuperar numa nova versão",async()=>{
+          aviso.textContent="";
+          if(!await confirma("Criar uma versão com todos os artigos do arquivo #"+id+"? A versão atual fica intacta.","Criar cópia"))return;
+          const nova=await pede("cfg_arquivo",{id,recuperar:true});
+          repor.disabled=true;
+          aviso.textContent="Cópia "+nova.codigo+" criada. Abra-a na lista de orçamentos.";
+        });
+        detalhes.replaceChildren(repor,tabela);
+      }),detalhes);
+    }));
+
+    if(!id || !it) {
+      aviso.textContent="Selecione um artigo associado a um item do orçamento para comparar o custeio.";
+      return;
+    }
+    const versao=assinatura(m);
+    async function comparar(parcial) {
+      painel.replaceChildren();
+      const c=configDe(m), dados={item_id:id,revisao:m.martelo.revisao,config:c.config};
+      const antes=await pede("item",{id,comparar_3d:true});
+      const r=await pede(parcial?"cfg_prever_seletiva":"cfg_simular",dados);
+      aviso.textContent=parcial?"Atualização seletiva · "+r.n+" linhas diretamente alteradas. As fórmulas dependentes são recalculadas.":
+        "Simulação completa · os valores destacados podem incluir alterações manuais. Nada gravado.";
+      if(parcial && r.plano?.alteracoes?.length)
+        painel.append(listaAvisos("Alterações diretas antes de recalcular", r.plano.alteracoes));
+      painel.append(quadroComparacao(antes,r));
+      if(!parcial && it.item_led && r.led)
+        painel.append(h("h4",{},"Opção LED"),quadroComparacao(await pede("item",{id:it.item_led}),r.led));
+      if(it.item_led && !r.led) painel.append(h("p",{},"Opção LED separada · fora desta comparação."));
+      const alertas=parcial?[...c.avisos,...(r.avisos||[])]:conferir(m,c,r);
+      if(alertas.length) painel.append(listaAvisos("A rever",alertas));
+      if(parcial && !bloqueio) painel.prepend(botao("Aplicar atualização seletiva",async()=>{
+        aviso.textContent="";
+        if(!await confirma("Manter as restantes linhas e aplicar as medidas e quantidades propostas a "+m.name+" por "+eur(r.preco)+" / un.?","Aplicar alterações"))return;
+        if(versao!==assinatura(m)) throw Error("O desenho mudou. Volte a comparar.");
+        const novo=await pede("cfg_aplicar_seletiva",{...dados,confirmar:r.plano});
+        Object.assign(it,{preco:novo.preco,revisao:novo.revisao,desenho:c.config.desenho,qt:m.qty,protegido:"Atualização seletiva"});
+        Object.assign(m.martelo,{preco:novo.preco,revisao:novo.revisao});
+        delete m.pendente3d;delete m.martelo_preco;
+        bases.set(m.id,assinatura(m)); S.limpaHistorico(); S.render();tabsTxt="";desenhaTabs();
+        painel.replaceChildren();aviso.textContent="Custeio atualizado · "+eur(novo.preco)+" / un. As restantes linhas foram mantidas.";
+        await guardaJa();precoAtivo(m);
+      }));
+    }
+    async function escolherPrecos(componentes=false) {
+      painel.replaceChildren();
+      const dados={componentes,item_id:id,revisao:m.martelo.revisao,config:configDe(m).config};
+      const op=await pede("cfg_prever_precos",dados);
+      aviso.textContent=componentes ? (op.linhas.length ?
+        "Escolha as diferenças a aplicar. Custos por linha antes de margens. As restantes linhas mantêm-se." :
+        "Sem diferenças compatíveis em linhas existentes. Reveja adições, remoções ou mudanças de composição numa cópia.") : op.linhas.length?
+        "Só muda o preço líquido das linhas aceites. Mantém o desenho gravado, quantidades, desperdício, orlas, operações, ValueSet e LED separado.":
+        "Não há preços diferentes com correspondência segura. Linhas novas, excluídas, sem preço válido ou com referências diferentes ficam de fora.";
+      if(op.protegidas?.length) painel.append(h("details",{open:true},
+        h("summary",{},"Linhas mantidas por proteção manual · "+op.protegidas.length),
+        ...op.protegidas.map(texto=>h("div",{},texto))));
+      if(op.divergencias?.length) painel.append(h("details",{open:true},
+        h("summary",{},"Placas mantidas por terem descrições diferentes na mesma referência · "+op.divergencias.length),
+        h("p",{},"Confirme o acabamento no ValueSet. Estas linhas ficam fora da atualização seletiva."),
+        ...op.divergencias.map(texto=>h("div",{},texto))));
+      if(!op.linhas.length) return;
+      const diferenca=v=>(v>0?"+":"")+liquido(v);
+      painel.append(h("p",{class:"muted"},"Impacto no custo por artigo antes de margens. As orlas incluem material e orlagem. Confirme o preço de venda na pré-visualização."));
+      const tabela=h("table",{class:"mt-t",style:"width:100%"},h("tr",{},
+        ...["Decisão","Linha e medidas","Quantidade",componentes?"Custo gravado":"Líquido gravado",componentes?"Custo proposto":"Líquido proposto","Impacto no custo"].map(x=>h("th",{},x))));
+      const controlos=new Map(), resumo=h("p",{role:"status"}), confirmar=h("div");
+      const aceites=()=>[...controlos].filter(([,el])=>el.value==="sim").map(([k])=>k);
+      function atualizar() {
+        confirmar.replaceChildren();
+        const n=aceites().length;
+        const escolhas=new Set(aceites());
+        const impacto=op.linhas.reduce((s,l)=>s+(escolhas.has(l.chave)?Number(l.impacto||0):0),0);
+        resumo.textContent=n+" a atualizar · "+(op.linhas.length-n)+" a manter · impacto escolhido "+diferenca(impacto)+" · preço gravado "+eur(+op.antes)+" / un.";
+        prever.disabled=!n;
+      }
+      const prever=botao(componentes?"Pré-visualizar alterações":"Pré-visualizar preços aceites",async()=>{
+        confirmar.replaceChildren();
+        const pedido={...dados,aceites:aceites()};
+        const plano=await pede("cfg_prever_precos",pedido);
+        if(JSON.stringify(op.protegidas)!==JSON.stringify(plano.protegidas)||JSON.stringify(op.divergencias)!==JSON.stringify(plano.divergencias)||JSON.stringify(op.linhas)!==JSON.stringify(plano.linhas)||op.antes!==plano.antes||assinatura(m)!==versao)
+          throw Error("Os preços ou o desenho mudaram. Reabra a comparação.");
+        if(JSON.stringify(aceites())!==JSON.stringify(pedido.aceites)) return atualizar();
+        aviso.textContent="Pré-visualização sem gravação. Os preços aceites ficam protegidos como edições locais.";
+        const texto=eur(+plano.antes)+" → "+eur(+plano.depois)+" / un. · diferença "+eur(plano.depois-plano.antes);
+        confirmar.append(h("b",{},texto+" "),botao(componentes?"Gravar alterações aceites":"Gravar só os preços aceites",async()=>{
+          if(!await confirma("Gravar "+pedido.aceites.length+" alterações em "+m.name+"? "+texto,componentes?"Confirmar alterações":"Gravar preços")) {
+            aviso.textContent="Custeio mantido.";return;
+          }
+          if(assinatura(m)!==versao || JSON.stringify(aceites())!==JSON.stringify(pedido.aceites))
+            throw Error("A seleção ou o desenho mudou. Volte a comparar.");
+          const novo=await pede("cfg_aplicar_precos",{...pedido,confirmar:plano});
+          Object.assign(it,{preco:novo.preco,revisao:novo.revisao,protegido:"Preços locais"});
+          Object.assign(m.martelo,{preco:novo.preco,revisao:novo.revisao});
+          delete m.martelo_preco;
+          S.limpaHistorico(); S.render();tabsTxt="";desenhaTabs();
+          painel.replaceChildren();
+          aviso.textContent="Alterações gravadas · "+eur(novo.preco)+" / un. O desenho e as outras linhas foram mantidos.";
+          await guardaJa();
+        }));
+      });
+      for(const l of op.linhas) {
+        const el=h("select",{"aria-label":"Preço de "+l.nome,onchange:atualizar},
+          h("option",{value:"nao"},"Manter"),h("option",{value:"sim"},"Aceitar"));
+        controlos.set(l.chave,el);
+        const nome=[l.nome,l.medidas.join(" × "),l.chave,l.manual?"Edição local":""].filter(Boolean).join(" · ");
+        const qt=l.qt_nova!=null && +l.qt_nova!==+l.qt ? l.qt+" → "+l.qt_nova : l.qt;
+        tabela.append(h("tr",{},...[el,nome,qt+" "+(l.unidade||""),liquido(l.anterior),liquido(l.novo),l.impacto==null?"—":diferenca(+l.impacto)].map(x=>h("td",{},x))));
+      }
+      painel.append(resumo,tabela,prever,confirmar);
+      atualizar();
+    }
+    if(it.desenho && !bloqueio) botoes.append(botao("Escolher preços por linha",()=>escolherPrecos()),
+      botao("Operações, ferragens e orlas",()=>escolherPrecos(true)));
+    botoes.append(botao("Simulação completa",()=>comparar(false)));
+    if(it.desenho) botoes.append(botao("Pré-visualizar atualização seletiva",()=>comparar(true)));
+    await tarefa(()=>comparar(false));
+  }
+  async function compararGravado(id,r) {
+    const anterior=await pede("item",{id,comparar_3d:true});
+    return compararLinhas(anterior,r);
+  }
+  const liquido=v=>v==null?"—":Number(v).toLocaleString("pt-PT",{minimumFractionDigits:2,maximumFractionDigits:4})+" €";
+  const rotuloLinha=l=>l?[l.cod||l.nome||l.tipo,refDescrita(l),l.c&&l.l?l.c+" × "+l.l:"",l.un].filter(Boolean).join(" · "):"";
+  const detalheOperacoes=l=>JSON.stringify((l.detalhe_ops?.length?l.detalhe_ops:l.ops_ativas||[]).map(x=>JSON.stringify(x)).sort());
+  const assinaturaLinha=l=>l?JSON.stringify([l.mat,l.nome,l.preco,l.custo,l.total_unidades??l.qt,l.minutos,l.cnc_min,l.maquina,l.orlas,detalheOperacoes(l)]):"";
+  // Custo zero não é tudo igual: dizer o que falta (referência, preço) e o que é um zero registado.
+  function motivoSemCusto(l) {
+    if(!l || l.custo>0) return "";
+    const q=Number(l.total_unidades??l.qt);
+    if(/^OPERACAO/.test(l.tipo||""))
+      return !(l.minutos>0)&&!(l.cnc_min>0) ? "sem custo · operação sem minutos" : "sem custo · confirmar o custo/hora da máquina "+(l.maquina||"(sem máquina)");
+    if(["PECA","FERRAGEM","ACESSORIO"].includes(l.tipo)) {
+      if(!l.ref) return "sem custo · referência em falta";
+      if(l.preco==null) return "sem custo · preço em falta (não há preço líquido nesta linha)";
+      if(!(Number(l.preco)>0)) return "sem custo · preço líquido registado a 0,00 € · confirmar se é mesmo sem custo";
+    }
+    if(Number.isFinite(q) && q===0) return "sem custo · quantidade zero";
+    if(l.custo==null) return "sem custo calculado";
+    return "sem custo · custo 0,00 € apesar de ter preço e quantidade · rever o cálculo";
+  }
+  // A peça de origem em linguagem de quem orçamenta: nome da composta, medidas e qual das repetidas.
+  function origemLegivel(l,linhas) {
+    const pai=l?.pai && (linhas||[]).find(x=>x.k===l.pai);
+    if(!pai) return l?.composta||"";
+    const nome=x=>x.cod||x.nome;
+    const iguais=linhas.filter(x=>x.tipo===pai.tipo && nome(x)===nome(pai));
+    return ["Peça "+(pai.nome||pai.cod),pai.c&&pai.l?pai.c+" × "+pai.l+" mm":"",
+      iguais.length>1?"n.º "+(iguais.indexOf(pai)+1)+" de "+iguais.length:""].filter(Boolean).join(" · ");
+  }
+  function paresCusteio(antes,depois) {
+    // Conservar as repetições. Emparelhar primeiro linhas iguais, mesmo após reordenação.
+    const grupos=new Map(), pares=[];
+    for(const [i,ls] of [antes,depois].entries()) for(const l of ls) {
+      if(["PECA_COMPOSTA","DIVISAO_INDEPENDENTE","SEPARADOR"].includes(l.tipo)) continue;
+      const k=JSON.stringify([l.composta,l.prioridade,l.tipo,l.cod||l.vs||l.nome,l.ref,l.un,l.c,l.l,l.e]);
+      if(!grupos.has(k)) grupos.set(k,[[],[]]);
+      grupos.get(k)[i].push(l);
+    }
+    for(const [aa,bb] of grupos.values()) {
+      // A mesma ferragem pode ocorrer no teto e no fundo, mesmo com custos iguais.
+      const livres=[];
+      const origem=l=>l.origem_3d||l.k;
+      const indexar=(lista,fn)=>{
+        const mapa=new Map();
+        for(const x of lista) if(fn(x)) mapa.set(fn(x),mapa.has(fn(x))?null:x);
+        return mapa;
+      };
+      const gravadas=indexar(aa,origem), simuladas=indexar(bb,l=>l.k);
+      for(const a of aa) {
+        const b=simuladas.get(origem(a));
+        if(b && gravadas.get(origem(a))===a) {
+          pares.push([a,b]);
+          bb.splice(bb.indexOf(b),1);
+        } else livres.push(a);
+      }
+      const restantes=[];
+      for(const a of livres) {
+        const sig=assinaturaLinha(a), j=bb.findIndex(b=>assinaturaLinha(b)===sig);
+        if(j>=0) pares.push([a,bb.splice(j,1)[0]]);
+        else restantes.push(a);
+      }
+      const ambiguo=restantes.length>0 && bb.length>0 && (restantes.length>1 || bb.length>1);
+      for(const a of restantes) pares.push([a,bb.shift(),ambiguo]);
+      for(const b of bb) pares.push([null,b]);
+    }
+    return pares;
+  }
+  function conferirUnioes(linhas,origem) {
+    const faltas=new Map();
+    for(const l of linhas) {
+      if(l.vs!=="FERRAGEM_UNIOES" && l.cod!=="SISTEMAS_UNIAO") continue;
+      if(l.ref && l.preco>0) continue;
+      const tipo=l.prioridade===2?"P2 · Parafusos":l.prioridade===1?"P1 · Cavilhas":"Uniões · prioridade por confirmar";
+      const chave=tipo+(l.ref?" · "+refDescrita(l)+(l.preco==null?" sem preço (preço em falta)":" sem preço (preço líquido registado a 0,00 €)"):" sem referência");
+      const total=faltas.get(chave)||{q:0,n:0};
+      total.q+=Number(l.total_unidades??l.qt??0);total.n++;
+      faltas.set(chave,total);
+    }
+    return [...faltas].map(([k,t])=>origem+" · "+k+" · "+t.q+" un. em "+t.n+(t.n===1?" linha":" linhas")+" · reveja Ferragens → Uniões no ValueSet.");
+  }
+  function compararLinhas(anterior,r) {
+    const avisos=conferirUnioes(anterior.linhas,"Gravado");
+    if(Math.abs(anterior.item.preco-r.preco)>=0.005)
+      avisos.push("Preço no Martelo "+eur(anterior.item.preco)+" → simulado "+eur(r.preco));
+    const retiradas=new Set(anterior.excluidas_3d||[]);
+    for(const [a,b,ambiguo] of paresCusteio(anterior.linhas,r.linhas)) {
+      const dif=[];
+      if(!a||!b) {
+        const l=a||b;
+        dif.push((a?"só no custeio gravado":"só na simulação 3D")+" · "+(l.total_unidades??l.qt??"—")+" "+(l.un||"")+" · "+(l.custo>0?eur(l.custo):motivoSemCusto(l)));
+        if(!a && retiradas.has(b.k)) dif.push("retirada à mão do custeio depois de gravado o desenho · a conferência não a repõe");
+        if(a && a.mao?.length) dif.push("alterada à mão no custeio ("+a.mao.join(", ")+")");
+        if(a && !a.origem_3d && anterior.excluidas_3d) dif.push("sem origem no desenho gravado · pode ter sido acrescentada à mão");
+      }
+      else {
+        for(const [nome,x,y,fmt] of [
+          ["quantidade",a.total_unidades??a.qt,b.total_unidades??b.qt,String],
+          ["preço líquido",a.preco,b.preco,liquido],["custo",a.custo,b.custo,eur],
+          ["min manuais",a.minutos,b.minutos,String],["min CNC",a.cnc_min,b.cnc_min,String],
+          ["máquina",a.maquina,b.maquina,String],["material",a.mat,b.mat,String]]) {
+          if((x??null)!==(y??null)) dif.push(nome+" "+(x==null?"—":fmt(x))+" → "+(y==null?"—":fmt(y)));
+        }
+        if(JSON.stringify(a.orlas)!==JSON.stringify(b.orlas)) {
+          const resumo=l=>l.orlas?[l.orlas.codigo,...l.orlas.bandas.map(t=>[t.ref,t.ml+" m",eur(t.custo||0)].join(" "))].join(" · "):"—";
+          dif.push("orlas "+resumo(a)+" → "+resumo(b));
+        }
+        if(detalheOperacoes(a)!==detalheOperacoes(b)) dif.push("operações ou parâmetros alterados · "+
+          ((a.ops_ativas||[]).join(", ")||"—")+" → "+((b.ops_ativas||[]).join(", ")||"—"));
+        // Mesmo sem diferença entre gravado e simulado, uma linha sem custo tem de aparecer com o motivo.
+        if(!(b.custo>0) && !["PECA_COMPOSTA","DIVISAO_INDEPENDENTE","SEPARADOR"].includes(b.tipo) && (b.ref||b.custo!=null||dif.length))
+          dif.push("simulado "+motivoSemCusto(b));
+        if(dif.length && a.mao?.length) dif.push("alterada à mão no custeio ("+a.mao.join(", ")+") · conferir antes de aceitar qualquer alteração");
+      }
+      if(dif.length) {
+        const l=a||b;
+        const contexto=[ambiguo?"Correspondência ambígua · só para conferência":"",origemLegivel(l,a?anterior.linhas:r.linhas),l.prioridade?"P"+l.prioridade:"",rotuloLinha(l)].filter(Boolean);
+        if(!l.ref && ["PECA","FERRAGEM","ACESSORIO"].includes(l.tipo)) dif.push("sem referência");
+        avisos.push(contexto.join(" · ")+(a&&b?" · gravado → simulado · ":" · ")+dif.join(", "));
+      }
+    }
+    return avisos;
+  }
+  // A chave u liga a instância enviada à biblioteca às linhas que ela gerou.
+  // Os grupos são transitórios. Nunca ficam no desenho nem no ValueSet.
+  function conferirGavetas(c, linhas) {
+    const avisos=[], porOrigem=new Map();
+    const codigoOrla=x=>String(x??"0000").replace(/[\[\]]/g,"");
+    function diferencaOrla(previsto,real) {
+      return ["C1","C2","L1","L2"].flatMap((nome,i)=>previsto[i]===real[i]?[]:
+        [nome+" "+(previsto[i]??"?")+" → "+(real[i]??"?")]).join(", ");
+    }
+    for(const l of linhas) {
+      if(l.orlas) {
+        const nome=rotuloLinha(l)+" · "+l.orlas.codigo;
+        if(l.composta && l.orla_variante!=null) {
+          const real=codigoOrla(l.orlas.codigo), prevista=codigoOrla(l.orla_variante);
+          if(prevista!==real) avisos.push([l.u,l.composta,nome,"biblioteca → custeio",diferencaOrla(prevista,real)].join(" · "));
+        }
+        if(l.orlas.invalido) avisos.push(nome+" · código de orlas inválido");
+        for(const t of l.orlas.bandas) {
+          const prefixo=nome+" · orla "+t.esp+" mm · "+(t.ref||"sem referência");
+          if(l.orlas.excluida) avisos.push(prefixo+" · excluída do custeio");
+          else {
+            if(t.previsto==null || t.ml==null || Math.abs(t.previsto-t.ml)>.00051)
+              avisos.push(prefixo+" · previsto "+(t.previsto??"—")+" m / custeio "+(t.ml??"—")+" m");
+            if(t.previsto>0 && (!t.ref || !(t.custo>0))) avisos.push(prefixo+" · verificar referência e custo");
+          }
+        }
+      }
+      if(!porOrigem.has(l.u)) porOrigem.set(l.u,[]);
+      porOrigem.get(l.u).push(l);
+    }
+    for(const alvo of c.orlasPrevistas||[]) {
+      const placas=(porOrigem.get(alvo.u)||[]).filter(l=>l.tipo==="PECA");
+      if(!placas.length) avisos.push(alvo.cod+" · placa ausente para conferir as orlas");
+      else if(placas.length>1) {
+        for(const l of placas) if(!l.orla_variante)
+          avisos.push(alvo.u+" · "+alvo.cod+" · "+rotuloLinha(l)+" · variante de orla por confirmar");
+      }
+      else if(placas.length===1 && String(placas[0].orlas?.codigo||"0000").replace(/[\[\]]/g,"")!==alvo.orla)
+        avisos.push(rotuloLinha(placas[0])+" · orlas do desenho "+alvo.orla+" / custeio "+(placas[0].orlas?.codigo||"0000"));
+    }
+    function papel(l) {
+      const k=String(l.cod||"").toUpperCase(), vs=String(l.vs||"").toUpperCase();
+      if(l.tipo==="PECA") {
+        if(/INTERM/.test(k)) return "Frente intermédia";
+        if(/^FRENTE_GAVETA/.test(k) || vs==="MATERIAL_FRENTES_GAVETA") return "Frente";
+        if(/^LADO_GAVETA/.test(k) || vs==="MATERIAL_LADOS_GAVETA") return "Lateral";
+        if(/^TRASEIRA_GAVETA/.test(k) || vs==="MATERIAL_TRASEIRA_GAVETA") return "Traseira";
+        if(/^FUNDO_GAVETA/.test(k) || vs==="MATERIAL_FUNDO_GAVETA") return "Fundo";
+      }
+      if(/CORREDICA/.test(k+" "+vs)) return "Corrediça";
+      if(/PUXADOR/.test(k+" "+vs) && l.tipo!=="PECA_COMPOSTA") return "Puxador";
+      return "";
+    }
+    const quantidade=l=>Number(l.total_unidades??l.qt);
+    for(const g of c.gavetas||[]) {
+      const alerta=msg=>avisos.push(g.nome+" · "+msg);
+      if(!g.u) { alerta("sem peça correspondente na biblioteca"); continue; }
+      const reais=porOrigem.get(g.u)||[], saldo=new Map();
+      function soma(nome,ref,q,sign) {
+        const chave=nome+" · "+(ref||"sem referência");
+        const s=saldo.get(chave)||[0,0]; s[sign]+=q; saldo.set(chave,s);
+      }
+      const bandas=new Map();
+      function registar(nome,ref,codigo,q,lado) {
+        const chave=nome+" · "+ref;
+        if(!bandas.has(chave)) bandas.set(chave,[new Map(),new Map()]);
+        const mapa=bandas.get(chave)[lado], k=codigoOrla(codigo);
+        mapa.set(k,(mapa.get(k)||0)+q);
+      }
+      for(const f of g.frentes) {
+        soma("Frente",f.mat,1,0);
+        registar("Frente",f.mat,f.cut?.o,1,0);
+        for(const hw of f.hw||[]) {
+          const nome=({corredica:"Corrediça",puxador:"Puxador"})[hw.grupo];
+          if(nome && hw.q>0) soma(nome,hw.ref,+hw.q,0);
+        }
+      }
+      for(const p of g.caixas) {
+        const nome=/Lateral/.test(p.name)?"Lateral":/Costas/.test(p.name)?"Traseira":/Frente/.test(p.name)?"Frente intermédia":"Fundo";
+        soma(nome,p.mat,1,0);
+        registar(nome,p.mat,p.cut?.o,1,0);
+      }
+      for(const l of reais) {
+        const nome=papel(l);
+        if(!nome) continue;
+        soma(nome,l.ref,quantidade(l),1);
+        if(l.tipo==="PECA" && l.orlas) registar(nome,l.ref,l.orlas.codigo,quantidade(l),1);
+        if(!(l.custo>0)) alerta(nome+" · "+(refDescrita(l)||l.cod)+" · "+motivoSemCusto(l));
+      }
+      for(const [chave,[prev,real]] of bandas) {
+        const total=map=>[...map.values()].reduce((a,b)=>a+b,0);
+        if(!prev.size || !real.size || total(prev)!==total(real)) continue;
+        const texto=map=>[...map].map(([k,n])=>n+" × ["+k+"]").join(", ");
+        if([...prev].some(([k,q])=>real.get(k)!==q)) {
+          const lados=prev.size===1&&real.size===1?diferencaOrla([...prev.keys()][0],[...real.keys()][0]):"";
+          alerta(chave+" · orlas do desenho "+texto(prev)+" / custeio "+texto(real)+(lados?" · "+lados:""));
+        }
+      }
+      for(const [chave,[prev,real]] of saldo) {
+        if(!Number.isFinite(real) || Math.abs(prev-real)>0.001)
+          alerta(chave+" · desenho "+prev+" / custeio "+(Number.isFinite(real)?real:"indeterminado"));
+      }
+    }
+    // Uma referência pode repetir-se com quantidades diferentes. Conferir cada origem.
+    for(const a of [...(c.config.estrutura||[]),...(c.config.pecas||[])]) {
+      if(!a.ref || !a.u || a.peca_id || a.comp!=null) continue;
+      const ls=(porOrigem.get(a.u)||[]).filter(l=>l.ref===a.ref);
+      const total=ls.reduce((s,l)=>s+quantidade(l),0);
+      if(!ls.length || !Number.isFinite(total) || Math.abs(total-a.qt)>0.00051 || ls.some(l=>!(l.custo>0)))
+        avisos.push([a.ref,M.MP[a.ref]?.d,a.u].filter(Boolean).join(" · ")+" · previsto "+a.qt+" / custeio "+total+" · verificar quantidade e preço");
+    }
+    for(const op of c.config.operacoes||[]) {
+      const ls=(porOrigem.get(op.u)||[]).filter(l=>l.tipo==="OPERACAO_MANUAL");
+      const aviso=msg=>avisos.push(op.descricao+" · "+op.u+" · "+msg);
+      if(ls.length!==1) { aviso(ls.length?"operação repetida":"operação em falta"); continue; }
+      const l=ls[0], previsto=op.qt*op.minutos;
+      if(quantidade(l)!==+op.qt || !(l.minutos>0) || Math.abs(l.minutos-previsto)>0.001)
+        aviso("previsto "+op.qt+" × "+op.minutos+" min / custeio "+quantidade(l)+" un. · "+(l.minutos??"—")+" min");
+      if(l.maquina!==String(op.maquina||"").trim().toUpperCase()) aviso("máquina prevista "+op.maquina+" / custeio "+(l.maquina||"—"));
+      if(!(l.custo>0)) aviso("operação "+motivoSemCusto(l));
+    }
+    return avisos;
+  }
+  function conferir(m,c,r) {
+    const avisos=[...problemas(c,r),...conferirGavetas(c,r.linhas)];
+    const motivo=ITENS.find(i=>i.id===m.martelo?.item_id)?.protegido;
+    if(motivo) avisos.unshift("Custeio protegido · "+motivo+". A simulação não altera o preço gravado.");
+    if(c.config.led_separado) {
+      if(!r.led) avisos.push("LED separado sem resultado de custeio");
+      else avisos.push(...conferirGavetas({config:c.config.led_separado},r.led.linhas).map(x=>"LED · "+x));
+    }
+    const linhas=[...r.linhas,...(r.led?.linhas||[])];
+    const partes=S.layouts.filter(l=>l.top===m || l.m===m).flatMap(l=>l.L.parts);
+    const esperado=new Map();
+    function exigir(ref,nome,q) {
+      if(!ref || !M.MP[ref]) {avisos.push(nome+" · referência inválida ou em falta");return;}
+      if(!esperado.has(ref)) esperado.set(ref,{nome,q:0});
+      esperado.get(ref).q+=q;
+    }
+    const ledSistema=m.luz || sistemaLed(m,partes);
+    for(const p of partes) {
+      if(p.cut) exigir(p.mat,p.name||p.tipo,1);
+      if(p.tipo==="led" && ledSistema) continue;
+      for(const hw of p.hw||[]) if(hw.q>0) exigir(hw.ref,hw.n||hw.grupo,hw.q);
+    }
+    for(const [ref,{nome,q}] of esperado) {
+      const ls=linhas.filter(l=>l.ref===ref && ["PECA","FERRAGEM","ACESSORIO"].includes(l.tipo));
+      if(!ls.length) avisos.push(nome+" · "+ref+" ausente do custeio");
+      else if(ls.every(l=>l.tipo==="PECA" || /^(UND|UN|PC|PÇ|UD)$/i.test(l.un))) {
+        const real=ls.reduce((n,l)=>n+Number(l.total_unidades??l.qt),0);
+        if(!Number.isFinite(real) || Math.abs(real-q)>0.001)
+          avisos.push(nome+" · "+refDescrita(ls[0])+" · desenho "+r1(q)+" / custeio "+(Number.isFinite(real)?r1(real):"indeterminado")+" · conferir peças e extras manuais");
+      }
+    }
+    if(!linhas.length) avisos.push("Sem linhas de custeio");
+    if(m.martelo && Math.abs(m.martelo.preco-r.preco)>=0.005)
+      avisos.push("Preço gravado "+eur(m.martelo.preco)+" → simulado "+eur(r.preco));
+    const led=ITENS.find(i=>i.id===ITENS.find(x=>x.id===m.martelo?.item_id)?.item_led);
+    if(led && !r.led) avisos.push("Opção LED gravada sem simulação correspondente");
+    if(led && r.led && Math.abs(led.preco-r.led.preco)>=0.005) avisos.push("LED "+eur(led.preco)+" → "+eur(r.led.preco));
+    if(!m.martelo) avisos.push("Artigo ainda sem item gravado");
+    return [...new Set(avisos)];
+  }
+  async function proporItem(m) {
+    if(m.martelo) return true;
+    const livres=semDesenho().filter(i=>i.editavel&&!i.opcao);
+    if(!livres.length) return true;
+    const pontuar=i=>(String(i.nome).toUpperCase()===m.name.toUpperCase()?4:0)+
+      Number(i.H===m.h)+Number(i.L===m.w)+Number(i.P===m.d);
+    livres.sort((a,b)=>pontuar(b)-pontuar(a));
+    const it=await new Promise(resolve=>{
+      const dlg=h("dialog",{style:"padding:22px;border:0;border-radius:12px;max-width:650px"});
+      const sel=h("select",{style:"width:100%;margin-bottom:14px"},
+        ...livres.map(i=>h("option",{value:i.id},i.nome+" · "+i.item+" · "+[i.H,i.L,i.P].join(" × ")+" mm"+(i.tem_custeio?" · já tem custeio":""))));
+      const fim=v=>{dlg.close();dlg.remove();resolve(v);};
+      dlg.oncancel=e=>{e.preventDefault();fim(false);};
+      dlg.append(h("b",{},"Já existe um item para "+m.name+"?"),
+        h("p",{},"Associar mantém o código, tipo e item. Usa as medidas e quantidade do desenho. As escolhas explícitas do desenho têm prioridade."),
+        sel,h("div",{class:"row"},
+        h("button",{class:"btn primary",onclick:()=>fim(livres.find(i=>i.id===+sel.value))},"Associar ao item"),
+        h("button",{class:"btn",onclick:()=>fim(null)},"Criar novo"),
+        h("button",{class:"btn",onclick:()=>fim(false)},"Cancelar")));
+      document.body.append(dlg);dlg.showModal();
+    });
+    if(!it) return it!==false;
+    m.martelo={item_id:it.id,preco:it.preco,revisao:it.revisao};
+    m.name=it.nome;m.vsChaves={...it.vs,...m.vsChaves};
+    S.render();return true;
+  }
+  function vincular(it) {
+    if(it.opcao) return null;
+    const existente=S.P.modules.find(x=>x.martelo?.item_id===it.id);
+    if(existente) return existente;
+    if(!it.editavel) return null;
+    return novoArtigo(it.nome,it.H||2500,it.L||1000,it.P||600,it.qt||1,{
+      estrutura:M.caixa({rod:0}),vsChaves:{...it.vs},
+      martelo:{item_id:it.id,preco:it.preco,revisao:it.revisao},
+      medidasPorConfirmar:!(it.H&&it.L&&it.P)
+    });
+  }
+  const assinatura=m=>JSON.stringify(m,(k,v)=>["martelo","martelo_preco","pendente3d","texturas3d"].includes(k)?undefined:v);
+  const bases=new Map();
+  function pendentes() {
+    return S.P.modules.filter(m=>!soDesenho(m) && (m.pendente3d || bases.get(m.id)!==assinatura(m)));
+  }
+  window.estadoFecho3D=()=>bPreco.disabled || document.querySelector("dialog[open]") ? -1 : pendentes().length;
+  window.detalhesFecho3D=()=>window.estadoFecho3D()===-1 ? -1 : JSON.stringify({
+    bloqueio, artigos:pendentes().map(m=>{
+      const it=ITENS.find(i=>i.id===m.martelo?.item_id);
+      const nome=[...new Set([it?.codigo,m.name].filter(Boolean))].join(" · ") || "Artigo sem nome";
+      return {nome,protegido:!!it?.protegido};
+    })
+  });
+  window.finalizar3D=async gravar=>{
+    if(gravar && !await correr(true,true,pendentes())) return;
+    if(await guardaJa()) B.fechar();
+  };
+
   function mostraSemDesenho(it) {
+    if (it.opcao) return diz("Opção LED · edite no artigo de origem através do botão LED.");
+    if(it.editavel) {
+      const m=vincular(it);
+      escolhe(m.id); guardaJa(); return;
+    }
     const corpo = document.querySelector("#modal-body"); corpo.innerHTML = "";
     document.querySelector("#modal-title").textContent = `${it.nome} · item do orçamento sem desenho 3D`;
     corpo.append(h("p", {}, `Este item já está no orçamento (${it.H || "?"} × ${it.L || "?"} × ${it.P || "?"} mm, ${eur(it.preco)}), mas foi feito sem o configurador 3D: não tem desenho para abrir aqui.`),
@@ -475,79 +1799,200 @@
   }
 
   // pergunta sim / não numa janela própria (o navegador interno não tem confirm())
+  function listaAvisos(titulo,avisos) {
+    return h("div",{},h("h3",{style:"overflow-wrap:anywhere"},titulo),
+      h("ul",{style:"max-height:52vh;overflow:auto;padding:0 12px 0 20px;line-height:1.55"},
+        ...avisos.map(a=>h("li",{style:"margin:5px 0;overflow-wrap:anywhere"},a))));
+  }
+  function reverAvisos(m,avisos) {
+    const d=h("dialog",{style:"width:min(640px,90vw);border:0;border-radius:14px;padding:20px"},
+      listaAvisos(m.name+" · simulação",avisos),
+      h("button",{class:"btn primary",onclick:()=>d.close()},"Fechar"));
+    d.onclose=()=>d.remove();
+    document.body.append(d);d.showModal();
+  }
   function confirma(texto, sim) {
     return new Promise(ok => {
       const d = h("dialog", {style: "max-width:520px;border:0;border-radius:14px;padding:18px;box-shadow:0 20px 60px #0004"});
       const fecha = v => { d.close(); d.remove(); ok(v); };
-      d.append(h("p", {}, texto), h("div", {class: "row", style: "justify-content:flex-end;gap:8px"},
+      d.append(Array.isArray(texto) ? listaAvisos(texto[0],texto.slice(1)) : h("p", {}, texto), h("div", {class: "row", style: "justify-content:flex-end;gap:8px"},
         h("button", {class: "btn small ghost", onclick: () => fecha(false)}, "Cancelar"), h("button", {class: "btn small primary", onclick: () => fecha(true)}, sim || "Sim")));
+      d.oncancel = e => { e.preventDefault(); fecha(false); };
       document.body.append(d); d.showModal();
     });
   }
 
-  async function correr(criar, todos) {
-    const um = todos ? null : alvo(), mods = um ? [um] : S.P.modules;
-    if (!mods.length) return diz("Ainda não há artigos: use «+ Artigo» ou a aba Biblioteca");
-    bPreco.disabled = bCriar.disabled = bTodos.disabled = true;
+  function problemas(c,r) {
+    return [...new Set([...c.avisos,...(r.avisos || []),...conferirUnioes(r.linhas,"Simulado"),
+      ...(r.led ? problemas({avisos:[]},r.led).map(x=>"LED · "+x) : []),
+      ...r.linhas.filter(l=>l.vs!=="FERRAGEM_UNIOES" && l.cod!=="SISTEMAS_UNIAO" && ["PECA","FERRAGEM","ACESSORIO"].includes(l.tipo) && !/^OPERACAO/.test(l.cod || "") &&
+        (!l.ref || !(l.preco > 0))).map(l=>(l.cod || l.nome) + (!l.ref ? " sem referência" : l.preco==null ? " sem preço (preço em falta)" : " sem preço (preço líquido registado a 0,00 €)")),
+      ...(!(r.preco > 0) ? ["Preço por confirmar"] : [])])];
+  }
+  function registaLed(linha, r, qt, criar) {
+    linha.led=r.led;
+    if (!criar || !r.led) return;
+    const it=ITENS.find(x=>x.id===r.led.item_id);
+    const detalhe={id:r.led.item_id,nome:"LED "+linha.m.name,qt,preco:r.led.preco,opcao:true};
+    if (it) Object.assign(it,detalhe); else ITENS.push(detalhe);
+  }
+  async function correr(criar, todos, selecao) {
+    if(criar && bloqueio) {diz(bloqueio);return false;}
+    const um = todos ? null : alvo();
+    if (um && soDesenho(um) && !selecao) return diz(um.name + " é só desenho: não vai para o custeio.");
+    const mods = (selecao || (um ? [um] : S.P.modules)).filter(x => !soDesenho(x));
+    if (!window.MARTELO_CFG.pronto || bPreco.disabled) return;
+    if (!mods.length && (criar || !todos || !semDesenho().length)) return diz("Ainda não há artigos: use «+ Artigo» ou a aba Biblioteca");
+    bPreco.disabled = bCriar.disabled = bTodos.disabled = bVoltar.disabled = true;
     const linhas = [];
     for (const m of mods) {
       const linha = {m, avisos: []};
       try {
+        if(criar && !await proporItem(m)) {
+          linha.ignorada=true;linha.nota="Não gravado";linhas.push(linha);continue;
+        }
+        const origem=ITENS.find(i=>i.id===m.martelo?.item_id);
+        if(criar && !um && origem?.protegido) {
+          linha.ignorada=true;
+          linha.nota="Custeio protegido · mantido "+eur(origem.preco)+". Para substituir, selecione apenas este artigo.";
+          linhas.push(linha); continue;
+        }
         const c = configDe(m); linha.avisos = c.avisos;
+        if(criar && !um && origem?.desenho && !m.pendente3d && bases.get(m.id)===assinatura(m)) {
+          linha.ignorada=true;
+          linha.nota="Sem alterações no desenho · mantido "+eur(origem.preco);
+          linhas.push(linha); continue;
+        }
+        const versaoDesenho=assinatura(m);
+        if (criar && m.martelo?.item_id && ITENS.find(x=>x.id===m.martelo.item_id)?.revisao !== m.martelo.revisao)
+          throw Error("Rascunho de outra revisão. Reabra o desenho gravado ou duplique para um artigo novo.");
+        if (criar) {
+          const sim = await pede("cfg_simular", {config:c.config});
+          c.config._previsto = {movel:sim.preco,led:sim.led?.preco};
+          if(!sim.composicao || (sim.led && !sim.led.composicao))
+            throw Error("Reinicie o Martelo para ativar a conferência do custeio.");
+          c.config._composicao = {movel:sim.composicao,led:sim.led?.composicao};
+          const avisos = conferir(m,c,sim).filter(a=>!a.startsWith("Preço gravado") && !a.startsWith("Artigo ainda sem"));
+          if (!c.config.estrutura?.length && !c.config.modulos?.length && !c.config.pecas?.length &&
+              !c.config.operacoes?.length && !Object.keys(c.config.divisores || {}).length)
+            throw Error("Artigo sem componentes orçamentáveis. Complete o desenho antes de gravar.");
+          const anteriorLed = ITENS.find(x=>x.id===ITENS.find(i=>i.id===m.martelo?.item_id)?.item_led);
+          if (sim.led && anteriorLed && Math.abs(anteriorLed.preco-sim.led.preco)>=0.005)
+            avisos.unshift("LED por unidade "+eur(anteriorLed.preco)+" → "+eur(sim.led.preco));
+          if (m.martelo && Math.abs(m.martelo.preco - sim.preco) >= 0.005)
+            avisos.unshift("Preço unitário " + eur(m.martelo.preco) + " → " + eur(sim.preco));
+          if(um && origem?.protegido) {
+            avisos.push(...await compararGravado(origem.id,sim));
+            if(origem.item_led && sim.led)
+              avisos.push(...(await compararGravado(origem.item_led,sim.led)).map(a=>"LED · "+a));
+          }
+          if (avisos.length && !await confirma([m.name+" · rever antes de gravar",...new Set(avisos)],
+              origem?.protegido?"Continuar para confirmação":"Confirmar gravação")) {
+            linha.ignorada = true; linha.nota="Não gravado"; linha.avisos=avisos; linhas.push(linha); continue;
+          }
+        }
+        if(criar && versaoDesenho!==assinatura(m)) throw Error("Desenho alterado durante a simulação. Volte a verificar.");
         if (criar && m.martelo && m.martelo.item_id) {
           diz(`A atualizar ${m.name}…`);
-          let r = await pede("cfg_atualizar", {item_id: m.martelo.item_id, config: c.config});
+          let r = await pede("cfg_atualizar", {item_id: m.martelo.item_id, revisao: m.martelo.revisao || "inicial", config: c.config});
           if (r.alterado) {
-            if (!(await confirma(`${m.name}: ${r.alterado}`, "Substituir mesmo assim"))) { linha.preco = m.martelo.preco; linha.nota = "não atualizado: ficou como está no custeio"; linhas.push(linha); continue; }
-            r = await pede("cfg_atualizar", {item_id: m.martelo.item_id, config: c.config, forcar: true});
+            if(origem) origem.protegido="Custeio a preservar";
+            if (!um || !r.estado || !await confirma([m.name+" · custeio protegido", r.alterado,
+                "Gravado "+eur(m.martelo.preco)+" · Simulado "+eur(c.config._previsto.movel),
+                "Cancelar mantém o custeio. Pode duplicar a versão no Martelo para experimentar alterações."],
+                "Substituir custeio deste artigo")) {
+              linha.ignorada=true; linha.nota="Custeio protegido · mantidas as linhas existentes"; linhas.push(linha); continue;
+            }
+            if(versaoDesenho!==assinatura(m)) throw Error("Desenho alterado. Repita a verificação.");
+            c.config._confirmado=r.estado;
+            r = await pede("cfg_atualizar", {item_id: m.martelo.item_id, revisao: m.martelo.revisao || "inicial", config: c.config, forcar: true});
+            if(r.alterado) throw Error(r.alterado);
           }
+          registaLed(linha, r, c.config.qt, criar);
           linha.preco = r.preco; linha.n = r.linhas.length; linha.avisos = linha.avisos.concat(r.avisos || []);
           linha.semMat = [...new Set(r.linhas.filter(l => (l.tipo === "PECA" || l.tipo === "FERRAGEM") && !l.ref && !/^OPERACAO/.test(l.cod || "")).map(l => l.cod))];
-          m.martelo.preco = r.preco; const it = ITENS.find(x => x.id === m.martelo.item_id); if (it) it.preco = r.preco;
+          m.martelo.revisao = r.revisao; m.martelo.preco = r.preco; const it = ITENS.find(x => x.id === m.martelo.item_id); if (it) Object.assign(it,{desenho:c.config.desenho,protegido:"",preco:r.preco,qt:c.config.qt,revisao:r.revisao,item_led:r.led?.item_id});
           linha.nota = "atualizado (item " + m.martelo.item_id + ")"; assentaDescricao(m);
         } else {
           diz(`${criar ? "A criar" : "A calcular"} ${m.name}…`);
           const r = await pede(criar ? "cfg_criar" : "cfg_simular", {config: c.config});
+          if(!criar && versaoDesenho!==assinatura(m)) throw Error("Desenho alterado. Repita a verificação.");
+          registaLed(linha, r, c.config.qt, criar);
           linha.preco = r.preco; linha.custo = r.custo; linha.n = r.linhas.length; linha.avisos = linha.avisos.concat(r.avisos || []);
           linha.semMat = [...new Set(r.linhas.filter(l => (l.tipo === "PECA" || l.tipo === "FERRAGEM") && !l.ref && !/^OPERACAO/.test(l.cod || "")).map(l => l.cod))];
-          if (criar) { assentaDescricao(m); m.martelo = {item_id: r.item_id, preco: r.preco}; ITENS.push({id: r.item_id, nome: m.name, H: m.h, L: m.w, P: m.d, qt: m.qty, preco: r.preco}); linha.nota = "criado (item " + r.item_id + ")" + (r.desenho_guardado === false ? " · desenho não guardado (falta a migração)" : ""); }
-          else m.martelo_preco = r.preco;
+          if (criar) { assentaDescricao(m); m.martelo = {item_id: r.item_id, preco: r.preco, revisao:r.revisao}; ITENS.push({id: r.item_id, desenho:c.config.desenho, revisao:r.revisao, item_led:r.led?.item_id, nome: m.name, H: m.h, L: m.w, P: m.d, qt: m.qty, preco: r.preco}); linha.nota = "criado (item " + r.item_id + ")" + (r.desenho_guardado === false ? " · desenho não guardado (falta a migração)" : ""); }
+          else {
+            m.martelo_preco = r.preco; linha.detalhe = r.linhas; linha.avisos = conferir(m,c,r);
+            if(todos && m.martelo?.item_id) {
+              linha.avisos.push(...await compararGravado(m.martelo.item_id,r));
+              const led=ITENS.find(i=>i.id===m.martelo.item_id)?.item_led;
+              if(led && r.led) linha.avisos.push(...(await compararGravado(led,r.led)).map(a=>"LED · "+a));
+              linha.avisos=[...new Set(linha.avisos)];
+            }
+          }
         }
       } catch (e) { linha.erro = e.message; }
       linhas.push(linha);
     }
-    bPreco.disabled = bCriar.disabled = bTodos.disabled = false; // (o «Criar» ficava apagado depois de pedir o preço)
-    if (criar) guardaJa();
+    bPreco.disabled = bVoltar.disabled = false; bCriar.disabled = bTodos.disabled = !!bloqueio; // (o «Criar» ficava apagado depois de pedir o preço)
+    if (criar && linhas.some(l=>!l.erro && !l.ignorada)) S.limpaHistorico();
     tabsTxt = ""; desenhaTabs(); precoAtivo(); if (S.renderLeft) S.renderLeft();
-    mostrar(linhas, criar);
+    if(!criar && todos) for(const it of semDesenho().filter(x=>!x.opcao)) {
+      linhas.push({m:{name:it.nome,h:it.H||"—",w:it.L||"—",d:it.P||"—",qty:it.qt},ignorada:true,
+        avisos:["Sem desenho 3D · não conferido · gravado "+eur(it.preco)]});
+    }
+    const ok=linhas.every(l=>!l.erro&&!l.ignorada);
+    if(criar) for(const l of linhas) if(!l.erro&&!l.ignorada) {
+      bases.set(l.m.id,assinatura(l.m));delete l.m.pendente3d;
+    }
+    if(criar && !selecao) await guardaJa();
+    if(!selecao || !ok) mostrar(linhas, criar);
+    return ok;
   }
   function mostrar(linhas, criou) {
+    const opcionais = linhas.reduce((s,l)=>s+(l.led?.preco || 0)*(l.m.qty || 1),0);
+    const parcial = linhas.some(l=>l.erro || l.ignorada);
     const total = linhas.reduce((s, l) => s + (l.preco || 0) * (l.m.qty || 1), 0);
-    diz(`${criou ? "Criado" : "Preço do Martelo"}: ${eur(total)}`);
+    const semGravacao=criou && linhas.every(l=>l.ignorada && !l.erro);
+    diz(semGravacao ? "Nenhum item atualizado. Custeio mantido." : `${parcial ? "Resultado parcial" : criou ? "Gravado" : "Preço do Martelo"}: ${eur(total)}`);
     const corpo = document.querySelector("#modal-body"); corpo.innerHTML = "";
-    document.querySelector("#modal-title").textContent = (criou ? "Criado no Martelo" : "Preço do Martelo") + " · " + CODIGO;
+    document.querySelector("#modal-title").textContent = (semGravacao ? "Custeio mantido" : parcial ? "Resultado parcial" : criou ? "Gravado no Martelo" : "Preço do Martelo") + " · " + CODIGO;
     const t = h("table", {class: "mt-t"}, h("tr", {}, h("th", {}, "Artigo"), h("th", {}, "A × L × P"), h("th", {}, "Linhas"), h("th", {class: "n"}, "Preço unit."), h("th", {}, "Notas")));
     linhas.forEach(l => t.append(h("tr", {},
       h("td", {}, h("b", {}, l.m.name), l.m.qty > 1 ? ` × ${l.m.qty}` : ""), h("td", {}, `${l.m.h} × ${l.m.w} × ${l.m.d}`), h("td", {}, l.n || ""),
-      h("td", {class: "n"}, l.erro ? "—" : eur(l.preco)),
-      h("td", {}, l.erro ? h("div", {class: "mt-er"}, "Não deu: " + l.erro) : null, l.nota ? h("div", {class: "mt-ok"}, l.nota) : null,
+      h("td", {class: "n"}, l.erro || l.ignorada ? "—" : eur(l.preco)),
+      h("td", {}, l.led ? h("div",{},"+ LED separado "+eur(l.led.preco)+"/un") : null, l.erro ? h("div", {class: "mt-er"}, "Não deu: " + l.erro) : null, l.nota ? h("div", {class: "mt-ok"}, l.nota) : null,
         (l.semMat || []).length ? h("div", {class: "mt-av"}, "Sem material no ValueSet: " + l.semMat.join(", ")) : null,
         ...l.avisos.map(a => h("div", {class: "mt-av"}, a))))));
-    corpo.append(h("p", {class: "muted"}, criou ? "Ficaram como itens normais no orçamento. Pode continuar no custeio do Martelo." : "É o preço do custeio verdadeiro, com os materiais do orçamento. Nada foi gravado."),
-      t, h("p", {}, h("b", {}, "Total: " + eur(total))));
+    corpo.append(h("p", {class: "muted"}, semGravacao ? "Nenhum item atualizado. Os preços gravados foram mantidos." : parcial ? "Verifique os artigos não concluídos antes de usar este subtotal." : criou ? "Ficaram como itens normais no orçamento. Pode continuar no custeio do Martelo." : "É o preço do custeio verdadeiro, com os materiais do orçamento. Nada foi gravado."),
+      t, ...(opcionais ? [h("p",{},"Opções LED em separado: " + eur(opcionais) + " · Com LED: " + eur(total+opcionais))] : []), h("p", {}, h("b", {}, semGravacao ? "" : (parcial ? "Subtotal dos concluídos: " : "Total dos desenhos: ") + eur(total))));
+    for (const l of linhas) if (l.detalhe) {
+      const det=h("details",{},h("summary",{},l.m.name+" · linhas do custeio do Martelo"));
+      const tab=h("table",{class:"mt-t"},h("tr",{},...["Linha","Referência e descrição","Qt.","Un.","Custo"].map(v=>h("th",{},v))));
+      for (const x of l.detalhe) tab.append(h("tr",{}, ...[x.nome || x.cod,refDescrita(x),x.qt ?? "",x.un || "",eur(x.custo)].map(v=>h("td",{},String(v)))));
+      det.append(tab); corpo.append(det);
+      if (l.led) {
+        const luz=h("details",{},h("summary",{},"Opção LED · "+l.m.name));
+        for (const x of l.led.linhas) luz.append(h("p",{},[x.nome,refDescrita(x),x.qt,x.un,eur(x.custo)].join(" ")));
+        corpo.append(luz);
+      }
+    }
+    S.ui.modalFn=null;
     document.querySelector("#modal").showModal();
   }
 
   // ---------- rascunho (fica neste computador, por orçamento) ----------
-  let libTxt = "";
+  let libTxt = "", edicaoLocal=0;
   function guardaJa() {
     clearTimeout(gT); if (!B) return;
-    const dados = {projeto: S.P}, lt = JSON.stringify(S.lib || []);
-    if (lt !== libTxt) { dados.biblioteca = S.lib || []; libTxt = lt; } // os modelos gravados ficam num ficheiro deste computador
-    pede("cfg_guardar", dados).catch(() => {});
+    if (!window.MARTELO_CFG.pronto) return;
+    for(const m of pendentes()) m.pendente3d=true;
+    const dados = {projeto: {...S.P,modules:S.P.modules.map(comTexturas)}}, lt = JSON.stringify(S.lib || []);
+    if (lt !== libTxt) { dados.biblioteca = S.lib || []; } // os modelos gravados ficam num ficheiro deste computador
+    return pede("cfg_guardar", dados).then(()=>{ if (dados.biblioteca) libTxt=lt; return true; }).catch(e => { gravar3d.textContent="Por gravar · Tentar de novo"; diz("Rascunho por guardar: " + e.message); return false; });
   }
   window.guardaJa = guardaJa;
-  window.SIM_ON_SAVE = () => { clearTimeout(gT); gT = setTimeout(guardaJa, 900); desenhaTabs(); clearTimeout(pT); pT = setTimeout(precoAtivo, 1500); };
+  window.SIM_ON_SAVE = () => { ++edicaoLocal; gravar3d.textContent="Gravar dados e 3D"; ++pN; elDet.querySelector("#mt-rever")?.remove(); elPreco.classList.add("velho"); clearTimeout(gT); gT = setTimeout(guardaJa, 900); desenhaTabs(); clearTimeout(pT); pT = setTimeout(precoAtivo, 1500); };
 
   // ---------- barra de baixo: o preço do Martelo, sempre atualizado ----------
   document.head.append(h("style", {html: `.price .tot,.price #price-parts{display:none!important}
@@ -562,31 +2007,44 @@
     const soma = tipos => r.linhas.filter(l => tipos.includes(l.tipo)).reduce((s, l) => s + (l.custo || 0), 0);
     const pecas = soma(["PECA"]), ferr = soma(["FERRAGEM", "ACESSORIO"]), outros = Math.max(0, (r.custo || 0) - pecas - ferr), marg = (r.preco || 0) - (r.custo || 0);
     const q = m.qty || 1, cel = (rot, val, tit) => h("div", {title: tit || ""}, h("small", {}, rot), h("b", {}, val));
-    elDet.append(cel("Peças", eur(pecas), "Custo das linhas de peça no custeio (placa, orlas e o que a peça leva)"), cel("Ferragens", eur(ferr), "Custo das linhas de ferragem e acessórios"),
+    elDet.append(...[cel("Peças", eur(pecas), "Custo das linhas de peça no custeio (placa, orlas e o que a peça leva)"), cel("Ferragens", eur(ferr), "Custo das linhas de ferragem e acessórios"),
       outros > 0.005 ? cel("Outros", eur(outros), "Operações, mão de obra e outras linhas") : null,
       cel("Custo", eur(r.custo), "Custo produzido do item"), cel(`Margens (${r.custo ? Math.round(marg / r.custo * 100) : 0} %)`, eur(marg), "Preço menos custo: margens e custos administrativos do orçamento"),
       cel("Linhas", String(r.linhas.length), "Linhas de custeio que o item vai ter"),
-      q > 1 ? cel(`Total × ${q}`, eur((r.preco || 0) * q), "Preço unitário vezes a quantidade") : null);
+      q > 1 ? cel(`Total × ${q}`, eur((r.preco || 0) * q), "Preço unitário vezes a quantidade") : null].filter(Boolean));
   }
   { const lb = document.querySelector(".price .lbl b"); if (lb) lb.textContent = "Preço do custeio do Martelo"; }
   let pT = null, pN = 0;
   function poePreco(rotulo, valor, velho) { elPreco.firstChild.textContent = rotulo; elPreco.lastChild.textContent = valor == null ? "—" : eur(valor); elPreco.classList.toggle("velho", !!velho); }
-  async function precoAtivo() {
+  async function precoAtivo(alvo) {
     if (!B) return;
     const escolhido = S.sel && S.P.modules.find(x => x.id === S.sel.mod || (S.Model.findMod(S.P, S.sel.mod) || {top: {}}).top.id === x.id);
-    const m = artigoDe(ativo) || escolhido || (S.P.modules.length === 1 ? S.P.modules[0] : null), n = ++pN;
+    const m = S.P.modules.find(x=>x===alvo) || artigoDe(ativo) || escolhido || (S.P.modules.length === 1 ? S.P.modules[0] : null), n = ++pN;
     if (!m) { // «Todos» sem nenhum artigo escolhido: a soma do que já se sabe
-      const tot = S.P.modules.reduce((s, x) => s + ((x.martelo && x.martelo.preco) || x.martelo_preco || 0) * (x.qty || 1), 0) + semDesenho().reduce((s, it) => s + (it.preco || 0) * (it.qt || 1), 0);
+      const tot = ITENS.reduce((s,it)=>s+(it.preco || 0)*(it.qt || 1),0);
       elDet.innerHTML = ""; elDet.append(h("div", {}, h("small", {}, "Itens"), h("b", {}, String(S.P.modules.length + semDesenho().length))));
-      return poePreco("Soma dos itens (preço do Martelo)", tot, false);
+      return poePreco("Total gravado · inclui opções LED", tot, false);
     }
+    elDet.replaceChildren();
+    if (soDesenho(m)) return poePreco(`${m.name} · só desenho, fora do custeio`, null, false);
     poePreco(`${m.name} · a calcular…`, m.martelo_preco || (m.martelo && m.martelo.preco), true);
     try {
-      const r = await pede("cfg_simular", {config: configDe(m).config});
+      const c = configDe(m);
+      const r = await pede("cfg_simular", {config: c.config});
+      const pendentes = conferir(m,c,r);
       if (n !== pN) return; // entretanto houve outra alteração
       m.martelo_preco = r.preco; poeDetalhe(m, r); if (S.renderLeft) S.renderLeft();
+      if (r.led) {
+        const ledId=ITENS.find(i=>i.id===m.martelo?.item_id)?.item_led;
+        const anterior=ITENS.find(i=>i.id===ledId)?.preco;
+        const diferenca=anterior!=null && Math.abs(anterior-r.led.preco)>=0.005;
+        elDet.append(h("div",{},h("small",{},diferenca ? "LED gravado "+eur(anterior) : "LED separado / un"),h("b",{},eur(r.led.preco))));
+      }
+      if(pendentes.length) elDet.prepend(h("button",{class:"btn small",id:"mt-rever",
+        style:"background:#fff0d6;color:#7e3600;flex-shrink:0",
+        onclick:()=>reverAvisos(m,pendentes)},"⚠ Rever ("+pendentes.length+")"));
       const gravado = m.martelo && m.martelo.item_id ? m.martelo.preco : null;
-      poePreco(`${m.name} · preço do Martelo` + (gravado != null && Math.abs(gravado - r.preco) > 0.005 ? ` (no orçamento: ${eur(gravado)} — por atualizar)` : ""), r.preco, false);
+      poePreco(`${m.name} · ${pendentes.length ? "⚠ " + pendentes.length + " por rever · " : ""}Simulação` + (gravado != null && Math.abs(gravado - r.preco) > 0.005 ? ` (no orçamento: ${eur(gravado)} — por atualizar)` : ""), r.preco, false);
       tabsTxt = ""; desenhaTabs();
     } catch (e) { if (n === pN) { poePreco(`${m.name} · sem preço: ${e.message}`, null, true); elDet.innerHTML = ""; } }
   }
@@ -600,8 +2058,15 @@
   async function iniciar() {
     try {
       const d = await pede("cfg_inicio");
-      IDS = d.pecas || {}; CODIGO = d.codigo || ""; ITENS = d.itens || []; ORC_VS = d.vs || {}; MODS = d.modulos || []; MAQ = d.maquinas || [];
-      if (Array.isArray(d.biblioteca)) { S.lib = d.biblioteca; libTxt = JSON.stringify(d.biblioteca); }
+      S.variantesDaVersao(d.versao);
+      IDS = d.pecas || {}; CODIGO = d.codigo || ""; bloqueio = d.bloqueio || "";
+      if(bloqueio && tag) {tag.textContent+=" · 🔒 Só consulta";tag.title=bloqueio;}
+      ITENS = d.itens || []; ORC_VS = d.vs || {}; MODS = d.modulos || []; MAQ = d.maquinas || [];
+      for (const it of ITENS) if (ITENS.some(x=>x.item_led===it.id)) it.opcao=true;
+      S.view.mats.clear();
+      window.MARTELO_CFG.legado=!!d.tem_legado;
+      S.lib = Array.isArray(d.biblioteca) ? d.biblioteca : [];
+      libTxt = JSON.stringify(Array.isArray(d.biblioteca) ? d.biblioteca : []); // os modelos de fábrica acabados de juntar gravam-se na próxima vez
       if (d.rascunho && d.rascunho.projeto) S.P = d.rascunho.projeto;
       else { const p = M.newProject(); p.modules = []; p.title = "Orçamento " + CODIGO; p.client = d.cliente || ""; p.wall.show = false; p.wall.len = 30000; S.P = p; }
       const P = S.P, ids = new Set(ITENS.map(it => it.id));
@@ -614,21 +2079,77 @@
       P.modules.forEach(m => { if (m.martelo && !ids.has(m.martelo.item_id)) delete m.martelo; });
       // itens do orçamento que têm desenho guardado e ainda não estão neste rascunho
       for (const it of ITENS) if (it.desenho && !P.modules.some(m => m.martelo && m.martelo.item_id === it.id)) {
-        const m = it.desenho; M.migrate({modules: [m]}); m.martelo = {item_id: it.id, preco: it.preco};
+        const m = it.desenho; M.migrate({modules: [m]});
+        if (P.modules.some(x=>x.id===m.id)) M.reid(m);
+        m.martelo = {item_id: it.id, preco: it.preco, revisao: it.revisao};
         const fs = P.modules.map(M.foot); m.x = fs.length ? Math.max(...fs.map(g => g.x + g.w)) + 300 : 0; m.z = 0; m.rot = 0; m.elev = m.elev || 0;
         P.modules.push(m);
       }
       P.modules.forEach(m => { if (m.martelo) { const it = ITENS.find(x => x.id === m.martelo.item_id); if (it) m.martelo.preco = it.preco; } });
-      ligaRegras(d);
+      for (let m of P.modules) {
+        delete m.martelo_preco;
+        const it = ITENS.find(x => x.id === m.martelo?.item_id);
+        if (!it) continue;
+        if (m.martelo.revisao !== it.revisao && it.desenho) {
+          const recuperar = await confirma(m.name + ": a revisão do rascunho difere ou é desconhecida. Abrir o desenho gravado? Cancelar mantém o rascunho para consulta ou duplicação.", "Abrir gravado");
+          if (recuperar) {
+            const novo = M.migrate({modules:[it.desenho]}).modules[0];
+            P.modules[P.modules.indexOf(m)] = Object.assign(novo, {x:m.x,z:m.z,martelo:{item_id:it.id,preco:it.preco,revisao:it.revisao}});
+            m=novo;
+          } else m.martelo.revisao ||= "desconhecida";
+        }
+        m.martelo.revisao ||= "inicial";
+        if (!m.vsChaves && !it.desenho?.vsChaves) {
+          m.vsChaves = Object.fromEntries(Object.entries(it.vs || {}).filter(([ch]) =>
+            !Object.keys(m.vs || {}).some(k => VSMAP[k]?.includes(ch))));
+        }
+        // Uma edição feita no Martelo após gravar o desenho pode manter a mesma Ref LE.
+        // Não restaurar a descrição antiga sobre essa edição nem perder um rascunho novo.
+        if(it.protegido && it.desenho && !m.pendente3d && m.martelo.revisao===it.revisao) {
+          for(const [ch,local] of Object.entries(it.vs_nomes||{})) {
+            if(!local.ref || !M.MP[local.ref]) continue;
+            if(m.vsChaves?.[ch]!==it.desenho.vsChaves?.[ch] ||
+               JSON.stringify(m.vsLocal?.[ch])!==JSON.stringify(it.desenho.vsLocal?.[ch])) continue;
+            (m.vsChaves ||= {})[ch]=local.ref;
+            if(m.vsLocal?.[ch]) delete m.vsLocal[ch];
+            if(m.vsGrupos?.[ch]) delete m.vsGrupos[ch];
+          }
+        }
+      }
+      ligaRegras({...d,itens:ITENS.map(({id,vs_ops})=>({id,vs_ops}))});
       // roupeiros escritos no «Pedido» que ainda não têm artigo: entram como caixa com as medidas do desenho do cliente
       let primeiro = null;
-      for (const a of d.pedido || []) if (!P.modules.some(m => m.pedido === a.u)) { const m = novoArtigo(a.n, a.H, a.L, a.P, a.qt, {pedido: a.u}); primeiro = primeiro || m; }
+      for (const a of d.pedido || []) if (!P.modules.some(m => m.pedido === a.u)) {
+        const m = novoArtigo(a.n, a.H, a.L, a.P, a.qt, {pedido:a.u});
+        if (a.proposta3d) {
+          m.proposta3d = a.proposta3d;
+          m.duvidas3d = a.duvidas || [];
+          const opcao = await modelosIA(a);
+          if (opcao) {
+            const copia = M.reid(M.clone(opcao.m));
+            Object.assign(m, copia, {libId:opcao.id, pedido:a.u, name:a.n, x:m.x, z:0, rot:0,
+              w:Math.round(a.L), h:Math.round(a.H), d:Math.round(a.P), qty:a.qt || 1,
+              proposta3d:a.proposta3d, duvidas3d:a.duvidas || []});
+          }
+        }
+        primeiro ||= m;
+      }
       const dlg = document.querySelector("#helpdlg"); if (dlg && dlg.open) dlg.close();
       diz(`${CODIGO} · ${Object.keys(IDS).length} peças da Biblioteca`);
-      const alvo = primeiro || P.modules.find(m => !(m.martelo && m.martelo.item_id));
-      escolhe(alvo ? alvo.id : "todos");
-      if (primeiro) guardaJa();
-      window.MARTELO_CFG.pronto = true; // (o exportador dos «Desenhos 3D» espera por isto)
+      if ((d.recuperado || []).length) {
+        // o ficheiro deste computador faltava ou estava ilegível: abriu-se a última cópia válida
+        const o = d.recuperado.map(x => x === "biblioteca" ? "a biblioteca de modelos" : "o rascunho deste orçamento").join(" e ");
+        window.MARTELO_CFG.recuperado = d.recuperado;
+        confirma("Não foi possível ler " + o + " neste computador. Foi aberta a última cópia válida: confira o desenho antes de continuar. O custeio e os itens gravados no orçamento não foram alterados.", "Entendi");
+      }
+      const params=new URLSearchParams(location.search);
+      const pedido=ITENS.find(i=>i.id===Number(params.get("item")));
+      const destino=pedido && vincular(pedido);
+      escolhe(destino?.id || "todos");
+      // A primeira apresentação normaliza as medidas das zonas.
+      for(const m of P.modules) if(m.martelo && !m.martelo.revisao.startsWith("pedido-")) bases.set(m.id,assinatura(m));
+      if(params.get("vs")==="1" && (!pedido || destino)) editor(destino||null);
+      window.MARTELO_CFG.pronto = true; if (primeiro || destino) guardaJa(); // (o exportador dos «Desenhos 3D» espera por isto)
     } catch (e) { diz("Sem ligação ao Martelo: " + e.message); }
   }
   new QWebChannel(qt.webChannelTransport, c => { B = c.objects.martelo; B.resposta.connect(resposta); iniciar(); });

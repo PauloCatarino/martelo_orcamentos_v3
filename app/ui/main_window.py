@@ -286,6 +286,20 @@ class MainWindow(QMainWindow):
         # como o rótulo alinhado à direita que era antes.
         header_layout.addWidget(self.user_button)
         header_layout.addWidget(self.reportar_button)
+        from PySide6.QtWidgets import QApplication
+        self.tema_button = QPushButton()
+        self.tema_button.setToolTip("Alternar entre o tema claro e o escuro neste computador.")
+        def escolher_tema(_checked=False):
+            app = QApplication.instance()
+            escuro = not app.property("marteloEscuro")
+            tema.aplicar_aparencia(app, escuro, guardar=True)
+            atualizar_tema()
+        def atualizar_tema():
+            escuro = QApplication.instance().property("marteloEscuro")
+            self.tema_button.setText("Tema claro" if escuro else "Tema escuro")
+            self.nav_tree.setStyleSheet(tema.estilo_navegacao(escuro))
+        self.tema_button.clicked.connect(escolher_tema)
+        header_layout.addWidget(self.tema_button)
         header_layout.addWidget(logout_button)
 
         content_layout = QHBoxLayout()
@@ -305,7 +319,7 @@ class MainWindow(QMainWindow):
         self.nav_tree.setObjectName("navTree")
         self.nav_tree.setHeaderHidden(True)
         self.nav_tree.setIndentation(14)
-        self.nav_tree.setStyleSheet(tema.ESTILO_ARVORE_NAV)
+        atualizar_tema()
         self.nav_tree.itemClicked.connect(self._on_nav_item_clicked)
 
         self._nav_items: dict[str, QTreeWidgetItem] = {}

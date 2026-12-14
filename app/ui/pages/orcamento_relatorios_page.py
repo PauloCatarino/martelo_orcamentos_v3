@@ -1397,6 +1397,21 @@ class OrcamentoRelatoriosPage(QWidget):
             return
 
         try:
+            from app.services.orcamento_retrato_service import disponivel
+            with SessionLocal() as session:
+                tem_arquivo = disponivel(session)
+            if not tem_arquivo and QMessageBox.question(
+                self, "Arquivo de envio",
+                "Falta a migração 20261213_124. O envio ficará sem cópia recuperável do custeio. Enviar mesmo assim?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            ) != QMessageBox.StandardButton.Yes:
+                return
+        except (ValueError, SQLAlchemyError) as erro:
+            QMessageBox.warning(self, "Arquivo de envio", f"Email não enviado. Verifique o arquivo do orçamento.\n{erro}")
+            return
+
+        try:
             enviar_email(
                 dialog.destinatario(),
                 dialog.assunto(),
@@ -1450,11 +1465,11 @@ class OrcamentoRelatoriosPage(QWidget):
                 estado_novo = OrcamentoService(session).marcar_como_enviado(
                     self.orcamento_versao_id
                 )
-        except SQLAlchemyError as erro:
+        except (SQLAlchemyError, ValueError) as erro:
             QMessageBox.warning(
                 self,
                 "Email",
-                "Email enviado, mas não foi possível registar no histórico:\n"
+                "Email enviado. Verifique o estado, o histórico e o arquivo antes de continuar. Não repita o envio.\n"
                 f"{erro}",
             )
             return

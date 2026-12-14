@@ -117,6 +117,24 @@ class ArtigoMontado:
     custo_produzido: Decimal
     linhas: list[dict[str, Any]]
     avisos: list[str]
+    revisao: str | None = None
+    led: ArtigoMontado | None = None
+
+
+def bloqueio_3d(session, versao_id, *, escrita=False):
+    """Verificar na própria transação, mesmo que a janela tenha aberto antes do envio."""
+    from app.domain.orcamento_estados import ESTADOS_POR_ENVIAR
+    from app.models import OrcamentoVersao
+
+    versao = session.get(OrcamentoVersao, versao_id, populate_existing=True, with_for_update=escrita)
+    if not versao:
+        raise ValueError("Versão do orçamento não encontrada.")
+    if not versao.is_locked and versao.estado in ESTADOS_POR_ENVIAR:
+        return ""
+    motivo = f"Versão {versao.codigo_versao} · {versao.estado}. Gravação bloqueada no 3D. Crie uma nova versão para alterar o orçamento."
+    if escrita:
+        raise ValueError(motivo)
+    return motivo
 
 
 class OrcamentoPassosService:
@@ -138,10 +156,35 @@ class OrcamentoPassosService:
         """Create one article (or save an existing one): all or nothing."""
         return self._em_transacao(orcamento_versao_id, artigo, {}, gravar=True)
 
-    def ler_item(self, orcamento_versao_id: int, item_id: int) -> dict[str, Any]:
+    def ler_item(self, orcamento_versao_id: int, item_id: int, *, comparar_3d: bool = False) -> dict[str, Any]:
         """One existing item as it is in the database, manual changes included."""
         with Session(self.engine, autoflush=False, future=True) as session:
-            return _Edicao(session, orcamento_versao_id).ler(item_id)
+            motor = _Edicao(session, orcamento_versao_id)
+            dados = motor.ler(item_id)
+            if comparar_3d:
+                import json
+                from app.models.orcamento_item_configuracao import OrcamentoItemConfiguracao
+                texto = session.scalar(select(OrcamentoItemConfiguracao.config_json).where(
+                    OrcamentoItemConfiguracao.orcamento_item_id == item_id))
+                try:
+                    config = json.loads(texto or "{}")
+                except ValueError:
+                    config = {}
+                origens = config.get("_origens") if isinstance(config, dict) else None
+                if isinstance(origens, dict):
+                    por_chave = {k: origens.get(str(i)) for i, k in motor.chaves.items()}
+                    for linha in dados["linhas"]:
+                        origem = por_chave.get(linha["k"])
+                        if isinstance(origem, str) and origem:
+                            linha["origem_3d"] = origem
+                    # Linhas que o desenho gerou e que já não existem: foram retiradas à mão no
+                    # custeio. Só informa a conferência; nada é reposto nem apagado por isto.
+                    atuais = {str(i) for i in motor.chaves}
+                    dados["excluidas_3d"] = sorted(
+                        k for i, k in origens.items()
+                        if str(i) not in atuais and isinstance(k, str) and k
+                    )
+            return dados
 
     def aplicar_modelo(self, orcamento_versao_id: int, modelo_id: int) -> None:
         """Bring one ValueSet model into the budget and make it the first choice.
@@ -151,6 +194,7 @@ class OrcamentoPassosService:
         """
         with self.engine.connect() as ligacao, ligacao.begin():
             with _sessao(ligacao) as session:
+                bloqueio_3d(session, orcamento_versao_id, escrita=True)
                 servico = OrcamentoValuesetLinhaService(session)
                 servico.importar_modelo_para_orcamento(orcamento_versao_id, modelo_id)
                 primeiras: dict[str, Any] = {}
@@ -173,7 +217,7 @@ class OrcamentoPassosService:
                     )
 
     def gravar_valueset_orcamento(
-        self, orcamento_versao_id: int, escolhas: dict
+        self, orcamento_versao_id: int, escolhas: dict, base: dict | None = None
     ) -> None:
         """Write the budget-level material choices into the version ValueSet."""
         if not escolhas:
@@ -181,8 +225,29 @@ class OrcamentoPassosService:
         with self.engine.connect() as ligacao:
             with ligacao.begin():
                 with _sessao(ligacao) as session:
+                    bloqueio_3d(session, orcamento_versao_id, escrita=True)
                     servico = OrcamentoValuesetLinhaService(session)
+                    if base is not None:
+                        from app.services.orcamento_passos_dados_service import valueset_simples
+                        atual = valueset_simples(session, orcamento_versao_id)
+                        if any(atual.get(k) != base.get(k) for k in escolhas):
+                            raise ValueError("O ValueSet mudou noutro posto. Reabra antes de gravar.")
                     for chave, escolha in escolhas.items():
+                        if chave == "FERRAGEM_UNIOES" and escolha.get("parafuso"):
+                            # Acrescentar apenas a opção em falta, sem promover P2 a padrão.
+                            ref = escolha["parafuso"]
+                            linhas = [l for l in servico.listar_linhas_da_versao(orcamento_versao_id)
+                                      if l.ativo and normalize_valueset_key(l.chave) == chave]
+                            if (not any(l.prioridade == 1 and l.ref_le == escolha.get("ref") for l in linhas)
+                                    or any(l.prioridade == 2 or l.ref_le == ref for l in linhas)):
+                                raise ValueError("Reveja as prioridades das uniões. A opção já existe ou a P1 mudou.")
+                            mp = _materia_por_ref(session, ref)
+                            if not mp.ativo or not ref.upper().startswith("FER") or not mp.preco_liquido:
+                                raise ValueError("Escolha uma ferragem ativa com preço líquido para a prioridade 2.")
+                            servico.criar_linha(CriarOrcamentoValuesetLinhaData(
+                                orcamento_versao_id=orcamento_versao_id,
+                                **_campos_materia_prima(session, chave, mp, 2)))
+                            continue
                         _escolher_material(
                             session,
                             servico,
@@ -195,7 +260,7 @@ class OrcamentoPassosService:
                         )
 
     def _em_transacao(
-        self, versao_id: int, artigo: dict, vs_orcamento: dict, *, gravar: bool
+        self, versao_id: int, artigo: dict, vs_orcamento: dict, *, gravar: bool, executar=None
     ) -> ArtigoMontado:
         """One montage at a time, and again if the database stopped it by a deadlock.
 
@@ -208,7 +273,7 @@ class OrcamentoPassosService:
         with _UMA_DE_CADA_VEZ:
             for tentativa in range(_TENTATIVAS):
                 try:
-                    return self._uma_tentativa(versao_id, artigo, vs_orcamento, gravar=gravar)
+                    return self._uma_tentativa(versao_id, artigo, vs_orcamento, gravar=gravar, executar=executar)
                 except OperationalError as erro:
                     codigo = getattr(getattr(erro, "orig", None), "args", [None])[0]
                     if codigo not in _ERROS_DE_BLOQUEIO or tentativa == _TENTATIVAS - 1:
@@ -217,7 +282,7 @@ class OrcamentoPassosService:
         raise RuntimeError("sem tentativas")  # pragma: no cover
 
     def _uma_tentativa(
-        self, versao_id: int, artigo: dict, vs_orcamento: dict, *, gravar: bool
+        self, versao_id: int, artigo: dict, vs_orcamento: dict, *, gravar: bool, executar=None
     ) -> ArtigoMontado:
         # Os serviços do custeio fazem muitos ``commit``. Com a sessão presa a
         # uma ligação que já está em transação, cada um deles é só um savepoint:
@@ -228,11 +293,14 @@ class OrcamentoPassosService:
             transacao = ligacao.begin()
             try:
                 with _sessao(ligacao) as session:
+                    if gravar:
+                        bloqueio_3d(session, versao_id, escrita=True)
                     if artigo.get("item_id") and artigo.get("refazer"):
                         montagem = _Refazer
                     else:
                         montagem = _Edicao if artigo.get("item_id") else _Montagem
-                    montado = montagem(session, versao_id).montar(artigo, vs_orcamento)
+                    motor = montagem(session, versao_id)
+                    montado = executar(motor) if executar else motor.montar(artigo, vs_orcamento)
                 if gravar:
                     transacao.commit()
                 return montado
@@ -379,7 +447,23 @@ class _Montagem:
 
     def _peca(self, item_id: int, peca: dict) -> None:
         antes = self._ids(item_id)
-        if peca.get("ref"):
+        if peca.get("porta_comprada") is not None:
+            porta = peca["porta_comprada"]
+            try:
+                preco = Decimal(str(porta.get("preco") or 0))
+            except ArithmeticError as exc:
+                raise ValueError("Preço de compra inválido para a porta.") from exc
+            nome = str(porta.get("descricao") or "").strip()
+            if (not nome or not preco.is_finite() or preco <= 0 or preco >= 10**10
+                    or peca.get("ref") != "PORTA_ARO" or peca.get("qt") != 1):
+                raise ValueError("Porta de alumínio e vidro sem descrição ou preço de compra válido.")
+            self.custeio.repository.create_linha(
+                orcamento_item_id=item_id, tipo_linha=FERRAGEM, codigo="PORTA_ARO",
+                descricao=nome[:240], descricao_no_orcamento=nome[:240], unidade="UND",
+                origem_tipo="MANUAL", ref_le="PORTA_ARO", preco_liquido=preco,
+                nivel=0, qt_mod=Decimal(1), qt_und=Decimal(1), quantidade=Decimal(1),
+                editado_localmente=True, ativo=True)
+        elif peca.get("ref"):
             self._materia_prima_solta(item_id, peca["ref"])
         else:
             resultado = self.custeio.adicionar_pecas_da_biblioteca(
@@ -446,7 +530,7 @@ class _Montagem:
                     # caixa continuam a vir do ValueSet (têm outra espessura)
                     serve = (
                         linha.tipo_linha == "PECA"
-                        and da_linha.startswith("MATERIAL")
+                        and (da_linha.startswith("MATERIAL") or not da_linha)
                         and da_linha not in _CHAVES_CAIXA_GAVETA
                     )
                 else:
@@ -455,7 +539,7 @@ class _Montagem:
                     continue
                 try:
                     self._material_da_linha(
-                        item_id, self.custeio.repository.get_by_id(linha.id), {"ref": ref}
+                        item_id, self.custeio.repository.get_by_id(linha.id), ref if isinstance(ref, dict) else {"ref": ref}
                     )
                 except ValueError as erro:
                     self.avisos.append(f"{linha.codigo or 'peça'}: {erro}")
@@ -463,7 +547,7 @@ class _Montagem:
     def _materia_prima_solta(self, item_id: int, ref: str) -> None:
         """One hardware line straight from the raw materials (no library piece)."""
         materia = _materia_por_ref(self.session, ref)
-        if (materia.unidade or "").strip().upper().startswith("M2"):
+        if (materia.unidade or "").strip().upper().startswith("M2") and not _e_vidro(materia):
             # Uma placa solta ficava sem corte, orlas e furação: barata de mais.
             raise ValueError(
                 f"{materia.ref_le} é uma placa. Junte uma peça da biblioteca e "
@@ -503,12 +587,13 @@ class _Montagem:
                 self._medidas(self.custeio.repository.get_by_id(linha.id), ajuste)
 
     def _material_da_linha(self, item_id: int, linha, escolha: dict) -> None:
+        chave = escolha.get("seguir") or linha.chave_valueset
+        if escolha.get("seguir") and not str(chave).startswith("MATERIAL_"):
+            raise ValueError("Linha de material inválida.")
         opcoes = [
             opcao
             for opcao in self.custeio.opcoes_valueset_do_item(item_id)
-            if linha.chave_valueset
-            and normalize_valueset_key(opcao.chave)
-            == normalize_valueset_key(linha.chave_valueset)
+            if chave and normalize_valueset_key(opcao.chave) == normalize_valueset_key(chave)
         ]
         opcao = _opcao_escolhida(opcoes, escolha)
         if opcao is not None:
@@ -573,8 +658,45 @@ class _Montagem:
             self.chaves[linha.id] = f"{bloco}:{posicao}:{linha.codigo or ''}"
         return novas
 
+    @staticmethod
+    def _orlas_3d(linha):
+        from app.domain.orlas import calcular_orlas_linha, digitos_orla
+        codigo = linha.codigo_orlas or "0000"
+        digitos = digitos_orla(codigo)
+        prevista = calcular_orlas_linha(codigo, linha.comp_real, linha.larg_real, linha.quantidade)
+        return {
+            "codigo": codigo,
+            "invalido": not digitos or any(d not in (0,1,2) for d in digitos),
+            "excluida": bool(linha.excluir_orla),
+            "bandas": [
+                {"esp": esp, "ref": ref, "previsto": _float(p), "ml": _float(ml), "custo": _float(custo)}
+                for p, (esp, ref, ml, custo) in zip(prevista, [
+                    ("0,4",linha.coresp_orla_0_4,linha.ml_orla_fina,linha.custo_orla_fina),
+                    ("1,0",linha.coresp_orla_1_0,linha.ml_orla_grossa,linha.custo_orla_grossa)])
+                if p is None or p or ml or custo
+            ],
+        }
+
     def _linhas(self, item_id: int) -> list[dict[str, Any]]:
         linhas = self.custeio.repository.list_active_by_orcamento_item(item_id)
+        from app.models import OrcamentoItemCusteioLinhaOperacao as Op
+        from app.models import DefPeca
+        compostas = {l.id:l.codigo for l in linhas if l.tipo_linha=="PECA_COMPOSTA"}
+        ids = {l.def_peca_id for l in linhas if l.tipo_linha=="PECA" and l.def_peca_id
+               and l.linha_pai_id in compostas}
+        variantes = {p.id:self.custeio._format_codigo_orlas(p) for p in self.session.scalars(
+            select(DefPeca).where(DefPeca.id.in_(ids), DefPeca.ativo.is_(True)))
+            if not p.sem_material} if ids else {}
+        por_linha, detalhes = {}, {}
+        if linhas:
+            for op in self.session.scalars(select(Op).where(
+                    Op.linha_id.in_([l.id for l in linhas]), Op.ativo.is_(True)).order_by(Op.ordem, Op.id)):
+                por_linha.setdefault(op.linha_id, []).append(op.codigo or op.nome)
+                detalhes.setdefault(op.linha_id, []).append({
+                    k: getattr(op,k) if not isinstance(getattr(op,k), Decimal) else str(getattr(op,k))
+                    for k in ("codigo","nome","maquina_id","acao","metodo_calculo","regra_calculo",
+                              "quantidade_base","rasgo_qt_comp","rasgo_qt_larg","tempo_setup_minutos",
+                              "tempo_por_unidade_minutos","unidade_tempo","obrigatorio")})
         saida = []
         divisao = None
         for linha in linhas:
@@ -593,11 +715,21 @@ class _Montagem:
                     "cod": linha.codigo or "",
                     "nome": linha.descricao_livre or linha.descricao or linha.codigo,
                     "vs": linha.chave_valueset,
+                    "prioridade": linha.valueset_prioridade or linha.associado_valueset_prioridade,
                     "ref": linha.ref_le,
                     "mat": linha.descricao_no_orcamento,
                     "un": linha.unidade,
                     "preco": _float(linha.preco_liquido),
                     "qu": _float(linha.qt_und),
+                    "total_unidades": _float(linha.quantidade),
+                    "minutos": _float(linha.tempo_manual),
+                    "cnc_min": _float(linha.tempo_cnc),
+                    "ops_ativas": por_linha.get(linha.id, []),
+                    "detalhe_ops": detalhes.get(linha.id, []),
+                    "orlas": self._orlas_3d(linha) if linha.tipo_linha == "PECA" else None,
+                    "composta": compostas.get(linha.linha_pai_id),
+                    "orla_variante": variantes.get(linha.def_peca_id),
+                    "maquina": linha.maquina,
                     "qt": _float(_quantidade_por_modulo(linha, divisao)),
                     "comp": linha.comp,
                     "larg": linha.larg,
@@ -760,6 +892,7 @@ class _Edicao(_Montagem):
             linha.id
             for linha in self.custeio.listar_linhas_custeio_por_chave(item_id, chave)
             if not linha.material_editado_localmente
+            and (chave != "FERRAGEM_UNIOES" or linha.valueset_prioridade in (None, 1))
             and (antes is None or linha.ref_le in (None, antes.ref_le))
         ]
         self.custeio.aplicar_valueset_item_em_linhas_custeio(nova.id, seguem)
@@ -920,6 +1053,55 @@ def _prioridade(linha) -> tuple:
     return (linha.prioridade is None, linha.prioridade or 0, linha.id)
 
 
+def _importar_alternativas(servico, chave, grupo, criar_dados, existentes):
+    """Importa apenas a chave escolhida, sem substituir edições locais ou tocar no modelo."""
+    from types import SimpleNamespace
+    item = isinstance(servico, OrcamentoItemValuesetLinhaService)
+    destino = criar_dados({"chave": chave, "codigo_opcao": "VS", "nome_opcao": "VS"})
+    id_destino = destino.orcamento_item_id if item else destino.orcamento_versao_id
+    repo = servico.repository
+    construir = servico._build_modelo_import_fields if item else servico._build_import_fields
+    procurar = repo.get_by_item_chave_opcao if item else repo.get_by_versao_chave_opcao
+    usadas = set()
+    codigos = set()
+    for dados in grupo:
+        l = SimpleNamespace(**dados)
+        if normalize_valueset_key(l.chave) != chave or not l.ativo:
+            raise ValueError("Linha de modelo incompatível com " + chave)
+        codigo = l.codigo_opcao or ("MODELO_" + str(l.id))
+        if codigo in codigos:
+            raise ValueError("Código de opção repetido no modelo de " + chave)
+        codigos.add(codigo)
+        atual = procurar(id_destino, chave, codigo)
+        if atual and atual.editado_localmente:
+            if atual.ref_le != l.ref_le or atual.prioridade != l.prioridade or not atual.ativo:
+                raise ValueError(f"{chave} · opção {codigo} em conflito com edição local. Cópia cancelada.")
+            usadas.add(atual.prioridade)
+            continue
+        modelo = SimpleNamespace(id=l.def_valueset_modelo_id, codigo=l.modelo_codigo)
+        campos = construir(id_destino, modelo, l)
+        campos.update(chave=chave, codigo_opcao=codigo,
+                      preco_orla_0_4_m2=l.preco_orla_0_4_m2, preco_orla_1_0_m2=l.preco_orla_1_0_m2)
+        usadas.add(l.prioridade)
+        if atual:
+            repo.update(id=atual.id, **campos)
+            lid = atual.id
+        else:
+            lid = repo.create(**campos).id
+        servico.operacao_service.copiar_operacoes_de(
+            [SimpleNamespace(**op) for op in l.operacoes], lid)
+    ultima = max([0] + [p for p in usadas if p] + [l.prioridade or 0 for l in existentes])
+    for l in existentes:
+        if l.codigo_opcao not in codigos and l.prioridade and l.prioridade in usadas:
+            if l.editado_localmente:
+                raise ValueError(f"{chave} · prioridade {l.prioridade} editada localmente. Reveja antes de importar.")
+            ultima += 1
+            repo.update(id=l.id, prioridade=ultima, padrao=False)
+    servico.session.flush()
+    return (servico.listar_linhas_ativas_do_item(id_destino) if item
+            else servico.listar_linhas_da_versao(id_destino))
+
+
 def _escolher_material(session, servico, linhas, chave, escolha, criar_dados):
     """Make one option the first choice of its key (budget or item ValueSet).
 
@@ -935,6 +1117,14 @@ def _escolher_material(session, servico, linhas, chave, escolha, criar_dados):
         key=_prioridade,
     )
     primeira = opcoes[0] if opcoes else None
+    if escolha.get("grupo"):
+        importadas = _importar_alternativas(servico, chave, escolha["grupo"], criar_dados, opcoes)
+        opcoes = sorted((l for l in importadas if l.ativo and normalize_valueset_key(l.chave) == chave),
+                        key=_prioridade)
+        if not escolha.get("ref") or (not escolha.get("local") and
+                escolha["ref"] == next((l["ref_le"] for l in escolha["grupo"] if l["ref_le"]), None)):
+            session.commit()
+            return primeira, opcoes[0]
     nova = _opcao_escolhida(opcoes, escolha)
     if nova is None:
         materia = _materia_por_ref(session, escolha.get("ref"))
@@ -955,6 +1145,31 @@ def _escolher_material(session, servico, linhas, chave, escolha, criar_dados):
         servico.repository.update(
             id=opcao.id, prioridade=livres.pop(), padrao=False
         )
+    herdada = escolha.get("_herdada")
+    if herdada is not None and isinstance(servico, OrcamentoItemValuesetLinhaService):
+        campos = servico._build_import_fields(nova.orcamento_item_id, herdada.orcamento_versao_id, herdada)
+        for k in ("orcamento_item_id", "chave", "codigo_opcao", "ordem", "padrao", "prioridade"):
+            campos.pop(k, None)
+        servico.repository.update(id=nova.id, **campos)
+    local = escolha.get("local")
+    if local:
+        if local.get("ref_le") != nova.ref_le:
+            raise ValueError("A referência da edição local mudou.")
+        campos = {k:local[k] for k in (
+            "nome_opcao", "descricao_no_orcamento", "valor_texto", "descricao_materia_prima",
+            "tipo_materia_prima", "familia_materia_prima", "coresp_orla_0_4", "coresp_orla_1_0",
+            "observacoes", "unidade",
+        ) if k in local}
+        for k in ("preco_tabela", "preco_liquido", "margem_percentagem", "desconto_percentagem",
+                  "desperdicio_percentagem", "preco_orla_0_4_m2", "preco_orla_1_0_m2",
+                  "comp_mp", "larg_mp", "esp_mp"):
+            if k in local:
+                valor = Decimal(str(local[k])) if local[k] is not None else None
+                if valor is not None and (not valor.is_finite() or valor < 0):
+                    raise ValueError("Valor local inválido em " + k)
+                campos[k] = valor
+        servico.repository.update(id=nova.id, editado_localmente=True,
+                                  origem_dados="EDITADO_LOCALMENTE", **campos)
     servico.repository.update(id=nova.id, prioridade=1, padrao=True)
     session.commit()
     return primeira, nova
@@ -967,6 +1182,12 @@ def _opcao_escolhida(opcoes, escolha: dict):
         (o for o in opcoes if op and o.codigo_opcao == op),
         next((o for o in opcoes if ref and o.ref_le == ref), None),
     )
+
+
+def _e_vidro(materia) -> bool:
+    """Vidro: vende-se ao m² mas não é uma placa de corte (sem orlas nem furação)."""
+    tipo = materia.tipo_martelo or materia.tipo_original_excel or ""
+    return tipo.strip().upper() == "VIDRO"
 
 
 def _materia_por_ref(session, ref: str | None):

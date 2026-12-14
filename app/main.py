@@ -115,7 +115,7 @@ def main() -> int:
         paleta.setColor(grupo, QPalette.ColorRole.HighlightedText, realce_texto)
     qt_app.setPalette(paleta)
     # Realce transversal do separador selecionado (R2.11).
-    qt_app.setStyleSheet(tema.ESTILO_GLOBAL)
+    tema.aplicar_aparencia(qt_app, tema.aparencia_guardada())
 
     # A app nunca trabalha com uma conta vinda de ficheiro: se o .env desta
     # máquina tiver credenciais (a de manutenção, para os scripts de seed), são
@@ -140,6 +140,8 @@ def main() -> int:
             return 0
 
         app_session.set_current_user(login_window.authenticated_user)
+        from app.services.versoes_postos import registar_login
+        registar_login(app_session.current_user.id)
         diario_bordo.definir_utilizador(
             getattr(login_window.authenticated_user, "username", None)
             or getattr(login_window.authenticated_user, "nome", None)

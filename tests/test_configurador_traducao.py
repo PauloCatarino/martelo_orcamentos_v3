@@ -27,6 +27,26 @@ from app.services.orcamento_passos_service import OrcamentoPassosService
 from test_orcamento_passos import _contar, base  # noqa: F401 - fixture partilhada
 
 
+def test_porta_comprada_preco_local(base):
+    from app.services.configurador_service import ConfiguradorService
+    s = ConfiguradorService(base.engine)
+    porta = {"u":"c1","ref":"PORTA_ARO","qt":1,
+             "porta_comprada":{"descricao":"V07 preto vidro", "preco":141.54}}
+    cfg = _config(base.peca, estrutura=[porta, dict(porta,u="c2")])
+    r = s.simular(base.versao, cfg)
+    linhas = [l for l in r.linhas if l["ref"] == "PORTA_ARO"]
+    assert len(linhas) == 2 and sum(l["custo"] for l in linhas) == pytest.approx(283.08)
+    assert all(l["mat"] == "V07 preto vidro" for l in linhas)
+    cfg["desenho"] = {"name":"teste porta"}
+    criado = s.criar(base.versao, cfg)
+    reaberto = s.ler(criado.item_id)
+    assert reaberto["estrutura"][1]["porta_comprada"]["preco"] == 141.54
+    assert s.simular(base.versao, reaberto).preco_unitario == criado.preco_unitario
+    porta["porta_comprada"]["preco"] = 0
+    with pytest.raises(ValueError,match="preço"):
+        s.criar(base.versao, cfg)
+
+
 def _config(peca_id: int, **extra) -> dict:
     """Roupeiro 2500 × 1000 × 600 com duas colunas, divisória e 3 prateleiras à esquerda."""
     return {

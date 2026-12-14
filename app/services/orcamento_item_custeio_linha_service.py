@@ -6554,9 +6554,20 @@ class OrcamentoItemCusteioLinhaService:
 
         chave_normalizada = normalize_valueset_key(chave)
         if prioridade is not None:
-            return self.item_valueset_repository.get_active_by_item_chave_prioridade(
+            local = self.item_valueset_repository.get_active_by_item_chave_prioridade(
                 orcamento_item_id, chave_normalizada, prioridade
             )
+            if local is not None or chave_normalizada != "FERRAGEM_UNIOES" or prioridade != 2:
+                return local
+            # Artigos antigos podem ter recebido apenas P1. Nunca substituir parafusos por cavilhas.
+            from app.models import OrcamentoItem, OrcamentoValuesetLinha
+            from sqlalchemy import select
+            linha = OrcamentoValuesetLinha
+            opcoes = self.session.scalars(select(linha).join(
+                OrcamentoItem, OrcamentoItem.orcamento_versao_id == linha.orcamento_versao_id
+            ).where(OrcamentoItem.id == orcamento_item_id, linha.ativo.is_(True),
+                    linha.chave == chave_normalizada, linha.prioridade == prioridade)).all()
+            return opcoes[0] if len(opcoes) == 1 and opcoes[0].ref_le else None
         return self.item_valueset_repository.get_default_by_item_chave(
             orcamento_item_id, chave_normalizada
         )

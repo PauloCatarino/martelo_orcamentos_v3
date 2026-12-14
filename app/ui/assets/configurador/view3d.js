@@ -67,18 +67,29 @@ class View3D {
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
     this.tex.set(kind, t); return t;
   }
-  material(ref, variant = "") {
-    const k = ref + "|" + variant;
+  material(ref, variant = "", descricao = "") {
+    const k = JSON.stringify([ref,variant,descricao]);
     if (this.mats.has(k)) return this.mats.get(k);
     const D = ref ? Model.decor(ref) : {c: "#cfc8bc", g: "plain"};
     let m;
-    if (variant === "rail") m = new THREE.MeshStandardMaterial({color: 0xb9bcc0, metalness: 0.85, roughness: 0.28});
+    const mp=Model.MP[ref];
+    if (!variant && mp?.tipo==="VIDRO" && /^M[2²]$/i.test(mp.un) && !/ESPELHO|OPACO|LACADO/i.test(mp.d)) {
+      const bronze=/BRONZE|FUM[EÉ]/i.test(mp.d);
+      m=new THREE.MeshStandardMaterial({color:bronze?0x98725d:0x9edce4,roughness:0.14,
+        transparent:true,opacity:bronze?0.36:0.19,depthWrite:false,side:THREE.DoubleSide});
+    }
+    else if (variant === "rail") m = new THREE.MeshStandardMaterial({color: 0xb9bcc0, metalness: 0.85, roughness: 0.28});
     else if (variant === "led") m = new THREE.MeshStandardMaterial({color: 0xfff3d6, emissive: 0xffe2a8, emissiveIntensity: 1.6});
     else if (variant === "wire") m = new THREE.MeshStandardMaterial({color: 0x8d9094, metalness: 0.7, roughness: 0.35});
     else if (variant === "dark") m = new THREE.MeshStandardMaterial({color: 0x3a3836, metalness: 0.2, roughness: 0.6});
     else if (variant === "lacquer") m = new THREE.MeshStandardMaterial({color: 0xf6f4ef, roughness: 0.55});
     else {
       m = new THREE.MeshStandardMaterial({color: new THREE.Color(D.c), roughness: D.g === "wood" ? 0.62 : 0.78, map: this.texture(D.g)});
+      if ((Model.MP[ref]?.textura || descricao) && window.MARTELO_CFG?.textura) {
+        window.MARTELO_CFG.textura(ref,descricao).then(tex => {
+          if (tex) { m.map = tex; m.color.set(0xffffff); m.needsUpdate = true; }
+        });
+      }
       if (variant === "ghost" || variant === "xray") { m.transparent = true; m.opacity = variant === "xray" ? 0.1 : 0.16; m.depthWrite = false; }
     }
     this.mats.set(k, m); return m;
@@ -122,11 +133,100 @@ class View3D {
       I.position.set(-(top.x + top.w / 2) * S, 0, -top.d / 2 * S); G.add(I); parent.add(G); return I;
     };
     for (const {m, top} of layouts) { this.topOf.set(m.id, top.id); if (!this.gm.has(top.id)) { this.gm.set(top.id, mkGroup(top, this.model)); this.go.set(top.id, mkGroup(top, this.over)); } }
+    // Grupos locais para desenhar e selecionar os retornos sem alterar as medidas de custeio.
+    for(const {m,top,parent} of layouts) {
+      if(!parent) continue;
+      for(const mapa of [this.gm,this.go]) {
+        const pai=mapa.get(parent.id)||mapa.get(top.id);
+        if(Math.abs(m.retorno)===90) {
+          const g=new THREE.Group(), origem=new THREE.Group();
+          g.position.set((m.x+m.d/2)*S,0,(m.zin+m.w/2)*S);
+          g.rotation.y=m.retorno*Math.PI/180;
+          origem.position.set(-(m.x+m.w/2)*S,0,-(m.zin+m.d/2)*S);
+          g.add(origem);pai.add(g);mapa.set(m.id,origem);
+        } else if(pai!==mapa.get(top.id)) mapa.set(m.id,pai);
+      }
+    }
     const pecasDoTopo = new Map(); // todas as peças de cada artigo (o próprio e os blocos lá dentro)
     for (const {L, top} of layouts) pecasDoTopo.set(top.id, (pecasDoTopo.get(top.id) || []).concat(L.parts));
+    for (const [id,partes] of pecasDoTopo) {
+      const top=layouts.find(l=>l.top.id===id).top;
+      if (ui.isolate && id!==ui.isolate || top.luz?.tipo!=="S41" || !window.MARTELO_CFG?.gruposLed) continue;
+      const grupos=window.MARTELO_CFG.gruposLed(partes);
+      for (const {x,apoio} of grupos.slice(0,+top.luz.quantidade || grupos.length)) {
+        if (!apoio || ui.hide?.(apoio)) continue;
+        const y=apoio.y+apoio.h/2, z=apoio.z+apoio.d;
+        for (const [raio,prof,mat] of [[8,1,"rail"],[5.5,2,"dark"]]) {
+          const sensor=new THREE.Mesh(new THREE.CylinderGeometry(raio*S,raio*S,2*S,24),this.material("",mat));
+          sensor.name="S41"; sensor.rotation.x=Math.PI/2;
+          sensor.position.set(x*S,y*S,(z+prof)*S); this.gm.get(id).add(sensor);
+        }
+      }
+    }
     for (const {m, L, top} of layouts) {
       if (ui.isolate && top.id !== ui.isolate) continue; // artigo isolado: os outros não se desenham
-      const GM = this.gm.get(top.id);
+      const GM = this.gm.get(m.id)||this.gm.get(top.id);
+      if(L.maquina) {
+        // Máquina de lavar ilustrativa (só desenho): corpo, painel de comandos, porta redonda e gaveta do detergente.
+        const q=L.maquina, mw=Math.min(600,q.w-10), mh=Math.min(850,q.h-10), md=Math.min(580,q.d-10);
+        if(mw>300 && mh>400 && md>300) {
+          const x0=q.x+(q.w-mw)/2, y0=q.y+(L.tanque?4:0), z1=q.z+q.d-5, z0=z1-md;
+          const branco=new THREE.MeshStandardMaterial({color:0xf3f3f1,roughness:.35}), cinza=new THREE.MeshStandardMaterial({color:0x8d9399,roughness:.3,metalness:.5});
+          const escuro=new THREE.MeshStandardMaterial({color:0x26303a,roughness:.15,metalness:.3});
+          const poe=(obj,nome)=>{obj.name=nome;obj.castShadow=true;GM.add(obj);return obj;};
+          const caixaM=(nome,mat,X,Y,Z,W,H,D)=>{const o=poe(new THREE.Mesh(new THREE.BoxGeometry(W*S,H*S,D*S),mat),nome);o.position.set((X+W/2)*S,(Y+H/2)*S,(Z+D/2)*S);return o;};
+          caixaM("Máquina de lavar",branco,x0,y0+10,z0,mw,mh-10,md);
+          for(const xx of [x0+30,x0+mw-70]) caixaM("Pé da máquina",cinza,xx,y0,z0+md-80,40,10,40);
+          caixaM("Painel de comandos",cinza,x0+mw*.32,y0+mh-95,z1,mw*.66,70,3);
+          caixaM("Gaveta do detergente",cinza,x0+12,y0+mh-95,z1,mw*.28,70,4);
+          const r=Math.min(mw*.34,(mh-170)*.42), cy=y0+10+(mh-115)/2;
+          const disco=(nome,mat,raio,esp,zz)=>{const o=poe(new THREE.Mesh(new THREE.CylinderGeometry(raio*S,raio*S,esp*S,40),mat),nome);o.rotation.x=Math.PI/2;o.position.set((x0+mw/2)*S,cy*S,(zz+esp/2)*S);return o;};
+          disco("Aro da porta",cinza,r,14,z1);
+          disco("Vidro da porta",escuro,r*.72,18,z1);
+          const botao=poe(new THREE.Mesh(new THREE.CylinderGeometry(22*S,22*S,14*S,24),branco),"Seletor");
+          botao.rotation.x=Math.PI/2;botao.position.set((x0+mw*.86)*S,(y0+mh-60)*S,(z1+9)*S);
+        }
+      }
+      if(L.tanque?.partes) {
+        // Caixote da máquina: só o fundo de alumínio de proteção.
+        const {x,z,base,w,d}=L.tanque;
+        const chapa=new THREE.Mesh(new THREE.BoxGeometry(w*S,2*S,Math.max(1,d-26)*S),this.material("","rail"));
+        chapa.name="Fundo de alumínio";chapa.position.set((x+w/2)*S,(base+1)*S,(z+24+(d-26)/2)*S);chapa.receiveShadow=true;GM.add(chapa);
+      }
+      else if(L.tanque) {
+        const {x,y,z,base,w,d}=L.tanque;
+        // Coordenadas em mm. A cuba é ilustrativa, sem gerar peças de placa.
+        if(w>160 && d>200 && y-base>300) {
+          const metal=this.material("","rail"), louca=new THREE.MeshStandardMaterial({color:0xfff9df,roughness:.27});
+          const bloco=(nome,mat,X,Y,Z,W,H,D)=>{
+            const obj=new THREE.Mesh(new THREE.BoxGeometry(W*S,H*S,D*S),mat);
+            obj.name=nome;obj.position.set((x+X+W/2)*S,(Y+H/2)*S,(z+Z+D/2)*S);
+            obj.castShadow=true;obj.receiveShadow=true;GM.add(obj);
+          };
+          bloco("Resguardo",metal,0,base,24,w,2,d-26);
+          for(const pos of [0,d-20]) {
+            bloco("Albeam",metal,0,y-18,pos,w,18,20);
+            for(const xx of [0,w-12]) bloco("Suporte Albeam",metal,xx,y-45,pos,12,27,20);
+          }
+          const largura=Math.min(440,w-60), a=(w-largura)/2;
+          const cuba=(X,Y,Z,W,H,D)=>bloco("Tanque Sanidusa",louca,a+X,y+Y,Z,W,H,D);
+          cuba(0,-270,32,largura,16,d-64);
+          for(const xx of [0,largura-14]) {
+            cuba(xx,-254,32,14,254,d-64);
+            cuba(xx-4,0,0,22,22,d);
+          }
+          for(const zz of [32,d-46]) cuba(14,-254,zz,largura-28,254,14);
+          for(const zz of [0,d-44]) cuba(18,0,zz,largura-36,22,44);
+          const tabua=new THREE.Group();
+          tabua.position.set((x+w/2)*S,(y-98)*S,(z+d-111)*S);
+          tabua.rotation.x=-.96;
+          for(let i=0;i<=14;i++){
+            const rib=new THREE.Mesh(new THREE.BoxGeometry((largura-32)*S,(i?6:10)*S,(i?5:218)*S),louca);
+            rib.position.set(0,i?7*S:0,i?(i-7.5)*15*S:0);tabua.add(rib);
+          }
+          GM.add(tabua);
+        }
+      }
       for (const p of L.parts) {
         if (!p.w || p.kind === "none" || (ui.hide && ui.hide(p))) continue;
         if (ui.hideFronts && (p.role === "front" || (p.tipo === "gaveta_int" && p.role === "item"))) continue;
@@ -188,21 +288,61 @@ class View3D {
           mesh.traverse(o => { if (o.isMesh) { o.userData = {part: p}; this.pickables.push(o); } });
         } else if (p.kind === "sapateira") {
           mesh = new THREE.Group();
-          const bm = this.material(p.mat);
-          const plate = new THREE.Mesh(new THREE.BoxGeometry(W, 0.019, D * 0.95), bm); plate.rotation.x = 0.28; mesh.add(plate);
-          const lip = new THREE.Mesh(new THREE.BoxGeometry(W, 0.05, 0.016), bm); lip.position.set(0, 0.02 + D * 0.13, D * 0.46); mesh.add(lip);
-          mesh.position.set((p.x + p.w / 2) * S, (p.y + 40) * S, (p.z + p.d / 2) * S);
+          // Origem comum na aresta inferior da frente. O batente cresce para cima a partir daí.
+          const angulo=0.28, prof=(p.profundidadePrat||p.d)*S;
+          const altura=p.cut.T*S, espessura=p.batente?D:prof;
+          const painel=new THREE.Mesh(new THREE.BoxGeometry(W,p.batente?H:altura,espessura),
+            this.material(p.mat,ui.wire?"xray":"",p.nomeLocal));
+          painel.position.set(0,(p.batente?H:altura)/2,p.batente?D/2:-prof/2);
+          mesh.add(painel);
+          mesh.rotation.x=angulo;
+          mesh.position.set((p.x+p.w/2)*S,p.y*S,p.z*S+prof*Math.cos(angulo));
           mesh.traverse(o => { if (o.isMesh) { o.castShadow = true; o.userData = {part: p}; this.pickables.push(o); } });
         } else {
-          let m0 = this.material(p.mat, ui.wire ? "xray" : p.lacquer ? "lacquer" : "");
+          let m0 = this.material(p.mat, ui.wire ? "xray" : p.lacquer ? "lacquer" : "",p.nomeLocal);
           if (p.role === "door" && dm === "ghost") m0 = this.material(p.mat, "ghost");
+          if(p.aro && !ui.wire && dm!=="ghost") {
+            const espelho=p.aro.vidro==="Espelho", fumado=p.aro.vidro==="Fume";
+            m0=Object.assign(new THREE.MeshStandardMaterial({color:espelho?0xb3bfcc:fumado?0x515966:0xa2dce4,
+              roughness:0.14,metalness:espelho?0.35:0,transparent:!espelho,opacity:espelho?1:fumado ? .46 : .18,
+              depthWrite:espelho,side:THREE.DoubleSide}),{_tmp:true});
+          }
           const ng = p.holes && p.holes.length ? this.notched(p) : null; // placa atravessada por um pilar / viga
           if (ng && !ng.geo) continue;
           mesh = new THREE.Mesh(ng ? ng.geo : new THREE.BoxGeometry(W, H, D), m0);
+          // A textura IVIS tem o veio no eixo V. Projetar pelas medidas de corte.
+          if(p.cut && p.eixos && !p.aro && !ui.wire) {
+            const {position,uv}=mesh.geometry.attributes;
+            const eixo={x:0,y:1,z:2}, dims=[W,H,D], l=eixo[p.eixos[0]], w=eixo[p.eixos[1]];
+            if(dims[l]>0 && dims[w]>0) for(let i=0;i<uv.count;i++)
+              uv.setXY(i,0.5+position.array[3*i+w]/dims[w],0.5+position.array[3*i+l]/dims[l]);
+          }
           base = m0;
-          mesh.castShadow = p.role !== "back" && !ui.wire; mesh.receiveShadow = !ui.wire;
+          mesh.castShadow = p.role !== "back" && !ui.wire && !m0.transparent; mesh.receiveShadow = !ui.wire && !m0.transparent;
           const e = new THREE.LineSegments(ng ? ng.lines : new THREE.EdgesGeometry(mesh.geometry), edgeMat);
           mesh.add(e);
+          if(p.aro) {
+            const f=Math.min((p.aro.perfil==="V07"?20:51.8)*S,W/2,H/2);
+            const cor={Natural:0xc2c5c6,Preto:0x242526,Branco:0xf4f3ef}[p.aro.cor];
+            const perfil=Object.assign(new THREE.MeshStandardMaterial({color:cor,metalness:.28,roughness:.48,
+              transparent:dm==="ghost",opacity:dm==="ghost" ? .25 : 1}),{_tmp:true});
+            const barra=(w,h,x,y,d,z)=>{
+              if(w<=0 || h<=0) return;
+              const b=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),perfil);
+              b.position.set(x,y,z); b.userData={part:p}; mesh.add(b);
+            };
+            const frente=p.aro.perfil==="V07"?f:Math.min(f,7.7*S);
+            const moldura=(largura,prof,z)=>{
+              for(const sinal of [-1,1]) {
+                barra(largura,H,sinal*(W-largura)/2,0,prof,z);
+                barra(W-2*largura,largura,0,sinal*(H-largura)/2,prof,z);
+              }
+            };
+            moldura(f,D-4*S,-2*S);
+            moldura(frente,4*S,D/2-2*S);
+            mesh.geometry.scale(Math.max(.001,1-2*frente/W),Math.max(.001,1-2*frente/H),4*S/D);
+            mesh.geometry.translate(0,0,D/2-2*S);
+          }
           mesh.position.set((p.x + p.w / 2) * S, (p.y + p.h / 2) * S, (p.z + p.d / 2) * S);
           // puxador
           const isPux = x => x.grupo === "puxador" || x.tipo_mp === "PUXADOR" || (Model.MP[x.ref] || {}).tipo === "PUXADOR";
@@ -309,7 +449,7 @@ class View3D {
           mesh.position.x -= hx * S; mesh.position.z -= (p.z + p.d) * S;
           pivot.add(mesh); GM.add(pivot);
           this.doorObjs.push({pivot, p});
-          if (dm !== "ghost") this.pickables.push(mesh);
+          if (dm !== "ghost") this.pickables.push(mesh,...(p.aro?mesh.children.filter(x=>x.isMesh):[]));
           continue;
         }
         if (p.slide) {
@@ -348,11 +488,11 @@ class View3D {
       const b = new THREE.Mesh(new THREE.BoxGeometry(w * S, h * S, d * S), new THREE.MeshBasicMaterial({color, transparent: true, opacity: op, depthWrite: false}));
       b.position.set((x + w / 2) * S, (y + h / 2) * S, (z + d / 2) * S); b.renderOrder = 9; G.add(b); return b;
     };
-    const groupOf = modId => this.go.get(this.topOf.get(modId) || modId) || this.over;
+    const groupOf = modId => this.go.get(modId)||this.go.get(this.topOf.get(modId) || modId) || this.over;
     this.handles = [];
     for (const {m, L, top} of layouts) {
       if (ui.isolate && top.id !== ui.isolate) continue;
-      const G = this.go.get(top.id), sub = top !== m, z0 = sub ? (m.zin || 0) : 0;
+      const G = this.go.get(m.id)||this.go.get(top.id), sub = top !== m, z0 = sub ? (m.zin || 0) : 0;
       if (ui.sel && ui.sel.mod === m.id && ui.sel.type === "module") {
         boxLines(G, m.x - 4, m.elev - 4, z0 - 4, m.w + 8, m.h + 8, m.d + 8, red);
         // pegas do volume nos 6 lados (esquerda, direita, cima, baixo, frente, trás) e pega de mover
@@ -510,7 +650,7 @@ class View3D {
   ndc(cx, cy) { const r = this.el.getBoundingClientRect(); return new THREE.Vector2((cx - r.left) / r.width * 2 - 1, -(cy - r.top) / r.height * 2 + 1); }
   setRay(cx, cy) { this.updateCam(); this.cam.updateMatrixWorld(); this.ray.setFromCamera(this.ndc(cx, cy), this.cam); }
   // ponto do mundo (metros) → mm nas coordenadas locais do artigo (antes de rodar)
-  local(pt, modId) { const inv = this.inv.get(this.topOf.get(modId) || modId); const v = pt.clone(); if (inv) v.applyMatrix4(inv); return v.multiplyScalar(1 / this.S); }
+  local(pt, modId) { const inv = (this.inv.get(modId)||this.inv.get(this.topOf.get(modId))); const v = pt.clone(); if (inv) v.applyMatrix4(inv); return v.multiplyScalar(1 / this.S); }
   pick(cx, cy) {
     this.setRay(cx, cy);
     const h = this.ray.intersectObjects(this.handles || [], false);
@@ -537,7 +677,7 @@ class View3D {
   // com modId, o plano e o resultado ficam nas coordenadas locais desse artigo (conta com a posição e a rotação)
   localRay(cx, cy, modId) {
     this.setRay(cx, cy);
-    const r = this.ray.ray.clone(), inv = modId && this.inv.get(this.topOf.get(modId) || modId);
+    const r = this.ray.ray.clone(), inv = modId && (this.inv.get(modId)||this.inv.get(this.topOf.get(modId)));
     if (inv) r.applyMatrix4(inv);
     return r;
   }
@@ -580,7 +720,7 @@ class View3D {
     this.labels.forEach((l, i) => {
       const e = this.labelEls[i]; if (!e || e.querySelector("input")) return;
       v.set(l.p[0] * this.S, l.p[1] * this.S, l.p[2] * this.S);
-      const mw = l.mod && this.mw.get(this.topOf.get(l.mod) || l.mod); if (mw) v.applyMatrix4(mw);
+      const mw = l.mod && (this.mw.get(l.mod)||this.mw.get(this.topOf.get(l.mod))); if (mw) v.applyMatrix4(mw);
       v.project(this.cam);
       const vis = v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1;
       e.style.visibility = vis ? "visible" : "hidden";

@@ -23,11 +23,16 @@
   const AXN = {x: ["Esquerda", "Direita"], y: ["Baixo", "Cima"], z: ["Trás", "Frente"]};
   // tipos de divisor, como o «Tipo» do imos
   const PT_H = ["prateleira", "teto", "fundo"];
+  const CORRER_AJUDA = "Gaveta de correr (prateleira de correr): frente de gaveta, fundo [2222] e corrediça. Edita-se como uma gaveta normal (altura, puxador, corrediça); só a caixa é diferente.";
   const DIVT = {h: {prateleira: "Prateleira amovível", fixa: "Prateleira fixa", fundo: "Fundo", teto: "Teto (topo)", virt: "Virtual (só zonas)"}, v: {fixa: "Divisória", virt: "Virtual (só zonas)"}, d: {fixa: "Painel", virt: "Virtual (só zonas)"}};
   const dims3 = o => `${mm(o.h)} × ${mm(o.w)} × ${mm(o.d)}`; // sempre Altura × Largura × Profundidade
   // famílias de peças que se podem esconder no 3D (menu «Ver» e botão direito do rato)
   const CATS = {laterais: "Laterais", teto: "Teto", fundo: "Fundo", costas: "Costas", prateleiras: "Prateleiras", divisorias: "Divisórias", gavetas: "Gavetas", remates: "Rodapé, rodateto, remates e pés", interior: "Varões, LED e acessórios"};
-  const NA_BIBLIOTECA = ["vazio", "caixa"]; // modelos de fábrica que aparecem na Biblioteca; os outros são os do utilizador
+  const NA_BIBLIOTECA = ["vazio", "caixa", "cantoE", "cantoD"];
+  // Modelos de fábrica que entram na biblioteca do utilizador como modelos normais: dá para pôr notas, mudar de grupo,
+  // alterar e tirar. Regra do Paulo (14-12-2026): os módulos criados por IA entram sempre assim, para ele os rever.
+  // Um modelo tirado fica só marcado (oculto), para não voltar a aparecer.
+  const SEMENTES = ["lavColunaE", "lavColunaD", "lavInf1", "lavMaq", "lavSup1", "lavSup2", "lavDesp", "lavObjMaq", "lavLEsq", "lavLDir"]; // modelos de fábrica que aparecem na Biblioteca; os outros são os do utilizador
   // coluna da esquerda com largura ajustável (arrastar a borda direita)
   (function () {
     const g = document.querySelector("#left-grip"), main = document.querySelector("main"); if (!g || !main) return;
@@ -97,7 +102,8 @@
 
   // ---------- Estado ----------
   let P = Model.migrate(load(KEY + "-proj") || Model.newProject());
-  let lib = load(KEY + "-lib") || [];
+  let lib = window.qt ? [] : load(KEY + "-lib") || [];
+  let versaoVar = "";
   let variants = load(KEY + "-var") || [];
   let sel = null, hover = null, hist = [], redo = [];
   const ui = {doorMode: "open", cotas: true, zonas: true, snap: true, view: "orbit", left: "proj", lastTotal: null, drag: null, hideFronts: false,
@@ -106,9 +112,22 @@
   function load(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
   const CHIPS0 = ["prateleira", "prateleira_fixa", "divisoria", "gaveta_int", "varao", "led", "sapateira", "cesto", "calceiro"];
   let zoneChips = load(KEY + "-chips") || CHIPS0;
-  function save() { try { localStorage.setItem(KEY + "-chips", JSON.stringify(zoneChips)); localStorage.setItem(KEY + "-proj", JSON.stringify(P)); localStorage.setItem(KEY + "-lib", JSON.stringify(lib)); localStorage.setItem(KEY + "-var", JSON.stringify(variants)); } catch (e) {} if (window.SIM_ON_SAVE) window.SIM_ON_SAVE(); }
+  function save() { try { localStorage.setItem(KEY + "-chips", JSON.stringify(zoneChips)); localStorage.setItem(KEY + "-proj", JSON.stringify(P)); if (!window.qt) localStorage.setItem(KEY + "-lib", JSON.stringify(lib)); localStorage.setItem(KEY + "-var" + versaoVar, JSON.stringify(variants)); } catch (e) {} if (window.SIM_ON_SAVE) window.SIM_ON_SAVE(); }
   function snap() { hist.push(JSON.stringify(P)); if (hist.length > 120) hist.shift(); redo = []; }
-  function change(fn) { snap(); fn(); save(); render(); }
+  function change(fn) {
+    const fechados=P.modules.filter(Model.temPortas);
+    snap(); fn(); save(); render();
+    for(const top of fechados) {
+      if(!P.modules.includes(top) || Model.temPortas(top)) continue;
+      const ferragens=layouts.filter(l=>l.top===top).flatMap(l=>l.L.parts)
+        .flatMap(p=>p.hw||[]).filter(f=>["varao","suporte_varao"].includes(f.grupo) && f.regra==="prioridade_2");
+      if(!ferragens.length) continue;
+      const refs=[...new Set(ferragens.map(f=>mpName(f.ref)))];
+      const aviso=top.name+" · Sem portas e com interior diferente de branco. O desenho passou a usar a prioridade 2 do ValueSet para a ferragem do varão (Silk preto). "+refs.join(" · ")+". O orçamento mantém-se até atualizar.";
+      if(!askDlg.open) escolher(aviso,[["Entendido",()=>{},"primary"]]);
+      else toast(aviso);
+    }
+  }
   function undo() { if (!hist.length) return toast("Nada para desfazer"); redo.push(JSON.stringify(P)); P = JSON.parse(hist.pop()); validateSel(); save(); render(); toast("Desfeito"); }
   function redoIt() { if (!redo.length) return; hist.push(JSON.stringify(P)); P = JSON.parse(redo.pop()); validateSel(); save(); render(); }
   // artigo pelo id: do projeto ou dentro de uma zona (sub-artigo); topId = o artigo do projeto a que pertence
@@ -367,13 +386,14 @@
   }
   function snapY(y) { return ui.snap ? Math.round(y / 32) * 32 : Math.round(y); }
   function leafById(id) { for (const {L} of layouts) { const l = L.leaves.find(x => x.id === id); if (l) return l; } return null; }
-  function addItem(tipo, leafId, y) {
+  function addItem(tipo, leafId, y, pExtra) {
     const lf = leafById(leafId); if (!lf) return;
     // divisória, prateleira fixa e painel dividem sempre a zona; a prateleira amovível também (pode desligar-se no painel da zona)
     if (tipo === "divisoria" || tipo === "prateleira_fixa" || tipo === "divisao_p" || (tipo === "prateleira" && ui.shelfSplit)) return splitAt(lf, tipo, y);
     const f = fits(tipo, lf); if (!f.ok) return toast(`${tName(tipo)} não cabe: ${f.why}`);
     change(() => {
       const it = Model.item(tipo, 0);
+      if (pExtra) Object.assign(it.p, pExtra);
       it.y = clamp(y == null ? bestY(tipo, lf) : y, 0, Math.max(0, lf.h - Model.itemH(it)));
       lf.node.items.push(it); sel = {type: "item", mod: lf.mod, leaf: lf.id, item: it.id};
     });
@@ -454,8 +474,10 @@
   const noMartelo = () => !!window.MARTELO_CFG;
   function precoArtigo(m) {
     if (!noMartelo()) return eur((costNow.perMod[m.id] || 0) * (1 + P.margin / 100));
-    const p = (m.martelo && m.martelo.preco) || m.martelo_preco;
-    return p ? eur(p) : "por calcular";
+    const gravado=m.martelo?.preco, sim=m.martelo_preco;
+    if (gravado != null && sim != null && Math.abs(gravado-sim)>=0.005) return "Grav. "+eur(gravado);
+    if (sim != null && gravado == null) return "Sim. " + eur(sim);
+    return gravado != null ? eur(gravado) : "por calcular";
   }
   function copyZone(m0, nodeId0) {
     const {m, id} = outer(m0, nodeId0), f = Model.findNode(m, id), info = zoneInfo(m, id); if (!f || !info) return;
@@ -533,7 +555,8 @@
       if (q.type === "item" && sel && sel.type === "item" && sel.item === q.item) d.mode = "item";
       else if (q.type === "item") d.mode = "item-maybe";
       else if (q.type === "sep") d.mode = "sep";
-      else if (sel && sel.type === "module" && sel.mod === topId(pk.part.mod)) d.mode = "module";
+      // também quando o que está escolhido é um módulo de dentro (lavandaria, cozinha): arrasta-se o artigo inteiro
+      else if (sel && sel.type === "module" && topId(sel.mod) === topId(pk.part.mod)) d.mode = "module";
     }
   });
   vp.addEventListener("pointermove", e => {
@@ -633,7 +656,7 @@
       d.grab = pt ? pt.y - (lf.y + f.item.y) : 0;
     }
     const grabFloor = m => { const pt = view.planeY(e.clientX, e.clientY, 0); d.grab = pt ? {x: pt.x - m.x, z: pt.z - (m.z || 0)} : {x: 0, z: 0}; d.m = m; d.elev0 = m.elev; };
-    if (d.mode === "module") grabFloor(modOf(sel.mod));
+    if (d.mode === "module") grabFloor(modOf(topId(sel.mod)));
     if (d.mode === "handle") {
       const hd = d.pk.handle;
       if (hd.handle === "edge") {
@@ -803,6 +826,8 @@
   function insertModule(m, x) {
     change(() => {
       Model.reid(m); Model.migrate({modules: [m]}); m.z = 0; m.rot = 0;
+      if(window.MARTELO_CFG?.proximoNome && /^(?:RP[_ ]|ROUPEIRO|CANTO CEGO)/i.test(m.name))
+        m.name=window.MARTELO_CFG.proximoNome();
       if (m.elev > 0) { m.x = x != null ? Math.max(0, Math.round(x / 10) * 10) : 0; P.modules.push(m); }
       else {
         const floor = P.modules.filter(Model.inRow).sort((a, b) => a.x - b.x);
@@ -933,15 +958,31 @@
     if (sel.type === "peca") { const o = Model.findInst(m, sel.inst); if (T[o.tipo].coloc !== "painel") return toast("Só os painéis livres se duplicam; as outras peças da estrutura são únicas"); return change(() => { const c = clone(o); c.id = Model.uid("e"); c.p.x = (+c.p.x || 0) + 50; m.estrutura.push(c); sel = {type: "peca", mod: m.id, inst: c.id}; }); }
     if (sel.type === "module") {
       if (isSub(m)) return toast("Este bloco está dentro de uma zona: grave-o na biblioteca e arraste-o para outra zona");
-      const c = Model.reid(clone(m)); c.name = m.name + " (cópia)";
+      const c = Model.reid(clone(m)); c.name = /^RP_\d+$/i.test(m.name) && window.MARTELO_CFG?.proximoNome ? window.MARTELO_CFG.proximoNome() : m.name + " (cópia)";
       change(() => { const right = m.x + Model.foot(m).w; if (Model.inRow(m)) P.modules.forEach(o => { if (Model.inRow(o) && o.x >= right - 1) o.x += m.w; }); c.x = right; P.modules.push(c); sel = {type: "module", mod: c.id}; });
     }
   }
   // Biblioteca do utilizador. Um artigo que veio de um modelo lembra-se dele (m.libId): «Gravar na biblioteca»
   // pergunta se é para ATUALIZAR esse modelo ou para gravar um modelo novo. Os artigos já inseridos não mudam.
+  function semearLib() {
+    for (const k of SEMENTES) {
+      const t = Model.TEMPLATES[k]; if (!t || lib.some(x => x.fab === k)) continue;
+      lib.push({id: Model.uid("L"), fab: k, code: "MOD-" + String(Math.max(0, ...lib.map(x => +String(x.code || "").replace(/\D/g, "") || 0)) + 1).padStart(3, "0"),
+        n: t.n, cat: t.cat, m: copiaParaLib(t.make(), t.n), date: new Date().toLocaleDateString("pt-PT")});
+    }
+  }
   function copiaParaLib(m, nome) {
     const c = clone(m); c.name = nome; c.x = 0; c.z = 0; c.rot = 0; c.elev = c.dentro ? 0 : c.elev;
-    ["dentro", "zin", "martelo", "martelo_preco", "pedido", "refaz", "libId", "orig"].forEach(k => delete c[k]);
+    Model.eachMod({modules:[c]},mod=>{
+      delete mod.texturas3d;
+      delete mod.vsGrupos;
+      delete mod.vsLocal;
+      for(const o of mod.estrutura||[]) {
+        if(o.aro) o.aro.preco=0;
+        delete o.aroAnterior;
+      }
+    });
+    ["dentro", "zin", "martelo", "martelo_preco", "vsLocal", "pendente3d", "medidasPorConfirmar", "pedido", "refaz", "libId", "orig", "proposta3d", "iaRevista", "duvidas3d"].forEach(k => delete c[k]);
     return c;
   }
   // grupos da biblioteca do utilizador: os de base e os que ele for criando
@@ -1053,7 +1094,7 @@
         const on = sel && sel.mod === m.id;
         body.append(h("div", {class: "mcard" + (on ? " on" : ""), onclick: () => { sel = {type: "module", mod: m.id}; render(); }},
           h("div", {class: "thumb", html: svgFront(m, 54, 46)}),
-          h("div", {class: "mc-txt"}, h("b", {}, m.name), h("small", {}, dims3(m) + (m.qty > 1 ? ` · ${m.qty} un.` : "") + ` · ${m.estrutura.length} peças`)),
+          h("div", {class: "mc-txt"}, h("b", {}, m.name), h("small", {}, dims3(m) + (m.qty > 1 ? ` · ${m.qty} un.` : "") + ` · ${layouts.filter(l=>l.top===m).reduce((n,l)=>n+l.L.parts.filter(p=>p.cut).length,0)} peças`)),
           h("div", {class: "mc-price", title: noMartelo() ? "Preço de venda do Martelo, sem IVA (carregue em «Preço de…» para o calcular)" : "Estimativa"}, precoArtigo(m))));
       });
       body.append(h("button", {class: "add-dash", onclick: () => { ui.left = "lib"; renderLeft(); }}, "＋ Adicionar artigo da biblioteca"));
@@ -1065,6 +1106,11 @@
       body.append(h("p", {class: "muted"}, "Escreva como falaria ao telefone: tipo, Altura×Largura×Profundidade, n.º de portas, gavetas, prateleiras, vãos, varão, LED, correr, pés, rodateto, lacado. «vazio» cria um volume para construir peça a peça."));
     }
     if (ui.left === "lib") {
+      const cfg=window.MARTELO_CFG;
+      if (cfg?.transferir) body.append(h("div",{class:"row wrap"},
+        btn("Importar modelo",()=>cfg.transferir("modelo_importar")),
+        cfg.legado ? btn("Biblioteca anterior",()=>cfg.transferir("modelo_anterior")) : null));
+
       body.append(h("p", {class: "muted"}, "Arraste um artigo para o 3D: entra na fila onde o largar. Se o largar em cima de uma zona do artigo escolhido, entra dentro dessa zona e toma as medidas dela (ex.: um bloco de gavetas)."));
       // pesquisa: nome, código, grupo ou medidas, por qualquer ordem
       const semAc = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -1079,7 +1125,7 @@
         // recortes: não são artigos, entram no artigo escolhido (as peças tocadas ficam recortadas e contam para a CNC)
         for (const k of ["recorte_pilar", "recorte_viga"]) if (T[k] && serve(T[k].n, "recortes pilar viga")) (groups["Recortes (pilar / viga)"] = groups["Recortes (pilar / viga)"] || []).push({n: T[k].n, peca: k});
         for (const g of GRUPOS_LIB) if (!toks.length) groups[g] = groups[g] || [];
-        for (const L of lib) if (serve(L.n, L.code, L.cat, dims3(L.m), L.nota)) (groups[L.cat] = groups[L.cat] || []).push({n: L.n, code: L.code, make: () => Object.assign(clone(L.m), {libId: L.id}), m: L.m, id: L.id, L});
+        for (const L of lib) if (!L.oculto && serve(L.n, L.code, L.cat, dims3(L.m), L.nota)) (groups[L.cat] = groups[L.cat] || []).push({n: L.n, code: L.code, make: () => Object.assign(clone(L.m), {libId: L.id}), m: L.m, id: L.id, L});
         let total = 0;
         for (const [cat, list] of Object.entries(groups)) {
           if (!list.length && !GRUPOS_LIB.includes(cat)) continue;
@@ -1111,11 +1157,32 @@
               t.id ? h("button", {class: "x", style: "right:74px" + (t.L.nota ? ";background:#f3dfc4" : ""), title: "Notas do modelo: para que serve, quando se usa, palavras para a pesquisa" + (t.L.nota ? " — " + t.L.nota : ""), onclick: ev => { ev.stopPropagation(); ask(`Notas de «${t.n}» (para que serve, quando se usa, palavras para a pesquisa):`, t.L.nota || "", v => { const n = String(v || "").trim(); if (n) t.L.nota = n; else delete t.L.nota; save(); renderLeft(); }); }}, "✍") : null,
               t.id ? h("button", {class: "x", style: "right:50px", title: "Mudar de grupo (também dá para arrastar o cartão para outro grupo)", onclick: ev => { ev.stopPropagation(); escolherGrupo(`Em que grupo fica «${t.n}»?`, g => { t.L.cat = g; save(); renderLeft(); }); }}, "▤") : null,
               t.id ? h("button", {class: "x", style: "right:26px", title: "Alterar este modelo: abre-o como artigo solto; no fim, «Gravar na biblioteca» › Atualizar", onclick: ev => { ev.stopPropagation(); editarModelo(t.L); }}, "✎") : null,
-              t.id ? h("button", {class: "x", title: "Tirar da biblioteca", onclick: ev => { ev.stopPropagation(); ask(`Tirar «${t.n}» da biblioteca deste navegador?`, null, () => { lib = lib.filter(x => x.id !== t.id); save(); renderLeft(); }); }}, "×") : null);
+              t.id ? h("button", {class: "x", title: "Tirar da biblioteca", onclick: ev => { ev.stopPropagation(); ask(`Tirar «${t.n}» da biblioteca deste navegador?`, null, () => { if (t.L.fab) t.L.oculto = true; else lib = lib.filter(x => x.id !== t.id); save(); renderLeft(); }); }}, "×") : null);
             // ao passar o rato: o modelo em grande, com a descrição (nome inteiro, medidas, código e o que leva)
             c.addEventListener("mouseenter", () => zoomLib(c, t));
             ["mouseleave", "pointerdown"].forEach(e => c.addEventListener(e, fechaZoomLib));
             makeDraggable(c, {kind: "module", make: t.make, libId: t.id});
+            if(t.m.canto && !t.m.canto.caixotes && !t.id && selMod() && !isSub(selMod()) && !selMod().mmod) {
+              c.append(btn("Aplicar ao artigo",ev=>{
+                ev.stopPropagation();
+                const atual=selMod();
+                if(!atual || isSub(atual) || atual.mmod) return;
+                escolher("Substituir o desenho de «"+atual.name+"» por «"+t.n+"»? Mantém as medidas, o vínculo e o ValueSet do artigo. O custeio fica inalterado até gravar.",[
+                  ["Aplicar ao desenho",()=>change(()=>{
+                    const novo=t.make();
+                    novo.canto.largura=Math.round(atual.w*0.58);
+                    for(const it of novo.root.items) it.y=Math.round(it.y*atual.h/novo.h);
+                    for(const k of ["id","martelo","name","w","h","d","qty","vs","vsChaves","vsLocal","x","z","rot","elev","pedido","note","medidasPorConfirmar"])
+                      if(atual[k]!==undefined) novo[k]=atual[k];
+                    P.modules[P.modules.indexOf(atual)]=novo;
+                    sel={type:"module",mod:novo.id};
+                  }),"primary"]
+                ]);
+              },"ghost"));
+            }
+            if (t.L && cfg?.transferir) c.append(btn("Exportar cópia",ev=>{
+              ev.stopPropagation(); cfg.transferir("modelo_exportar",t.L);
+            },"ghost"));
             grid.append(c);
           });
           alvoDeGrupo(grid);
@@ -1175,7 +1242,7 @@
         const diff = costNow.total - v.total;
         body.append(h("div", {class: "varcard"},
           h("img", {src: v.img, alt: ""}),
-          h("div", {}, h("b", {}, v.n), h("small", {}, `${v.date} · ${v.p.modules.length} artigos`), h("div", {class: "vprice"}, eur(v.total), h("span", {class: "delta " + (diff > 0 ? "up" : diff < 0 ? "down" : "")}, diff ? (diff > 0 ? "atual +" : "atual −") + eur(Math.abs(diff)) : "igual ao atual"))),
+          h("div", {}, h("b", {}, v.n), h("small", {}, `${v.date} · ${v.p.modules.length} artigos`), h("div", {class: "vprice"}, (noMartelo() ? "Estimativa local · " : "") + eur(v.total), h("span", {class: "delta " + (diff > 0 ? "up" : diff < 0 ? "down" : "")}, diff ? (diff > 0 ? "atual +" : "atual −") + eur(Math.abs(diff)) : "igual ao atual"))),
           h("div", {class: "vact"},
             h("button", {class: "btn small", onclick: () => change(() => { P = clone(v.p); sel = null; })}, "Abrir"),
             h("button", {class: "btn small ghost", onclick: () => { ask(`Tirar a variante «${v.n}»?`, null, () => { variants = variants.filter(x => x !== v); save(); renderLeft(); }); }}, "×"))));
@@ -1227,7 +1294,7 @@
     (P.fav || []).forEach(add);
     return [...out].sort();
   }
-  function refPicker(tipoMp, cur, first, onset, aria) {
+  function refPicker(tipoMp, cur, first, onset, aria, rascunho=false) {
     const all = tipoMp === "PLACAS" ? Model.boardsAll() : Model.mpByTipo(tipoMp || "FERRAGENS");
     const list = tipoMp !== "PLACAS" && all.length <= 40 ? [...new Set([...all, ...usedRefs(tipoMp)])] : usedRefs(tipoMp);
     const opts = {...(first || {})}; list.forEach(r => { if (!(r in opts)) opts[r] = mpLine(r); });
@@ -1235,9 +1302,9 @@
     opts["?"] = "🔍 Procurar nas Matérias-Primas…";
     const sb = h("select", {"aria-label": aria || "Referência"}, ...Object.entries(opts).map(([k, v]) => h("option", {value: k, selected: k === (cur || "") ? true : null}, v)));
     sb.addEventListener("change", () => {
-      if (sb.value !== "?") return change(() => onset(sb.value));
+      if (sb.value !== "?") return rascunho ? onset(sb.value) : change(() => onset(sb.value));
       sb.value = cur || "";
-      searchMP(tipoMp, r => change(() => { P.fav = P.fav || []; if (!P.fav.includes(r)) P.fav.push(r); onset(r); }));
+      searchMP(tipoMp, rascunho ? onset : r => change(() => { P.fav = P.fav || []; if (!P.fav.includes(r)) P.fav.push(r); onset(r); }));
     });
     return sb;
   }
@@ -1338,6 +1405,7 @@
   }
   // janela do ValueSet: orçamento (esquerda) e artigo escolhido (direita)
   function showVS() {
+    if (window.MARTELO_CFG?.editor) return window.MARTELO_CFG.editor(sel && Model.findMod(P, sel.mod)?.top);
     const M = $("#modal-body"), m = selMod(); M.innerHTML = "";
     $("#modal-title").textContent = "ValueSet: materiais e ferragens por defeito";
     M.append(h("p", {class: "muted"}, "Ordem de prioridade: peça → artigo → orçamento. «= igual a…» liga uma linha a outra (ex.: frentes iguais ao corpo). Cada lista mostra só o que este orçamento já usa; «🔍 Procurar nas Matérias-Primas…» encontra qualquer outra referência e junta-a à lista deste orçamento."));
@@ -1476,7 +1544,7 @@
         field("Mostrar", selectBox(P.wall.show ? "1" : "", {"1": "Sim", "": "Não"}, v => P.wall.show = !!v))));
       box.append(h("div", {class: "row"}, btn("Ajustar larguras à parede", () => change(() => Model.fitWall(P))), btn("Encostar artigos", () => change(() => Model.repack(P)), "ghost")));
       box.append(h("h4", {}, "ValueSet do orçamento"), h("p", {class: "muted"}, "Materiais e ferragens por defeito. Mudam todos os artigos e peças que estão a «herdar». O botão «ValueSet» por cima do 3D mostra o do orçamento e o do artigo lado a lado."));
-      box.append(vsEditor(P.vs, null));
+      box.append(noMartelo() ? btn("Editar materiais do orçamento", showVS, "primary") : vsEditor(P.vs, null));
       if (!noMartelo()) box.append(h("h4", {}, "Preço"));
       if (!noMartelo()) box.append(h("div", {class: "grid2"}, field("Margem %", num(P.margin, v => P.margin = v)), field("Ajuste manual €", num(P.adjust || 0, v => P.adjust = v), "desconto (−) ou extra (+)")));
       box.append(h("div", {class: "row"}, btn("Exportar JSON", exportJSON, "ghost"), btn("Importar JSON", importJSON, "ghost"), btn("Projeto de exemplo", () => { ask("Trocar o projeto atual pelo exemplo? (pode desfazer com Ctrl+Z)", null, () => change(() => { P = Model.newProject(); sel = null; })); }, "ghost")));
@@ -1503,13 +1571,68 @@
         if (m.pd) box.append(field("Módulo menos fundo: fica encostado", seg(m.pal === "F" ? "F" : "T", {T: "Atrás (parede)", F: "À frente"}, v => { if (v === "F") m.pal = "F"; else delete m.pal; })),
           h("div", {class: "row"}, btn("Voltar à profundidade da zona", () => change(() => { delete m.pd; delete m.pal; }), "ghost")));
       }
+      if(m.lavandaria) {
+        const nomes={barra:"Travessas Albeam · 2",suporte:"Suportes · 4",resguardo:m.lavandaria.partes?"Fundo de alumínio · 1":"Resguardo · 1",tanque:"Tanque (opcional) · 1"};
+        if(m.lavandaria.partes) box.append(h("h3",{},"Lavandaria"),h("p",{class:"muted"},"Caixote da máquina: fundo de alumínio de proteção. A máquina é só desenho e não vai para o custeio."),
+          field("Máquina no desenho",seg(m.maquina?"S":"N",{S:"Mostrar",N:"Esconder"},v=>{ if(v==="S") m.maquina=true; else delete m.maquina; })));
+        else box.append(h("h3",{},"Lavandaria"),h("p",{class:"muted"},"Tanque só desenhado (sem recorte): entra no custeio apenas se escolher a referência. Barras Albeam pelo consumo ao metro, suportes à unidade. Resguardo pela largura do módulo."));
+        for(const {id,opcoes,auto,ref} of Model.opcoesLavandaria(m,Model.findMod(P,m.id)?.top||m)) {
+          const opts={"":auto?"Automático · "+mpName(auto):"Escolher referência…"};
+          for(const x of opcoes) opts[x.ref]="P"+x.p+" · "+x.nome+" · "+x.ref;
+          if(ref && !opts[ref]) opts[ref]=mpName(ref);
+          box.append(field(nomes[id],selectBox(m.lavandaria[id],opts,v=>m.lavandaria[id]=v)),
+            btnProcura("Procurar "+nomes[id].split(" ·")[0],r=>change(()=>m.lavandaria[id]=r)));
+          if(!MP[ref]) box.append(h("small",{class:"conf"},id==="tanque"?"Sem referência: fica só no desenho, fora do custeio":"Falta referência válida para custeio"));
+        }
+      }
+      if(m.canto) {
+        const rem=m.estrutura.find(o=>o.canto);
+        // coluna em dois caixotes: o lado e as larguras do artigo passam para os caixotes
+        const caixotes=[]; Model.walk(m.root,n=>{ if(n.sub?.canto) caixotes.push(n.sub); });
+        box.append(h("h4",{},"Canto cego · lado tapado visto de frente"),
+          seg(m.canto.lado,{E:"Esquerdo",D:"Direito"},v=>{
+            m.canto.lado=v;
+            if(rem) rem.p.lado=v;
+            for(const c of caixotes) { c.canto.lado=v; for(const lateral of c.estrutura.filter(o=>o.cego)) lateral.p.lado=v; }
+            m.name=m.name.replace(/coluna de canto (esquerda|direita)$/,"coluna de canto "+(v==="E"?"esquerda":"direita"));
+            for(const lateral of m.estrutura.filter(o=>o.cego)) lateral.p.lado=v;
+            const porta=m.estrutura.find(o=>o.tipo==="portas");
+            if(porta) porta.p.dob=v;
+            if(/^Canto cego (esquerdo|direito)$/.test(m.name)) m.name="Canto cego "+(v==="E"?"esquerdo":"direito");
+          }),h("div",{class:"grid2"},
+            m.canto.painel
+              ? field("Painel de canto (mm)",num(m.canto.largura,v=>{ m.canto.largura=Math.max(1,v); if(rem) rem.p.lr=m.canto.largura; for(const c of caixotes) c.canto.largura=m.canto.largura; }))
+              : field("Zona cega incl. remate",num(m.canto.largura,v=>m.canto.largura=Math.max(1,v))),
+            rem && !m.canto.painel && field("Remate (mm)",num(rem.p.lr,v=>rem.p.lr=Math.max(1,v))),
+            caixotes.some(c=>c.canto.lateral) && field("Lateral de canto (mm)",num(caixotes.find(c=>c.canto.lateral).canto.lateral,v=>{ for(const c of caixotes) c.canto.lateral=Math.max(1,v); })),
+            field("Reserva superior (mm)",num(m.canto.topo,v=>m.canto.topo=Math.max(0,v)))),
+          h("p",{class:"muted"},"A porta e o remate cobrem os pés e a reserva superior. Ao inserir rodateto, vale a altura da peça."));
+      }
       if (sub) box.append(h("p", {class: "note"}, `Está dentro de uma zona de «${host.m.name}»: a altura e a largura são as da zona (mudam com ela); a profundidade pode ser só deste módulo.`),
         h("div", {class: "row wrap"}, btn("Ir para a zona", () => { sel = {type: "leaf", mod: m.id, leaf: (biggestLeaf(m) || {}).id}; if (!sel.leaf) sel = {type: "module", mod: host.m.id}; render(); }, "ghost"), btn("Pôr solto no ambiente", () => extractSub(m), "ghost"), btn("Gravar na biblioteca", () => saveToLib(m)), btn("Tirar da zona", removeSel, "danger")));
       else {
         box.append(h("div", {class: "grid3"}, field("Altura A", num(m.h, v => m.h = clamp(v, 150, 3400))), field("Largura L", num(m.w, v => setWidth(m, v))), field("Profund. P", num(m.d, v => m.d = clamp(v, 150, 1200)))));
-        box.append(h("div", {class: "grid3"}, field("Quantidade", num(m.qty, v => m.qty = Math.max(1, Math.round(v)))), field("Elevação", num(m.elev, v => m.elev = clamp(v, 0, 2500)), "suspensos"), field("Da parede", num(m.z || 0, v => m.z = Math.max(0, v)), "para a frente")));
+        box.append(h("div", {class: "grid3"}, field("Quantidade", num(m.qty, v => m.qty = Math.max(1, Math.round(v)))), field("Elevação", num(m.elev, v => m.elev = clamp(v, 0, 2500)), "suspensos")));
+        // Mover o artigo sem arrastar: posição escrita, passos de 10 e 100 mm e encosto em L a outro artigo.
+        const passo = (dx, dz) => btn((dx || dz) > 0 ? "+" + (dx || dz) : String(dx || dz), () => change(() => { m.x = Math.max(0, Math.round(m.x + dx)); m.z = Math.max(0, Math.round((m.z || 0) + dz)); }), "ghost");
+        box.append(h("h4", {}, "Mover no chão"),
+          h("div", {class: "grid3"}, field("Da esquerda", num(m.x, v => m.x = Math.max(0, Math.round(v))), "posição X"), field("Da parede", num(m.z || 0, v => m.z = Math.max(0, Math.round(v))), "para a frente")),
+          h("div", {class: "row wrap"}, h("span", {class: "muted"}, "Esquerda / direita:"), passo(-100, 0), passo(-10, 0), passo(10, 0), passo(100, 0)),
+          h("div", {class: "row wrap"}, h("span", {class: "muted"}, "Parede / frente:"), passo(0, -100), passo(0, -10), passo(0, 10), passo(0, 100)));
+        const outros = P.modules.filter(o => o !== m && !(o.elev > 0));
+        if (outros.length) {
+          // encostar em L: este artigo (rodado) fica à frente de outro, alinhado pela ponta direita ou esquerda dele
+          const alvo = outros.reduce((a, b) => Model.foot(b).w > Model.foot(a).w ? b : a);
+          const emL = lado => change(() => { const f = Model.foot(m), g = Model.foot(alvo); m.x = Math.max(0, Math.round(lado === "D" ? g.x + g.w - f.w : g.x)); m.z = Math.max(0, Math.round(g.z + g.d)); });
+          const aoLado = lado => change(() => { const f = Model.foot(m), g = Model.foot(alvo); m.x = Math.max(0, Math.round(lado === "D" ? g.x + g.w : g.x - f.w)); m.z = Math.round(g.z); });
+          box.append(h("div", {class: "row wrap"}, h("span", {class: "muted"}, `Encostar a «${alvo.name}»:`),
+            Object.assign(btn("Em L à direita", () => emL("D"), "ghost"), {title: "Põe este artigo à frente do outro, na ponta direita (rode-o primeiro 90°)"}),
+            Object.assign(btn("Em L à esquerda", () => emL("E"), "ghost"), {title: "Põe este artigo à frente do outro, na ponta esquerda (rode-o primeiro 90°)"}),
+            Object.assign(btn("Ao lado, à direita", () => aoLado("D"), "ghost"), {title: "Encosta este artigo ao lado direito do outro, na mesma parede"}),
+            Object.assign(btn("Ao lado, à esquerda", () => aoLado("E"), "ghost"), {title: "Encosta este artigo ao lado esquerdo do outro, na mesma parede"})));
+        }
         box.append(h("div", {class: "row wrap"}, btn(`⟳ Rodar 90° (${m.rot || 0}°)`, rotateSel, "ghost"), btn("Meter numa zona…", () => startPickZone(m), "ghost"), btn(ui.isolate === m.id ? "Mostrar todos" : "Isolar", () => toggleIsolate(m.id), "ghost"), btn("Gravar na biblioteca", () => saveToLib(m))),
-          h("p", {class: "muted"}, "Pegas vermelhas: medidas nos 6 lados · azul em baixo: mover no chão · azul em cima: subir/descer. O íman encosta aos lados, à frente, atrás e por cima dos outros artigos."));
+          h("p", {class: "muted"}, "Para mover com o rato: clique no artigo para o escolher e arraste-o pelo chão (ou pela pega azul em baixo). Pegas vermelhas: medidas nos 6 lados · azul em cima: subir/descer. O íman encosta aos lados, à frente, atrás e por cima dos outros artigos (Alt = livre)."));
         if (window.MARTELO_CFG && MARTELO_CFG.descricaoAuto) { // dentro do Martelo: o texto que vai para a linha do item no orçamento
           let auto = ""; try { auto = MARTELO_CFG.descricaoAuto(m); } catch (e) { auto = String(m.name).toUpperCase(); }
           let agora = m.desc || auto; try { if (m.desc && MARTELO_CFG.descricaoMista) agora = MARTELO_CFG.descricaoMista(m); } catch (e) {}
@@ -1536,17 +1659,23 @@
       box.append(h("h4", {}, "Interior"));
       const big = biggestLeaf(m);
       if (big) box.append(h("div", {class: "chips"}, ...zoneChips.filter(k => T[k]).slice(0, 6).map(k => h("button", {class: "chip", title: "Na zona maior deste artigo: " + (T[k].ajuda || ""), onclick: () => addItem(k, big.id)}, "+ " + T[k].n)),
+        h("button", {class: "chip", title: CORRER_AJUDA, onclick: () => addItem("gaveta_int", big.id, null, {caixa: "C", alt: 70})}, "+ Gaveta de correr"),
         h("button", {class: "chip", title: "Escolhe a zona maior deste artigo, para a dividir ou lhe pôr peças", onclick: () => { sel = {type: "leaf", mod: m.id, leaf: big.id}; render(); }}, "Abrir a zona ›")));
       box.append(h("div", {class: "row"}, h("span", {class: "muted"}, "Dividir em colunas:"), ...[1, 2, 3, 4].map(n => btn(String(n), () => change(() => {
         const items = Model.collectItems(m.root);
         m.root = n === 1 ? Model.leaf(items) : Model.cols(n, i => i === 0 ? items : []);
         const po = m.estrutura.find(i => i.tipo === "portas"); if (po && n > 1) po.p.dist = "vao";
       }), "ghost", n === 1 ? "Um só vão (tira as divisórias; as peças do interior ficam)" : `Divide o interior em ${n} colunas iguais, com divisórias`))));
-      box.append(h("details", {class: "ptable"}, h("summary", {}, "ValueSet do artigo (materiais e ferragens)"), h("p", {class: "muted"}, "Vazio = herda do orçamento."), vsEditor(m.vs, P.vs),
+      box.append(h("details", {class: "ptable"}, h("summary", {}, "ValueSet do artigo (materiais e ferragens)"), h("p", {class: "muted"}, "Vazio = herda do orçamento."), noMartelo() && !sub ? btn("Editar ou importar ValueSet", showVS, "primary") : null, vsEditor(m.vs, P.vs),
         field("Lacagem das frentes", selectBox(m.lacagem, Object.assign({"": "Sem lacagem"}, refOpts("LACAR"), ...Object.keys(MP).filter(r => /^ACB/.test(r)).map(r => ({[r]: mpName(r)}))), v => m.lacagem = v))));
       box.append(avulsasEditor(m));
       box.append(opsEditor(m, sub));
       { const dv = !sub && diversasEditor(m); if (dv) box.append(dv); }
+      if (!sub && m.proposta3d) {
+        box.append(h("h4",{},"Leitura IA · " + (m.proposta3d.divisoes || []).length + " divisões"),
+          h("p",{class:"muted"},(m.duvidas3d || []).join(" · ")),
+          btn(m.iaRevista ? "Revisto · voltar a verificar" : "Confirmar revisão da proposta",()=>change(()=>{m.iaRevista=!m.iaRevista;})));
+      }
       if (!sub) box.append(h("div", {class: "row wrap"}, btn("Duplicar", duplicateSel), btn("Gravar na biblioteca", () => saveToLib(m)), btn("Espelhar", () => change(() => mirror(m)), "ghost"), btn("Remover", removeSel, "danger")));
       box.append(partsTable(L));
       return;
@@ -1607,7 +1736,8 @@
       if (ui.cfgChips) box.append(h("div", {class: "cfgbox"}, h("p", {class: "muted"}, "Peças que aparecem como botão quando uma zona está escolhida:"),
         ...inner.map(([k, t]) => h("label", {class: "inc"}, h("input", {type: "checkbox", checked: zoneChips.includes(k) ? true : null, onchange: ev => { zoneChips = ev.target.checked ? [...zoneChips, k] : zoneChips.filter(x => x !== k); save(); renderInspector(); }}), t.n))));
       box.append(h("label", {class: "inc"}, h("input", {type: "checkbox", checked: ui.shelfSplit ? true : null, onchange: ev => { ui.shelfSplit = ev.target.checked; }}), "A prateleira amovível também divide a zona em duas (como a fixa e a divisória)"));
-      box.append(h("div", {class: "chips"}, ...inner.filter(([k]) => zoneChips.includes(k)).map(([k, t]) => { const ft = fits(k, lf); return h("button", {class: "chip" + (ft.ok ? "" : " off"), title: ft.ok ? t.ajuda : ft.why, onclick: () => addItem(k, lf.id)}, "+ " + t.n); })));
+      box.append(h("div", {class: "chips"}, ...inner.filter(([k]) => zoneChips.includes(k)).map(([k, t]) => { const ft = fits(k, lf); return h("button", {class: "chip" + (ft.ok ? "" : " off"), title: ft.ok ? t.ajuda : ft.why, onclick: () => addItem(k, lf.id)}, "+ " + t.n); }),
+        h("button", {class: "chip", title: CORRER_AJUDA, onclick: () => addItem("gaveta_int", lf.id, null, {caixa: "C", alt: 70})}, "+ Gaveta de correr")));
       box.append(h("div", {class: "row wrap"}, btn("Distribuir prateleiras por igual", () => change(() => {
         const sh = lf.node.items.filter(i => i.tipo === "prateleira").sort((a, b) => a.y - b.y), n = sh.length; sh.forEach((s, i) => s.y = snapY(lf.h * (i + 1) / (n + 1) - 9));
       }), "ghost"), btn("Esvaziar zona", removeSel, "danger")));
@@ -1616,11 +1746,71 @@
     if (tg) inspectPiece(box, tg, m, L);
   }
 
+  function editorGavetas(box, o, m, L) {
+    const ext = o.tipo === "gavetas_ext";
+    const lf = ext ? null : leafById(sel.leaf);
+    if (!ext && !lf) return;
+    const internas = lf ? lf.node.items.filter(i=>i.tipo==="gaveta_int").sort((a,b)=>a.y-b.y) : [];
+    const n = ext ? Math.max(1,Math.min(8,Math.round(+o.p.n||1))) : internas.length;
+    const zona = ext ? L.alturaGavetas : lf.h;
+    const frentes = L.parts.filter(p=>ext ? p.inst===o.id && p.role==="front" :
+      p.tipo==="gaveta_int" && p.leaf===lf.id).sort((a,b)=>a.y-b.y);
+    const ocupado = ext ? frentes.reduce((s,f)=>s+f.passo,0) :
+      Math.max(...internas.map(i=>i.y+Model.itemH(i)));
+    box.append(h("h4",{}, "Distribuição das gavetas"),
+      h("p",{class:"muted"},n+" gaveta(s) · zona "+Math.round(zona)+" mm · "+
+        (ocupado>zona+0.01 ? "excesso " : "livre em cima ")+Math.round(Math.abs(zona-ocupado))+" mm"));
+    if (ext) {
+      box.append(btn("Ocupar zona por igual",()=> {
+        if (m.root.sub || m.root.dir || m.root.items?.length || m.estrutura.some(i=>/^portas/.test(i.tipo)))
+          return toast("Há peças ou portas na zona. Divida o vão antes de ocupar toda a altura.");
+        if (zona/n-(+o.p.fv||0)<70) return toast("Reduza o número de gavetas ou a folga.");
+        change(()=>{ o.p.alt=0; delete o.alturas; });
+      },"primary"),h("p",{class:"muted"},"De baixo para cima. Altura inclui a folga entre frentes. Use 0 para repartir o espaço restante. As arestas mantêm os ajustes."));
+      const grid=h("div",{class:"grid2"});
+      for (let i=0;i<n;i++) {
+        const f=frentes.find(p=>p.gav===i);
+        const ajuste=(k,label)=>field(label,num(o.gadj?.[i]?.[k]??0,v=>{
+          ((o.gadj ||= {})[i] ||= {})[k]=v;
+        },{step:0.5,min:-1000}));
+        grid.append(h("div",{style:"grid-column:1/-1"},"Frente "+(i+1)+" · recobrimento adicional (mm)"),
+          ajuste("y0","Em baixo"),ajuste("y1","Em cima"));
+        grid.append(field("Gaveta "+(i+1)+" (mm)",num(o.alturas?.[i] ?? o.p.alt,v=>{
+          (o.alturas ||= {})[i]=Math.max(0,v);
+        },{min:0}), f ? "Frente "+Math.round(f.h)+" mm" : "Sem frente válida"));
+        grid.append(field("Tipo da gaveta "+(i+1),selectBox(o.caixas?.[i]||"",{"":"Como o conjunto",N:"Madeira",F:"Madeira + frente interm.",M:"Lateral metálica",C:"De correr (frente + fundo)"},v=>{
+          if(v) (o.caixas ||= {})[i]=v; else if(o.caixas) { delete o.caixas[i]; if(!Object.keys(o.caixas).length) delete o.caixas; }
+        }),"De correr: só frente, fundo e corrediça"));
+      }
+      box.append(grid);
+      if (o.alturas) box.append(btn("Repor altura comum",()=>change(()=>delete o.alturas),"ghost"));
+    } else {
+      const gap=lf.node.folgaGavetas ?? 4;
+      box.append(field("Folga ao repartir (mm)",num(gap,v=>lf.node.folgaGavetas=Math.max(0,v),{min:0})),
+        btn("Ocupar zona por igual",()=>{
+          if (lf.node.items.some(i=>!["gaveta_int","led"].includes(i.tipo)))
+            return toast("Há outras peças neste vão. Divida a zona para reservar o espaço das gavetas.");
+          const g=lf.node.folgaGavetas ?? 4, altura=(zona-(n-1)*g)/n;
+          if(altura<70) return toast("Reduza o número de gavetas ou a folga.");
+          change(()=>internas.forEach((it,i)=>{it.y=i*(altura+g); it.p.alt=altura;}));
+        },"primary"),h("p",{class:"muted"},"Ajusta as gavetas à altura atual. Para alterar só esta gaveta, edite a altura e a posição. As arestas mantêm os ajustes."));
+    }
+    for (const msg of L.problemasGavetas) box.append(h("p",{style:"color:#ab3021"},msg));
+    for (const msg of L.notasGavetas || []) box.append(h("p",{class:"muted"},msg));
+    { const fp=frentes.find(x=>x.profCorr); if (fp) box.append(h("p",{class:"muted"},"Caixa da gaveta com "+fp.profCorr+" mm de profundidade, igual à corrediça aplicada (por defeito 500 mm; se não couber, a maior que couber).")); }
+  }
+
   // Inspetor de uma peça (da estrutura, do vão ou divisão)
   function inspectPiece(box, tg, m, L) {
-    const {o, tipo} = tg, t = T[tipo], parts = partsOf(sel), main = parts.find(p => p.cut && p.key === sel.key) || parts.find(p => p.cut) || parts[0];
-    const tv = (o.como && T[o.como]) || t; // tipo que manda na variante, no material e nas ferragens
-    box.append(h("div", {class: "insp-head"}, h("span", {class: "ico big", html: ICONS[tipo] || ""}), h("div", {}, h("h3", {}, t.n + (sel.type === "peca" && o.p.lado ? ` ${t.params.lado.op[o.p.lado].toLowerCase()}` : sel.type === "peca" && tipo === "guarnicao" ? ` ${({E: "esquerda", D: "direita", C: "de cima", B: "de baixo"})[o.p.pos] || ""}` : "")), h("small", {}, t.ajuda || ""))));
+    const {o, tipo} = tg, t = T[tipo], parts = partsOf(sel), main = parts.find(p => p.cut && p.key === sel.key && !p.batente) || parts.find(p => p.cut && !p.batente) || parts[0];
+    const tv = tipo==="sapateira"?T.prateleira:(o.como && T[o.como]) || t; // tipo que manda na variante, no material e nas ferragens
+    box.append(h("div", {class: "insp-head"}, h("span", {class: "ico big", html: ICONS[tipo] || ""}), h("div", {}, h("h3", {}, t.n + (sel.type === "peca" && o.p.lado ? ` ${t.params.lado.op[o.p.lado].toLowerCase()}` : sel.type === "peca" && tipo === "guarnicao" ? ` ${({E: "esquerda", D: "direita", C: "de cima", B: "de baixo"})[o.p.pos] || ""}` : "")), h("small", {}, tipo==="led" && noMartelo() ? "Selecione a posição da calha nesta zona. Os acessórios são calculados para o artigo." : t.ajuda || ""))));
+    if (tipo === "led" && window.MARTELO_CFG?.opcoesLed) {
+      const artigo = Model.findMod(P, m.id).top;
+      box.append(h("h4", {}, "Iluminação do artigo"),
+        h("p", {class:"muted",style:"overflow-wrap:anywhere"}, artigo.name + " · " + (artigo.luz?.tipo || "por configurar")),
+        btn("Configurar sistema LED", () => window.MARTELO_CFG.opcoesLed(artigo), "primary"));
+    }
     if (sel.type === "peca" && COMO[tipo]) {
       const ops = {"": `${t.n} (normal)`}; COMO[tipo].forEach(k => { ops[k] = COMO_N[k]; });
       box.append(h("h4", {}, "Tipo de peça"), field("Nesta posição fica", selectBox(o.como || "", ops, v => { if (v) o.como = v; else delete o.como; delete o.orla; delete o.vm; o.mat = null; o.ferr = {}; }),
@@ -1640,28 +1830,76 @@
         field(info.dir === "v" ? "Zona à direita" : info.dir === "h" ? "Zona de cima" : "Zona de trás", num(info.sizes[sel.index + 1], v => setKidSize(m, node, sel.index + 1, v)))));
       box.append(h("div", {class: "row"}, btn("Zonas iguais", () => change(() => { node.sizes = node.sizes.map(() => null); node.ratio = node.sizes.map(() => 1); }), "ghost"), btn("Tornar virtual (sem peça)", () => change(() => { node.virt = true; sel = {type: "module", mod: m.id}; }), "ghost")));
     }
+    if (tipo==="gavetas_ext" || tipo==="gaveta_int") editorGavetas(box,o,m,L);
     // parâmetros do catálogo
-    const pars = Object.entries(t.params || {});
+    const pars = Object.entries(o.cego ? {} : t.params || {}).filter(([k])=>!o.canto || !["lado","rodar"].includes(k));
+    if(o.tipo==="teto" && o.recuoTampo!=null)
+      box.append(field("Recuo da frente (mm)",num(o.recuoTampo,v=>o.recuoTampo=Math.max(0,v))));
+    if(o.cego) box.append(h("p",{class:"note"},"A largura acompanha a zona cega. Ajuste-a nas propriedades do artigo."));
+    if(m.canto && tipo==="prateleira") box.append(field("Largura",seg(o.parcial?"P":"T",{P:"Meia prateleira",T:"Inteira"},v=>o.parcial=v==="P")));
     if (pars.length) {
       box.append(h("h4", {}, "Parâmetros"));
       const g = h("div", {class: "grid2"});
       pars.forEach(([k, d]) => {
+        if (tipo==="gavetas_ext" && k==="alt" && o.alturas) return;
+        if (tipo==="gavetas_ext" && ["fl","fv","alt"].includes(k)) {
+          g.append(field(k==="alt" ? "Altura comum (0 = repartir)" : d.n+" (mm)",num(+o.p[k],v=>o.p[k]=Math.max(0,v),{min:0,step:0.5})));
+          return;
+        }
         if (tg.sep && k === "desl") return; // (só o fundo do caixote sobe ou desce; um fundo que divide zonas não)
         if (d.op) g.append(field(d.n, seg(o.p[k], d.op, v => { if (k === t.unico_por && sel.type === "peca" && m.estrutura.some(i => i !== o && i.tipo === tipo && i.p[k] === v)) return toast("Já existe uma peça igual nessa posição"); o.p[k] = v; })));
         else if (d.txt) g.append(h("div", {}, field(d.n, txt(o.p[k], v => { o.p[k] = v.trim() || d.def; }), d.ajuda),
           d.atalhos ? h("div", {class: "chips"}, ...d.atalhos.map(x => h("button", {class: "chip" + (o.p[k] === x ? " on" : ""), onclick: () => change(() => { o.p[k] = x; })}, x))) : null));
-        else if (d.min != null && d.max != null && d.max - d.min <= 10) g.append(field(d.n, stepper(+o.p[k], v => o.p[k] = v, d.min, d.max)));
+        else if (d.min != null && d.max != null && d.max - d.min <= 10) g.append(field(d.n, stepper(+o.p[k], v => {
+          o.p[k] = v;
+          if (tipo==="gavetas_ext" && k==="n") for (const map of [o.alturas,o.gadj,o.caixas])
+            for (const i of Object.keys(map||{})) if (+i>=v) delete map[i];
+        }, d.min, d.max)));
         else g.append(field(d.n + " (mm)", num(+o.p[k], v => o.p[k] = v, {step: d.def % 1 ? 0.5 : 1})));
       });
       box.append(g);
     }
+    if(tipo==="portas" && !o.como) {
+      box.append(h("h4",{},"Construção da porta"),field("Fornecimento",
+        selectBox(o.aro?"aro":"placa",{placa:"Painel de madeira",aro:"Aro de alumínio + vidro"},v=>{
+          if(v==="aro") o.aro=o.aroAnterior||{perfil:"V01-52",cor:"Natural",vidro:"Incolor",nome:"Porta Giuditta",preco:0};
+          else {o.aroAnterior=o.aro;delete o.aro;}
+        })));
+      if(o.aro) {
+        const ar=o.aro;
+        const preco=h("input",{type:"number",min:0,step:"0.01",value:ar.preco||""});
+        preco.onchange=()=>change(()=>ar.preco=Math.max(0,+preco.value||0));
+        box.append(field("Perfil (mm)",selectBox(ar.perfil,{"V01-52":"V01-52 · 51,8 × 21,2 · aba 7,7",V07:"V07 · 20 × 20"},v=>ar.perfil=v)),
+          field("Acabamento",selectBox(ar.cor,{Natural:"Alumínio natural",Preto:"Preto mate",Branco:"Branco"},v=>ar.cor=v)),
+          field("Vidro",selectBox(ar.vidro,{Incolor:"Transparente",Fume:"Fumado",Espelho:"Espelho"},v=>ar.vidro=v)),
+          field("Descrição local",txt(ar.nome,v=>ar.nome=v.trim())),
+          field("Compra por porta sem IVA (€)",preco,"Uma unidade por folha. Se a compra já inclui os acessórios, mantenha a opção sem extras."),
+          field("Ferragens adicionais por porta",selectBox(ar.extras||"nenhum",{nenhum:"Sem extras",dobradica:"Dobradiças",puxador:"Puxador",ambos:"Dobradiças e puxador"},v=>ar.extras=v)),
+          h("small",{},parts.filter(p=>p.aro).map(p=>Math.round(p.h)+" × "+Math.round(p.w)+" mm").join(" · ")),
+          h("small",{},ar.preco>0?"Confirme a cotação após mudar medidas ou opções.":"Falta o preço de compra."));
+        if(!ar.extras || ar.extras==="nenhum") return;
+      }
+    }
     // puxador «J» fresado: comprimento e altura pedidos pelo cliente (só desenho e descrição; o preço é sempre o mesmo)
     if (tipo === "portas" && parts.some(p => (p.hw || []).some(x => Model.ePuxadorJ(x.ref)))) {
+      const editarJ = (campo,valor) => {
+        const novo=Math.max(0,+valor||0);
+        if(novo===(+o.p[campo]||0)) return;
+        o.p[campo]=novo;
+        const top=Model.findMod(P,m.id)?.top||m;
+        const ids=new Set(layouts.filter(l=>l.top===top).flatMap(l=>l.L.parts)
+          .filter(p=>p.role==="door" && p.hw?.some(x=>Model.ePuxadorJ(x.ref))).map(p=>p.inst));
+        const outras=todasAsPecas(top).filter(x=>x.o!==o && x.o.tipo==="portas" && ids.has(x.o.id) && (+x.o.p[campo]||0)!==novo);
+        if(!outras.length) return;
+        const medida=campo==="pj_a"?"altura":"comprimento";
+        perguntarOutras("Puxador J · "+top.name,"Aplicar também a mesma medida de "+medida+" ("+novo+" mm) às restantes portas com puxador J deste artigo?",
+          agrupar(outras,x=>x.mod.name),x=>{x.o.p[campo]=novo;});
+      };
       const todasAsPortas = (a, fn) => { (a.estrutura || []).filter(i => i.tipo === "portas").forEach(fn); Model.walk(a.root, x => { if (x.sub) todasAsPortas(x.sub, fn); }); };
       box.append(h("h4", {}, "Puxador «J» fresado"),
         h("div", {class: "grid2"},
-          field("Comprimento (mm)", num(+o.p.pj_c || 0, v => o.p.pj_c = Math.max(0, +v || 0), {step: 10}), "0 = por defeito (200 mm, à altura dos puxadores)"),
-          field("Altura a partir do chão (mm)", num(+o.p.pj_a || 0, v => o.p.pj_a = Math.max(0, +v || 0), {step: 10}), "onde começa o puxador · 0 = desde a base da porta")),
+          field("Comprimento (mm)", num(+o.p.pj_c || 0, v => editarJ("pj_c",v), {step: 10}), "0 = por defeito (200 mm, à altura dos puxadores)"),
+          field("Altura a partir do chão (mm)", num(+o.p.pj_a || 0, v => editarJ("pj_a",v), {step: 10}), "onde começa o puxador · 0 = desde a base da porta")),
         h("p", {class: "muted"}, "Fresado na aresta da porta, do lado oposto às dobradiças. As medidas são as que o cliente pede: mudam o desenho e a descrição do item; o preço é o mesmo."),
         h("div", {class: "row"}, Object.assign(btn("Aplicar a todas as portas do roupeiro", () => change(() => { const f = Model.findMod(P, m.id), c = +o.p.pj_c || 0, a = +o.p.pj_a || 0; todasAsPortas(f ? f.top : m, i => { i.p.pj_c = c; i.p.pj_a = a; }); }), "ghost"), {title: "Copia este comprimento e esta altura para as portas de todos os módulos deste roupeiro"})));
     }
@@ -1675,22 +1913,42 @@
       h("div", {class: "formula"}, `COMP = ${t.medidas.COMP} · LARG = ${t.medidas.LARG || "—"}`));
     else if (main) box.append(h("div", {class: "formula"}, `COMP = ${t.medidas.COMP} → ${mm(main.w)} mm`));
     // variante de orla (como na biblioteca de peças do Martelo: Lateral [2000], [2222]…)
-    if (main && (main.cut || tipo === "guarnicao")) box.append(h("h4", {}, tv.vm ? "Variante (Biblioteca de peças do Martelo)" : "Variante (orlas)"), field(`${tv.n} [C1 C2 L1 L2]`, orlaSelect(o, tv), "0 = sem orla · 1 = orla 0,4 mm · 2 = orla 1,0 mm; pesa no custo" + (t.vm ? " · «composta» junta ferragens (pés, pendurais, suportes, dobradiças…)" : "")));
+    if (!o.aro && main && (main.cut || tipo === "guarnicao")) box.append(h("h4", {}, tv.vm ? "Variante (Biblioteca de peças do Martelo)" : "Variante (orlas)"), field(`${tv.n} [C1 C2 L1 L2]`, orlaSelect(o, tv), "0 = sem orla · 1 = orla 0,4 mm · 2 = orla 1,0 mm; pesa no custo" + (t.vm ? " · «composta» junta ferragens (pés, pendurais, suportes, dobradiças…)" : "")));
     // material (3 níveis)
-    if (tv.material && !tg.sep && !(tipo === "guarnicao" && main && !main.cut)) { // (a guarnição de compra não é placa: não tem material)
+    if (!o.aro && tv.material && (!tg.sep || tg.sep.dir==="h") && !(tipo === "guarnicao" && main && !main.cut)) { // (a guarnição de compra não é placa: não tem material)
       // por defeito: a linha do ValueSet da variante escolhida (prioridade 1), ou o material do caixote num roupeiro sem portas
-      const mi = (main && main.mi) || {}, vops = (mi.chave && Model.REGRAS.ops[mi.chave]) || [], regraMat = o.mat ? mi.defRegra : mi.regra;
+      const mi = (main && main.mi) || {}, vops = prioridadesDaPeca(m,mi.chave), regraMat = o.mat ? mi.defRegra : mi.regra;
       const her = (o.mat ? mi.def : main && main.mat) || Model.vsGet(P, m, tv.material), lvl = m.vs[tv.material] ? "do artigo" : "do orçamento";
       const linha = mi.chave ? mi.chave.replace(/^MATERIAL_/, "").replace(/_/g, " ").toLowerCase() : "";
-      const origem = regraMat === "sem_frentes" ? "regra: sem portas → material do caixote" : linha && vops.length ? `ValueSet «${linha}», prioridade 1` : `ValueSet ${lvl}`;
-      const first = {"": `mat_default (${origem}) → ${mpName(her)}`};
-      vops.forEach((x, i) => { if (MP[x.ref] && x.ref !== her) first[x.ref] = `prioridade ${x.p || i + 1} de «${linha}» → ${mpName(x.ref)}`; });
-      for (const [k2, n2] of Object.entries(CAT.valueset_nomes)) if (CAT.valueset_tipos[k2] === "PLACAS" && k2 !== tv.material) first["=" + k2] = `igual a «${n2}» → ${mpName(Model.vsGet(P, m, k2))}`;
+      const origem = regraMat === "sem_frentes" ? "regra: sem portas → material do caixote" : linha && vops.length ? `ValueSet «${linha}», prioridade ${o.prioridade||1}` : `ValueSet ${lvl}`;
+      const topoVS=Model.findMod(P,m.id)?.top || m;
+      const contextoVS={...topoVS,vsChaves:{...topoVS.vsChaves,...m.vsChaves},vsLocal:{...topoVS.vsLocal,...m.vsLocal},vsGrupos:{...topoVS.vsGrupos,...m.vsGrupos}};
+      const rotulo=(ref,ch)=>{const nome=Model.nomeLocal(contextoVS,ch,ref);return nome?ref+" · "+nome:mpName(ref);};
+      const first = {"": `mat_default (${origem}) → ${rotulo(her,mi.chave)}`};
+      vops.forEach((x, i) => { if (MP[x.ref] && x.ref !== her) first[x.ref] = `prioridade ${x.p || i + 1} de «${linha}» → ${rotulo(x.ref,mi.chave)}`; });
+      for (const [k2, n2] of Object.entries(CAT.valueset_nomes)) if (CAT.valueset_tipos[k2] === "PLACAS" && k2 !== tv.material) first["=" + k2] = `igual a «${n2}» → ${rotulo(Model.vsGet(P, m, k2),Model.REGRAS.mapa[k2]?.[0])}`;
+      for (const chave of Object.keys(Model.REGRAS.vsm).filter(c => c.startsWith("MATERIAL_")).sort()) {
+        const ref = Model.vsGet(P, contextoVS, "@" + chave);
+        if (MP[ref]) first["=@" + chave] = "Seguir " + chave.slice(9).replaceAll("_", " ") + " → " + rotulo(ref,chave);
+      }
       box.append(h("h4", {}, tipo === "gavetas_ext" || tipo === "gaveta_int" ? "Material da frente da gaveta" : "Material da peça"), field(linha ? `ValueSet: ${linha}` : `${CAT.valueset_nomes[tv.material]} (ValueSet ${lvl})`, refPicker("PLACAS", o.mat || "", first, v => {
         const antes = o.mat ? Model.matFor(P, m, o, tv.material) : her; o.mat = v || null; const depois = v ? Model.matFor(P, m, o, tv.material) : antes;
         if (antes !== depois) setTimeout(() => sugerirMaterial(o, m, antes, depois, v || null), 0);
       }, "Material da peça"),
         "Por defeito (mat_default) vale a prioridade 1 da linha do ValueSet desta peça. Pode escolher outra prioridade da mesma linha, ficar igual a outra linha (ex.: corpo) ou levar qualquer placa das Matérias-Primas (🔍)."));
+      if(tipo==="sapateira") {
+        const f=o.batente||{}, regua=parts.find(p=>p.batente);
+        const muda=d=>{o.batente={...f,...d};};
+        const tipos={"FRENTE_GAVETA":"Frente de gaveta"};
+        for(const v of T.painel?.vm||[]) if(v.cod.startsWith("PAINEL")) tipos[v.cod]=v.n;
+        const materiais={"":"mat_default → "+rotulo(regua?.mi.def,regua?.mi.chave)};
+        for(const [k,n] of Object.entries(first)) if(k.startsWith("=")) materiais[k]=n;
+        for(const x of prioridadesDaPeca(m,regua?.mi.chave)) materiais[x.ref]="P"+x.p+" · "+x.nome+" · "+x.ref;
+        box.append(h("h4",{},"Régua frontal da sapateira"),
+          field("Largura (mm)",num(f.alt||70,x=>muda({alt:Math.max(1,x)}),{min:1})),
+          field("Tipo de peça",selectBox(f.vm||"FRENTE_GAVETA",tipos,vm=>muda({vm,orla:T.painel?.vm?.find(v=>v.cod===vm)?.orla||"2222"}))),
+          field("Material da régua",refPicker("PLACAS",f.mat||"",materiais,mat=>muda({mat:mat||null}),"Material da régua")));
+      }
       if (tipo === "gavetas_ext" || tipo === "gaveta_int") materialCaixaGaveta(box, o, m);
       if (regraMat === "sem_frentes") box.append(h("p", {class: "note"}, "Regra: num roupeiro sem portas não há material de frentes. Remates, rodapé, rodateto, lateral e painéis de acabamento ficam no material do caixote. Pode escolher outro aqui em cima."));
     }
@@ -1714,18 +1972,23 @@
       box.append(g);
       if (Object.keys(aj).length) box.append(btn("Repor arestas", () => change(() => { const tt = target(sel, true); Object.keys(tt.adj).forEach(k => delete tt.adj[k]); }), "ghost"));
     }
-    // ferragens por regra
+    // No Martelo os componentes LED são geridos uma única vez por artigo.
+    if (tipo === "led" && window.MARTELO_CFG?.opcoesLed) {
+      box.append(h("div",{class:"row"},btn("Duplicar",duplicateSel),btn("Remover",removeSel,"danger")));
+      return;
+    }
     if ((tv.ferragens || []).length) {
       box.append(h("h4", {}, "Ferragens (pela regra, editáveis)"));
       const got = {};
       for (const {L: LL} of layouts) for (const p of LL.parts) if (p.inst === o.id || matches(p, sel)) for (const x of p.hw || []) if (x.inst === o.id) { const g = got[x.grupo] = got[x.grupo] || {q: 0, ref: x.ref}; g.q += x.q; g.ref = x.ref; g.regra = x.regra; }
       tv.ferragens.forEach(a => {
+        if(o.aro && o.aro.extras!=="ambos" && o.aro.extras!==a.grupo) return;
         const ov = o.ferr[a.grupo] || {}, cur = got[a.grupo];
         // as outras prioridades da mesma linha do ValueSet (dobradiças, corrediças, varão…): escolhem-se aqui
-        const RG = Model.REGRAS, chv = (a.vs && (RG.mapa[a.vs] || [])[0]) || (RG.grupos || {})[a.grupo], fops = (chv && RG.ops[chv]) || [];
+        const RG = Model.REGRAS, chv = (a.vs && (RG.mapa[a.vs] || [])[0]) || (RG.grupos || {})[a.grupo], fops = prioridadesDaPeca(m,chv);
         const def = cur && cur.ref && !ov.ref ? cur.ref : a.ref || "";
-        const first = {"": (cur && cur.regra === "varao_preto" && !ov.ref ? "regra: sem portas → varão preto" : a.vs && fops.length ? "mat_default (ValueSet, prioridade 1)" : "pela regra") + (def ? ` → ${def}` : a.vs ? " → ValueSet" : "")};
-        fops.forEach((x, i) => { if (MP[x.ref] && x.ref !== def) first[x.ref] = `prioridade ${x.p || i + 1} → ${x.ref} · ${MP[x.ref].d}`; });
+        const first = {"": (cur && cur.regra?.startsWith("prioridade_") && !ov.ref ? "ValueSet · prioridade "+cur.regra.split("_")[1] : a.vs && fops.length ? "mat_default (ValueSet, prioridade "+(ov.prioridade??a.prioridade??1)+")" : "pela regra") + (def ? ` → ${def}` : a.vs ? " → ValueSet" : "")};
+        fops.forEach((x, i) => { if (MP[x.ref]) first[x.ref] = `P${x.p || i + 1} · ${x.nome || MP[x.ref].d} · ${x.ref}`; });
         const conf = !(cur && cur.ref && MP[cur.ref] && MP[cur.ref].preco);
         const setOv = fn => { const x = o.ferr[a.grupo] = o.ferr[a.grupo] || {}; fn(x); Object.keys(x).forEach(k => (x[k] == null || x[k] === "" || x[k] === false) && delete x[k]); if (!Object.keys(x).length) delete o.ferr[a.grupo]; };
         const S = cur && cur.ref && MP[cur.ref];
@@ -1737,7 +2000,7 @@
         box.append(h("div", {class: "frow" + (ov.off ? " off" : "")},
           h("div", {class: "fn"}, h("b", {}, a.n, h("span", {class: "fq"}, ov.off ? "tirada" : cur ? ` ${Math.round(cur.q * 100) / 100} ${S ? (S.un || "").toLowerCase() : "un"}` : " 0 pela regra")),
             h("small", {}, ov.off ? "" : S ? `${cur.ref} · ${S.d}${S.preco ? ` · ${S.preco.toFixed(2)} €` : ""}` : cur ? "sem referência" : "", !ov.off && cur && conf ? h("span", {class: "conf"}, " · a confirmar") : null,
-              !ov.off && !ov.ref && cur && cur.regra === "varao_preto" ? h("span", {class: "conf", title: "Roupeiro sem portas com caixote que não é branco: a regra põe o varão preto. Pode escolher outro ao lado."}, " · regra: sem portas → preto") : null),
+              !ov.off && !ov.ref && cur?.regra?.startsWith("prioridade_") ? h("span", {class: "muted"}, " · ValueSet prioridade "+cur.regra.split("_")[1]) : null),
             h("span", {class: "formula"}, "regra: " + (a.por === "artigo" ? "1 por artigo" : a.por === "conjunto" ? `${a.qtd} (por conjunto)` : a.qtd))),
           rs, qi,
           h("label", {class: "inc"}, h("input", {type: "checkbox", checked: ov.off ? null : true, onchange: ev => change(() => setOv(x => x.off = !ev.target.checked))}), "incluir")));
@@ -1795,12 +2058,21 @@
       h("p", {class: "muted"}, "Ex.: grelha de veludo, porta-talheres. Entra no custeio com o preço da Matéria-Prima" + (n > 1 ? "; num bloco de gavetas escolhe-se em qual entra (por defeito, a 1.ª de cima)" : "") + ". Abra a gaveta no 3D para o ver."));
   }
   // «Situação de união» (como no imos): juntar ferragens a esta peça (pés no fundo, fechadura na porta…)
+  function prioridadesDaPeca(m,ch) {
+    const top=Model.findMod(P,m.id)?.top || m, r=Model.REGRAS;
+    return m.vsGrupos?.[ch] || top.vsGrupos?.[ch] || r.opsItem?.[top.martelo?.item_id]?.[ch]
+      || r.prioridades?.[ch] || r.ops[ch] || [];
+  }
   function unioesEditor(box, o, tipo) {
     o.un = o.un || [];
     box.append(h("h4", {}, "Uniões: ferragens juntas a esta peça"));
     o.un.forEach((u, i) => {
       const a = CAT.unioes[u.k] || {n: (MP[u.ref] || {}).d || u.ref, tipo_mp: (MP[u.ref] || {}).tipo};
-      const rs = refPicker(a.tipo_mp || "FERRAGENS", u.ref || "", {"": a.vs ? "do ValueSet" : a.ref ? "normal → " + a.ref : "sem referência"}, v => {
+      const opcoes={"": a.vs ? "do ValueSet" : a.ref ? "normal → " + a.ref : "sem referência"};
+      const chave=Model.REGRAS.mapa[a.vs]?.[0] || Model.REGRAS.grupos?.[u.k];
+      if(chave) for(const x of prioridadesDaPeca(selMod(),chave))
+        if(MP[x.ref]) opcoes[x.ref]="P"+x.p+" · "+(x.nome||MP[x.ref].d)+" · "+x.ref;
+      const rs = refPicker(a.tipo_mp || "FERRAGENS", u.ref || "", opcoes, v => {
         const antes = refU; u.ref = v || null;
         if (v && antes && v !== antes) setTimeout(() => sugerirFerragem(o, mU, a.tipo_mp, a.n, antes, v), 0);
       }, "Referência de " + a.n);
@@ -1815,8 +2087,11 @@
     const ops = {"": "＋ juntar união…"};
     for (const [k, a] of Object.entries(CAT.unioes)) if ((a.aplica || []).includes(tipo)) ops[k] = a.n;
     for (const [k, a] of Object.entries(CAT.unioes)) if (!ops[k]) ops[k] = a.n + " (outras peças)";
+    for(const chave of ["FERRAGEM_DOBRADICA","FERRAGEM_PUXADOR","FERRAGEM_CORREDICA"])
+      for(const x of prioridadesDaPeca(selMod(),chave)) if(MP[x.ref])
+        ops["vs:"+chave+":"+x.p+":"+x.ref]=chave.slice(9)+" · P"+x.p+" · "+(x.nome||MP[x.ref].d)+" · "+x.ref;
     const us = h("select", {"aria-label": "Juntar união"}, ...Object.entries(ops).map(([k, v]) => h("option", {value: k}, v)));
-    us.addEventListener("change", () => { if (us.value) change(() => o.un.push({id: Model.uid("u"), k: us.value})); });
+    us.addEventListener("change", () => { if (us.value) change(() => o.un.push(us.value.startsWith("vs:")?{id:Model.uid("u"),ref:us.value.split(":").slice(3).join(":"),q:1}:{id: Model.uid("u"), k: us.value})); });
     us.title = "Uniões do catálogo (com regra de quantidade): pés, fechadura, niveladores…";
     box.append(h("div", {class: "row wrap unadd"}, us, btnProcura("🔍 ou procurar outra ferragem…", r => change(() => o.un.push({id: Model.uid("u"), ref: r, q: 1})))));
     // pés juntos a esta peça: dizem a altura a que a caixa sobe
@@ -1826,6 +2101,17 @@
   }
   function avulsasEditor(m) {
     const d = h("details", {class: "ptable", open: m.avulsas.length ? true : null}, h("summary", {}, `Ferragens soltas do artigo (${m.avulsas.length})`));
+    // Vidro do tampo: escolhe-se entre os vidros ao m² das Matérias-Primas; a área vem das medidas do artigo.
+    const vidros = m.tampoJF ? Model.mpByTipo("VIDRO").filter(r => /^M[2²]$/i.test(MP[r].un || "")).sort((a, b) => String(MP[a].d).localeCompare(String(MP[b].d))) : [];
+    const doTampo = m.avulsas.filter(a => a.vidroJF);
+    if (doTampo.length && vidros.length) {
+      const atual = doTampo[0].ref, opts = {};
+      for (const r of vidros) opts[r] = MP[r].d + " · " + r + (MP[r].preco ? " · " + eur(MP[r].preco) + "/m²" : " · sem preço");
+      if (!opts[atual]) opts[atual] = ((MP[atual] || {}).d || atual) + " · " + atual;
+      const sv = h("select", {"aria-label": "Tipo de vidro do tampo", title: "Vidros ao m² das Matérias-Primas. A escolha aplica-se a todos os vidros do tampo."}, ...Object.entries(opts).map(([k, v]) => h("option", {value: k, selected: k === atual ? true : null}, v)));
+      sv.onchange = () => change(() => { for (const a of doTampo) a.ref = sv.value; });
+      d.append(h("div", {class: "field"}, h("label", {}, "Tipo de vidro do tampo"), sv));
+    }
     m.avulsas.forEach((a, i) => d.append(h("div", {class: "frow", title: `${a.ref} · ${(MP[a.ref] || {}).d || "não existe nas Matérias-Primas"}`}, h("div", {class: "fn"}, h("b", {}, (MP[a.ref] || {}).d || a.ref), h("small", {}, a.ref)), h("span", {}, MP[a.ref] && MP[a.ref].preco ? eur(MP[a.ref].preco) : h("span", {class: "conf"}, "sem preço")),
       num(a.q, v => a.q = v, {step: 0.1}), h("button", {class: "x", title: "Tirar esta ferragem solta", onclick: () => change(() => m.avulsas.splice(i, 1))}, "×"))));
     const q = h("input", {type: "number", value: 1, step: 0.1, style: "width:70px", title: "Quantidade a juntar", "aria-label": "Quantidade"});
@@ -1938,6 +2224,10 @@
     if (P.adjust) parts.push(["Ajuste", +P.adjust]);
     parts.forEach(([n, v]) => bar.append(h("div", {class: "pp"}, h("small", {}, n), h("b", {}, eur(v)))));
     const conf = c.manual.length;
+    if (noMartelo()) {
+      $("#price-sub").textContent = P.modules.length ? P.modules.length + " artigos 3D · " + c.lines.length + " peças desenhadas" : "Sem artigos 3D para validar";
+      return;
+    }
     $("#price-sub").textContent = `${P.modules.reduce((s, m) => s + (m.qty || 1), 0)} artigos · ${c.lines.length} peças · ${conf ? conf + " a confirmar" : "tudo com referência"}`;
     const prev = ui.lastTotal; ui.lastTotal = c.total;
     if (prev != null && Math.abs(prev - c.total) > 0.005) {
@@ -1951,6 +2241,7 @@
     animT = requestAnimationFrame(step);
   }
   function showCost() {
+    if (window.MARTELO_CFG?.custos) return window.MARTELO_CFG.custos();
     const c = costNow, M = $("#modal-body"); M.innerHTML = "";
     $("#modal-title").textContent = "Custeio e lista de peças";
     const t = h("table", {class: "big"}, h("tr", {}, ...["Artigo", "Peça", "Material", "Comp.", "Larg.", "Esp.", "Orlas", "Qt", "€"].map(x => h("th", {}, x))));
@@ -1972,7 +2263,7 @@
     const w = $("#warn"), n = warns.filter(x => x.level !== "info").length;
     w.innerHTML = "";
     w.append(h("button", {class: "wchip " + (warns.some(x => x.level === "erro") ? "err" : n ? "warn" : "ok"), onclick: () => w.classList.toggle("open")},
-      warns.length ? `${warns.some(x => x.level === "erro") ? "⛔" : "⚠"} ${warns.length} ${warns.length === 1 ? "aviso" : "avisos"}` : "✓ Sem avisos"));
+      warns.length ? `${warns.some(x => x.level === "erro") ? "⛔" : "⚠"} ${warns.length} ${warns.length === 1 ? "aviso" : "avisos"}` : P.modules.length ? "✓ Sem avisos geométricos" : "Sem desenho"));
     const list = h("div", {class: "wlist"});
     warns.forEach(x => list.append(h("div", {class: "witem " + x.level, onclick: () => { if (x.sel) { sel = x.sel; render(); } }},
       h("span", {}, x.text), x.fix ? h("button", {class: "btn small", onclick: ev => { ev.stopPropagation(); runFix(x.fix); }}, x.fix.label) : null)));
@@ -2024,7 +2315,10 @@
   const ICONS = window.SIM_ICONS || {}; ICONS.lateral_acab = ICONS.lateral_acab || ICONS.lateral;
   render(); view.fit();
   if (!localStorage.getItem(KEY + "-seen")) { setTimeout(() => $("#helpdlg").showModal(), 500); localStorage.setItem(KEY + "-seen", "1"); }
+  semearLib();
   window.SIM = {caminhoZona, setKidSize: (m, parent, index, v) => change(() => setKidSize(m, parent, index, v)), estadoAresta: (a, end) => estadoAresta(edgePart(), a, end), poeAresta: (a, end, v, iman) => { const t = target(sel, true); return t ? poeAresta(t.adj, a, end, v, iman) : null; }, coresArestas: () => coresArestas(target(sel)), edgePart: () => edgePart(),
-    get P() { return P; }, set P(v) { P = Model.migrate(v); sel = null; }, get sel() { return sel; }, set sel(v) { sel = v; }, get layouts() { return layouts; }, get cost() { return costNow; }, get warns() { return warns; }, get lib() { return lib; }, set lib(v) { lib = Array.isArray(v) ? v : []; },
+    get P() { return P; }, set P(v) { P = Model.migrate(v); sel = null; }, get sel() { return sel; }, set sel(v) { sel = v; }, get layouts() { return layouts; }, get cost() { return costNow; }, get warns() { return warns; }, get lib() { return lib; }, set lib(v) { lib = Array.isArray(v) ? v : []; semearLib(); },
+    change, refPicker, copiaParaLib, limpaHistorico() { hist = []; redo = []; },
+    variantesDaVersao(id) { variants = load(KEY + "-var-" + id) || []; versaoVar = "-" + id; },
     view, render, renderLeft, Model, pecasDoArtigo, target, partsOf, addItem, addStruct, divideLeaf, insertInZone, insertModule, leafById, ui, moveIntoZone, extractSub, openCtx, clickAt, copyZone, pasteZone, joinZones, searchMP};
 })();

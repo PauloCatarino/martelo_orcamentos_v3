@@ -1,0 +1,703 @@
+# Martelo V3 · Configurador 3D · 13 de dezembro de 2026
+
+## Revisão 3D 12.14a · 14 de dezembro de 2026
+
+### Conferência e atualização por linha
+
+Num artigo gravado e desbloqueado, abrir «Comparar / versão» → «Operações, ferragens e orlas». A decisão inicial é «Manter». Marcar as linhas a aceitar, conferir a prévia do preço unitário com margens e confirmar. Os valores da tabela são custos diretos. Nas orlas, o custo da operação de orlagem também entra no recálculo da produção. Uma prévia desatualizada obriga a repetir a comparação.
+
+A ação aplica diferenças em linhas existentes de origem identificável. Inclui operações do desenho com a mesma descrição, tempo e custo CNC na mesma máquina, ferragens compatíveis e orlas de placas com as mesmas dimensões e quantidades. Preserva as outras linhas, incluindo extras manuais. Não insere nem elimina componentes, não substitui listas de operações locais, não altera o desenho gravado e não recalcula o LED separado. Para mudanças estruturais, usar uma nova versão. Alterar apenas o preço líquido continua disponível em «Escolher preços por linha».
+
+### Configurador
+
+- Prateleiras horizontais fixas e amovíveis, incluindo as com varão, recuperam «Material da peça». A opção «Seguir» transmite ao custeio a chave de origem juntamente com a referência. Isto permite distinguir preços locais diferentes para a mesma placa.
+- Nas gavetas exteriores, regular o recobrimento adicional por frente em cima e em baixo. A caixa fica limitada pelo espaço útil. Uma colisão detetada com outra placa no mesmo módulo impede a simulação desse artigo. A verificação usa volumes retangulares na posição fechada. Confirmar à parte recortes, ferragens, movimento e interferências entre módulos.
+- A regra de pés da biblioteca usa a medida de corte do fundo quando disponível. Mantêm-se os ajustes explícitos e a conferência das divergências. Verificar no posto as fórmulas específicas da biblioteca real.
+- Portas de aro permitem escolher dobradiças, puxador ou ambos por folha. Por defeito não somam extras. Confirmar o conteúdo da cotação. A projeção da textura usa o eixo do comprimento de corte e pressupõe veio vertical no JPG.
+- O ValueSet apresenta alternativas em linhas expandidas. O inspetor mostra prioridades do item e mantém a procura nas Matérias-Primas.
+
+### Apresentação e validação
+
+O botão de tema no cabeçalho memoriza a preferência local. O tema escuro mantém tabelas e campos claros para preservar as cores de estado. Confirmar no Windows os menus e formulários específicos de Produção e Orçamentos. O configurador Web mantém o seu tema próprio.
+
+Ensaios com dados fictícios em SQLite e Qt fora do ecrã. O caso de quatro placas usa um preço de teste fictício sem alterar o catálogo. Não valida o orçamento real nem o preço comercial. Sem instalador ou migração de dados.
+
+## Revisão 3D 12.13e · 13 de dezembro de 2026
+
+### Fase 1 · Orlas de peças compostas
+
+Em «Verificar orçamento 3D», a simulação compara cada componente de placa com a variante da biblioteca por aresta C1, C2, L1 e L2. A mensagem identifica a origem, a peça composta e cada diferença. Nas gavetas, a conferência separa os grupos e considera a quantidade de cada variante. A conferência emite avisos sem corrigir o custeio.
+
+### Fase 2 · Preços por linha
+
+Num artigo 3D gravado e desbloqueado, abrir «Comparar / versão» → «Escolher preços por linha». Cada linha começa em «Manter». Marcar «Aceitar» nas pretendidas, pré-visualizar o efeito no preço unitário do artigo, escolher «Gravar só os preços aceites» e confirmar. Para recusar todas basta fechar. A decisão vale para esta comparação.
+
+Só são propostas diferenças de preço líquido com ligação inequívoca à linha gravada, referência compatível e consumo com custo positivo. Artigos com preço manual e LED separado ficam fora desta ação. As quantidades, operações, orlas, observações, desperdícios e linhas manuais mantêm-se. Os preços aceites são edições locais protegidas e ficam registados no histórico. O desenho e o ValueSet mantêm os valores anteriores, pelo que simulações futuras podem voltar a mostrar diferenças.
+
+A gravação recalcula a proposta e rejeita uma prévia desatualizada. Ensaios isolados com SQLite e interface Qt, incluindo duas portas iguais, operação manual, edição concorrente e troca de aresta L1. Sem publicação ou migração da base real.
+
+## Revisão 3D 12.13d · 13 de dezembro de 2026
+
+### Portas de abrir compradas
+
+Selecionar as portas no configurador 3D. Em **Construção da porta → Fornecimento**, escolher **Aro de alumínio + vidro**. O perfil V01-52 tem 51,8 × 21,2 mm e aba de 7,7 mm. O V07 tem 20 × 20 mm. O desenho admite alumínio natural, preto mate e branco, com vidro incolor, fumado ou espelho. O vidro de 4 mm é uma simplificação visual. O espelho é opaco e não reproduz o reflexo da cena.
+
+Introduzir a descrição e o custo de compra por folha sem IVA a partir da cotação do fornecedor. O preço é comum às folhas do conjunto. Rever a cotação quando mudarem medidas, perfil ou acabamento. O programa não consulta o fornecedor. Cada folha gera uma ferragem local PORTA_ARO em UND com dimensões na descrição. Não existe ficha nova nas matérias-primas. A porta substitui o painel e as ferragens automáticas associadas. Se o fornecedor não incluir dobradiças, puxadores ou trabalhos adicionais, orçamentá-los à parte. O Martelo aplica as margens do orçamento. Falta de preço impede o cálculo. A cotação acompanha o desenho gravado no item e é limpa na transferência temporária e na gravação do módulo em biblioteca.
+
+### ValueSet e textura local
+
+A importação no 3D inclui as alternativas ativas e as respetivas operações, por categoria, no destino escolhido. Expandir as opções sob cada chave para consultar as prioridades. Uma referência principal indisponível mantém a chave anterior com aviso. Rever também as alternativas indisponíveis. O modelo original fica intacto. A simulação usa uma cópia e a gravação continua explícita. Conflitos de prioridade com edições locais podem exigir revisão.
+
+No exemplo do 261246_01 a designação local da linha inclui H1307/ST19. O nome da peça e a pesquisa da textura consideram a descrição dessa linha. O ficheiro EG_H1307_ST19.jpg existe na pasta IVIS. Se o acabamento exato faltar, o simulador procura outro JPG do mesmo decor. A imagem não altera a referência nem o custo.
+
+### Conferência e comparação
+
+A conferência de orlas considera código, metros esperados pelas regras do Martelo, referência, custo e exclusões. Nas origens de estrutura com uma só placa compara também o código da variante com a linha gerada. As composições com várias placas ainda não permitem atribuir cada aresta à peça desenhada de forma inequívoca. A conferência de operações manuais verifica quantidade, máquina, minutos e custo. A comparação de operações associadas considera também parâmetros e repetições.
+
+**Comparar / versão** mostra as quantidades, os preços líquidos e os custos gravados e propostos por linha. Alterações de referência ou dimensão podem aparecer como retirada e nova linha. Linhas indistinguíveis são emparelhadas primeiro por igualdade de conteúdo. A comparação é de consulta. O custeio manual mantém a proteção e os desenhos com uma assinatura antiga podem exigir nova conferência. Continua pendente a aceitação individual de alterações comerciais com histórico.
+
+Validação em isolamento com 357 testes Python e ensaio Qt WebEngine. O teste de reabertura conserva o preço das duas folhas. O teste de importação conserva uma operação na prioridade 3. A pasta IVIS foi consultada apenas para confirmar o ficheiro. O orçamento real 261246_01 não foi aberto nem convertido. Sem migração real e sem instalador.
+
+## Revisão 3D 12.13c · 13 de dezembro de 2026
+
+### Painel de versões
+
+Em Gestão de utilizadores, o administrador pode abrir «Versões por posto». O painel distingue a versão executada da instalada no Windows e compara cada uma com a publicada. Um arranque pelo código local pode mostrar simultaneamente «Código local» e «Atualizar». Cada par de conta e computador guarda apenas o último início de sessão comunicado. «Sem registo» não confirma se o computador está atualizado.
+
+A migração 20261213_125 ficou por aplicar em produção. A recolha depende da tabela, dos acessos de leitura e gravação e de um novo início de sessão pelo código que inclui o registo. O ensaio com 12 utilizadores fictícios em SQLite cobriu a pesquisa, a atualização do painel e a ausência da tabela. A reversão da migração recusa eliminar registos existentes. Em MySQL 8.0.42 temporário, a migração e a reversão com tabela vazia passaram. Dois registos por cada uma das 12 contas fictícias resultaram em 12 linhas atualizadas. A reversão com dados foi bloqueada como previsto. Falta validar nos postos reais após ativação. Não foi criado instalador.
+
+### Fase 1 · Conferência do custeio
+
+Na biblioteca local JF_VIVA · validar, o modelo `ILHA_5+5_J_2_CAIXOTES_2_VIDROS` mantém dois caixotes independentes. A moldura de 100 mm e a travessa central de 200 mm deixam duas aberturas de 620 × 450 mm na ilha de 1640 × 650 mm. Cada vidro incolor FER0078 tem 6 mm e representa 0,279 m², num total de 0,558 m² antes de folgas. FER0085 corresponde à aresta e não substitui o vidro. A cópia de teste do utilizador foi preservada.
+
+A conferência compara referência, quantidade e custo positivo por origem dos acessórios. Atribuir a área total a uma única abertura gera alertas, mesmo com o total correto. Confirmar à parte encaixes, maquinação e grelha de veludo. Continua pendente a cobertura completa das orlas e operações de blocos repetidos.
+
+### Fase 2 · Estabilidade das versões
+
+Na duplicação profunda, a verificação antes da gravação confere a correspondência das linhas com os artigos, os vínculos entre componentes, os campos de preço e as operações, incluindo repetições. A perda de uma operação cancela a cópia mesmo sem diferença no preço. A comparação comercial por linha com histórico e aceitação individual continua pendente.
+
+A seleção de testes de configurador, versões, arquivo, transferência e passos passou com 148 testes. O ensaio Qt do configurador também passou. Estes ensaios não alteraram a base real.
+
+## Revisão 3D 12.13b · OpenAI Codex · 13 de dezembro de 2026
+
+A base real martelo_v3 foi migrada de 20261209_123 para 20261213_124 após cópia e restauro isolado em MySQL 8.0.42. A rotina martelo_aplicar_grants foi executada por autorização explícita. Os perfis gerais podem também alterar e eliminar retratos. Falta ensaio com uma conta de colega. Usar código atualizado nos postos que enviam. O arquivo começa nos novos envios e não reconstitui envios antigos.
+
+Copiar artigo guarda o último desenho numa área local por conta, base e posto. Colar artigo cria um novo rascunho com quantidade 1, outros identificadores e numeração RP_XX. Usa o ValueSet do destino. Conserva referências explícitas, ferragens e operações desenhadas. Rever as exceções de material e os preços. A cópia não transporta o custeio manual, notas ou preços locais. A importação da biblioteca permanece independente.
+
+O configurador avisa sobre a orla traseira da costa inset, separa a prateleira inclinada da régua da sapateira e ajusta a moldura da ilha de 100 mm às dimensões. O vidro corresponde à abertura livre. Confirmar encaixe e maquinação. A referência FER0096 cobre o fundo de veludo, confirmar grelha à parte.
+
+### Propostas JF_VIVA para validação
+
+Os itens estão na base com preço zero. Os desenhos e os dois novos modelos estão no posto do utilizador. Os oito ValueSets de orçamento estavam vazios. Carregar o modelo adequado e conferir o resultado antes de gravar o custeio. Nenhum envio realizado.
+
+| Versão | Itens | Rever antes de fechar |
+|---|---:|---|
+| 261239_01 | 6 | Profundidade reduzida no RP_04 e trombone de 400 mm num vão de 350 mm |
+| 261240_01 | 6 | Troço de 270 mm no RP_02, nicho e trombone |
+| 261241_01 | 2 | Guarnições em L aproximadas, divisão superior do RP_02 |
+| 261242_01 | 4 | Pilares, remate e posições para rasgos e cavidades do LED do cliente ainda por incluir |
+| 261243_01 | 3 | RP_03 para máquinas, folgas, puxador e apoios. Duas profundidades no RP_02 |
+| 261244_01 | 8 | U705 indicativo, MDF para lacar, guarnições, quadro elétrico e ilha RP_05. Portas bronze excluídas. Lavandaria em L pendente |
+| 261245_01 | 8 | Sapateira, duas gavetas e nicho RP_08. Aplicar o M6342 com o preço indicado pelo Paulo, em vez do material provisório |
+| 261246_01 | 2 | H+H e armário em H1307 indicativo. Aro de alumínio e vidro por cotar |
+
+Validação de 162 testes Python e ensaio Qt com cópia e colagem. Conferidas as associações às 39 linhas e a tradução em Qt com a ponte de gravação desativada. Os seis opcionais LED requerem revisão dos sensores e potências. Este ensaio não valida o preço final. Não repetir a inserção de itens.
+
+## Revisão 3D 12.13a · OpenAI Codex · 13 de dezembro de 2026
+
+### Instalação e âmbito
+
+A nova tabela orcamento_retratos depende da revisão Alembic 20261213_124, sobre 20261209_123. Migração testada em SQLite isolado. Aplicação na base real registada na revisão 12.13b. Reiniciar o Martelo depois da instalação. Enquanto a tabela faltar, o envio pelo menu de relatórios avisa e permite desistir. Uma mudança manual para Enviado continua a proteger a versão e fica documentada no histórico como envio sem retrato. O downgrade recusa eliminar um arquivo com registos.
+
+### Arquivo e recuperação
+
+O repositório arquiva na transição para Enviado. A confirmação de um novo envio por email também arquiva sem fazer recuar o estado. O serviço guarda cabeçalho da versão, itens, placas não stock, variáveis, módulos, ValueSets e operações de ambos os níveis, linhas, operações, configurações e ligações LED. O JSON é comprimido e verificado por SHA-256. A soma de verificação deteta corrupção acidental. Não equivale a uma assinatura digital. O arquivo reflete a base no registo do envio. Não inclui o PDF, os dados comuns do cliente, catálogos externos, ficheiros de trabalho ou rascunhos. O envio SMTP e a transação da base são independentes. Se falhar o registo depois de enviar, conferir o arquivo antes de qualquer reenvio.
+
+Em Comparar / versão → Arquivo de envios, selecionar a data, comparar e recuperar numa nova versão. São mostrados campos alterados, registos adicionados ou removidos e a existência de alterações em JSON. A recuperação mantém o original, cria uma cópia em Falta Orçamentar e remapeia relações e desenhos. Uma referência externa entretanto eliminada pode impedir a recuperação. Não inferir o conteúdo de envios antigos a partir da base atual.
+
+### Estabilidade, conferência e atualização
+
+A consulta de Itens e Custeio mantém preços gravados. O custeio individual evita recalcular na primeira consulta ou sem alterações nos blocos. Rever os avisos de valores desatualizados e usar as ações de atualização deliberadamente. O 3D também respeita is_locked. Isto não é um bloqueio geral de todas as edições manuais nos restantes menus. A duplicação profunda compara campos de preço e custo entre itens e linhas antes de confirmar. O lote ignora desenhos gravados sem alterações detetadas.
+
+A conferência compara contagens em falta ou excesso por referência, incluindo placas. Operações ativas por linha participam na assinatura e nas diferenças de composição. A proteção inclui operações de linha e de ValueSet do item. Alguns desenhos anteriores com operações podem exigir revisão individual por terem uma assinatura anterior. A comparação seletiva enumera medidas e quantidades com valores anterior e proposto. As operações e ferragens manuais permanecem e as fórmulas dependentes podem recalcular. Mudanças de estrutura, materiais ou correspondência ambígua continuam a exigir outra estratégia. A gravação regista o preço anterior e proposto no histórico de 3D. A conferência não demonstra que o modelo de origem contém todas as ferragens necessárias.
+
+### Ensaios
+
+392 testes de regressão passaram, incluindo migração, reversão, integridade, reenvio, recuperação com LED e alteração concorrente de uma operação. Ensaio Qt com ponte simulada. Ensaios de composição de biblioteca executados em memória com catálogo local, separados do custeio oficial. Não houve alterações de orçamentos reais. Próximas verificações incluem recuperar em MySQL de teste, conferir o PDF efetivamente enviado e comparar operações com as regras de cada variante.
+
+## Revisão 3D 12.12l · OpenAI Codex
+
+O configurador só grava em «Falta Orçamentar» e «Não Enviado» (ESTADOS_POR_ENVIAR). Nos restantes estados, todos os itens ficam com cadeado, mesmo sem alterações manuais. O serviço volta a ler e bloqueia a linha da versão na transação de cada escrita, incluindo atualização forçada ou seletiva, criação, gravação isolada de desenho, ValueSet do orçamento e remoção de pedidos. A simulação continua disponível. A duplicação parte da versão gravada na base e não recupera o valor de um PDF. A proteção aplica-se ao configurador e ao fluxo por passos. Não repara diferenças anteriores nem bloqueia outros menus do Martelo.
+
+Ao fechar, o aviso identifica os pendentes e assinala os protegidos. A partir de onze artigos a lista completa fica nos detalhes. Cancelar é a opção predefinida. Numa versão bloqueada só é possível cancelar ou guardar rascunho local. A referência inicial do desenho é registada após a primeira apresentação. Rascunhos anteriormente marcados como pendentes mantêm essa marca.
+
+Validação em dados isolados com 274 testes e ensaio Qt. Verificados também os botões e as dicas do aviso em modo editável e bloqueado. Em caso de divergência com uma proposta emitida, comparar com a cópia enviada antes de duplicar ou rever o custeio.
+
+## Revisão 3D 12.12k · OpenAI Codex
+
+- Novas portas de abrir cobrem por defeito o rodapé e o rodateto. Os dois parâmetros continuam editáveis. Novos remates de parede usam REMATE_VERTICAL_2222 de 100 mm, rodado 90°. A faixa de canto cego continua frontal com 150 mm. Os enchimentos interiores mantêm as variantes próprias. Os valores novos são aplicados na criação da instância, preservando a leitura dos desenhos antigos.
+- Na biblioteca privada local foram corrigidos 11 conjuntos de portas. Foi acrescentado apenas RP_ABERTO_PRAT+VARAO+BLOCO_3_GVT em Roupeiros. A cópia anterior ficou junto ao JSON com extensão .bak. O modelo fechado conserva a divisão de profundidade de 75 mm.
+- O modelo aberto usa frentesInternas na caixa, faceFrente no conjunto de gavetas e recuoTampo nos dois tetos do bloco. O principal fica à face e o subtampo TETO_2100 fica entre as laterais, 50 mm atrás da face. O configurador envia os comprimentos e larguras finais dos dois tampos ao custeio. O recuo é editável na peça.
+- A retirada das últimas portas de um artigo com varão ou suportes que seguem a prioridade 2 mostra uma notificação com as referências resolvidas. A mudança mantém-se no desenho até o utilizador atualizar o orçamento.
+- Ensaios de interface Qt, regra de aviso com branco e não branco e 270 testes Python aprovados. Com os materiais reais, no modelo de 800 × 2500 × 600, os três limites frontais das gavetas ficam aos 600 mm. O subtampo mede 654 × 540 e termina aos 550 mm. Validação da configuração enviada para custeio, sem regravação de orçamentos nem simulação sobre a versão enviada ao cliente.
+
+## Revisão 3D 12.12j · OpenAI Codex
+
+- O closet em U usa retornos de 1610 mm. Cada retorno agrupa um canto cego aberto de 1040 mm e um módulo de 570 mm com duas prateleiras e dois varões. No canto, 600 mm correspondem à profundidade do módulo central e 150 mm ao painel visível. O lado cego é definido de frente para cada módulo. O campo canto.aberto permite retirar a porta sem gerar o aviso de porta em falta.
+- A regra de varões e suportes laterais considera a ausência de portas no artigo inteiro, incluindo módulos interiores. Gavetas não contam como portas. Interior branco usa prioridade 1, outros interiores usam 2. Escolha direta da peça prevalece. As prioridades são procuradas pelo número, primeiro no item e depois no orçamento. O suporte central mantém a regra anterior.
+- A conferência, a comparação e o detalhe usam a descrição do custeio e, na sua ausência, a da matéria-prima. O agrupamento continua por função, referência e unidade.
+- Ao editar a altura ou o comprimento do J, o configurador pergunta em que outros grupos de portas com J do mesmo artigo se deve aplicar apenas essa medida. A configuração da porta é partilhada pelo conjunto de folhas do módulo.
+- No ensaio real só o RP_07 foi atualizado. A revisão anterior do rascunho local pode gerar pedido de escolha ao reabrir. Escolher «Abrir gravado» para obter os retornos novos. As 204 linhas da nova simulação coincidiram com as gravadas em códigos, referências, tipos, unidades totais, custos e tempos. Testes automatizados em Qt e 270 testes Python. Continuam a requerer revisão a profundidade das corrediças e os vãos dos cantos.
+
+## Revisão 3D 12.12i · OpenAI Codex
+
+### Canto e biblioteca
+
+A peça oculta passa a ser uma lateral real, com os eixos de uma peça frontal e medidas da zona cega. As três laterais usam LATERAL_2011 e a respetiva chave MATERIAL_LATERAIS. A costa é COSTA_ONS_0000. A dobradiça segue a prioridade 3 de FERRAGEM_DOBRADICA. A migração em memória reconhece os cantos antigos pelo painel marcado cego. Nos cantos antigos com FER0014 assume-se que era a predefinição do modelo. Rever as exceções antes de atualizar o custeio.
+
+Acrescentadas ENCHIMENTO_GUARNICAO_2222 e REMATE_VERTICAL_2222 à biblioteca real e ao catálogo do 3D, mantendo as anteriores. Para outras bases é necessário criar também as definições correspondentes. As fontes catalogo_pecas.json e biblioteca_pecas.json estão em LE_CLAUDE. O ficheiro distribuído é catalogo_pecas.js.
+
+### Prioridades e desenho
+
+A lista visual vs_ops evita referências repetidas. vs_prioridades conserva todas as posições. Uma prioridade específica no material da peça ou na ferragem consulta o item e depois o orçamento. Uma referência manual continua a prevalecer. Uma prioridade especial em falta impede simular com uma referência arbitrária. A corrediça da gaveta de madeira segue o ValueSet quando disponível e o desenho assinala profundidade insuficiente. Confirmar folgas e adequação antes de produção.
+
+O campo retorno de um submódulo admite 90 e -90 graus. A geometria e seleção usam grupos locais rodados. O cálculo mantém os eixos da peça. O exemplo de closet aberto usa quatro blocos no mesmo artigo, os dois centrais com três gavetas cada, prateleira amovível e varão. Os modelos pessoais foram usados por cópia. O ValueSet de linho é local ao closet e os remates à parede têm exceção branca.
+
+Validação · 270 testes Python e ensaio Qt. A simulação dos dois cantos confirmou três laterais, costa sem orlas e cinco dobradiças de prioridade 3 por canto. Sete artigos reais criados por pedido do utilizador, reabertos e simulados de novo com preço e assinatura de composição idênticos nos sete. São propostas por rever. A leitura do desenho foi feita nesta sessão pelo Codex. Não foram alterados os modelos privados nem o orçamento anterior.
+
+## Revisão 3D 12.12h · OpenAI Codex
+
+### Canto cego no configurador
+
+Em Biblioteca → Roupeiros há dois modelos de fábrica, esquerdo e direito segundo o lado oculto visto de frente. O cartão cria um artigo novo. Com um artigo selecionado, «Aplicar ao artigo» e «Aplicar ao desenho» substituem a estrutura, conservando vínculo, dimensões, quantidade e ValueSet. Rever alterações próprias das peças antes de substituir o desenho. Não houve inserção na biblioteca privada nem alteração de orçamentos reais.
+
+- Base proposta a validar com o IMOS, em mm, altura 2600 × largura 1000 × profundidade 600. Zona cega de 580 incluindo remate de 150. Ao aplicar a outro artigo começa com 58% da largura e alturas das prateleiras proporcionais.
+- A lateral oculta segue MATERIAL_LATERAIS. A porta e o remate cobrem as reservas inferior e superior. Pés de 75 e reserva superior de 70, sem adicionar automaticamente rodapé ou rodateto físicos ao custeio. Validar a dobradiça FER0014, os seis pés, as duas prateleiras inteiras, as três parciais e o varão.
+- No inspetor pode inverter o lado, ajustar zona cega, remate e reserva superior e escolher prateleiras inteiras ou parciais. O modelo destina-se a orçamentação.
+
+### Comparar / versão
+
+A comparação apresenta preço unitário e diferenças por componente, com quantidades e custos agrupados por identificação, referência ou máquina e unidade. A simulação completa também funciona em itens associados ainda sem desenho gravado. «Manter custeio e fechar» fecha a comparação sem gravar. Uma atualização completa posterior continua sujeita às proteções próprias. «Criar nova versão» copia a versão gravada inteira. O rascunho e a janela continuam no original. Abrir a cópia na lista antes de experimentar alterações.
+
+A pré-visualização seletiva usa uma transação revertida. A aplicação requer confirmação e revalida revisão, estado do custeio, configuração, composição e preço. Conserva as linhas manuais, as operações, as ferragens adicionais e a descrição comercial. Altera medidas e quantidades com correspondência segura e recalcula as fórmulas dependentes. Os preços derivados podem mudar. Não funde mudanças estruturais, de referências, de ValueSet ou de sistema LED. Bloqueia dimensões do item com opção LED associada, conflitos de medidas e correspondências ambíguas.
+
+A gravação integral passa a guardar _origens e _medidas no JSON privado. A duplicação profunda remapeia os identificadores. _preservar mantém a proteção de trabalho manual após atualização seletiva. Desenhos antigos sem ligação segura permitem comparar. Evitar regravar por cima de custeio revisto só para criar essa ligação. Experimentar primeiro numa cópia.
+
+Validação em dados de ensaio · 270 testes pytest aprovados e ensaio Qt com ponte simulada aprovado. Cobertura de lados espelhados, aplicação a item, comparação sem desenho anterior, edição concorrente, troca de identidade, preservação de operação e ferragem e independência da cópia. Falta a validação pelo utilizador com o catálogo e o orçamento de trabalho.
+
+## Revisão 3D 12.12g · OpenAI Codex
+
+### Custeio revisto no Martelo
+
+Ao abrir o 3D, o preço guardado continua como referência no separador e na lista do projeto. A simulação pode divergir. Os artigos com alterações locais ou anteriores à conferência completa aparecem como protegidos. Consultar e simular continua disponível.
+
+- Atualizar todos e a atualização ao fechar ignoram os protegidos. Para substituir, selecionar um único artigo, rever diferenças e autorizar expressamente a substituição. Cancelar mantém as linhas. A confirmação fica associada ao estado verificado e perde validade se houver nova edição.
+- O serviço regista _estado com os dados do móvel, linhas ativas, exclusões, tempos, valores e opções locais, incluindo o LED associado. A assinatura é independente dos IDs das linhas. Ao duplicar, conservar _estado da última gravação 3D. A marca antiga com IDs ainda é recalculada na cópia. Não recalcular _estado a partir de linhas já editadas, pois isso removeria a proteção.
+- Uma divergência é um aviso conservador. Não há fusão automática de linhas manuais com peças geradas. A proteção aplica-se ao fluxo do configurador. Outros comandos do Martelo, como Atualizar Custos, continuam independentes. Para testar, usar orçamentos de ensaio sem tocar em versões finalizadas.
+- Nos diálogos locais do orçamento e do item, editar Descrição no orçamento preenche Opção até ao limite de 150 caracteres. Uma edição posterior de Opção continua possível. Colar dados usa a descrição de origem, preservando chave e código de opção de destino. Não há atualização retroativa nem escrita na biblioteca de modelos ou nas matérias-primas.
+- Testes adicionais em tests/test_configurador_revisoes.py, tests/ensaio_configurador_qt.py e nos dois serviços de linhas de ValueSet. Exercitar a edição de nomes, exclusão de MP, confirmação desatualizada, cópia de versão, custeio LED e proteção em lote. Reiniciar o Martelo para carregar a interface e o serviço da mesma revisão.
+
+## Revisão 3D 12.12f · OpenAI Codex
+
+### Conferência de gavetas e operações
+
+O botão Rever junto ao preço mostra os avisos da simulação do artigo. A verificação global também compara o gravado com a simulação por código, referência, unidade, quantidade, custo, minutos manuais e CNC. Na gravação, os avisos surgem em lista e admitem confirmação explícita.
+
+- No martelo.js, configDe guarda fora da configuração uma lista transitória dos grupos de gavetas. A chave u liga as frentes e caixas às linhas da biblioteca. As gavetas exteriores agrupam por dimensões e ferragens. O 3D usa a chave própria da traseira quando definida.
+- conferirGavetas confronta frente, laterais, fundo, traseira, frente intermédia, corrediças e puxadores por função e referência. Verifica operações manuais enviadas, máquina, quantidade, tempo total e custo positivo, incluindo LED separado. Os tempos CNC associados a peças são comparados com o gravado. Ainda não há uma regra que deduza do desenho todas as operações de maquinação necessárias.
+- O serviço compara a composição simulada e recalculada antes de confirmar a transação do móvel e LED. Uma diferença anula a gravação mesmo com preço igual. O resumo SHA-256 exclui IDs temporários e a ordem das linhas. Não é guardado no desenho. Aplicável à gravação pela interface atual do configurador.
+- Testes em SQLite e Qt com dados de ensaio. Passaram 145 testes Python e o ensaio Qt. Incluem dois grupos de três gavetas no total, placa partilhada, omissões, duplicações, alterações com o mesmo preço e reversão conjunta do móvel e LED. Reiniciar o Martelo por completo para carregar Python e JavaScript.
+- Confirmar na biblioteca real as variantes metálicas e com frente intermédia, códigos especiais e ferragens incluídas em conjuntos. Os avisos indicam diferenças a rever. Uma referência comum não demonstra equivalência entre componentes. Os módulos fechados da biblioteca sem desenho de componentes não permitem esta verificação individual.
+- Em cópia de ensaio, comparar três gavetas exteriores de duas alturas, uma interior, uma com laterais metálicas e um artigo com LED separado. Verificar os tempos e o custo da montagem. Reabrir e duplicar a versão. Guardar as divergências por código para afinar as correspondências.
+
+## Revisão 3D 12.12e · OpenAI Codex
+
+### Gavetas e confiança no custeio
+
+- O inspetor mostra a altura do vão, o espaço livre superior e as alturas das frentes. Nas exteriores, a posição 1 é a de baixo. Cada valor inclui a folga vertical. Zero reparte o restante pelas posições livres ao redimensionar. O campo alturas guarda as exceções e gadj guarda as arestas individuais.
+- Nas interiores, «Ocupar zona por igual» distribui as gavetas existentes com 4 mm de intervalo editável. É uma operação pontual. Depois de mudar o vão, repetir se necessário. As alturas e posições continuam editáveis. Havendo prateleiras ou outros obstáculos, reservar primeiro uma zona própria.
+- Deixou de ser criada a travessa automática e de se descontar a sua espessura. Prateleiras explícitas mantêm-se. Conceito de referência da [divisão virtual no imos iX](https://support.imos3d.com/fileadmin/imosOnlineHelp/iX2023/ENG/SR2/mc_kb/mc_oh/Topics/iX_AD_Parameters_Divider.html).
+- A caixa usa a frente ajustada. Com menos de 70 mm de altura de frente, ou espaço insuficiente em largura ou profundidade, há aviso e a caixa não é desenhada. É um limite de simulação. Resolver o aviso antes de aceitar o preço. As fórmulas internas da biblioteca de produção não foram alteradas.
+- O ensaio Qt verifica a ausência da travessa, ocupação total, ajuste individual, caixas dentro das frentes, excesso, agrupamento por dimensão, reabertura do desenho serializado, proteção de prateleiras e medidas enviadas para custeio. Os 143 testes Python passaram. Falta comparar em cópia do orçamento os componentes calculados pelas fórmulas reais. A simulação pode mudar face a desenhos antigos, incluindo o número de peças para ferragens diversas.
+- Ensaio sugerido em 261248_01 numa cópia. Usar três gavetas exteriores num vão de 900 mm sem rodapé. Fixar 160 mm na primeira e zero nas outras duas. Com 3 mm entre frentes, verificar 157, 367 e 367 mm. Comparar a simulação, o gravado e a nova versão. Repetir com duas interiores e uma folga diferente.
+
+### Texturas
+
+O [catálogo Polyrey](https://www.polyrey.com/pt_pt/decors) forneceu mais 358 JPG conferidos por SHA-256. A IVIS ficou com 373 PY_ e 2167 JPG no total. [Inventário adicional](IVIS_POLYREY_PT.csv). Uma amostra por código identificado no nome do ficheiro. Podem faltar variantes e correspondências ambíguas. A descrição deve incluir Polyrey e o código.
+
+## Revisão 3D 12.12d · OpenAI Codex
+
+### Começar pelo pedido
+
+O ecrã inicial apresenta os itens do orçamento, incluindo pedidos sem linhas de divisão. As opções LED acompanham o artigo de origem. **Desenhar** abre uma caixa base sem portas com as dimensões e quantidade do item. **3D** reabre o desenho. **ValueSet** abre o editor nesse artigo. **Abrir projeto completo** deixa a seleção em Todos. Os itens sem desenho continuam acessíveis pelos separadores. A coluna de remoção só admite pedidos sem preço, custeio, desenho ou rascunho associado, após confirmação. Os documentos com preço manual ou modalidade especial ficam fora da conversão automática.
+
+O vínculo usa o ID do item e a versão. Código, tipo e campo Item são preservados. A descrição é sugerida a partir do desenho. Se faltarem medidas são propostos valores com aviso. Ao gravar um artigo novo ainda sem vínculo, se houver itens disponíveis, o configurador pergunta onde gravar. A lista privilegia correspondências de nome e medidas. Ao associar desta forma usam-se as medidas e quantidade do desenho. Confirmar sempre o destino. Um custeio anterior sem desenho requer confirmação de substituição.
+
+### Editar e verificar
+
+- **Editar** abre o formulário nativo de linha em modo de cópia. Escolher uma matéria-prima semelhante e adaptar descrição, preços e desperdício. A edição mantém a referência da matéria-prima de base. A referência técnica não passa a ser um novo produto de catálogo. Operações, prioridade e criação de opções ficam no editor completo. Os modelos ValueSet e as matérias-primas não são alterados.
+- **Simular diferença** compara o custo para o utilizador em preço de venda unitário e a diferença total dos desenhos abertos, sem LED separado. É uma estimativa. Em particular, a mudança de padrão do orçamento é ensaiada como escolha por linha nos artigos que herdam. Confirmar a simulação final após aplicar.
+- **Verificar orçamento 3D** compara referências dos componentes visíveis, preços em falta, quantidades em unidades, opções LED, artigos sem desenho e quantidades agregadas por referência e unidade entre custeio gravado e simulado. Não certifica todas as correspondências peça a peça, orlas e operações CNC. Uma referência comum pode ocultar componentes ou haver agrupamentos válidos. O total é dos desenhos concluídos. A atualização de vários artigos é sequencial, com possibilidade de resultado parcial.
+- Ao fechar a janela no 3D com alterações, escolher atualizar os pendentes, guardar apenas o rascunho ou cancelar. Concluir primeiro os diálogos abertos. O tratamento dos pedidos e do 3D usa páginas diferentes. Voltar ao pedido grava o rascunho local.
+- Ensaios com 143 testes e Qt WebEngine fora do ecrã. Casos novos incluem pedido sem duplicação, preservação dos dados iniciais, remoção protegida, edição local, simulação sem escrita, reposição da herança, deteção de alterações, seleção inicial e conferência com linhas em falta. A confirmação nativa ao sair e a concorrência entre dois postos precisam de validação interativa. Sem alteração de orçamentos reais.
+
+### IVIS e continuação
+
+[Inventário das imagens](IVIS_INNOVUS_FINSA_POLYREY.csv) com origens e SHA-256. Foram adicionadas 175 Innovus (IN_), 204 Finsa DUO (FI_) e 15 Polyrey (PY_). Total de 394 JPEG novos e 1809 JPG na pasta. Cobertura parcial. Há 85 imagens pequenas da Finsa e uma da Innovus. Para códigos ambíguos indicar a marca na descrição. Nenhuma imagem pré-existente substituída.
+
+Próximos passos recomendados por ordem de risco
+
+1. Associar cada componente à linha gerada com um identificador estável, incluindo orlas, acessórios e operações. Verificar as exceções em móveis com blocos repetidos.
+2. Comparar versões com a mesma referência e condições comerciais diferentes. Permitir aceitar ou recusar uma atualização por linha, com histórico do valor anterior.
+3. Completar as alternativas e operações dos modelos. Rever simultaneamente as exceções LED e a resolução das texturas pequenas. A aprendizagem automática e a troca XML com IMOS ficam para fases próprias.
+
+## Histórico · Revisão 3D 12.12c · OpenAI Codex
+
+Reiniciar o Martelo a partir do projeto no VS Code e confirmar a marca **3D 12.12c**. A janela aberta anteriormente pode conservar a página e a sessão Python antigas.
+
+### Utilização
+
+1. Abrir **ValueSet** na barra do desenho ou **Editar ou importar ValueSet** no artigo. Com artigo selecionado, o destino inicial é o rascunho desse artigo. Sem seleção, é o orçamento. Confirmar o nome antes de aplicar.
+2. Escolher **Todos** ou uma categoria. **Importar modelo** abre o seletor nativo com pesquisa e separadores Utilizador e Global. O filtro de categoria delimita a importação. O texto de pesquisa apenas reduz as linhas visíveis. **Editadas** inclui todas as diferenças por aplicar, mesmo as ocultas pela pesquisa.
+3. Editar as referências da cópia. **Aplicar ao artigo e simular** atualiza o desenho e o rascunho local. Criar ou atualizar o artigo no Martelo grava o custeio. **Gravar ValueSet do orçamento** escreve os padrões da versão. Rever e atualizar os artigos afetados. Fechar ou mudar de destino pede confirmação se houver alterações pendentes.
+4. A prioridade de cada peça com referência própria mantém-se. Uma peça ligada a outra chave acompanha essa chave. O submódulo herda as escolhas por linha do artigo, mantendo as suas próprias exceções. Um sistema LED já configurado mantém as escolhas explícitas. Confirmar a calha e o transformador nesse menu.
+
+### Limites da importação
+
+O seletor lê os modelos visíveis ao utilizador e copia a referência da primeira linha ativa por chave, ordenada por prioridade e ID. Linhas sem referência disponível ficam sinalizadas e preservam a escolha anterior. Não altera a biblioteca. A cópia rápida usa as opções e preços do Martelo. Não duplica o conjunto completo de alternativas, operações personalizadas, condições comerciais ou prioridades secundárias do modelo. Para uma importação integral utilizar o editor nativo do Martelo. Uma referência aplicada ao artigo fica explícita mesmo quando coincide com o orçamento. Escolher **Herdar** para voltar a acompanhar o padrão.
+
+### Texturas
+
+Na [coleção portuguesa EGGER](https://www.egger.com/pt/mobiliario-design-de-interiores/?new_flag=true) foram cruzadas as páginas de decorativos do [índice público](https://www.egger.com/sitemap/s/pimedp-0.xml) com os JPG em I:\Library\IVIS. Havia 1380 JPG, 666 EG_. Das 382 combinações de código e acabamento, 289 códigos distintos, faltavam 35. Foram acrescentados 35 JPEG do CDN oficial, da imagem Raport para CAD, sem substituir existentes. A segunda comparação encontrou zero códigos em falta. A [lista de ficheiros](IVIS_EGGER_26_PT.csv) regista origem, dimensões e SHA-256. A cobertura é por nome e código, não uma validação visual de cada imagem antiga.
+
+A imagem explícita, o nome IMOS e o acabamento exato conservam preferência. Na sua ausência pode ser usado outro JPG do mesmo código por inteiro. H3395 mantém a imagem anterior. A alternativa é só visual, sem trocar referência, acabamento de custeio ou preço.
+
+### Verificação e prioridades seguintes
+
+- 139 testes aprovados, incluindo seletor Qt nativo em SQLite, cancelamento e leitura sem gravação. Ensaio Qt WebEngine aprovado com ponte simulada, importação parcial, isolamento entre artigos, atualização visual e gravação apenas da chave alterada. O orçamento real de teste ficou intacto.
+- Primeiro, comparar por peça a referência, quantidade e custo simulado com o gravado após reabertura e duplicação de versão. Começar por dois artigos, uma lateral a seguir portas, uma exceção fixa e um LED separado. Alertar para mudanças de preço sem as aceitar automaticamente.
+- Depois, apresentar as diferenças antes de aplicar um modelo, incluindo exceções e impacto em euros por artigo. Distinguir equivalência de referência de equivalência de operação e preço. Rever em especial os puxadores fresados e as corrediças com várias prioridades.
+- A seguir, identificar alterações no ValueSet de iluminação incompatíveis com o sistema LED fixado. Registar propostas da IA aceites e corrigidas por utilizador e cliente, sujeitas a validação antes de reutilização.
+
+## Histórico · Revisão 3D 12.12b · OpenAI Codex
+
+- Arranque pelo VS Code no projeto Martelo_Orcamentos_V3. Após reiniciar o processo, a faixa de ligação mostra 3D 12.12b. O orçamento 261248_01 não foi modificado.
+- As referências PLC0041 a PLC0044 não tinham ficheiro de imagem. A janela privilegia a imagem explícita, depois procura o nome IMOS e o decorativo com o acabamento exato na pasta IVIS, vizinha de Info. O ensaio Qt opcional TESTE_H3395=1 confirmou que EG_H3395_ST12.jpg chega ao material Three.js. O ensaio habitual continua isolado. A consulta SQL de imos_leteste02 não ficou disponível. Nenhuma dependência adicional de SQL IMOS para o carregamento.
+- Selecionar a calha numa zona e usar Configurar sistema LED no painel direito. A configuração aplica-se ao artigo principal com todas as suas calhas. S41 FER0038 para portas iluminadas, S15 FER0122 ou S3 FER0121 para toque. O S41 aparece no topo do grupo de portas abrangido pela calha, a 50 mm do lado oposto à dobradiça ou centrado no par. A posição é ilustrativa. Os blocos sem iluminação não devem gerar sensores. Se a quantidade manual não coincidir com os apoios disponíveis, rever a distribuição.
+- Estimativa editável de 3 W por sensor aceite pelo utilizador, sem valor de especificação técnica. Reserva de 20% na sugestão de transformadores e acréscimo de 20% no rasgo de fio. Calha FER0144, cabos FER0033 e FER0142, CNC_5_EIXOS, dois minutos por metro, cavidade a 3 € de custo. O modo automático minimiza o número de transformadores e depois a potência total. Não substitui a verificação de circuitos. As escolhas anteriores são preservadas.
+- Biblioteca local por base e utilizador Martelo. Biblioteca anterior permite importar cópias da coleção comum sem apagar a origem. Exportar cópia e Importar modelo utilizam um ficheiro .martelo3d, sem transferir o projeto inteiro. Não há envio automático nem sincronização central.
+- Testes de regressão incluem duas contas, portas estreitas e largas, portas sobrepostas em altura, comandos, rasgos, opções, artigo correto e imagem ST12 sem troca por ST9.
+
+## Mensagem para copiar para o Claude
+
+> A revisão atual é 3D 12.14a. Consulta a entrada desta revisão antes de continuar. Preserva as cópias, os itens existentes e a separação entre a biblioteca e a transferência temporária. Preserva o arquivo de envios, a recuperação em cópia e a consulta de preços sem recálculo automático. Preserva o bloqueio por estado na transação, a consulta e a identificação dos pendentes ao fechar. Preserva a variante aberta com subtampo e a distinção entre remates de parede, cantos e enchimentos. Preserva as regras de varão para closet aberto, a descrição local nas comparações e a propagação opcional do J. Preserva as prioridades do ValueSet, as três laterais [2011], a costa onset [0000], as variantes [2222] e os retornos do closet. Conserva os cantos cegos espelhados, a comparação, a proteção das linhas manuais e o remapeamento de origens na duplicação. Preserva as proteções do custeio revisto, a confirmação individual e o nome local das opções de ValueSet. Preserva a conferência por origem e função, os minutos manuais e CNC e a validação da composição na transação conjunta. Preserva as alturas individuais, o ajuste pela frente final e a ausência de travessa automática. Confere a expansão das caixas no custeio real antes de validar preços. Preserva a continuidade do item pelo ID, a edição local, a simulação revertida, os controlos de revisão e a confirmação ao sair. Consulta os limites da conferência e os testes antes de alterar o fluxo. Preserva a escolha explícita entre rascunho e orçamento, o seletor nativo Utilizador/Global, a importação por categoria e a pesquisa de textura por código EGGER. Consulta os limites da importação rápida e a lista de prioridades desta nota. O OpenAI Codex alterou o configurador 3D no Martelo V3 e sincronizou os quatro JavaScript alterados com as fontes em LE_CLAUDE/01_MARTELO/TEMAS/01_Orcamentos_Custeio/SIMULADOR_3D/src. A nota de entrega está em docs/CONFIGURADOR_3D_CODEX.md. Antes de continuar, compara as alterações locais nas duas pastas para preservar o trabalho existente. Mantém o custeio oficial do Martelo, os três níveis de materiais, as revisões e a gravação conjunta do móvel com a opção LED. O objetivo é orçamentação, com prioridade às referências, quantidades, preços e alternativas. As tolerâncias milimétricas de produção ficam para uma fase futura. Valida as alterações em dados de ensaio. A próxima prioridade é confirmar as regras JF_VIVA, as referências e os tempos de LED, os modelos de biblioteca e a equivalência entre o desenho, a simulação e a versão gravada. Regista as decisões e os resultados para podermos continuar em conjunto.
+
+## O que mudou
+
+- O editor ValueSet mostra orçamento e artigo lado a lado, com filtro por linha, herança e pesquisa de matérias-primas. O orçamento só muda com o botão próprio. As escolhas do artigo atualizam o rascunho e passam ao custeio quando o artigo é gravado. As seleções por linha prevalecem sobre os grupos simples. Na peça, mat_default segue a regra existente. Uma ligação a outra chave MATERIAL_ acompanha a sua referência. As prateleiras individuais com escolha própria levam a troca ao custeio.
+- A janela procura por referência a imagem associada à matéria-prima na pasta de imagens IMOS configurada. Carrega uma amostra local até 1024 px. Sem imagem utilizável mantém a aproximação visual. A pré-visualização não certifica tonalidade, escala nem sentido do veio. O PDF usa uma ponte de leitura própria e não foi validado com as texturas reais.
+- A simulação e o detalhe de custos usam o motor do Martelo. O total gravado inclui os itens LED separados. No resumo da simulação o subtotal dos desenhos exclui essa opção e surge também o total com LED. As variantes antigas continuam a usar uma estimativa local, agora identificada. As novas variantes ficam separadas por versão. Não há migração automática das variantes antigas da chave global.
+- O desenho, o custeio e a eventual opção LED ficam na mesma transação por artigo. O lote pode concluir parcialmente. Uma revisão diferente impede a atualização, mesmo com confirmação de substituição de alterações manuais. O valor previsto é conferido na gravação. Um preço de catálogo novo pode alterar a simulação. O preço guardado só muda mediante gravação. A revisão não é um arquivo de todas as edições. A duplicação profunda preserva a versão anterior e remapeia os itens LED na nova versão.
+- O botão LED atua sobre o artigo selecionado com calhas inseridas nas zonas. O modo configurado usa material ao metro e acessórios por unidade. A opção separada é outro item normal, entra no total do orçamento e repete a quantidade do móvel. Uma opção já criada não é apagada ao mudar de modalidade. O programa bloqueia essa alteração enquanto o item separado existir. O percurso antigo de calha avulsa continua disponível com aviso de materiais em falta.
+- As sugestões de IA usam as divisões extraídas para procurar até três modelos locais do grupo Roupeiros. A classificação considera dimensões, contagens, LED e portas de correr. O utilizador escolhe o modelo ou o volume vazio. Não existe treino automático, reconstrução exata do interior nem sincronização central dos modelos. Os desenhos anteriores sem proposta estruturada não ganham informação retroativamente.
+
+## Roteiro de aceitação com uma cópia de ensaio
+
+1. Abrir um orçamento de teste com referências diferentes para portas, laterais e acabamentos. Alterar uma lateral para seguir portas, mudar portas no artigo e voltar a herdar. Conferir textura, referência e preço em Custeio e peças. Repor mat_default e confirmar a lateral de origem.
+2. Alterar apenas o orçamento. Confirmar que os artigos com exceções continuam independentes. Simular, gravar e reabrir. Distinguir o valor guardado da simulação. Repetir com uma referência sem imagem e uma sem preço.
+3. Criar uma porta com mais de 650 mm e duas com menos de 200 mm cada. Os limiares são avisos experimentais apenas para portas de abrir.
+4. Num móvel com 2600 mm e uma calha a 1900 mm, confirmar 0,84 m de passagem vertical com os 20% adicionais. Testar duas calhas verticais, os dois modos de preço, sensores, transformador, cabos e três operações CNC. Conferir quantidades, preço por artigo, subtotal e total com LED. A passagem é estimada por calha até ao topo, sem descontar percursos comuns.
+5. Duplicar a versão completa, mudar a calha e confirmar que o item LED e o móvel da versão anterior se mantêm. Reabrir um rascunho mais antigo noutro posto e confirmar que não substitui a revisão mais recente.
+6. Com uma proposta de ensaio e modelos guardados em Roupeiros, verificar as sugestões e conferir o interior antes de confirmar. Repetir com biblioteca vazia.
+
+## Decisões JF_VIVA por validar
+
+- A [Essani](https://www.essani.pt/shop/category/destaques-sensores-1826) distingue S40 de portas e S41 PIR. A [ficha oficial do S41](https://www.essani.pt/shop/destaques-sensores-1826/sensor-pir-movimento-s41-5585) indica 60 W de potência. Esse valor não foi usado como consumo do sensor. Foram aceites S15 e S3 para toque e S41 para movimento. Os 3 W por sensor são uma estimativa editável até confirmação da ficha.
+- A referência comercial [VersaLine V1 de 3 m e 36 W](https://suministroslozano.com/2084-7738-led-versaline-v1-3m-24v-36w-30-40k.html) corresponde a 12 W/m. A [página da gama Essani](https://www.essani.pt/campanhas/versaline) não confirma por si a variante em stock. A indicação de 24 V e 3000 K é a preferência de orçamento. Confirmar a referência escolhida, a potência, a margem e a compatibilidade. A sugestão procura a primeira potência suficiente nas descrições de transformadores 24 V, com 20% de reserva.
+- O PIR considera apenas os grupos de portas que cobrem as calhas. Ajustar o número de grupos quando houver portas individuais. Toque usa um sensor por artigo. Um cabo por calha e um de alimentação por transformador. O cálculo admite múltiplas unidades da mesma potência. Os tempos iniciais são 2 min/m para cada rasgo e são editáveis. A cavidade parte de 3 € de custo antes de margens, convertidos em minutos pelo custo/hora da máquina.
+- Falta validar em MySQL com postos distintos, catálogo real, partilha de imagens e orçamentos históricos. O ensaio Qt usa dados artificiais e uma ponte simulada. A passagem para IMOS XML continua fora desta entrega.
+
+## Verificação técnica
+
+As rotinas Python abaixo passaram em SQLite temporário. O ensaio independente abre Qt WebEngine fora do ecrã e usa o motor de desenho real, com o catálogo de preços e a ponte substituídos por dados de teste.
+
+```powershell
+.venv/Scripts/python.exe -m pytest tests/test_configurador_service.py tests/test_configurador_zonas.py tests/test_configurador_traducao.py tests/test_configurador_revisoes.py tests/test_orcamento_passos.py tests/test_duplicar_versao_operacoes_valueset.py tests/test_orcamento_repository_nova_versao.py tests/test_orcamento_item_duplicar.py tests/test_desenhos_3d_pdf_export.py -q --tb=short
+.venv/Scripts/python.exe -X utf8 tests/ensaio_configurador_qt.py
+```
+
+As alterações do motor estão em app/ui/assets/configurador e nas fontes do simulador. A alteração de IA está em app/ui/assets/passos/passos_ia.js. A gravação e as revisões passam por configurador_service.py, orcamento_passos_service.py, orcamento_passos_dados_service.py, orcamento_passos_dialog.py e orcamento_repository.py. Os testes novos estão em tests/test_configurador_revisoes.py e tests/ensaio_configurador_qt.py.
+
+
+## Continuação após validação JF_VIVA · 13 de dezembro de 2026
+
+O utilizador adiou a criação e distribuição do instalador. O pacote 1.0.41 de 11 de dezembro na pasta oficial é idêntico ao instalador local por SHA-256. O código de desenvolvimento ainda indica 1.0.41 mas inclui alterações posteriores, entre elas o arquivo e o configurador 12.13b. A consulta de 13 de dezembro confirmou leitura e inserção para 12 de 12 contas ativas na tabela do arquivo. O diário de arranque é local. As permissões não comprovam que o código atualizado esteja instalado nos postos.
+
+### Trabalho pendente por ordem de validação
+
+1. Conferir os retornos dos 39 rascunhos JF_VIVA, materiais provisórios, grelhas, maquinações, LED e peças especiais. Comparar por peça e operação o desenho, a simulação e o custeio gravado.
+2. Aprofundar os testes de reabertura e duplicação, preservar alterações manuais e tratar conflitos da atualização seletiva e dos itens LED. Validar proteção dos restantes menus de versões enviadas.
+3. Completar a previsão do impacto em euros dos ValueSets, prioridades, alternativas, operações e incompatibilidades com o sistema LED.
+4. Registar apenas correções validadas para JF_VIVA, evoluir os módulos inteligentes e estudar a correspondência com o IMOS sem envio para produção.
+
+Antes de distribuir, prever um registo central da versão por posto e último arranque, incluindo uma identificação da compilação. Testar o futuro instalador num posto piloto com perfil normal, confirmar envio e recuperação em ambiente isolado e preparar reversão sem perda de dados. Aguardar indicação do utilizador para empacotar.
+
+
+## 3D 12.14b — conferência e edição
+
+- Em **ValueSet**, expanda as prioridades para comparar descrição, referência e preço líquido por unidade. Nos seletores de materiais use Ctrl+C na origem e Ctrl+V no destino dentro da mesma janela. A cópia inclui medidas, desperdício, orlas e preços. A chave continua a ser a do destino. Reveja antes de aplicar ao artigo ou gravar o orçamento.
+- Em **Ferragens → FERRAGEM UNIOES**, as cavilhas continuam em P1. Se faltar P2 no artigo, a montagem consulta a opção P2 ativa e inequívoca do orçamento. Se faltar em ambos, selecione a referência de parafusos no ValueSet do orçamento, grave e simule novamente. Uma prioridade local tem precedência. Confirme linhas antigas já gravadas em separado.
+- A regra de pés lê também o componente de ferragem PES indicado por referência no fundo composto. As quantidades manuais mantêm precedência.
+- A descrição local de uma placa livre pode identificar uma textura IVIS mesmo com palavras separadas por sublinhados. Verifique a textura na máquina com acesso à pasta configurada.
+- Na sapateira selecione a variante e o material da prateleira amovível. Em **Régua frontal da sapateira**, ajuste a largura inicial de 70 mm, o tipo e o material da frente. O desenho e a proposta de custeio passam a incluir as duas peças. Reveja o preço de desenhos antigos antes de atualizar.
+- A barra de deslocamento horizontal do custeio fica visível nos dois temas. Para validar em ambiente isolado, teste as colunas finais numa janela estreita.
+
+
+## 3D 12.14c — PDF e conferência das uniões
+
+A captura dos desenhos aceita a leitura das texturas IVIS pela mesma rotina do configurador. Aguarda a conclusão dos pedidos antes de entregar as vistas aberta e fechada. Se a espera exceder o limite de tentativas, a exportação avisa qual foi o artigo afetado. Quando a imagem não existe mantém a representação de recurso do configurador. O relatório continua a usar o desenho gravado no artigo e ignora rascunhos.
+
+A comparação apresenta as uniões sem referência ou sem preço por prioridade, quantidade e número de linhas, distinguindo o gravado do simulado. Se a prioridade não ficou registada, pede confirmação. A conferência não modifica o custeio.
+
+A biblioteca local inclui o modelo RP_NICHO_ABERTO_2GAV_2PORTAS_921 em Blocos para zonas. A composição de 921 × 2430 × 600 mm distribui 450 mm pelas duas gavetas lado a lado, 1450 mm pelo nicho e 530 mm pelas portas superiores. Os acabamentos seguem o ValueSet de destino, sem transportar os preços locais.
+
+Ensaio isolado de exportação com o mesmo módulo em dois decorativos, M6342 e H1307/ST19. Ambas as vistas foram conferidas em cada página do PDF.
+
+
+## 3D 12.14d — reabrir acabamentos locais
+
+As peças dos submódulos consultam também as opções do ValueSet do artigo a que pertencem. Isto permite recuperar a descrição de uma placa livre depois de fechar o configurador, mesmo sem a edição temporária no rascunho. Um desenho anterior continua a precisar de uma descrição identificável no ValueSet ou no próprio desenho.
+
+Os novos desenhos e rascunhos guardam as descrições de textura por chave, referência e prioridade. O registo é visual e não altera as linhas de custeio. A imagem continua a ser lida na pasta IVIS. A descrição específica da edição atual prevalece sobre a guardada. A transferência para outro orçamento e a biblioteca de modelos descartam estes dados visuais de origem para respeitar o ValueSet de destino.
+
+Nas comparações seletivas de preços e componentes, placas com a mesma referência e descrições diferentes ficam assinaladas para conferência. O utilizador pode continuar a rever as outras linhas. Esta proteção também se aplica à confirmação no serviço.
+
+
+## 3D 12.14e — revisão das fases 1 e 2
+
+Em Comparar / versão, abrir Escolher preços por linha ou Operações, ferragens e orlas. Cada decisão começa em Manter. O impacto soma só as opções aceites e representa custo por artigo antes das margens. Para preços líquidos usa a quantidade e o desperdício da linha gravada. Para orlas inclui o material e a orlagem. A pré-visualização calcula o preço de venda unitário pelo motor do Martelo.
+
+As linhas com bloqueio manual ficam de fora. A comparação de componentes explica os conflitos de quantidade ou referência local e impede a substituição indireta do preço ou descrição local de uma ferragem. O plano volta a conferir as proteções na confirmação. Um conflito exige nova comparação. A atualização seletiva de medidas também respeita o bloqueio e as quantidades manuais.
+
+Validação isolada em 14/12/2026 com 375 testes aprovados e ensaio Qt WebEngine aprovado. Inclui proteção ativada após a prévia, conservação do preço manual, custo da orlagem e impacto da seleção. A exportação da textura foi confirmada pelo utilizador. A reabertura do RP_08 com M6342 aguarda validação no posto.
+
+### Próximas prioridades por risco
+
+1. Fase 1 — mostrar as linhas sem correspondência única, novas e removidas, agrupadas por peça composta. Conferir separadamente cavilhas P1, parafusos P2, pés, orlas e operações. Distinguir custo zero de referência ausente. As linhas ambíguas ficam fora da seleção.
+2. Fase 2 — simular duas sessões a editar o móvel e a opção LED entre a prévia e a confirmação. Garantir que o conflito preserva ambos e verificar bloqueios em todos os menus de versões enviadas.
+3. Fases 1 e 2 — testar reabertura e duplicação de artigos com placas livres, prioridades locais e custeio manual. Comparar textura, referências, preços e PDF com o original. Usar os casos JF_VIVA como referência de validação.
+4. Depois — prever o impacto de trocar a prioridade do ValueSet no conjunto do orçamento, separando opcionais LED. Exportação para IMOS reservada para uma fase futura.
+
+
+## 3D 12.14f — rascunhos, conferência e lavandarias
+
+**Gravar dados e 3D** guarda o projeto e a biblioteca alterada no rascunho local do orçamento. O botão indica a hora após confirmação e volta ao estado normal após uma edição. Funciona antes de completar referências. Para retomar, abrir o configurador no mesmo posto e perfil. A gravação automática continua ativa e pode substituir esse rascunho. Este botão não cria versões, não aplica edições pendentes de janelas abertas e não altera o custeio.
+
+**Verificar orçamento 3D** e **Comparar / versão** separam componentes por código da composta e prioridade. Nas linhas com a mesma identificação, a comparação usa primeiro as origens únicas do desenho. Nos desenhos antigos sem origem recuperável compara as linhas iguais antes de mostrar diferenças e assinala emparelhamentos ambíguos. Mudanças de referência ou medidas podem surgir como duas linhas exclusivas. Só a conferência usa estes emparelhamentos. A aceitação seletiva mantém as proteções anteriores.
+
+**Biblioteca → Lavandarias → 1 porta + tanque Sanidusa** começa em 600 × 850 × 600 mm (L × A × P), com pés de 100 mm sujeitos às regras do artigo. Laterais 2111, fundo 2200 com pés, costa baixa 2222 com 250 mm e largura do vão. Sem teto. Na secção Lavandaria do artigo escolher as referências. A cuba e os suportes são esquemáticos. Confirmar modelo, folgas e corte antes de produção.
+
+Duas travessas, quatro terminais, um tanque e um resguardo. O perfil em ML usa o vão interior como comprimento provisório por travessa. Para outras unidades confirmar se a referência se vende por peça ou por barra inteira. Emuca indica alumínio anodizado mate e perfis de 2350 mm. O resguardo automático requer uma única opção com a largura nominal no nome. A escolha explícita prevalece. Sem referência válida a simulação pede correção e o rascunho continua disponível.
+
+Validação em dados fictícios com 375 testes e ensaio Qt. Verificados resguardos de 600, 800, 900 e 1000 mm, falta de opção para 700 mm, tanque em falta, linhas do módulo, gravação local e diferenças compensadas entre compostas. Falta validar referências comerciais e o aspeto com o modelo Sanidusa definitivo.
+
+
+## 3D 12.14g — Claude · recuperação do rascunho, conferência legível e lavandaria (14 de dezembro de 2026)
+
+Ronda feita pelo Claude Code a partir da nota `PASSAGEM_CLAUDE_20261214_12_14f.md`, pela sequência proposta (pontos 2 e 3, e a parte do ponto 1 que não depende do utilizador). Só código, testes e documentação locais. Base real intocada, sem instalador, sem envio para o GitHub. Nenhum orçamento real foi aberto nem recalculado.
+
+### Como se trabalhou nos JavaScript
+
+As quatro fontes em `LE_CLAUDE\...\SIMULADOR_3D\src` e as cópias em `app/ui/assets/configurador` coincidiam à entrada (descontando a primeira linha «GERADO»). Nesta ronda só mudou `martelo.js`, com a mesma edição aplicada às duas cópias e conferida com `diff`. O `construir_martelo.py` não foi corrido. Quem continuar pode editar a fonte e correr o construtor, ou repetir este método; o que não pode é deixar as duas árvores diferentes.
+
+### Ponto 2 · Recuperação do rascunho («Gravar dados e 3D»)
+
+- `guardar_rascunho` (em `app/services/orcamento_passos_dados_service.py`) escreve num ficheiro temporário, força a escrita em disco, confere o que ficou escrito e só então troca. O rascunho que lá estava passa a `<nome>.json.anterior` (última cópia válida). Um ficheiro principal ilegível nunca substitui essa cópia: fica à parte como `<nome>.json.ilegivel_AAAAMMDD_HHMMSS`. Nada é apagado.
+- `ler_rascunho` abre a cópia anterior quando o principal falta ou está ilegível. `ler_rascunho_com_estado` diz se isso aconteceu. `cfg_inicio` devolve `recuperado` (lista com `rascunho` e/ou `biblioteca`) e a página mostra um aviso com botão «Entendi». Vale para o rascunho do orçamento, para a biblioteca por conta e para o «Pedido».
+- `cfg_guardar` deixou de responder «gravado» sem ter escrito: sem projeto nem biblioteca recusa («nada para guardar»); uma falha de escrita chega à página como erro com a pasta onde está a cópia válida, e fica em `PedidosPassos.falha_rascunho` até uma gravação correr bem.
+- No ecrã, o botão passa a «Por gravar · Tentar de novo» também quando falha a gravação automática (antes só a barra de estado o dizia). Ao fechar a janela, se a última gravação falhou, aparece um aviso em vez de fechar em silêncio.
+- Limite que se mantém: não há histórico de versões por clique. A cópia anterior é só a gravação imediatamente anterior, e a gravação automática (900 ms depois de cada edição) também a roda. Uma «fotografia» do rascunho à abertura da janela seria o passo seguinte, se o utilizador quiser.
+- M6342: ensaio com o caso do nicho RP_08 em dados fictícios (placa livre com descrição local e `texturas3d`). O rascunho guarda e reabre a descrição e a textura; o item gravado, a marca e as linhas de custeio ficam iguais. A comparação do PDF com o artigo verdadeiro continua por fazer no posto.
+
+### Ponto 3 · Conferência («Comparar / versão» e «Verificar orçamento 3D»)
+
+- **Peça de origem legível.** As mensagens deixaram de mostrar chaves internas (`c12:3:…`). Mostram «Peça <nome da composta> · comprimento × largura mm · n.º 2 de 2» quando há várias iguais (`origemLegivel`).
+- **Custo zero não é preço em falta.** `motivoSemCusto` separa: referência em falta; preço em falta (linha sem preço líquido); preço líquido registado a 0,00 €; quantidade zero; operação sem minutos; operação com minutos mas sem custo (custo/hora da máquina); custo 0,00 € apesar de ter preço e quantidade. Usado nas linhas exclusivas, nas gavetas, nas operações, nas uniões e nos avisos gerais. Uma linha igual no gravado e no simulado mas sem custo passa a aparecer na lista (antes ficava escondida por não haver diferença).
+- **Exclusões manuais.** `ler_item(..., comparar_3d=True)` devolve `excluidas_3d`: origens que o desenho gravou e cuja linha já não existe no custeio. A comparação marca essas linhas como «retirada à mão do custeio depois de gravado o desenho · a conferência não a repõe». Linhas só no custeio sem origem ficam «sem origem no desenho gravado · pode ter sido acrescentada à mão». Linhas com campos mudados à mão dizem quais (material, quantidade, acabamento). A leitura normal mantém o formato anterior.
+- **Sem alterações às regras de aplicação.** A aceitação seletiva continua igual: linhas ambíguas, repetidas ou sem origem ficam fora (`frequencias`/`contagem` em `precos_linhas`), e desenhos antigos sem `_origens` recusam a aplicação automática. Há agora teste que o prova.
+
+### Ponto 1 · Lavandaria (só o que não depende do utilizador)
+
+- Resguardo escolhido à mão e largura mudada depois: a escolha mantém-se (regra do 12.14f) mas passa a haver aviso quando o nome da opção indica uma largura diferente da do móvel. Voltar a «automático» escolhe a opção da largura nova.
+- Pés: confirmado por teste que, com fundo `FUNDO_2200+PES`, não sai peça `PES` a mais.
+- Percurso até ao motor Python com referências fictícias (`BAR`, `SUP`, `SAN`, `RES6`, `RES8`): 2 barras ao metro pelo vão (custo = 2 × vão × preço/m, sem desperdício), 4 suportes, 1 tanque, 1 resguardo; ao mudar a largura e atualizar, as barras acompanham o vão e nada fica a dobrar.
+- Por confirmar com o utilizador antes de qualquer medida ou preço: modelo do tanque Sanidusa; unidade de compra da barra Albeam (metro, barra inteira de 2350 mm ou conjunto); suportes ao par ou à unidade; recorte e folgas.
+
+### Testes desta ronda
+
+```powershell
+.venv/Scripts/python.exe -m pytest tests/test_rascunho_3d_recuperacao.py tests/test_conferencia_3d_e_lavandaria.py -q
+.venv/Scripts/python.exe -X utf8 tests/ensaio_configurador_qt.py
+```
+
+- `tests/test_rascunho_3d_recuperacao.py` (7): rascunho incompleto fecha e reabre sem tocar no custeio; cópia anterior a cada gravação; falha de escrita (disco cheio) e falha na troca do ficheiro preservam a última cópia válida; ficheiro truncado abre a cópia anterior e fica guardado à parte; gravar sem dados não indica sucesso; caso M6342.
+- `tests/test_conferencia_3d_e_lavandaria.py` (3): linha retirada à mão identificada; desenho antigo sem origens só serve para conferir; lavandaria até ao motor.
+- `tests/ensaio_configurador_qt.py`: casos novos de origem legível, P1/P2 separados, motivos de custo zero, exclusão manual, linha manual, composição antiga igual e ambígua, mudança de referência, orlas e operações, resguardo manual com mudança de largura, pés só no fundo, e botão com falha de gravação.
+- Atenção a quem mexer no ensaio Qt: os passos do ValueSet dependem de esperas fixas de 70 ms. Acrescentar esperas a meio desloca a simulação automática de preço e faz falhar «destino artigo». Os casos novos com esperas foram postos no fim.
+
+### Encontrado ao atualizar (por decidir pelo utilizador)
+
+- A bateria completa do Martelo tem 3 testes a falhar por alterações das rondas 12.13/12.14 fora do configurador, que não foram tocadas nesta ronda: `test_main_window_has_navigation_tree` (botão de tema), `test_associado_nao_cai_para_prioridade_um_quando_prioridade_dois_vazia` (os parafusos P2 passam a vir do ValueSet do orçamento quando faltam no artigo; o duplo de teste não tem `scalars`) e `test_separador_custeio_so_recalcula_quando_o_custeio_mexeu` (o separador Custeio deixou de recalcular sozinho). São mudanças de comportamento no Martelo de todos os dias: o utilizador decide se ficam (e atualizam-se os testes) ou se voltam atrás.
+- Este documento refere orçamentos de clientes e valores em euros. O repositório é público: rever antes de o incluir num envio para o GitHub.
+
+### Próximos passos sugeridos
+
+1. Respostas do utilizador sobre a lavandaria e, com elas, a geometria e as unidades verdadeiras.
+2. Ponto 4 da nota (concorrência): duas sessões entre a prévia e a confirmação, incluindo o LED; menus de versões enviadas ou bloqueadas.
+3. Repetir a reabertura do RP_08 com M6342 no posto e comparar o PDF.
+4. Decidir os 3 testes acima e como registar no git o trabalho das rondas 12.12 a 12.14 (está todo por guardar).
+
+
+---
+
+## 3D 12.14h — Claude · LED num só sítio, cabo distribuidor Y, coluna de canto da lavandaria, recálculo ao abrir
+
+Data: 14-12-2026. Pedidos do Paulo depois de testar o 261244_01. Nada foi gravado na base real (só leitura para diagnóstico).
+Fontes `SIMULADOR_3D\src\` e cópias em `app\ui\assets\configurador\` continuam iguais (menos a 1.ª linha).
+
+### LED: a calha nunca entra duas vezes
+- Causa do que o Paulo viu: num artigo com calha desenhada mas sem «Configurar sistema LED» gravado, a calha entrava como
+  peça `CALHA_LED` no custeio do móvel (era o caso dos RP_06, RP_07 e RP_08). Com o sistema gravado ia para o item LED.
+- Regra nova (`sistemaLed` em `martelo.js`): o LED de um artigo fica num só sítio.
+  1. Há sistema gravado (`m.luz`): vale o que lá está (item separado ou incluído no móvel).
+  2. Não há, mas há calha desenhada: vale o sistema por defeito em **item LED separado** (os mesmos valores com que a
+     janela «Iluminação» abre). A calha não entra no custeio do móvel. Sai o aviso «LED · sistema por defeito em item LED
+     separado…».
+  3. O sistema por defeito não se consegue montar (falta uma referência ou a máquina): a calha fica no móvel, como antes,
+     com o aviso antigo. Não se perde custo.
+- O sistema por defeito fica gravado no desenho (`desenho.luz`) quando o artigo é gravado.
+- No serviço não foi preciso mexer: ao regravar, a calha sai do móvel e o item LED é criado (teste
+  `test_calha_led_passa_do_movel_para_o_item_led_sem_duplicar`).
+- Efeito nos artigos já gravados sem sistema LED: só muda quando o Paulo os reabrir e gravar; a conferência mostra as
+  linhas da calha a sair do móvel e o item LED novo.
+
+### Cabo distribuidor Y
+- Linha nova na janela «Iluminação»: «Cabo distribuidor Y (1 por par de calhas verticais, laterais esq. e dir.)».
+- Conta-se um cabo por cada par de calhas verticais na mesma zona (LED vertical «nas duas laterais»). Uma só lateral não leva.
+- Por defeito usa o `FER0031` (existe nas matérias-primas, à unidade). «Sem cabo distribuidor Y» desliga.
+- Desenhos antigos com o sistema gravado sem este campo passam a contar o cabo por defeito quando têm pares verticais.
+- `medirLed` devolve `pares`; `planoLed` junta a linha `caboY`.
+
+### Lavandaria
+- Respostas do Paulo: o tanque é só representação (sem recorte); a barra Albeam compra-se à barra de 2350 mm mas o custeio é
+  pelo consumo ao metro (o preço das matérias-primas já é ao metro); os suportes são à unidade.
+- O tanque deixou de ser obrigatório: sem referência fica só no desenho e não entra no custeio; com referência entra.
+- O modelo de fábrica «1 porta + tanque Sanidusa» saiu da Biblioteca (vale a cópia que o Paulo editou). A função
+  `lavandaria()` e `TEMPLATES.lavandaria` ficam para os desenhos gravados e para os ensaios.
+- Modelo novo «Coluna alta canto cego esquerdo / direito» (`colunaCantoLavandaria`, categoria Lavandarias):
+  - artigo 2500 × 1160 × 600 com dois caixotes empilhados (divisão virtual `1900mm:1`): o de baixo com laterais `LATERAL_2011`
+    a 1900 mm, o de cima com o resto; cada caixote tem teto, fundo, costa sobreposta e a sua lateral de canto
+    (`LATERAL_2000`, material do caixote, largura fixa 530 mm: `canto.lateral`);
+  - no artigo: 6 pés pela prioridade 2 (pés boné), 1 porta a toda a altura com dobradiça de canto (prioridade 3) e o painel
+    de canto de 640 mm em `REMATE_VERTICAL_2222` (material das frentes). Quando a largura do móvel muda, muda a porta;
+  - 4 prateleiras amovíveis no lado tapado, sem varão;
+  - operação manual «MONTAGEM MODULO DE CIMA (DE FABRICA)» de 35 min;
+  - lado esquerdo / direito no painel do artigo (passa para os dois caixotes), como nos roupeiros de canto cego.
+- No modelo: `canto.lateral` (largura fixa da lateral de canto), `canto.painel` (o remate ocupa a zona tapada toda),
+  `canto.caixotes` (a lateral cega está nos caixotes) e `canto.semRemate` (caixote sem remate próprio).
+
+### Recálculo ao abrir (fora do configurador)
+- O Codex tinha desligado o recálculo automático na lista de Itens e no separador Custeio. Resposta do Paulo: «deve
+  recalcular se for editado» (num orçamento há itens do configurador e itens custeados à mão).
+- Agora: versão em trabalho (por enviar e sem bloqueio) volta a recalcular quando o custeio foi editado; versão enviada ou
+  bloqueada mantém os preços gravados e só avisa. Regra em `RelatorioConsumosService.versao_em_trabalho`.
+
+### Verificação
+- Ensaio Qt «OK» com casos novos: LED por defeito em item separado, sem sistema possível, cabo Y (por defeito, desligado,
+  uma só lateral), tanque só no desenho, coluna de canto esquerda e direita (peças, medidas, tradução e descrição).
+- Bateria completa: 6633 passam, 2 falham (as duas mudanças do Codex que esperam decisão do Paulo: tema escuro e
+  parafusos P2 das uniões a virem do ValueSet do orçamento).
+- Na base real existem todas as peças usadas pela coluna e o `FER0031`. Na `martelo_v3_dev` falta `REMATE_VERTICAL_2222`.
+
+### Por confirmar com o Paulo
+- Coluna de canto: medidas por defeito (2500 × 1160 × 600), lateral de canto de 530 mm a contar da lateral do lado tapado,
+  painel de canto com 2400 mm de altura e porta com 2380 mm, e se existe uma divisória entre a zona da porta e a zona tapada
+  (os desenhos do iMos parecem mostrar uma; a lista de peças dele não a tem).
+- «Prateleiras rodadas»: entraram como prateleiras amovíveis normais (`PRAT_AMOV[2111]+SUP_PRAT`) com meia largura.
+- Ponto 4 (duas sessões em simultâneo) continua por fazer.
+
+
+---
+
+## 3D 12.14i — Claude · vidro do tampo (RP_05 do 261244_01) e fecho dos 2 testes pendentes
+
+Data: 14-12-2026 (fim da tarde). Fontes `SIMULADOR_3D\src\` e cópias em `app\ui\assets\configurador\` iguais.
+
+### RP_05 não entrava no custeio
+- Erro no diário: «FER0078 é uma placa. Junte uma peça da biblioteca e mude-lhe o material.» O RP_05 tem tampo com dois
+  vidros (`tampoJF: "duplo"`); o vidro `FER0078` (VIDRO INCOLOR 6 mm) vende-se ao m² e ia como referência solta. O motor
+  recusava qualquer referência solta ao m², para não deixar entrar placas sem corte nem orlas.
+- Correção em dois sítios:
+  1. `orcamento_passos_service.py`: `_e_vidro(materia)` (tipo «VIDRO»). O vidro é aceite solto; as placas continuam recusadas.
+  2. `martelo.js` (`configDe`): cada vidro do tampo segue como uma linha com quantidade 1 e as medidas da abertura livre
+     (`comp` × `larg` em mm), porque o custeio de uma linha ao m² calcula a área a partir das medidas. Antes seguia a área
+     no campo da quantidade e o custo dava zero.
+- Testes: `test_vidro_ao_m2_entra_solto_com_medidas_e_placa_continua_recusada` e caso «vidros do tampo com medidas» no ensaio Qt.
+- Por confirmar pelo Paulo no posto: reabrir o RP_05 e ver os dois vidros no custeio (620 × 450 mm no artigo de 1640 × 650).
+
+### Decisões do Paulo (fecham os 2 testes que falhavam)
+- **Tema escuro fica.** Foi pedido por ele: o Windows está em modo escuro para cansar menos a vista e o Martelo não estava
+  preparado. `test_main_window_has_navigation_tree` passou a pedir `tema.estilo_navegacao` e o botão do tema.
+- **Parafusos das uniões por regra, como as cavilhas.** Cavilhas e parafusos estão no mesmo componente composto. Fica a
+  regra do Codex: se o artigo só tem a prioridade 1, a prioridade 2 das uniões vem do ValueSet do orçamento, e nunca se
+  trocam parafusos por cavilhas. Teste novo `test_associado_unioes_p2_em_falta_no_artigo_vem_do_valueset_do_orcamento`.
+- **Coluna de canto da lavandaria:** aprovada como está; as prateleiras amovíveis ficam como estão. O Paulo vai preparar
+  os próximos módulos de lavandaria.
+
+### Verificação
+- Bateria completa: **6637 passam, 0 falham**. Ensaio Qt «OK».
+- Git: nada guardado nem enviado. O Paulo ainda está a remodelar o configurador; contexto e decisões atualizam-se no fim.
+
+
+---
+
+## 3D 12.14j — Claude · 5 módulos de lavandaria, gaveta de correr, máquina de lavar (só desenho) e tipo de vidro do tampo
+
+Data: 14-12-2026 (noite). Fontes `SIMULADOR_3D\src\` e cópias em `app\ui\assets\configurador\` iguais. O RP_05 foi
+confirmado pelo Paulo («já entra no custeio, está ok»).
+
+### Tipo de vidro do tampo
+- `app.js` (`avulsasEditor`): com `tampoJF`, aparece «Tipo de vidro do tampo», com os vidros ao m² das Matérias-Primas
+  (tipo VIDRO, unidade M2). A escolha aplica-se a todos os vidros do tampo; a área continua a vir das medidas.
+
+### Módulos novos (Biblioteca ▸ Lavandarias) — medidas por defeito tiradas dos PDF do iMos
+| Chave | Modelo | L × A × P | Construção |
+|---|---|---|---|
+| `lavInf1` | Inferior 1 porta | 600 × 880 × 600 | laterais 2111, teto 2100, fundo 2200, costa inset, 4 pés P2, 1 prateleira, montagem 30 min |
+| `lavMaq` | Coluna máquina + gavetão + gaveta de correr | 650 × 1410 × 600 | 4 pés P2; caixote de baixo (370) com gavetão 300 e gaveta de correr 70; caixote da máquina em acabamento 2222, sem costas, com fundo de alumínio |
+| `lavSup1` / `lavSup2` | Superior de parede 1 / 2 portas | 600 / 1000 × 900 × 350 | costa inset com pendurais, 2 travessas verticais 2200 atrás da costa, fundo de acabamento 2222 por baixo, prateleira(s), divisória no de 2 portas, montagem 30 min, sem remates |
+| `lavDesp` | Coluna alta despenseiro 1 porta | 600 × 2500 × 600 | como o inferior, 5 prateleiras amovíveis, montagem 40 min |
+| `lavObjMaq` | Máquina de lavar (só desenho) | 600 × 850 × 600 | objeto: aparece no 3D, nunca vai para o custeio |
+
+### Mecanismos novos
+- `caixoteLavandaria(o)` em `model.js`: a construção comum (variantes e pés P2, como na coluna de canto).
+- **Painéis que seguem o artigo** (`o.segue`: `travE`, `travD`, `fundoAcab`): recalculados em cada desenho a partir de L/A/P.
+- **Gaveta de correr** (`painel` com `pratCorrer`, `altFrente`): desenha frente e fundo por cima das gavetas exteriores.
+  No custeio: `FRENTE_GAVETA` + `FUNDO_GAVETA_2222` + `CORREDICA` (prioridade 1) + «MONTAGEM GAVETA» da regra.
+- **Lavandaria por partes** (`m.lavandaria.partes = ["resguardo"]`): só o fundo de alumínio; sem referência avisa e não trava.
+- **Só desenho**: `m.objeto` (artigo solto) e `m.maquina` (dentro do caixote da máquina). `soDesenho(m)` em `martelo.js`
+  tira o objeto do preço, das alterações por atualizar, da simulação e de «criar/atualizar»; `configDe` recusa-o.
+- `m.tit`: título próprio na descrição automática.
+
+### Verificação
+- Ensaio Qt «OK», com casos para os 5 módulos, a gaveta de correr, a máquina e a escolha do vidro.
+- Bateria completa: 6637 passam, 0 falham. As 17 peças usadas existem na Biblioteca da base real (consulta só de leitura).
+- **Não verificado:** aspeto no ecrã (a captura automática do 3D não funcionou) e o custeio com as peças reais.
+
+### Por confirmar pelo Paulo
+- Pés: usei `FUNDO_2200` + peça «Pés» (prioridade 2), e não o conjunto `FUNDO_2200+PES`, para garantir o pé boné.
+- Superiores: largura por defeito 600/1000 sem remates (no iMos o corpo tem 560 + 2 remates de 20); fundo de acabamento
+  por baixo do volume (900 + 19); costa com pendurais.
+- Coluna da máquina: caixote da máquina sem costas; montagem pela regra das gavetas (gaveteiro 60 + 2 × 30), sem
+  operação extra para o caixote da máquina.
+
+## 3D 12.14k — Claude · gaveta de correr como tipo de gaveta, modelos de lavandaria editáveis e respostas do Paulo
+
+Pedido do Paulo depois de testar a 12.14j no ecrã (14-12-2026).
+
+**Gaveta de correr (prateleira de correr)**
+- Deixou de ser um painel (`pratCorrer`). É agora um **tipo de caixa de gaveta**: opção `C` «De correr (frente + fundo)» no
+  parâmetro `caixa` de `gavetas_ext` e `gaveta_int` (`catalogo_pecas.json`), com as variantes `GAVETA_CORRER` e
+  `GAVETA_CORRER+PUXADOR`. Frente, corrediça e puxador seguem as mesmas regras de uma gaveta normal.
+- Componentes `caixa_gaveta`: com `CAIXA_C == 1` só entra «Fundo gaveta de correr» (material das frentes, orla 2222); lateral,
+  costas e fundo normal ficam com `CAIXA_C == 0`.
+- `model.js`: `caixaGaveta` aceita frentes baixas (mínimo 35 mm em vez de 70) quando é de correr e desenha as duas corrediças.
+  Nas gavetas exteriores há **tipo por gaveta**: `o.caixas = {indice: "N"|"F"|"M"|"C"}` (como `o.alturas`), passado ao
+  catálogo como `CAIXA_*` só para essa gaveta; a frente guarda `p.caixa`.
+- `martelo.js`: função `gavetaCorrer(...)`. Para o custeio vai peça a peça: `FRENTE_GAVETA` (comp = altura, larg = largura,
+  como nas gavetas normais), `FUNDO_GAVETA_2222`, `CORREDICA` (prioridade 1, ou a referência escolhida à mão) e `PUXADOR`
+  quando a frente o tem. A montagem entra pela regra das gavetas (ou pelas operações do artigo).
+- `app.js`: botão «+ Gaveta de correr» no Interior do artigo e na zona escolhida (`addItem("gaveta_int", zona, y, {caixa:"C",
+  alt:70})`); no editor das gavetas exteriores, campo «Tipo da gaveta N» (Como o conjunto / Madeira / … / De correr).
+- A coluna da máquina passou a `gavetas_ext {n:2}` com `alturas {0:300, 1:70}` e `caixas {1:"C"}`.
+
+**Modelos de lavandaria editáveis (regra para os módulos criados por IA)**
+- `SEMENTES` em `app.js`: os 8 modelos de lavandaria deixaram a lista fixa `NA_BIBLIOTECA` e são copiados para a biblioteca
+  do utilizador (`lib`, com `fab: <chave do TEMPLATE>` e código `MOD-nnn`) por `semearLib()`, ao arrancar e quando o Martelo
+  entrega a biblioteca gravada. Ficam com notas, mudar de grupo, alterar e tirar, como qualquer modelo gravado.
+- Tirar um modelo de fábrica só o marca `oculto` (não volta a ser semeado). Alterar e «Atualizar» grava por cima da cópia do
+  utilizador; o TEMPLATE do código fica intacto.
+- **Regra do Paulo:** um módulo novo criado por IA entra sempre assim (TEMPLATE + chave em `SEMENTES`), para ele o analisar,
+  corrigir e gravar.
+
+**Respostas do Paulo aplicadas**
+- Superiores de parede: costa `COSTA_INS_0000+RASGO`, sem pendurais (fixam-se pelas travessas). Largura por defeito 600.
+- Coluna da máquina: `ops_auto:false` e operações próprias — gaveteiro 30 min, 2 gavetas × 15 min. Caixote da máquina sem costa.
+- Despenseiro: as 5 prateleiras amovíveis passaram a divisor horizontal «1:1:1:1:1:1» (`pt:"prateleira"`).
+- Pés: fica FUNDO_2200 + peça «Pés» pela prioridade 2. Fundo de acabamento por baixo dos superiores: confirmado.
+
+**Verificação:** ensaio Qt «OK» (casos novos: 8 modelos na biblioteca editável sem duplicar; superiores com 704 e sem 705;
+despenseiro por divisor; gaveta de correr com corrediça desenhada, só fundo, puxador que entra e sai, troca de tipo por gaveta;
+montagem 30 + 2×15; gaveta de correr interior num roupeiro). Bateria completa: 6637 passam. Fontes e cópias iguais.
+Por ver no ecrã pelo Paulo. Nada guardado no git.
+
+## 3D 12.14l — Claude · profundidade da gaveta pela corrediça e fundo da gaveta de correr
+
+Regras do Paulo (14-12-2026), em `caixaGaveta` de `model.js`:
+- A corrediça por defeito é a de 500 mm. Quando não cabe (espaço livre atrás da frente menos 10 mm), vai a maior que couber:
+  450, 400, 350, 300, 250.
+- **A caixa da gaveta tem, em profundidade, o comprimento da corrediça aplicada** (`c.PM = prof + 70`, que alimenta as fórmulas
+  `PM - 70` dos componentes). Vale para a caixa de madeira e para a gaveta de correr; a lateral metálica fica como estava.
+- O comprimento lê-se da matéria-prima (`MP[ref].comp` ou «(500MM)» na descrição); a família é a descrição sem o comprimento.
+  Se a referência do ValueSet / da prioridade não tiver a medida pedida, troca-se pela da mesma família com essa medida.
+  Se a família não a tiver, vai para custeio **a mais próxima**, com aviso (`L.notasGavetas`, mostrado no painel das gavetas e
+  na lista de avisos). A caixa mantém a medida pedida.
+- Uma corrediça escolhida à mão que caiba é respeitada (a caixa toma o comprimento dela).
+- `martelo.js`: `comCorredica(trocas, frente)` envia `FERRAGEM_CORREDICA` com a referência aplicada quando foi trocada pela
+  regra (gavetas exteriores, interiores e de correr).
+- Fundo da gaveta de correr: material `fundo_gaveta` (MATERIAL_FUNDO_GAVETA, o da peça FUNDO_GAVETA_2222), não o das frentes.
+
+**Limite conhecido:** nas gavetas de caixa de madeira o custeio calcula lateral e fundo pelas fórmulas da Biblioteca de peças
+(a partir da profundidade da zona), não pela corrediça. A conferência das gavetas mostra a diferença. Na gaveta de correr o
+fundo vai com as medidas do desenho, por isso já segue a regra.
+
+**Verificação:** ensaio Qt «OK» (caixa 500 com corrediça de 500; móvel de 520 → caixa 450 e corrediça de 400 por não haver 450,
+com aviso e troca no custeio; móvel de 470 → 400). Bateria completa: 6637 passam. Fontes e cópias iguais. Nada guardado no git.
+
+## 3D 12.14m — Claude · lavandaria em L (dois artigos para validar)
+
+Proposta para o Paulo validar, a partir do esboço do cliente e das respostas dele (14-12-2026). Um item é um artigo a direito,
+por isso o L são **dois artigos** (dois itens no custeio); no 3D roda-se o do lado direito.
+
+- `model.js`: `lavandariaLEsquerda()` e `lavandariaLDireita()`, TEMPLATES `lavLEsq` e `lavLDir`, semeados na biblioteca do
+  utilizador (`SEMENTES`). Os módulos entram como sub-artigos em zonas virtuais (`zonasV`), acertados por `lavNoL`
+  (largura, profundidade, pés boné H120 e ValueSet do artigo).
+- **Lado esquerdo, 4070 × 2500 × 630:** remate vertical de 100; zona de 1820 com 2 espaços de máquina (610 + 610, só desenho)
+  e o tanque (600) em baixo, e um varão por cima a todo o comprimento (sem tampo); 2 colunas de prateleiras de 530; coluna de
+  canto cego de 1090 (porta 540, painel de canto 550).
+- **Lado direito, 1960 × 2500 × 600:** 2 colunas de prateleiras de 650 e um módulo aberto de 660, sem portas, todo em MDF
+  B3002 (laterais, tampo e fundo de acabamento, costa e 5 prateleiras pelo divisor 1:1:1:1:1:1).
+- **ValueSet do artigo:** corpo PLC0029 (L166 19), costas PLC0027 (L166 8), frentes PLC0056 (MDF B3002), rodapé FER0065,
+  pés FER0059. Só entram as referências que existem nas matérias-primas do posto (`vsLavL`).
+- **Rodapé PVC/alumínio H120:** peça `rodape_pvc` só nos módulos com pés (tanque e colunas). Como a peça não tem comprimento
+  próprio, o troço visível da coluna de canto (0,49 m), a dobra na lateral de acabamento (0,6 m) e os 2 cantos (FER0064, de
+  H150, por não existir o de H120) vão como ferragens soltas.
+- Sem gavetas. O tanque usa o modelo de fábrica (`lavandaria()`); o Paulo pode trocá-lo pela cópia que editou.
+
+**Verificação:** ensaio Qt «OK» (medidas, canto de 1090 com painel 550 e porta 537, contagens de peças, rodapés, pés, ValueSet,
+módulo aberto em B3002, os dois modelos na biblioteca). Bateria completa: 6637 passam. Fontes e cópias iguais.
+Conferido, só em leitura, que o ValueSet do orçamento de destino tem as linhas necessárias (costas, laterais, portas, perfil e
+terminais do tanque, fundo de alumínio, dobradiça com prioridade 3, pés, rodapé, varão). Por ver no ecrã. Nada guardado no git.
+
+## 3D 12.14n — Claude · mover os artigos no chão
+
+O Paulo rodava os artigos da lavandaria em L mas não os conseguia mover. Causa: o arrastar só começava com o artigo de topo
+escolhido, e num artigo feito de módulos em zonas o clique escolhe o módulo de dentro.
+- `app.js`, arrastar: basta estar escolhido qualquer módulo do mesmo artigo (`topId(sel.mod) === topId(pk.part.mod)`); move-se
+  sempre o artigo de topo (`grabFloor(modOf(topId(sel.mod)))`).
+- Painel do artigo, secção nova «Mover no chão»: campos «Da esquerda» (X) e «Da parede» (Z), passos de −100, −10, +10 e +100
+  nos dois sentidos, e botões «Em L à direita», «Em L à esquerda», «Ao lado, à direita» e «Ao lado, à esquerda», que encostam
+  o artigo ao maior dos outros artigos assentes no chão (pela pegada `Model.foot`).
+- Respostas do Paulo: tanque fica o de fábrica (só representação), costa do módulo aberto em 19 mm, varão com suportes.
+
+**Verificação:** ensaio Qt «OK» (painel, encosto em L à direita e passo de 100 mm). Bateria completa a passar. Por ver no ecrã.

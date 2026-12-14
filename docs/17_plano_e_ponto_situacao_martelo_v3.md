@@ -5499,3 +5499,222 @@ No mesmo dia, a pedido dele, os nomes dos 11 modelos da biblioteca do PC dele fo
 (a biblioteca vive fora do repositório, em `%LOCALAPPDATA%`; cópia anterior em `passos\_ARQUIVO\`). Regra dos nomes:
 `RP_<n>_PORTAS_<interior>`, com `PRAT`, `VARAO`, `GVT`, `GVT_INT` (gavetas interiores) e `GVT_EXT` (exteriores). O modelo do
 passo 1 do guião chama-se agora `RP_NICHO_TV+4_GVT_EXT+2_PORTAS_CIMA`.
+
+### Orçamentos: configurador 3D — rondas do Codex de 12 a 14-12 (3D 12.12b a 12.14f) (POR GUARDAR no git, POR TESTAR pelo Paulo)
+
+De 12 a 14-12-2026 o configurador foi desenvolvido pelo ChatGPT/Codex. O registo dessas rondas (o que mudou, como usar e
+o roteiro de aceitação) está em `docs/CONFIGURADOR_3D_CODEX.md`, e não neste documento. Inclui alterações **fora do
+configurador** que mudam o Martelo de todos os dias e que o Paulo ainda tem de confirmar: a lista de Itens e o separador
+Custeio deixaram de recalcular sozinhos ao abrir (mostram os preços gravados e avisam); os parafusos P2 das uniões passam a
+vir do ValueSet do orçamento quando faltam no artigo; arquivo de envios (migração 124, já aplicada na base real pelo
+Codex); painel «Versões por posto» (migração 125, por aplicar); botão de tema claro/escuro.
+
+### Orçamentos: configurador 3D — recuperação do rascunho, conferência legível e lavandaria (3D 12.14g) (2026-12-14, POR TESTAR)
+
+Continuação do Claude a partir da nota de passagem do Codex. Detalhe técnico em `docs/CONFIGURADOR_3D_CODEX.md`, secção
+«3D 12.14g».
+
+- **Rascunho («Gravar dados e 3D»):** cada gravação guarda ao lado a cópia anterior (`….json.anterior`); se o ficheiro do
+  rascunho ou da biblioteca ficar ilegível, abre a cópia anterior e avisa; o ficheiro ilegível fica guardado à parte, não
+  se apaga. Se a escrita falhar, o botão fica «Por gravar · Tentar de novo» (nunca «Gravado») e, ao fechar a janela,
+  aparece um aviso.
+- **Conferência («Comparar / versão», «Verificar orçamento 3D»):** a peça de origem aparece pelo nome («Peça Teto · 964 ×
+  580 mm · n.º 2 de 2») em vez de códigos internos; «sem custo» diz o motivo (referência em falta, preço em falta, preço
+  registado a 0,00 €, quantidade zero…); as linhas retiradas à mão do custeio aparecem como tal e não são repostas.
+- **Lavandaria:** aviso quando o resguardo escolhido à mão não corresponde à largura nova do móvel. Medidas de fabrico,
+  modelo do tanque e unidades de compra continuam **por confirmar com o Paulo**.
+
+Testes: `tests/test_rascunho_3d_recuperacao.py` (7), `tests/test_conferencia_3d_e_lavandaria.py` (3) e casos novos em
+`tests/ensaio_configurador_qt.py`. Tudo com dados fictícios.
+
+**Guião de teste** (usar o orçamento de testes **261226_02**; nunca uma versão já enviada)
+
+1. Orçamentos › abrir o 261226_02 › **Configurar 3D**. No cabeçalho deve ler-se «● Ligado ao Martelo · 3D 12.14g».
+2. Biblioteca › Lavandarias › arrastar **1 porta + tanque Sanidusa** para o 3D. Sem escolher referências, carregar em
+   **Gravar dados e 3D**: o botão passa a «Gravar dados e 3D · ✓ Gravado às hh:mm:ss» e a linha de estado diz «Rascunho
+   local … guardado neste computador. Custeio inalterado.»
+3. Fechar a janela do configurador e voltar a abrir **Configurar 3D**: a lavandaria está lá, igual. Na lista de Itens do
+   orçamento não apareceu nenhum item novo.
+4. No Explorador, abrir `%LOCALAPPDATA%\Martelo_Orcamentos_V3\passos\`: ao lado de `martelo_v3_<n>_3d.json` existe agora
+   `martelo_v3_<n>_3d.json.anterior`.
+5. (Opcional, simular ficheiro estragado) Com o configurador **fechado**, abrir o `martelo_v3_<n>_3d.json` no Bloco de
+   notas, apagar a segunda metade do texto e gravar. Abrir **Configurar 3D**: aparece «Não foi possível ler o rascunho
+   deste orçamento neste computador. Foi aberta a última cópia válida…» e o desenho é o da gravação anterior. Depois da
+   gravação seguinte, a pasta fica com um `….json.ilegivel_<data>_<hora>` (o ficheiro estragado, guardado).
+6. Num artigo já gravado e desbloqueado › **Comparar / versão** › **Simulação completa**: nas linhas com diferença, o
+   texto começa pela peça («Peça … · comp × larg mm»), sem códigos do género `c12:3:`.
+7. No custeio desse item (fora do 3D), apagar uma linha de ferragem e gravar. Voltar ao 3D › **Comparar / versão**: a
+   linha aparece como «só na simulação 3D … retirada à mão do custeio depois de gravado o desenho · a conferência não a
+   repõe». Fechar sem aplicar nada: a linha continua apagada no custeio.
+8. Na lavandaria do passo 2, secção **Lavandaria** do artigo: escolher à mão um resguardo de 600 e mudar a largura do
+   móvel para 800 › **Verificar orçamento 3D**: aparece o aviso «resguardo escolhido à mão (…) não indica a largura
+   atual de 800 mm». Pôr o resguardo em automático: o aviso desaparece (se houver uma única opção de 800).
+
+
+## 3D 12.14h — LED num só sítio, cabo distribuidor Y, coluna de canto da lavandaria e recálculo ao abrir (14-12-2026)
+
+Estado: código e testes locais, por guardar no git e POR TESTAR pelo Paulo. Pormenor técnico em
+`docs/CONFIGURADOR_3D_CODEX.md` (secção «3D 12.14h»).
+
+O que mudou:
+- **LED:** a calha deixa de entrar no custeio do roupeiro quando o LED vai num item separado. Sem «Configurar sistema LED»
+  gravado, vale o sistema por defeito em item LED separado.
+- **Cabo distribuidor Y:** linha nova na janela «Iluminação»; 1 cabo (FER0031) por cada par de calhas verticais nas laterais.
+- **Lavandaria:** tanque só no desenho (opcional no custeio); o modelo «1 porta + tanque Sanidusa» saiu da Biblioteca;
+  modelo novo «Coluna alta canto cego esquerdo / direito».
+- **Itens e Custeio:** voltam a recalcular sozinhos quando o custeio foi editado, mas só em versões por enviar. Versões
+  enviadas ou bloqueadas mantêm os preços gravados.
+
+Guião de teste (ver primeiro a etiqueta da base no canto: testar no 261244_01, que está em «Falta Orçamentar»):
+
+1. Abrir o Martelo, Orçamentos, 261244_01, botão do configurador 3D. No canto de cima deve ler-se «3D 12.14h».
+2. Escolher o **RP_06** (tem calha LED e ainda não tem sistema LED definido). Carregar em «Verificar orçamento 3D».
+   Esperado: aviso «LED · sistema por defeito em item LED separado…»; na comparação, as 3 linhas «CALHA_LED» aparecem a sair
+   do custeio do RP_06 e aparece o item «LED RP_06». Nada é gravado até aceitar.
+3. Selecionar a calha no desenho, «Configurar sistema LED». Esperado: a janela «Iluminação · RP_06» tem a linha nova
+   «Cabo distribuidor Y (1 por par de calhas verticais, laterais esq. e dir.)» com o FER0031 escolhido.
+4. Num artigo com LED vertical «nas duas laterais» (ou mudar a calha para Vertical, lado «Ambas»): o resumo no topo da
+   janela diz «1 par(es) de calhas verticais… 1 cabo(s) distribuidor Y». «Aplicar e simular». Esperado: o item LED tem 1
+   linha FER0031 com quantidade 1. Com a calha numa só lateral, não aparece.
+5. Gravar o RP_06. Abrir o item RP_06 no separador Custeio. Esperado: já não há linhas «ILUMINACAO_CALHA_LED» no roupeiro;
+   na lista de Itens há um item «LED RP_06» com a calha, sensor, transformador e cabos.
+6. Biblioteca do configurador, grupo «Lavandarias». Esperado: já não aparece «1 porta + tanque Sanidusa» de fábrica
+   (continua a cópia do Paulo); aparecem «Coluna alta canto cego esquerdo» e «… direito».
+7. Arrastar «Coluna alta canto cego esquerdo» para o desenho. Esperado: coluna 2500 × 1160 × 600 com dois caixotes (o de
+   baixo com 1900 mm), painel de canto de 640 mm à esquerda, porta à direita a toda a altura, 4 prateleiras no lado tapado,
+   6 pés. No painel do artigo, «Canto cego · lado tapado»: trocar para «Direito» e ver o desenho espelhar.
+8. Mudar a largura do artigo para 1300. Esperado: o painel de canto continua com 640 mm e a porta alarga.
+9. Simular o preço. Esperado no custeio: 4 laterais (2 de 1900 e 2 com o resto), 2 tetos, 2 fundos, 2 costas, 2 laterais de
+   canto de 530 mm, 4 prateleiras, 1 porta com dobradiça de canto (prioridade 3), 1 remate vertical 2222 de 640 mm, 6 pés
+   pela prioridade 2 e a operação manual «MONTAGEM MODULO DE CIMA (DE FABRICA)» com 35 min.
+10. Na cópia do módulo do tanque, secção «Lavandaria»: com «Tanque (opcional)» sem referência, a simulação já não trava e
+    o tanque não aparece no custeio; as 2 barras Albeam saem ao metro e os 4 suportes à unidade.
+11. Fora do configurador: num orçamento por enviar, mudar uma quantidade numa linha do custeio de um item, voltar à lista
+    de Itens. Esperado: o preço do item acompanha a alteração sem carregar em «Atualizar Custos». Num orçamento já
+    «Enviado», abrir a lista de Itens: os preços ficam como estavam e, se o custeio estiver por conferir, a linha de estado
+    diz «Versão enviada ou bloqueada · preços gravados mantidos».
+
+Por decidir pelo Paulo: tema escuro e parafusos P2 das uniões a virem do ValueSet do orçamento (2 testes à espera).
+
+
+## 3D 12.14i — vidro do tampo (RP_05) e testes pendentes fechados (14-12-2026)
+
+Estado: código e testes locais, por guardar no git e POR TESTAR pelo Paulo. Bateria completa: 6637 passam, 0 falham.
+
+- **RP_05 do 261244_01:** não entrava no custeio porque o vidro do tampo (FER0078, ao m²) era recusado como placa. Agora
+  o vidro é aceite e cada vidro segue com as medidas da abertura.
+- **Tema escuro:** fica (pedido do Paulo). **Parafusos das uniões:** entram por regra, como as cavilhas (decisão do Paulo).
+- **Coluna de canto da lavandaria:** aprovada pelo Paulo.
+
+Guião de teste:
+
+1. Fechar e voltar a abrir o Martelo (para carregar o código novo). Orçamentos, 261244_01, configurador 3D. No canto de
+   cima deve ler-se «3D 12.14i».
+2. Selecionar o **RP_05** e simular o preço. Esperado: já não aparece «FER0078 é uma placa»; o artigo tem preço.
+3. Gravar o RP_05 e abrir o item no separador Custeio. Esperado: duas linhas «VIDRO INCOLOR (6MM)», unidade M2, cada uma
+   com quantidade 1 e medidas 620 × 450 mm (artigo de 1640 × 650), com custo maior que zero.
+4. Na consola do VS Code não devem voltar a aparecer linhas «ERRO Montar por passos: cfg_simular: FER0078…».
+
+
+## 3D 12.14j — lavandaria: 5 módulos novos, máquina de lavar e tipo de vidro (14-12-2026)
+
+Estado: código e testes locais, por guardar no git e POR TESTAR pelo Paulo. Bateria completa: 6637 passam, 0 falham.
+O RP_05 (12.14i) foi confirmado pelo Paulo.
+
+Guião de teste:
+
+1. Fechar e reabrir o Martelo. Orçamentos, abrir um orçamento de teste, configurador 3D. No canto deve ler-se «3D 12.14j».
+2. **Vidro do tampo:** selecionar um artigo com tampo de vidros (ex.: RP_05 do 261244_01), abrir «Ferragens soltas do
+   artigo». Esperado: campo «Tipo de vidro do tampo» com os vidros ao m² (incolor, fosco, temperado, laminado). Escolher
+   outro: os dois vidros mudam e o preço simulado acompanha.
+3. **Biblioteca ▸ Lavandarias:** devem aparecer «Inferior 1 porta», «Coluna máquina + gavetão + gaveta de correr»,
+   «Superior de parede 1 porta», «Superior de parede 2 portas», «Coluna alta despenseiro 1 porta» e «Máquina de lavar
+   (só desenho, fora do custeio)».
+4. **Inferior 1 porta:** inserir. Esperado: 600 × 880 × 600, 1 porta, 1 prateleira, 4 pés. Simular: laterais 2111,
+   teto 2100, fundo 2200, costa inset, pés pela prioridade 2 e «MONTAGEM MODULO» 30 min.
+5. **Superior 1 porta e 2 portas:** inserir. Esperado: 600 (ou 1000) × 900 × 350, suspensos; atrás da costa 2 travessas
+   verticais; por baixo um fundo de acabamento; no de 2 portas, divisória e uma prateleira de cada lado. Mudar a altura
+   para 1000: as travessas acompanham. Simular: 2 × TRAVESSA_2200, 1 × FUNDO_ACABAMENTO_2222, montagem 30 min, sem remates.
+6. **Coluna despenseiro:** inserir. Esperado: 600 × 2500 × 600, 1 porta, 5 prateleiras, 4 pés, montagem 40 min.
+7. **Coluna da máquina:** inserir. Esperado: 650 × 1410 × 600; em baixo o gavetão (300) e por cima a frente da gaveta de
+   correr (70); em cima o caixote com a máquina desenhada. Simular: aparece o aviso do fundo de alumínio sem referência
+   (não trava). Selecionar o «Caixote da máquina», secção Lavandaria, escolher o fundo de alumínio: o aviso desaparece e
+   a ferragem entra. No custeio: FRENTE_GAVETA, FUNDO_GAVETA_2222, CORREDICA, «MONTAGEM GAVETEIRO» 1 e «MONTAGEM GAVETA» 2.
+   A máquina não aparece em nenhuma linha. Em «Máquina no desenho» pode esconder-se.
+8. **Máquina de lavar (só desenho):** inserir. Esperado: aparece no 3D; na aba do artigo lê-se «só desenho · fora do
+   custeio»; «Atualizar» não cria item nenhum para ela.
+
+## 3D 12.14k — gaveta de correr, modelos de lavandaria editáveis e acertos (14-12-2026)
+
+O que mudou: a gaveta de correr passou a ser um tipo de gaveta (com corrediça e puxador editáveis); os modelos de lavandaria
+ficaram editáveis na biblioteca; superiores sem pendurais; montagem da coluna da máquina 30 + 2×15 min; despenseiro com as
+prateleiras pelo divisor 1:1:1:1:1:1. Os testes automáticos passam (6637) e o ensaio do configurador dá «OK».
+
+Guião de teste:
+1. Fechar e reabrir o Martelo. Orçamentos, abrir um orçamento de teste, configurador 3D. No canto deve ler-se «3D 12.14k».
+2. Biblioteca, grupo Lavandarias. Cada modelo deve ter no cartão os botões de notas (✍), grupo (▤), alterar (✎) e tirar (×).
+   Escrever uma nota num deles e arrastar outro para o grupo «Outros»: a nota aparece no cartão e o modelo muda de grupo.
+3. Clicar em ✎ no «Inferior 1 porta», mudar a largura para 500 e «Gravar na biblioteca» › Atualizar. O cartão passa a mostrar
+   500 de largura.
+4. Inserir a «Coluna máquina + gavetão + gaveta de correr». Clicar na frente de cima (70 mm): deve abrir como gaveta
+   («Frente gaveta 2»), com corrediça e puxador para editar. Abrir a gaveta no 3D: vê-se o fundo e as duas corrediças, sem
+   laterais.
+5. No painel dessas gavetas, em «Tipo da gaveta 2», escolher «Madeira» e subir a altura para 170: passa a gaveta normal, com
+   caixa. Voltar a «De correr» e 70.
+6. Simular a coluna. No custeio devem estar: o gavetão, FRENTE_GAVETA 67 × 647, FUNDO_GAVETA_2222, CORREDICA 1, PUXADOR 1,
+   MONTAGEM GAVETEIRO 30 min × 1 e MONTAGEM GAVETA 15 min × 2. Tirar o puxador da gaveta de correr e simular: a linha do
+   PUXADOR dessa gaveta desaparece.
+7. Inserir um roupeiro, clicar numa zona e carregar em «+ Gaveta de correr»: entra uma gaveta de 70 mm com corrediça. Simular:
+   frente de gaveta, fundo 2222 e corrediça.
+8. Inserir o «Superior 1 porta» e simular: a costa é COSTA_INS_0000+RASGO (sem pendurais).
+9. Inserir a «Coluna alta despenseiro» e clicar no interior: a divisão é 1:1:1:1:1:1, com 5 prateleiras amovíveis. Mudar para
+   1:1:1:1 e ver que ficam 3.
+
+## 3D 12.14l — profundidade da gaveta pela corrediça (14-12-2026)
+
+O que mudou: a caixa da gaveta passa a ter a profundidade da corrediça aplicada (500 por defeito; se não couber, a maior que
+couber). Se as matérias-primas não tiverem essa medida, vai para custeio a mais próxima, com aviso. O fundo da gaveta de correr
+usa o material do fundo de gaveta. Os testes automáticos passam (6637) e o ensaio do configurador dá «OK».
+
+Guião de teste:
+1. Fechar e reabrir o Martelo. Orçamentos, abrir um orçamento de teste, configurador 3D. No canto deve ler-se «3D 12.14l».
+2. Biblioteca › Lavandarias, inserir a «Coluna máquina + gavetão + gaveta de correr» (profundidade 600). Clicar numa frente de
+   gaveta: no painel deve ler-se «Caixa da gaveta com 500 mm de profundidade, igual à corrediça aplicada».
+3. Mudar a profundidade do artigo para 520. A caixa passa a 450 mm e a corrediça muda para a de 450 mm da mesma família (se a
+   família não tiver 450, aparece um aviso a dizer qual vai para custeio).
+4. Mudar a profundidade para 430: a caixa passa a 350 mm.
+5. Voltar a 520 e simular. A linha CORREDICA (e a da gaveta) deve trazer a corrediça aplicada, e o FUNDO_GAVETA_2222 a
+   largura 450.
+6. Clicar no fundo da gaveta de correr: o material é o do fundo de gaveta (não o das frentes).
+
+## 3D 12.14m — lavandaria em L: dois artigos para validar (14-12-2026)
+
+O que mudou: há dois modelos novos na biblioteca, «Lavandaria em L · lado esquerdo (4070 × 630)» e «Lavandaria em L · lado
+direito (1960 × 600)». São uma proposta para validar. Os testes automáticos passam (6637) e o ensaio dá «OK».
+
+Guião de teste:
+1. Fechar e reabrir o Martelo. Orçamentos, abrir o orçamento da lavandaria, configurador 3D. No canto deve ler-se «3D 12.14m».
+2. Biblioteca › Lavandarias. Clicar em «Lavandaria em L · lado esquerdo». Deve entrar um artigo de 2500 × 4070 × 630 com, da
+   esquerda para a direita: remate de 100, 2 máquinas, tanque, 2 colunas de 530 e a coluna de canto (porta de 540). Por cima
+   das máquinas e do tanque há um varão.
+3. Clicar em «Lavandaria em L · lado direito». Entra um artigo de 2500 × 1960 × 600: 2 colunas de 650 e o módulo aberto de
+   660 com 5 prateleiras. Rodá-lo 90° e encostá-lo ao canto do lado esquerdo, para o desenho ficar em L.
+4. Abrir o ValueSet de cada artigo: corpo L166 19 mm (PLC0029), costas L166 8 mm (PLC0027), frentes MDF B3002 (PLC0056).
+5. Simular o lado esquerdo. Conferir: 2 remates (100 e 550), 4 portas, rodapé PVC nos 3 módulos com pés mais 0,49 m solto,
+   1 varão, pés FER0059 e nenhuma gaveta.
+6. Simular o lado direito. Conferir: 2 portas, rodapé PVC, 0,6 m de rodapé solto (dobra), 2 cantos FER0064 e o módulo aberto
+   todo em MDF B3002.
+7. Passar os dois para o custeio: ficam dois itens.
+
+## 3D 12.14n — mover os artigos no chão (14-12-2026)
+
+O que mudou: os artigos feitos de vários módulos (como a lavandaria em L) já se arrastam com o rato, e o painel do artigo tem a
+secção «Mover no chão». Os testes automáticos passam e o ensaio dá «OK».
+
+Guião de teste:
+1. Fechar e reabrir o Martelo, abrir o orçamento da lavandaria e o configurador 3D. No canto deve ler-se «3D 12.14n».
+2. Inserir os dois lados da lavandaria em L. Clicar numa coluna do lado direito e arrastar pelo chão: o artigo inteiro move-se.
+3. Clicar no nome do artigo do lado direito (separador de cima) para ver o painel do artigo. Carregar em «⟳ Rodar 90°» e
+   depois em «Em L à direita»: o artigo encosta à frente do lado esquerdo, na ponta direita.
+4. Carregar em «+10» e «−10» em «Esquerda / direita» e em «Parede / frente»: o artigo anda 10 mm de cada vez.
+5. Escrever 3470 em «Da esquerda» e 630 em «Da parede»: o artigo fica nessa posição.

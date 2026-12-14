@@ -199,13 +199,16 @@ def test_orcamento_items_page_seletor_producao_std_serie() -> None:
     assert "exceção" in OrcamentoItemsPage.PRODUCAO_ITEM_TOOLTIP
 
 
-def test_orcamento_items_page_sincroniza_precos_ao_carregar() -> None:
-    """Loading the list re-applies prices from the stored costing (no button)."""
+def test_orcamento_items_page_preserva_precos_ao_carregar() -> None:
     from app.ui.pages.orcamento_items_page import OrcamentoItemsPage
 
     source = inspect.getsource(OrcamentoItemsPage.carregar_items)
-    # Lightweight sync: re-applies the formula from the stored line costs.
-    assert "aplicar_precos_da_versao" in source
+    # Versão em trabalho: os preços acompanham o custeio gravado. Versão enviada
+    # ou bloqueada: ficam os preços gravados e só há aviso (14-12-2026).
+    antes, depois = source.split("versao_em_trabalho", 1)
+    assert "aplicar_precos_da_versao" not in antes
+    assert "aplicar_precos_da_versao" in depois
+    assert "custeio_desatualizado" in source
 
 
 def test_orcamento_items_page_recalcula_pipeline_do_custeio() -> None:

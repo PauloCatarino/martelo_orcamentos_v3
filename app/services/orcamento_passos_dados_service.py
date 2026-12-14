@@ -11,6 +11,7 @@ import json
 import os
 import re
 import tempfile
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -83,6 +84,34 @@ def dados_iniciais(
     }
 
 
+def texturas_imos(mp) -> list[str]:
+    """Nomes locais possíveis, por ordem de preferência."""
+    nomes = []
+    nome = (mp.nome_imos or "").strip()
+    if re.fullmatch(r"[\w -]{2,100}", nome):
+        nomes.append(nome)
+    texto = (mp.descricao or "").upper().replace("_", " ")
+    for marca, prefixo, padrao in (
+        ("POLYREY", "PY_", r"\b(?:[A-Z]\d{3}|[A-Z]{2}\d[A-Z0-9]|80[12]|520[0-8]|0030|0156|0149|0005)\b"),
+        ("FINSA", "FI_", r"\b(?:(?!\d+MM\b)\d[A-Z0-9]{2,3}|LBE|U12)\b"),
+        ("SONAE|INNOVUS", "IN_", r"\b[BLFM]\d{2,5}\b"),
+    ):
+        if re.search(marca, texto):
+            codigo = re.search(padrao, texto)
+            if codigo:
+                nomes.append(prefixo + codigo[0])
+            return nomes
+    sonae = re.search(r"\b([BLM]\d{3,5})\b", texto)
+    if sonae:
+        nomes.append("IN_" + sonae[1])
+    decor = re.search(r"\b([HFWUDEQ]\d{3,5})(?:[ /_-]*(ST\d{1,3}|STXT|PM|SM|TM\d*|PG|PA|RO))?\b",
+                      texto)
+    if decor:
+        codigo, acabamento = decor.groups()
+        nomes.append("EG_" + codigo + ("_" + acabamento if acabamento else ""))
+    return nomes
+
+
 def materias_para_configurador(session: Session) -> dict[str, dict[str, Any]]:
     """Active raw materials in the shape the 3D configurator page reads (by ``ref_le``).
 
@@ -120,9 +149,54 @@ def materias_para_configurador(session: Session) -> dict[str, dict[str, Any]]:
             "orla10": mp.coresp_orla_1_0,
             "cor": mp.cor,
             "fab": mp.nome_fabricante,
+            "textura": bool(mp.imagem_ficheiro or texturas_imos(mp)),
             "data": mp.data_ultimo_preco.isoformat() if mp.data_ultimo_preco else None,
         }
     return saida
+
+
+def referencias_modelo_3d(session, user_id, modelo_id):
+    """Cópia para pré-visualização. Sem importar linhas nem alterar a biblioteca."""
+    from app.repositories.def_valueset_modelo_linha_repository import DefValuesetModeloLinhaRepository
+
+    abas = DefValuesetModeloService(session).listar_modelos_para_separadores(user_id)
+    modelo = next((m for aba in abas for m in aba if m.id == modelo_id), None)
+    if modelo is None:
+        raise ValueError("Modelo indisponível para este utilizador.")
+    linhas = DefValuesetModeloLinhaRepository(session).list_by_modelo(modelo_id)
+    from dataclasses import asdict
+    from app.repositories.def_valueset_modelo_linha_operacao_repository import DefValuesetModeloLinhaOperacaoRepository
+    ops = DefValuesetModeloLinhaOperacaoRepository(session)
+    refs, grupos = {}, {}
+    def copiar(obj):
+        return {k: v if isinstance(v, (int, str, bool, type(None))) else str(v)
+                for k, v in asdict(obj).items() if k not in ("created_at", "updated_at")}
+    for linha in sorted(linhas, key=lambda l: (l.prioridade is None, l.prioridade or 0, l.id)):
+        if linha.ativo:
+            chave = normalize_valueset_key(linha.chave)
+            if linha.ref_le:
+                refs.setdefault(chave, linha.ref_le)
+            grupos.setdefault(chave, []).append({
+                **copiar(linha), "operacoes": [copiar(op) for op in ops.list_by_linha(linha.id)],
+                "modelo_codigo": modelo.codigo,
+                "ref": linha.ref_le, "p": linha.prioridade,
+                "nome": linha.descricao_no_orcamento or linha.nome_opcao or linha.ref_le or linha.chave})
+    return {"codigo": modelo.codigo, "refs": refs, "grupos": grupos}
+
+
+def regras_pes(session):
+    from sqlalchemy.orm import aliased
+    from app.models.def_peca_componente import DefPecaComponente as C
+    from app.models.def_regra_quantidade import DefRegraQuantidade as R
+    filho = aliased(DefPeca)
+    return dict(session.execute(select(DefPeca.codigo, R.expressao)
+        .select_from(C).join(DefPeca, C.def_peca_pai_id == DefPeca.id)
+        .outerjoin(filho, C.def_peca_componente_id == filho.id)
+        .join(R, C.def_regra_quantidade_id == R.id)
+        .where(C.ativo.is_(True), R.ativo.is_(True), DefPeca.ativo.is_(True),
+               ((filho.ativo.is_(True) & (filho.codigo == "PES")) |
+                (C.def_peca_componente_id.is_(None) & (C.referencia_componente == "PES") &
+                 (C.tipo_componente == "FERRAGEM"))))).all())
 
 
 def dados_configurador(session: Session, orcamento_versao_id: int) -> dict[str, Any]:
@@ -140,8 +214,12 @@ def dados_configurador(session: Session, orcamento_versao_id: int) -> dict[str, 
                 select(DefPeca.codigo, DefPeca.id).where(DefPeca.ativo.is_(True))
             )
         },
+        "regras_pes": regras_pes(session),
         "chaves": chaves_material_das_pecas(session),
+        "vs_grupos": {normalize_valueset_key(c.codigo): c.grupo
+                      for c in DefValuesetChaveRepository(session).list_all()},
         "vs_ops": opcoes_valueset(session, orcamento_versao_id),
+        "vs_prioridades": opcoes_valueset(session, orcamento_versao_id, todas=True),
     }
 
 
@@ -191,32 +269,55 @@ def chaves_material_das_pecas(session: Session) -> dict[str, str]:
     return saida
 
 
-def opcoes_valueset(session: Session, orcamento_versao_id: int) -> dict[str, list[dict[str, Any]]]:
+def opcoes_valueset(session: Session, orcamento_versao_id: int, *, todas=False) -> dict[str, list[dict[str, Any]]]:
     """Every active option of the budget ValueSet, by key, first choice first.
 
     Serve o configurador 3D: numa peça o utilizador pode trocar a prioridade 1 pela 2 ou
     pela 3 da mesma linha (dobradiças, corrediças, varão, placas…).
     """
+    opcoes = opcoes_ativas(OrcamentoValuesetLinhaRepository(session).list_by_orcamento_versao(orcamento_versao_id))
+    if todas:
+        return opcoes
+    # No seletor, cada referência só aparece uma vez.
+    for chave, valores in opcoes.items():
+        por_ref = {}
+        for valor in valores:
+            por_ref.setdefault(valor["ref"], valor)
+        opcoes[chave] = list(por_ref.values())
+    return opcoes
+
+
+def _material_para_copiar(linha):
+    campos = ("nome_opcao descricao_no_orcamento valor_texto descricao_materia_prima "
+              "tipo_materia_prima familia_materia_prima coresp_orla_0_4 coresp_orla_1_0 "
+              "unidade preco_tabela preco_liquido margem_percentagem desconto_percentagem "
+              "desperdicio_percentagem preco_orla_0_4_m2 preco_orla_1_0_m2 comp_mp larg_mp esp_mp ref_le")
+    return {k: str(v) if v is not None else None for k in campos.split()
+            if hasattr(linha, k) for v in [getattr(linha, k)]}
+
+
+def opcoes_ativas(registos):
     saida: dict[str, list[dict[str, Any]]] = {}
     linhas = sorted(
         (
             linha
-            for linha in OrcamentoValuesetLinhaRepository(session).list_by_orcamento_versao(
-                orcamento_versao_id
-            )
+            for linha in registos
             if linha.ativo and linha.ref_le
         ),
         key=lambda l: (l.prioridade is None, l.prioridade or 0, l.id),
     )
     for linha in linhas:
         opcoes = saida.setdefault(normalize_valueset_key(linha.chave), [])
-        if any(opcao["ref"] == linha.ref_le for opcao in opcoes):
+        if any(opcao["ref"] == linha.ref_le and opcao["p"] == linha.prioridade for opcao in opcoes):
             continue
         opcoes.append(
             {
                 "ref": linha.ref_le,
                 "nome": linha.descricao_no_orcamento or linha.nome_opcao or linha.ref_le,
                 "p": linha.prioridade,
+                "preco_liquido": str(linha.preco_liquido) if getattr(linha, "preco_liquido", None) is not None else None,
+                "unidade": getattr(linha, "unidade", None),
+                "material": _material_para_copiar(linha) if linha.chave.startswith("MATERIAL_") else None,
             }
         )
     return saida
@@ -261,6 +362,10 @@ def itens_para_configurador(session: Session, orcamento_versao_id: int) -> list[
         {
             "id": item.id,
             "nome": item.codigo or item.item,
+            "codigo": item.codigo,
+            "item": item.item,
+            "tipo": item.tipo_item,
+            "editavel": not item.preco_manual and item.modalidade_custeio == MODALIDADE_CUSTEIO_STANDARD,
             "H": _float(item.altura),
             "L": _float(item.largura),
             "P": _float(item.profundidade),
@@ -301,9 +406,12 @@ def pedido_do_rascunho(rascunho: dict | None) -> list[dict[str, Any]]:
             continue
         if min(medidas.values()) <= 0:
             continue
-        saida.append(
-            {"u": str(artigo.get("u")), "n": artigo.get("n") or "R", "qt": artigo.get("qt") or 1, **medidas}
-        )
+        pedido = {"u": str(artigo.get("u")), "n": artigo.get("n") or "R",
+                  "qt": artigo.get("qt") or 1, **medidas}
+        if isinstance(artigo.get("proposta3d"), dict):
+            pedido["proposta3d"] = artigo["proposta3d"]
+            pedido["duvidas"] = artigo.get("duv") or []
+        saida.append(pedido)
     return saida
 
 
@@ -621,18 +729,55 @@ def caminho_rascunho(base: str, orcamento_versao_id: int) -> Path:
     )
 
 
-def ler_rascunho(caminho: Path) -> dict | None:
+def copia_anterior(caminho: Path) -> Path:
+    """Última cópia válida de um rascunho, guardada ao lado dele a cada gravação."""
+    return caminho.with_name(caminho.name + ".anterior")
+
+
+def _ler_json(caminho: Path) -> dict | None:
     try:
-        return json.loads(caminho.read_text(encoding="utf-8"))
+        dados = json.loads(caminho.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+    return dados if isinstance(dados, dict) else None
+
+
+def ler_rascunho_com_estado(caminho: Path) -> tuple[dict | None, bool]:
+    """O rascunho e se veio da cópia anterior (ficheiro principal em falta ou ilegível)."""
+    dados = _ler_json(caminho)
+    if dados is not None:
+        return dados, False
+    dados = _ler_json(copia_anterior(caminho))
+    return dados, dados is not None
+
+
+def ler_rascunho(caminho: Path) -> dict | None:
+    return ler_rascunho_com_estado(caminho)[0]
 
 
 def guardar_rascunho(caminho: Path, estado: dict) -> None:
+    """Grava sem nunca deixar o posto sem uma cópia válida.
+
+    Escreve primeiro num ficheiro temporário e confere-o; só depois troca. O rascunho que
+    lá estava passa a cópia anterior; se estava ilegível, fica guardado à parte com a data
+    (não se apaga nada). Qualquer falha levanta ``OSError`` e deixa tudo como estava.
+    """
     caminho.parent.mkdir(parents=True, exist_ok=True)
+    texto = json.dumps(estado, ensure_ascii=False)
     temporario = caminho.with_suffix(".tmp")
-    temporario.write_text(json.dumps(estado, ensure_ascii=False), encoding="utf-8")
-    temporario.replace(caminho)
+    with open(temporario, "w", encoding="utf-8") as ficheiro:
+        ficheiro.write(texto)
+        ficheiro.flush()
+        os.fsync(ficheiro.fileno())
+    if temporario.read_text(encoding="utf-8") != texto:
+        raise OSError(f"O rascunho não ficou bem escrito em {temporario}.")
+    if caminho.exists():
+        if _ler_json(caminho) is not None:
+            os.replace(caminho, copia_anterior(caminho))
+        else:
+            marca = datetime.now().strftime("%Y%m%d_%H%M%S")
+            os.replace(caminho, caminho.with_name(f"{caminho.name}.ilegivel_{marca}"))
+    os.replace(temporario, caminho)
 
 
 def _numero(valor) -> float:

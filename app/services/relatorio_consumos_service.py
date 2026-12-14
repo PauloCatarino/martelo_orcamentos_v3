@@ -91,6 +91,20 @@ class RelatorioConsumosService:
         self.recalcular_versao(orcamento_versao_id)
         return True
 
+    def versao_em_trabalho(self, orcamento_versao_id: int) -> bool:
+        """Diz se a versão ainda está por enviar e sem bloqueio.
+
+        Só nestas é que abrir a lista de Itens ou o separador Custeio recalcula
+        sozinho quando o custeio foi editado. Numa versão já enviada ou
+        bloqueada, consultar nunca mexe nos preços gravados.
+        """
+        from app.domain.orcamento_estados import ESTADOS_POR_ENVIAR
+
+        versao = self.session.get(OrcamentoVersao, orcamento_versao_id)
+        if versao is None:
+            return False
+        return not versao.is_locked and versao.estado in ESTADOS_POR_ENVIAR
+
     # ----- Impressão digital do custeio -----
 
     def custeio_desatualizado(self, orcamento_versao_id: int) -> bool:

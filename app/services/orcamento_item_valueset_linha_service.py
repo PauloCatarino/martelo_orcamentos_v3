@@ -233,7 +233,7 @@ class OrcamentoItemValuesetLinhaService:
         return self.repository.get_by_id(id)
 
     def copiar_snapshot_linha(self, id: int) -> dict:
-        """Return the materia-prima snapshot of one line (key/option excluded).
+        """Return the materia-prima snapshot of one line (key and option code excluded).
 
         Also carries the line's prioridade so copy/paste keeps the choice rank.
         """
@@ -242,13 +242,14 @@ class OrcamentoItemValuesetLinhaService:
             raise ValueError("linha nao encontrada")
 
         snapshot = {field: getattr(linha, field) for field in SNAPSHOT_FIELDS}
+        snapshot["nome_opcao"] = getattr(linha, "nome_opcao", None)
         snapshot["prioridade"] = linha.prioridade
         return snapshot
 
     def aplicar_snapshot_linha(
         self, id: int, snapshot: dict, *, commit: bool = True
     ) -> OrcamentoItemValuesetLinhaResumo:
-        """Apply a snapshot to one line, keeping its key, option, order and state.
+        """Apply a snapshot to one line, keeping its key, option code, order and state.
 
         preco_liquido is recomputed and the line is flagged as locally edited.
         """
@@ -257,6 +258,10 @@ class OrcamentoItemValuesetLinhaService:
             raise ValueError("linha nao encontrada")
 
         fields = {field: snapshot.get(field) for field in SNAPSHOT_FIELDS}
+        nome = (snapshot.get("descricao_no_orcamento") or snapshot.get("nome_opcao")
+                or snapshot.get("descricao_materia_prima") or "").strip()
+        if nome:
+            fields["nome_opcao"] = nome[:150]
         if "prioridade" in snapshot:
             fields["prioridade"] = snapshot["prioridade"]
         fields["preco_liquido"] = self._compute_preco_liquido(

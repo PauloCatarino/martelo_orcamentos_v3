@@ -372,6 +372,9 @@ class OrcamentoService:
         anterior = versao.estado
         novo = estado_apos_envio(anterior)
         if novo is None:
+            from app.services.orcamento_retrato_service import arquivar
+            arquivar(self.session, orcamento_versao_id)
+            self.session.commit()
             return None
 
         if not self.repository.update_estado(orcamento_versao_id, novo):

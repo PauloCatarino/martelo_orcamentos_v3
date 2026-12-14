@@ -341,6 +341,14 @@ class CusteioLinhasTable(QTableWidget):
         super().__init__(*args, **kwargs)
         # The delegate drives the Enter/Tab-advance behaviour while editing.
         self.setItemDelegate(CusteioEnterDelegate(self))
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+        self.setStyleSheet(tema.ESTILO_REALCE_VISTAS_DADOS + """
+            QScrollBar:horizontal { height: 17px; background: #e4dbce; margin: 0; }
+            QScrollBar::handle:horizontal { background: #795b42; min-width: 42px; border: 2px solid #e4dbce; border-radius: 6px; }
+            QScrollBar::handle:horizontal:hover { background: #462e1c; }
+            QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
+            QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal { background: transparent; }
+        """)
 
     def keyPressEvent(self, event) -> None:  # noqa: N802 (Qt override)
         """Enter/Tab on a selected (not editing) cell advances within the flow."""
@@ -818,7 +826,7 @@ class OrcamentoItemCusteioPage(QWidget):
         self.table.verticalHeader().setVisible(False)
         self.table.setAlternatingRowColors(True)
         self.table.setMouseTracking(True)
-        self.table.setStyleSheet(tema.ESTILO_REALCE_VISTAS_DADOS)
+
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableWidget.SelectionMode.ExtendedSelection)
         # Fast (Excel-like) editing: one click / typing enters edit; read-only
@@ -1003,19 +1011,26 @@ class OrcamentoItemCusteioPage(QWidget):
             self.status_label.setText("Sem linhas de custeio para este item.")
 
     def _atualizar_caixa_preco(self) -> None:
-        """Recompute and show the item's reference price (on load / Atualizar).
-
-        Recalcula o preço a partir dos custos já gravados nas linhas (sem correr
-        o pipeline de custeio) e grava-o — é o valor que o item leva para a lista
-        de items. Items sem custeio mostram o preço manual e custo produzido 0.
-        """
+        """A primeira consulta não grava. Recalcular só depois de mudar os blocos."""
         versao_id = self.item.orcamento_versao_id
         try:
             with SessionLocal() as session:
                 service = OrcamentoItemService(session)
-                resultado = service.recalcular_preco_item(self.item_id)
+                from app.services.orcamento_item_service import PrecoItemResult
+                from app.services.orcamento_passos_service import bloqueio_3d
                 margens = service.get_margens_versao(versao_id)
                 blocos = service.get_blocos_custo_por_item(versao_id).get(self.item_id)
+                atual = (self.item_id, blocos, self.item.quantidade, self.item.ajuste_eur)
+                if (getattr(self, "_ultima_base_preco", atual) != atual
+                        and not bloqueio_3d(session, versao_id)):
+                    resultado = service.recalcular_preco_item(self.item_id)
+                else:
+                    resultado = PrecoItemResult(
+                        custo_produzido=blocos.custo_produzido if blocos else Decimal("0"),
+                        preco_unitario=self.item.preco_unitario,
+                        preco_total=self.item.preco_total,
+                    )
+                self._ultima_base_preco = atual
         except (SQLAlchemyError, ValueError):
             self.preco_item_label.setText("Preço do item indisponível.")
             self.preco_item_label.setToolTip("")
