@@ -103,7 +103,8 @@ def test_pdf_do_armazem_ao_alto_sem_a_coluna_un(tmp_path):
     assert descricao in texto                         # partida em linhas, sem cortar nada
 
 
-def test_qt_do_pdf_do_armazem_leva_a_unidade_quando_nao_e_un():
+def test_qt_com_unidade_so_escreve_a_unidade_quando_nao_e_un():
+    # Desde 15-12-2026 o PDF do armazém já não usa isto (na Qt sai só o valor).
     assert ex._qt_com_unidade({"qt": 3.0, "un": "UN"}) == "3"
     assert ex._qt_com_unidade({"qt": 2.5, "un": "ml"}) == "2.50 ml"
     assert ex._qt_com_unidade({"qt": 4.0, "un": ""}) == "4"
@@ -134,9 +135,11 @@ def test_pdf_por_artigo_id_a_negrito_e_linhas_alternadas(tmp_path):
                                               round(tamanho, 1)))
 
     pagina.extract_text(visitor_text=ver)
-    assert letras["3"] == ("/Helvetica-Bold", 16)     # o ID
+    # 15-12-2026: tudo um ponto acima (era 16 e 12) e os títulos em maiúsculas.
+    assert letras["3"] == ("/Helvetica-Bold", 17)     # o ID
     # Só no PDF: a Descrição em maiúsculas; o Material e a lista ficam como estão.
-    assert letras["TETO FALSO"] == ("/Helvetica", 12) and "Teto falso" not in letras
+    assert letras["TETO FALSO"] == ("/Helvetica", 13) and "Teto falso" not in letras
+    assert letras["DESCRICAO"] == ("/Helvetica-Bold", 13) and "Descricao" not in letras
     assert "AGL_19MM" in letras
     assert lista["linhas"][0]["v"]["Descricao"] == "Teto falso"
     conteudo = pagina.get_contents().get_data().decode("latin-1")

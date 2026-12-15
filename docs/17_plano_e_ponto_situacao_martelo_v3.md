@@ -4823,6 +4823,67 @@ Pedidos do Paulo de 10-12-2026. Ver doc 39 §10 (13.ª ronda). **Fechar e reabri
 **Resultado esperado:** nada do que já existia muda (listas antigas, ordem automática das ferragens enquanto não se
 usarem as setas). Amostras dos dois PDF feitas com dados de exemplo; falta ver com uma obra real.
 
+### Lista de Material Integrada: 14.ª ronda — Cut-Rite pela lista aberta, Preparação, lista geral de ferragens, cortes agrupados e PDF (2026-12-15, POR TESTAR)
+
+Pedidos do Paulo de 15-12-2026, depois dos testes dos colegas. Ver doc 39 §10 (14.ª ronda). **Fechar e reabrir o
+Martelo antes de testar.**
+
+**Guião de teste**
+
+1. **Cut-Rite pela lista aberta.** Produção › obra A (ex.: `1885_02_26_JF_VIVA`) › **Lista Material Integrada**.
+   Com a janela aberta, voltar ao Martelo e escolher na tabela da Produção **outra obra** (B). Na janela da lista A ›
+   **Enviar Cut-Rite**. Esperado: a janela de progresso e o plano criado no Cut-Rite têm o **nome do plano da obra A**
+   (`1885_02_01_26_…`), com as peças da lista A. Antes saía com o nome da obra B.
+2. **Preparação de Produção.** Na lista › **Exportar…** › marcar «PDF — Listagem por artigo», «PDF — Ferragens
+   (armazém)», «PDF — Orlas» e «Etiqueta da palete» › Exportar. Depois Produção › a mesma obra › **Preparação de
+   Produção**. Esperado: as 4 linhas (Lista Material, Ferragens, Etiqueta Palete, Resumo ML Orlas) ficam a verde e o
+   detalhe mostra o ficheiro `LMI_<obra>_….pdf`. Numa obra feita pelo Excel antigo (`6_Lista_Material_…pdf`,
+   `1_List_Ferragens_…pdf`…) continuam a verde como antes. Com os dois, vale o mais recente.
+3. **Ícone.** Com a Lista Material Integrada aberta, ver a barra de tarefas do Windows: a janela tem o ícone do
+   Martelo (antes era um ícone em branco).
+4. **As minhas listas: Subir / Descer.** Ferragens › **+ Acrescentar › Das minhas listas…**. Por cima da tabela há
+   agora uma barra com **▲ Subir**, **▼ Descer** e **Lista geral…**. Escolher uma linha › ▼: desce uma posição.
+   Escolher 2 ou 3 linhas (Shift ou Ctrl) › ▲: sobem juntas e continuam escolhidas. Sem linha escolhida movem-se as
+   marcadas (caixa na Descrição). No topo ou no fim: a linha de estado avisa e nada muda.
+5. **Lista dos colegas: colunas.** «Das listas dos colegas…»: arrastar a divisória à direita do título **Lista /
+   Descrição**: a coluna alarga logo (antes só mexia empurrando as da direita). A janela também maximiza.
+6. **Importar dos colegas pergunta a pasta.** Marcar 2 linhas de um colega › «Copiar as marcadas». Esperado: pergunta
+   «para que pasta ou subpasta das suas listas?», com a lista atual sugerida. Escolher outra (ou escrever uma nova,
+   ex.: `COZINHA/Baldes`) › OK: as linhas ficam nessa pasta, que passa a estar escolhida.
+7. **Lista geral.** Em «As minhas listas» › **Lista geral…** (ou Ferragens › **+ Acrescentar › Da lista geral (de
+   todos)…**, ou botão direito numa ferragem › **Inserir da lista geral (de todos)…**). Na 1.ª vez está vazia.
+   **Nova…** › `BALDES` › **Inserir linha** e preencher 2 linhas (ou «Procurar no PHC…», ou «Das listas dos colegas…»,
+   que aqui também mostra «(as minhas listas)» para encher a geral a partir das suas) › **Gravar a lista geral**.
+8. Na lista geral, marcar 1 linha › **Importar para a minha lista…** › escolher a pasta › OK: a linha aparece nas
+   suas listas, nessa pasta, com a origem «Lista geral › BALDES». Marcar outra › **Pôr as marcadas na obra**: aparece
+   a verde nas ferragens da obra (abaixo da linha onde clicou, se entrou pelo botão direito; senão no grupo Extra).
+9. **Dois ao mesmo tempo.** Com a lista geral aberta num PC, abri-la noutro PC (outro utilizador). Esperado: no 2.º
+   abre «só para ver»: a linha de estado diz quem a está a editar, os botões de mudar e «Gravar a lista geral» ficam
+   apagados, mas **importar** funciona. Fechar no 1.º e voltar a abrir no 2.º: já deixa mudar.
+10. Mudar algo na lista geral e **Fechar** sem gravar: pergunta «Gravar agora, para todos os colegas?».
+11. **Agrupar cortes de perfis.** Ferragens › «Ver por: Tipo» › grupo Perfis & Calhas › abrir um perfil com vários
+    cortes (ex.: Rodapé PVC H120 com 1310, 2 × 543 e 520). Escolher 2 ou mais linhas de corte (Ctrl+clique) › botão
+    **Agrupar cortes** (à direita das setas ▲ ▼) ou botão direito › «Agrupar os cortes escolhidos». Esperado: fica uma
+    linha «⊞ Agrupado (N cortes num só)» com o comprimento total = soma de comprimento × Qt (543 com Qt 2 conta 1086)
+    e, por baixo dela, os cortes que a formam.
+12. Duplo clique no corte agrupado (ou botão direito › «Mudar o comprimento…») › escrever `1620`: o total passa a 1620
+    e fica a amarelo. Duplo clique num corte solto ou num corte de dentro do grupo › outro valor: muda esse corte (e o
+    total do grupo, se não foi mudado à mão). Campo vazio = volta ao valor do iMos / à soma. Os metros (Qt) do perfil
+    acompanham. Botão direito › «Desagrupar» desfaz o grupo. Ctrl+Z desfaz cada passo.
+13. **Ferragens › PDF do armazém.** Esperado: títulos das colunas em **MAIÚSCULAS e negrito**; letra das linhas um
+    ponto acima (8); linhas alternadas branco / cinzento; na **QT só o número** (sem «ml»); as duas últimas colunas
+    chamam-se **ENC** e **ENVIA** e são estreitas. Na folha dos perfis o corte agrupado sai numa linha só: em COMP
+    (MM) o total e, por baixo, a conta (ex.: `1606` / `= 2×543 + 520`), Qt 1.
+14. **Orlas › arrumar colunas.** No separador Orlas, arrastar o título de uma coluna para outro sítio (nas duas
+    tabelas). Fechar e abrir a lista: a ordem mantém-se. Botão direito no título › **Repor a ordem das colunas**.
+15. **Exportar… › PDF — Orlas.** Esperado, sempre por esta ordem (qualquer que seja a do ecrã): MATERIAIS | ORLA |
+    LARG X ESP | REF PHC | DESCRIÇÃO ORLA PHC | ML | STOCK / ENC. | NOTAS. Sem a coluna Origem, mesmo que esteja à
+    vista na lista. Títulos em maiúsculas e negrito, letra um ponto acima.
+16. **Exportar… › PDF — Listagem por artigo.** Títulos em maiúsculas; letra um ponto acima (13; ID 17).
+
+**Resultado esperado:** o resto fica igual. Os PDF foram conferidos com dados de exemplo; falta ver com obras reais,
+o ícone na barra de tarefas e a lista geral em dois PCs ao mesmo tempo.
+
 ### Cópias de segurança às 21:30, com tudo o que é preciso para repor o Martelo (2026-12-03)
 
 Além da base `martelo_v3`, vão para `\\SERVER_LE\Backup\Backup_Martelo_V3` os catálogos, o Martelo V2, o

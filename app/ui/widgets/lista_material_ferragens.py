@@ -201,6 +201,33 @@ def mudar_pasta(listas: dict, antiga: str, nova: str) -> dict:
     return resultado
 
 
+def escolher_lista_destino(parent, listas: dict, quantas: int, sugerida: str = "",
+                           de_onde: str = "", geral: bool = False) -> str | None:
+    """Pergunta para que lista (pasta ou subpasta) vão as linhas importadas (o Paulo,
+    15-12-2026). Pode escolher uma das que existem ou escrever um nome novo («/» faz
+    subpasta). Devolve o caminho da lista, ou None se cancelou."""
+    nomes = sorted((c for c in listas if partes_do_caminho(c)), key=str.casefold)
+    atual = next((k for k, c in enumerate(nomes)
+                  if juntar_caminho(c).casefold() == juntar_caminho(sugerida).casefold()), 0)
+    texto, ok = QInputDialog.getItem(
+        parent, "Importar para a lista geral" if geral else "Importar para a minha lista",
+        f"Importar {quantas} linha(s){' ' + de_onde if de_onde else ''} para que pasta ou "
+        f"subpasta {'da lista geral' if geral else 'das suas listas'}?\n\nEscolha uma, ou "
+        "escreva um nome novo (com «/» faz subpasta, ex.: COZINHA/Baldes).", nomes, atual, True)
+    if not ok:
+        return None
+    caminho = ""
+    for parte in partes_do_caminho(texto):
+        # Uma pasta que já existe fica escrita como está (COZINHA e cozinha são a mesma).
+        caminho = juntar_caminho(caminho, limpar_nome(parte))
+        caminho = next((juntar_caminho(c) for c in listas
+                        if juntar_caminho(c).casefold() == caminho.casefold()), caminho)
+    if not caminho:
+        return None
+    return next((c for c in listas if juntar_caminho(c).casefold() == caminho.casefold()),
+                caminho)
+
+
 class ListasFerragensDialog(QDialog):
     """As listas de ferragens de cada um (ex.: «Cozinha — enviar sempre»): cada lista é como
     uma pasta com os acessórios dentro. Criar, mudar o nome, tirar listas; linhas com imagem
@@ -226,9 +253,17 @@ class ListasFerragensDialog(QDialog):
                  pasta_imagens: str | Path | None = None, utilizador: str = "",
                  estado_colunas: dict | None = None,
                  procurar: Callable[[str], list[dict]] | None = None,
-                 listas_colegas: Callable[[], dict] | None = None) -> None:
+                 listas_colegas: Callable[[], dict] | None = None,
+                 lista_geral: Callable[..., None] | None = None,
+                 geral: dict | None = None) -> None:
+        """``lista_geral``: abre a lista geral (recebe esta janela, para lhe passar as linhas
+        importadas). ``geral``: esta janela É a lista geral (ver :class:`ListaGeralDialog`)."""
         super().__init__(parent)
-        self.setWindowTitle("As minhas listas de ferragens (só para si)")
+        self._geral = geral
+        self._abrir_lista_geral = lista_geral
+        self._botoes_de_edicao: list[QPushButton] = []
+        self.setWindowTitle("Lista geral de ferragens (de todos)" if geral else
+                            "As minhas listas de ferragens (só para si)")
         self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
         self.resize(1450, 820)
         self._tamanho_do_ecra()
@@ -242,13 +277,19 @@ class ListasFerragensDialog(QDialog):
         self._a_encher = False
         layout = QVBoxLayout(self)
         explica = QLabel(
+            "A lista geral é de TODOS: todos a veem, mudam, acrescentam e tiram linhas (uma "
+            "pessoa a editar de cada vez). Marque as linhas (caixa na Descrição) e carregue em "
+            "«Importar para a minha lista…» (pergunta a pasta) ou em «Pôr as marcadas na obra». "
+            "As pastas e as linhas funcionam como nas suas listas. Só fica gravado para os "
+            "colegas com «Gravar a lista geral»."
+            if geral else
             "Ferragens e materiais que a produção costuma mandar e que não estão desenhados no "
             "iMos (réguas extra, ripa de apoio, tampas autocolantes…). Cada lista é como uma pasta "
             "com os acessórios dentro. Marque as linhas (caixa na Descrição) e carregue em «Pôr as "
             "marcadas na obra». Imagem: duplo clique na célula (abre a sua pasta) ou Ctrl+V para "
             "colar uma imagem copiada. «Procurar no PHC…» traz a Ref do PHC (fica fixa; a "
-            "descrição pode mudar) e «Das listas dos colegas…» copia linhas de outros. "
-            "Botão direito na tabela ou no título das colunas: mais opções."
+            "descrição pode mudar); «Lista geral…» e «Das listas dos colegas…» copiam linhas "
+            "para as suas listas. Botão direito na tabela ou no título das colunas: mais opções."
         )
         explica.setWordWrap(True)
         layout.addWidget(explica)
@@ -282,8 +323,32 @@ class ListasFerragensDialog(QDialog):
         divisao.addWidget(esquerda)
         direita = QWidget()
         vd = QVBoxLayout(direita)
+        # Barra de cima (o Paulo, 15-12-2026): o nome da lista e os botões de arrumar.
+        barra = QHBoxLayout()
         self.titulo = QLabel()
-        vd.addWidget(self.titulo)
+        barra.addWidget(self.titulo)
+        barra.addSpacing(12)
+        for texto, dica, passo, simbolo in (
+            ("Subir", "Mover a(s) linha(s) escolhida(s) uma posição para cima. Escolha uma ou "
+             "várias linhas (Ctrl ou Shift); sem nenhuma escolhida, move as marcadas (caixa na "
+             "Descrição).", -1, "▲"),
+            ("Descer", "Mover a(s) linha(s) escolhida(s) uma posição para baixo. Escolha uma ou "
+             "várias linhas (Ctrl ou Shift); sem nenhuma escolhida, move as marcadas (caixa na "
+             "Descrição).", 1, "▼"),
+        ):
+            botao = self._botao(texto, dica, lambda _x=False, p=passo: self._mover_varias(p),
+                                simbolo)
+            self._botoes_de_edicao.append(botao)
+            barra.addWidget(botao)
+        if not geral and lista_geral is not None:
+            barra.addSpacing(12)
+            barra.addWidget(self._botao(
+                "Lista geral…", "Abrir a lista geral de ferragens (de todos): marcar linhas e "
+                "importá-las para as suas listas (pergunta a pasta) ou pô-las logo na obra. "
+                "Também a pode mudar.", lambda _x=False: self._abrir_lista_geral(self),
+                "nav_materias_primas"))
+        barra.addStretch(1)
+        vd.addLayout(barra)
         self.tabela = QTableWidget(0, len(self.COLUNAS))
         self.tabela.setHorizontalHeaderLabels([t for _c, t in self.COLUNAS])
         self.tabela.setIconSize(QSize(64, 48))
@@ -315,7 +380,8 @@ class ListasFerragensDialog(QDialog):
              "acrescentá-la a esta lista. A Ref PHC fica fixa; a descrição pode mudar.",
              lambda: self._do_catalogo(), ""),
             ("Das listas dos colegas…", "Ver as listas dos outros utilizadores e copiar linhas "
-             "para esta lista (as deles não mudam).", lambda: self._dos_colegas(), "nav_clientes"),
+             "(as deles não mudam). Pergunta para que pasta ou subpasta vão.",
+             lambda: self._dos_colegas(), "nav_clientes"),
             ("Imagem…", "Escolher o ficheiro da imagem da linha escolhida (abre a sua pasta de "
              "imagens).", self._imagem, "pasta_abrir"),
             ("Colar imagem", "Colar a imagem copiada (ex.: recortada da Internet) na linha "
@@ -328,29 +394,37 @@ class ListasFerragensDialog(QDialog):
             ("Desmarcar", "Desmarcar todas as linhas desta lista.", lambda: self._marcar(False),
              "acao_limpar"),
         ):
-            linhas.addWidget(self._botao(texto, dica, funcao, icone))
+            botao = self._botao(texto, dica, funcao, icone)
+            if texto not in ("Marcar todas", "Desmarcar"):
+                self._botoes_de_edicao.append(botao)
+            linhas.addWidget(botao)
         linhas.addStretch(1)
         vd.addLayout(linhas)
         divisao.addWidget(direita)
         divisao.setSizes([280, 1150])
         layout.addWidget(divisao, 1)
-        caixa = QDialogButtonBox()
-        por = caixa.addButton("Pôr as marcadas na obra", QDialogButtonBox.ButtonRole.AcceptRole)
-        por.setToolTip("Gravar as listas e acrescentar as linhas marcadas às ferragens desta obra "
-                       "(só passam as colunas que a lista de ferragens tem).")
-        gravar = caixa.addButton("Só gravar as listas", QDialogButtonBox.ButtonRole.ApplyRole)
-        gravar.setToolTip("Gravar as listas sem pôr nada na obra.")
-        cancelar = caixa.addButton("Cancelar", QDialogButtonBox.ButtonRole.RejectRole)
-        cancelar.setToolTip("Fechar sem gravar nada (o que mudou nas listas perde-se).")
-        for b, icone in ((por, "lista_material_integrada"), (gravar, "acao_guardar"),
-                         (cancelar, "acao_voltar")):
-            b.setAutoDefault(False)
-            self._por_icone(b, icone)
-        caixa.accepted.connect(self.accept)
-        caixa.rejected.connect(self.reject)
         self.so_gravar = False
-        gravar.clicked.connect(self._so_gravar)
-        layout.addWidget(caixa)
+        for botao in esquerda.findChildren(QPushButton):
+            self._botoes_de_edicao.append(botao)
+        if geral:
+            self._montar_rodape_geral(layout)
+        else:
+            caixa = QDialogButtonBox()
+            por = caixa.addButton("Pôr as marcadas na obra", QDialogButtonBox.ButtonRole.AcceptRole)
+            por.setToolTip("Gravar as listas e acrescentar as linhas marcadas às ferragens desta "
+                           "obra (só passam as colunas que a lista de ferragens tem).")
+            gravar = caixa.addButton("Só gravar as listas", QDialogButtonBox.ButtonRole.ApplyRole)
+            gravar.setToolTip("Gravar as listas sem pôr nada na obra.")
+            cancelar = caixa.addButton("Cancelar", QDialogButtonBox.ButtonRole.RejectRole)
+            cancelar.setToolTip("Fechar sem gravar nada (o que mudou nas listas perde-se).")
+            for b, icone in ((por, "lista_material_integrada"), (gravar, "acao_guardar"),
+                             (cancelar, "acao_voltar")):
+                b.setAutoDefault(False)
+                self._por_icone(b, icone)
+            caixa.accepted.connect(self.accept)
+            caixa.rejected.connect(self.reject)
+            gravar.clicked.connect(self._so_gravar)
+            layout.addWidget(caixa)
         self.status_label = QLabel(
             "As listas ficam nas suas preferências (servem para todas as obras); as imagens na "
             f"pasta {self._pasta_do_utilizador() or '(sem pasta nas Definições)'}.")
@@ -392,7 +466,11 @@ class ListasFerragensDialog(QDialog):
         try:
             from app.ui import icones  # noqa: PLC0415
 
-            if nome:
+            if nome and len(nome) <= 2:   # um símbolo (▲, ▼…)
+                from app.ui.widgets.lista_material_extras import icone_simbolo  # noqa: PLC0415
+
+                botao.setIcon(icone_simbolo(nome))
+            elif nome:
                 botao.setIcon(icones.icone(nome))
             else:
                 icones.decorar_botoes(botao)
@@ -829,9 +907,6 @@ class ListasFerragensDialog(QDialog):
             "a descrição pode mudar com duplo clique.")
 
     def _dos_colegas(self, depois: int | None = None) -> None:
-        if not self._atual:
-            self.status_label.setText("Crie ou escolha primeiro uma lista.")
-            return
         if self._listas_colegas is None:
             self.status_label.setText("As listas dos colegas não estão disponíveis aqui.")
             return
@@ -843,12 +918,31 @@ class ListasFerragensDialog(QDialog):
         if not colegas:
             self.status_label.setText("Os colegas ainda não têm listas de ferragens.")
             return
-        janela = ListasColegasDialog(colegas, self._atual, self)
+        janela = ListasColegasDialog(colegas, self._atual or "a lista que escolher", self)
         if janela.exec() != QDialog.DialogCode.Accepted:
             return
-        novas = janela.escolhidas()
-        self._acrescentar(novas, depois)
-        self.status_label.setText(f"{len(novas)} linha(s) copiada(s) das listas dos colegas.")
+        self.receber_linhas(janela.escolhidas(), "das listas dos colegas", depois)
+
+    def receber_linhas(self, novas: list[dict], de_onde: str = "",
+                       depois: int | None = None) -> str | None:
+        """Linhas importadas (lista geral, listas dos colegas): pergunta para que pasta ou
+        subpasta vão (o Paulo, 15-12-2026) e põe-nas lá. Devolve a lista de destino."""
+        if not novas:
+            self.status_label.setText("Não marcou nenhuma linha.")
+            return None
+        destino = escolher_lista_destino(self, self.listas, len(novas), self._atual, de_onde,
+                                         geral=bool(self._geral))
+        if destino is None:
+            return None
+        self.listas.setdefault(destino, [])
+        if destino != self._atual:
+            self._atual, depois = destino, None
+            self._encher_nomes(destino)
+        self._acrescentar([dict(l) for l in novas], depois)
+        self.status_label.setText(
+            f"{len(novas)} linha(s) importada(s) {de_onde} para "
+            f"«{destino.replace(SEPARADOR_PASTAS, ' › ')}».".replace("  ", " "))
+        return destino
 
     def _abrir_link(self, linha: dict | None) -> None:
         from PySide6.QtCore import QUrl  # noqa: PLC0415
@@ -876,6 +970,45 @@ class ListasFerragensDialog(QDialog):
             linhas[r], linhas[alvo] = linhas[alvo], linhas[r]
             self._mostrar(self._atual)
             self.tabela.setCurrentCell(alvo, self.COL_MARCA)
+
+    def _mover_varias(self, passo: int) -> None:
+        """Os botões Subir/Descer: move uma ou várias linhas uma posição (o Paulo, 15-12-2026),
+        como as setas da lista de ferragens da obra. Linhas seguidas movem-se em bloco."""
+        linhas = self.listas.get(self._atual, [])
+        escolhidas = sorted({i.row() for i in self.tabela.selectedIndexes()
+                             if 0 <= i.row() < len(linhas)}) \
+            or sorted(r for r in self._linhas_marcadas() if r < len(linhas))
+        if not escolhidas:
+            self.status_label.setText("Escolha primeiro a(s) linha(s) a mover (ou marque-as na "
+                                      "caixa da Descrição).")
+            return
+        a_mover = {id(linhas[r]) for r in escolhidas}
+        marcadas = {id(linhas[r]) for r in self._linhas_marcadas() if r < len(linhas)}
+        mexeu = False
+        for i in (range(len(linhas)) if passo < 0 else range(len(linhas) - 1, -1, -1)):
+            j = i + passo
+            if id(linhas[i]) in a_mover and 0 <= j < len(linhas) \
+                    and id(linhas[j]) not in a_mover:
+                linhas[i], linhas[j] = linhas[j], linhas[i]
+                mexeu = True
+        if not mexeu:
+            self.status_label.setText("A(s) linha(s) já está(ão) no "
+                                      + ("topo" if passo < 0 else "fim") + " da lista.")
+            return
+        self._mostrar(self._atual)
+        self._a_encher = True
+        self.tabela.clearSelection()
+        modo = self.tabela.selectionMode()
+        self.tabela.setSelectionMode(QAbstractItemView.SelectionMode.MultiSelection)
+        for r, linha in enumerate(linhas):
+            self.tabela.item(r, self.COL_MARCA).setCheckState(
+                Qt.CheckState.Checked if id(linha) in marcadas else Qt.CheckState.Unchecked)
+            if id(linha) in a_mover:
+                self.tabela.selectRow(r)
+        self.tabela.setSelectionMode(modo)
+        self._a_encher = False
+        self.status_label.setText(f"{len(escolhidas)} linha(s) movida(s) para "
+                                  + ("cima." if passo < 0 else "baixo."))
 
     def _linhas_escolhidas(self) -> list[int]:
         """As linhas a tratar em conjunto: as marcadas (caixa na Descrição); sem nenhuma
@@ -962,7 +1095,10 @@ class ListasFerragensDialog(QDialog):
         acao("🔎", "Procurar no PHC e inserir abaixo…",
              lambda: self._do_catalogo(r if tem else None), self._atual)
         acao("nav_clientes", "Inserir das listas dos colegas…",
-             lambda: self._dos_colegas(r if tem else None), self._atual)
+             lambda: self._dos_colegas(r if tem else None), self._listas_colegas is not None)
+        if not self._geral and self._abrir_lista_geral is not None:
+            acao("nav_materias_primas", "Importar da lista geral…",
+                 lambda: self._abrir_lista_geral(self))
         acao("🌐", "Abrir o endereço web", lambda: self._abrir_link(linha),
              tem and (linha or {}).get("link"))
         menu.addSeparator()
@@ -981,9 +1117,8 @@ class ListasFerragensDialog(QDialog):
 
         acao("acao_limpar", "Remover a imagem", tirar_imagem, tem and (linha or {}).get("imagem"))
         menu.addSeparator()
-        acao("▲", "Subir", lambda: self._mover(-1), tem and r > 0)
-        acao("▼", "Descer", lambda: self._mover(1),
-             tem and r < len(self.listas.get(self._atual, [])) - 1)
+        acao("▲", "Subir", lambda: self._mover_varias(-1), tem)
+        acao("▼", "Descer", lambda: self._mover_varias(1), tem)
         menu.addSeparator()
         acao("check_indicator_checked", "Marcar todas", lambda: self._marcar(True))
         acao("☐", "Desmarcar todas", lambda: self._marcar(False))
@@ -1018,7 +1153,8 @@ class ListasColegasDialog(QDialog):
 
         super().__init__(parent)
         self.setWindowTitle(f"Listas dos colegas → copiar para «{destino}»")
-        self.resize(1000, 640)
+        self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
+        self.resize(1100, 680)
         layout = QVBoxLayout(self)
         explica = QLabel("Marque as linhas a copiar (marcar uma lista marca as linhas todas). As "
                          "listas dos colegas não mudam; as linhas copiadas ficam na sua lista e "
@@ -1034,7 +1170,16 @@ class ListasColegasDialog(QDialog):
         self.arvore.setHeaderLabels(["Colega / lista / descrição", "Ref PHC", "Qt", "UN", "Cor",
                                      "Notas"])
         self.arvore.setToolTip("Marque as linhas a copiar para a sua lista.")
-        self.arvore.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        # Todas as colunas se alargam a arrastar a divisória do título (o Paulo, 15-12-2026:
+        # com a 1.ª a esticar sozinha, só mexia empurrando as da direita).
+        cabecalho = self.arvore.header()
+        cabecalho.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        cabecalho.setStretchLastSection(True)
+        cabecalho.setSectionsMovable(True)
+        cabecalho.setToolTip("Arraste a divisória entre títulos para alargar ou estreitar a "
+                             "coluna; arraste o título para a mudar de sítio.")
+        for coluna, largura in enumerate((470, 100, 50, 50, 90)):
+            self.arvore.setColumnWidth(coluna, largura)
         _estilo_listas(self.arvore)
         self._linhas: list[tuple[QTreeWidgetItem, dict, str]] = []
         for colega in sorted(colegas, key=str.casefold):
@@ -1095,6 +1240,156 @@ class ListasColegasDialog(QDialog):
                     nova["origem"] = f"Lista de {origem}"
                 resultado.append(nova)
         return resultado
+
+
+# ---------------------------------------------------------------------------
+# Lista geral de ferragens (de todos)
+# ---------------------------------------------------------------------------
+
+NOME_PASTA_GERAL = "_LISTA_GERAL"
+
+
+class ListaGeralDialog(ListasFerragensDialog):
+    """A lista geral de ferragens (o Paulo, 15-12-2026): uma só, de todos, guardada num
+    ficheiro da pasta partilhada. Todos a mudam (um a editar de cada vez: os outros abrem só
+    para ver e importar). Das linhas marcadas: «Importar para a minha lista…» (pergunta a
+    pasta) ou «Pôr as marcadas na obra».
+
+    ``importar``: recebe as linhas e devolve a lista de destino (ou None se cancelou).
+    ``por_na_obra``: recebe as linhas e põe-nas nas ferragens da obra (None = sem obra)."""
+
+    def __init__(self, caminho: Path, parent=None, *,
+                 importar: Callable[[list[dict]], str | None] | None = None,
+                 por_na_obra: Callable[[list[dict]], None] | None = None, **opcoes) -> None:
+        self.caminho = Path(caminho)
+        dados = lmi.ler_lista_geral(self.caminho)
+        quem = lmi.quem_esta_a_editar(self.caminho)
+        self.so_ver = quem is not None
+        self._importar, self._por_na_obra = importar, por_na_obra
+        opcoes["utilizador"] = NOME_PASTA_GERAL   # imagens em <pasta>/_LISTA_GERAL/<lista>
+        opcoes.pop("lista_geral", None)
+        super().__init__(dados["listas"], parent, geral={"caminho": self.caminho}, **opcoes)
+        self._gravadas = copy.deepcopy(self.listas)
+        if self.so_ver:
+            self.tabela.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+            for botao in self._botoes_de_edicao + [self.gravar_btn]:
+                botao.setEnabled(False)
+                botao.setToolTip("Só para ver: outra pessoa está a editar a lista geral.")
+            self.status_label.setText(
+                f"{quem.get('quem', 'Um colega')} está a editar a lista geral (desde "
+                f"{quem.get('desde', '?')}, no PC {quem.get('pc', '?')}): abriu só para ver e "
+                "importar. Feche e volte a abrir mais tarde para a mudar.")
+        else:
+            try:
+                lmi.trancar(self.caminho)
+            except OSError as erro:
+                self.status_label.setText(f"Sem acesso à pasta da lista geral: {erro}")
+            else:
+                gravada = (f"Última gravação: {dados['gravada_em']} por {dados['gravada_por']}. "
+                           if dados["gravada_em"] else "A lista geral ainda está vazia. ")
+                self.status_label.setText(
+                    gravada + f"Ficheiro: {self.caminho}. Só fica gravado para os colegas com "
+                    "«Gravar a lista geral».")
+
+    def _montar_rodape_geral(self, layout) -> None:
+        linha = QHBoxLayout()
+        linha.addStretch(1)
+        self.importar_btn = self._botao(
+            "Importar para a minha lista…", "Copiar as linhas marcadas (caixa na Descrição) para "
+            "as suas listas: pergunta para que pasta ou subpasta. A lista geral não muda.",
+            self._importar_marcadas, "acao_importar")
+        self.obra_btn = self._botao(
+            "Pôr as marcadas na obra", "Acrescentar as linhas marcadas diretamente às ferragens "
+            "da obra aberta (só passam as colunas que a lista de ferragens tem).",
+            self._por_marcadas_na_obra, "lista_material_integrada")
+        self.gravar_btn = self._botao(
+            "Gravar a lista geral", "Gravar o que mudou na lista geral, para todos os colegas "
+            "(a versão anterior fica guardada em _ARQUIVO).", self._gravar_geral, "acao_guardar")
+        fechar = self._botao("Fechar", "Fechar a lista geral (pergunta se há alterações por "
+                             "gravar).", self.reject, "acao_voltar")
+        self.importar_btn.setEnabled(self._importar is not None)
+        self.obra_btn.setEnabled(self._por_na_obra is not None)
+        if self._por_na_obra is None:
+            self.obra_btn.setToolTip("Só com uma obra aberta para editar na Lista Material "
+                                     "Integrada.")
+        for botao in (self.importar_btn, self.obra_btn, self.gravar_btn, fechar):
+            linha.addWidget(botao)
+        layout.addLayout(linha)
+
+    def _marcadas_agora(self) -> list[dict]:
+        linhas = self.listas.get(self._atual, [])
+        origem = f"Lista geral › {self._atual.replace(SEPARADOR_PASTAS, ' › ')}"
+        resultado = []
+        for r in sorted(self._linhas_marcadas()):
+            if r < len(linhas):
+                nova = lmi.linha_minha_lista(linhas[r])
+                if not lmi.ref_fixa(nova):
+                    nova["origem"] = origem
+                resultado.append(nova)
+        if not resultado:
+            self.status_label.setText("Marque primeiro as linhas (caixa na Descrição).")
+        return resultado
+
+    def _importar_marcadas(self) -> None:
+        marcadas = self._marcadas_agora()
+        if not marcadas or self._importar is None:
+            return
+        destino = self._importar(marcadas)
+        if destino:
+            self._marcar(False)
+            self.status_label.setText(
+                f"{len(marcadas)} linha(s) importada(s) para a sua lista "
+                f"«{destino.replace(SEPARADOR_PASTAS, ' › ')}».")
+
+    def _por_marcadas_na_obra(self) -> None:
+        marcadas = self._marcadas_agora()
+        if not marcadas or self._por_na_obra is None:
+            return
+        self._por_na_obra(marcadas)
+        self._marcar(False)
+        self.status_label.setText(f"{len(marcadas)} linha(s) posta(s) nas ferragens da obra "
+                                  "(a verde, na lista de ferragens).")
+
+    def alterada(self) -> bool:
+        return not self.so_ver and self.listas != self._gravadas
+
+    def _gravar_geral(self) -> bool:
+        if self.so_ver:
+            return False
+        try:
+            lmi.gravar_lista_geral(self.caminho, self.listas)
+        except OSError as erro:
+            QMessageBox.warning(self, "Lista geral",
+                                f"Não foi possível gravar a lista geral:\n{erro}")
+            return False
+        self._gravadas = copy.deepcopy(self.listas)
+        self.status_label.setText("Lista geral gravada: os colegas já a veem assim.")
+        return True
+
+    def _pode_fechar(self) -> bool:
+        if not self.alterada():
+            return True
+        resposta = QMessageBox.question(
+            self, "Lista geral", "Mudou a lista geral e ainda não gravou.\n\nGravar agora, "
+            "para todos os colegas?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+            | QMessageBox.StandardButton.Cancel, QMessageBox.StandardButton.Yes)
+        if resposta == QMessageBox.StandardButton.Cancel:
+            return False
+        return resposta == QMessageBox.StandardButton.No or self._gravar_geral()
+
+    def done(self, resultado: int) -> None:  # noqa: D102
+        if not self.so_ver:
+            try:
+                lmi.destrancar(self.caminho)
+            except OSError:
+                pass
+        self._guardar_estado_colunas()
+        super().done(resultado)
+
+    def reject(self) -> None:  # noqa: D102
+        if self._pode_fechar():
+            super().reject()
 
 
 # ---------------------------------------------------------------------------

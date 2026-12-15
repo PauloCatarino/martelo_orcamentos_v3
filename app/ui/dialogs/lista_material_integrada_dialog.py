@@ -33,7 +33,7 @@ from app.ui.widgets.colagem_desenho import (
 )
 from app.ui.widgets.combo_sem_scroll import ComboSemScroll, SpinDuploSemScroll
 from app.services import lista_material_integrada_export as exportar
-from app.ui.icones import decorar_botoes, icone
+from app.ui.icones import decorar_botoes, icone, icone_ficheiro
 from app.ui.widgets.lista_material_extras import (
     ExportarDialog, FerragemExtraDialog, LinhaFases, PreferenciasDialog,
     dica_imagem, icone_simbolo, menu_de_cores, pixmap_textura,
@@ -394,8 +394,13 @@ class ListaMaterialIntegradaDialog(QDialog):
         self._precos_placas: dict[str, tuple] = {}
         self.setWindowTitle(f"Lista Material Integrada — {obra}")
         # Janela normal, independente do Martelo: minimizar, maximizar e barra de tarefas.
-        self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.WindowMinMaxButtonsHint
+        # Com o menu de sistema e o ícone do Martelo, senão o Windows mostra um ícone genérico
+        # na barra de tarefas (o Paulo, 15-12-2026).
+        self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.WindowTitleHint
+                            | Qt.WindowType.WindowSystemMenuHint
+                            | Qt.WindowType.WindowMinMaxButtonsHint
                             | Qt.WindowType.WindowCloseButtonHint)
+        self.setWindowIcon(icone_ficheiro("icon_le.ico"))
         self.resize(1500, 860)
         self._montar()
 
@@ -1103,16 +1108,34 @@ class ListaMaterialIntegradaDialog(QDialog):
                 "PDF e no Excel. Ctrl+Z desfaz; botão direito › «Voltar à ordem automática».")
             botao.clicked.connect(lambda _x=False, s=sentido: self._mover_ferragens(s))
             linha.addWidget(botao)
+        # Juntar vários cortes de um perfil num corte só (o Paulo, 15-12-2026).
+        self.btn_agrupar_cortes = QToolButton()
+        self.btn_agrupar_cortes.setIcon(icone_simbolo("⊞"))
+        self.btn_agrupar_cortes.setIconSize(QSize(18, 18))
+        self.btn_agrupar_cortes.setText("Agrupar cortes")
+        self.btn_agrupar_cortes.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.btn_agrupar_cortes.setToolTip(
+            "Juntar num corte só os cortes escolhidos de um perfil (ex.: o puxador gola «J» de "
+            "uma cozinha, que se corta numa calha com a soma dos módulos). Em «Perfis e calhas», "
+            "escolha duas ou mais linhas de corte do mesmo perfil (Ctrl ou Shift) e carregue aqui. "
+            "O comprimento total é a soma de Comp × Qt e sai numa linha só no PDF, com a conta "
+            "por baixo. Duplo clique num corte (ou no total) muda o comprimento; botão direito › "
+            "Desagrupar desfaz. Ctrl+Z desfaz.")
+        self.btn_agrupar_cortes.clicked.connect(lambda _x=False: self._agrupar_cortes())
+        linha.addWidget(self.btn_agrupar_cortes)
         linha.addStretch(1)
         acrescentar = QPushButton("+ Acrescentar")
         acrescentar.setToolTip("Acrescentar uma ferragem que não está desenhada no iMos: linha livre "
-                               "(escreve tudo e põe a imagem), do catálogo (Matérias-Primas / PHC) ou "
-                               "das suas listas («enviar 2 réguas extra», «tampas autocolantes»…).")
+                               "(escreve tudo e põe a imagem), do catálogo (Matérias-Primas / PHC), "
+                               "das suas listas («enviar 2 réguas extra», «tampas autocolantes»…) ou "
+                               "da lista geral, que é de todos.")
         menu = QMenu(acrescentar)
         menu.addAction(icone("acao_adicionar"), "Linha livre", lambda: self._ferragem_livre())
         menu.addAction(icone_simbolo("🔎"), "Do catálogo (Matérias-Primas / PHC)…",
                        self._ferragem_do_catalogo)
         menu.addAction(icone_simbolo("☰"), "Das minhas listas…", self._ferragens_das_listas)
+        menu.addAction(icone("nav_materias_primas"), "Da lista geral (de todos)…",
+                       lambda: self._abrir_lista_geral())
         acrescentar.setMenu(menu)
         linha.addWidget(acrescentar)
         por_artigo = QPushButton("Ferragens por artigo…")
@@ -1122,7 +1145,7 @@ class ListaMaterialIntegradaDialog(QDialog):
         linha.addWidget(por_artigo)
         pdf = QPushButton("PDF do armazém")
         pdf.setToolTip("Gravar o PDF das ferragens para o armazém (sem preços), com as listas de "
-                       "hoje (Ferragens, Perfis/SPP, Comprados) e as extra; Receb e Envia em branco "
+                       "hoje (Ferragens, Perfis/SPP, Comprados) e as extra; Enc e Envia em branco "
                        "para marcar no papel.")
         pdf.clicked.connect(lambda: self._exportar(["pdf_ferragens"]))
         linha.addWidget(pdf)
@@ -1283,7 +1306,9 @@ class ListaMaterialIntegradaDialog(QDialog):
         if str(g.get("cortes_texto") or "").strip():
             cortes = str(g["cortes_texto"]).strip()
         elif g.get("cortes"):
-            cortes = f"{len(g['cortes'])} cortes ({min(g['cortes'])}…{max(g['cortes'])})"
+            medidas_cortes = [lmi._f(c["comp"]) for c in lmi.cortes_da_ferragem(g)] or g["cortes"]
+            n_cortes = sum(c["qt"] for c in lmi.cortes_da_ferragem(g)) or len(g["cortes"])
+            cortes = (f"{n_cortes} cortes ({min(medidas_cortes):g}…{max(medidas_cortes):g})")
             if g.get("medidas"):
                 cortes += f" · {g['medidas']}"
         else:
@@ -1463,26 +1488,178 @@ class ListaMaterialIntegradaDialog(QDialog):
                          else "Sem imagem: duplo clique para escolher, ou copie uma imagem e "
                               "carregue em Ctrl+V nesta célula.")
 
+    # Nas linhas de corte por baixo de um perfil: a chave do perfil e o id do corte.
+    PAPEL_CORTE_PERFIL = Qt.ItemDataRole.UserRole + 1
+    PAPEL_CORTE_ID = Qt.ItemDataRole.UserRole + 2
+
     def _cortes_por_artigo_na_arvore(self, filho: QTreeWidgetItem, g: dict, indice: dict) -> None:
         """Por baixo de cada perfil (SPP): os cortes por artigo e medida (Comp x Larg x Esp).
-        Na fábrica cada perfil corta-se à parte e marca-se com o artigo (o Paulo, 30-11)."""
+        Na fábrica cada perfil corta-se à parte e marca-se com o artigo (o Paulo, 30-11). Os
+        cortes agrupados (15-12-2026) mostram o total e, por baixo, os cortes que o formam."""
         cinza = QBrush(QColor("#5D6D7E"))
-        for corte in lmi.cortes_por_artigo(g):
+        negrito = QFont()
+        negrito.setBold(True)
+
+        def linha_de(corte: dict, pai: QTreeWidgetItem) -> QTreeWidgetItem:
+            agrupado = "grupo" in corte
             neto = QTreeWidgetItem([""] * len(self.COLUNAS_FERRAGEM))
-            neto.setText(indice["descricao"], f"↳ {corte['artigo'] or '(sem artigo)'}")
+            neto.setText(indice["descricao"],
+                         f"⊞ Agrupado ({len(corte['membros'])} cortes num só)" if agrupado
+                         else f"↳ {corte['artigo'] or '(sem artigo)'}")
             neto.setText(indice["qt"], str(corte["qt"]))
             neto.setText(indice["un"], "UN")
             neto.setText(indice["artigo"], corte["artigo"])
-            neto.setText(indice["cortes"], lmi.texto_medida(corte) + " mm")
+            neto.setText(indice["cortes"], lmi.texto_medida(corte) + " mm"
+                         + (f"   = {corte['conta']}" if agrupado else ""))
             neto.setTextAlignment(indice["qt"], Qt.AlignmentFlag.AlignRight
                                   | Qt.AlignmentFlag.AlignVCenter)
-            neto.setData(0, Qt.ItemDataRole.UserRole + 1, g.get("chave"))
+            neto.setData(0, self.PAPEL_CORTE_PERFIL, g.get("chave"))
+            neto.setData(0, self.PAPEL_CORTE_ID, corte["id"])
             neto.setFlags(neto.flags() & ~Qt.ItemFlag.ItemIsEditable)
             for c in range(len(self.COLUNAS_FERRAGEM)):
                 neto.setForeground(c, cinza)
-            neto.setToolTip(indice["cortes"], "Comp x Larg x Esp de cada corte (do iMos).")
-            filho.addChild(neto)
+                if agrupado:
+                    neto.setFont(c, negrito)
+            dica = ("Corte agrupado: comprimento total = soma de Comp × Qt dos cortes por baixo. "
+                    "Duplo clique muda o total; botão direito › Desagrupar." if agrupado else
+                    "Comp x Larg x Esp do corte. Duplo clique muda o comprimento.")
+            if corte["editado"]:
+                neto.setBackground(indice["cortes"], QBrush(COR_EDITADA))
+                dica += (f" Mudado na lista; {'a soma dá' if agrupado else 'no iMos'}: "
+                         f"{lmi._f(corte['comp_imos']):g} mm.")
+            neto.setToolTip(indice["cortes"], dica)
+            pai.addChild(neto)
+            return neto
+
+        for corte in lmi.cortes_da_ferragem(g):
+            neto = linha_de(corte, filho)
+            for membro in corte.get("membros", []):
+                linha_de(membro, neto)
+            neto.setExpanded(True)
         filho.setExpanded(True)
+
+    def _cortes_escolhidos(self) -> tuple[str, list[str]]:
+        """(chave do perfil, ids dos cortes escolhidos). Um corte agrupado conta pelos cortes
+        que o formam. Cortes de perfis diferentes: ("", [])."""
+        perfis, ids = [], []
+        for item in self.arvore_ferragens.selectedItems():
+            perfil = item.data(0, self.PAPEL_CORTE_PERFIL)
+            ident = item.data(0, self.PAPEL_CORTE_ID)
+            if not perfil or not ident:
+                continue
+            perfis.append(perfil)
+            if str(ident).startswith("grupo:"):
+                ids += [item.child(k).data(0, self.PAPEL_CORTE_ID) for k in range(item.childCount())]
+            else:
+                ids.append(ident)
+        if len(set(perfis)) != 1:
+            return "", []
+        return perfis[0], list(dict.fromkeys(ids))
+
+    def _agrupar_cortes(self) -> None:
+        if self.lista is None or self.so_ver:
+            return
+        if self._modo_ferragens() != "tipo":
+            self.status_label.setText("Para agrupar cortes, escolha «Ver por: Tipo».")
+            return
+        perfil, ids = self._cortes_escolhidos()
+        if len(ids) < 2:
+            self.status_label.setText(
+                "Agrupar cortes: em «Perfis e calhas», escolha duas ou mais linhas de corte (as "
+                "que começam por ↳) do MESMO perfil, com Ctrl ou Shift, e carregue outra vez.")
+            return
+        self._guardar_desfazer()
+        if not lmi.agrupar_cortes(self.lista, perfil, ids):
+            self._desfazer.pop()
+            return
+        self._marcar_alterada()
+        self._encher_ferragens()
+        self.status_label.setText(
+            f"{len(ids)} cortes juntos num só: no PDF sai uma linha com o comprimento total e a "
+            "conta por baixo. Duplo clique no total para o ajustar. Ctrl+Z desfaz.")
+
+    def _desagrupar_cortes(self, perfil: str, ids: list[str]) -> None:
+        if self.lista is None or self.so_ver or not perfil:
+            return
+        self._guardar_desfazer()
+        if not lmi.desagrupar_cortes(self.lista, perfil, ids):
+            self._desfazer.pop()
+            return
+        self._marcar_alterada()
+        self._encher_ferragens()
+        self.status_label.setText("Cortes outra vez separados (um por linha). Ctrl+Z desfaz.")
+
+    def _mudar_comp_corte(self, item: QTreeWidgetItem, repor: bool = False) -> None:
+        """Escrever outro comprimento num corte, ou no total de um corte agrupado."""
+        from PySide6.QtWidgets import QInputDialog  # noqa: PLC0415
+
+        if self.lista is None or self.so_ver or item is None:
+            return
+        perfil = item.data(0, self.PAPEL_CORTE_PERFIL)
+        ident = item.data(0, self.PAPEL_CORTE_ID)
+        if not perfil or not ident:
+            return
+        valor = ""
+        if not repor:
+            indice = {c: i for i, (c, _t) in enumerate(self.COLUNAS_FERRAGEM)}
+            atual = item.text(indice["cortes"]).split(" x ")[0].split(" mm")[0].strip()
+            agrupado = str(ident).startswith("grupo:")
+            valor, ok = QInputDialog.getText(
+                self, "Comprimento do corte",
+                ("Comprimento TOTAL do corte agrupado (mm):" if agrupado
+                 else "Comprimento a cortar (mm):")
+                + "\nPode escrever uma conta (ex.: 1310+5). Vazio volta ao "
+                + ("valor da soma." if agrupado else "valor do iMos."), text=atual)
+            if not ok:
+                return
+            if valor.strip() and lmi._f(lmi.avaliar(valor)) <= 0:
+                self.status_label.setText("Comprimento não percebido: escreva um número em mm.")
+                return
+        self._guardar_desfazer()
+        lmi.mudar_comp_corte(self.lista, perfil, ident, valor)
+        self._marcar_alterada()
+        self._encher_ferragens()
+        self.status_label.setText("Comprimento do corte mudado (a amarelo; os metros do perfil "
+                                  "acompanham). Ctrl+Z desfaz." if str(valor).strip() else
+                                  "Comprimento do corte reposto.")
+
+    def _menu_cortes(self, item: QTreeWidgetItem, posicao) -> None:
+        """Botão direito numa linha de corte de um perfil."""
+        ident = str(item.data(0, self.PAPEL_CORTE_ID) or "")
+        perfil = item.data(0, self.PAPEL_CORTE_PERFIL)
+        if item not in self.arvore_ferragens.selectedItems():
+            self.arvore_ferragens.setCurrentItem(item)
+        _p, ids = self._cortes_escolhidos()
+        pai = item.parent()
+        num_grupo = ident.startswith("grupo:") or bool(
+            pai is not None and str(pai.data(0, self.PAPEL_CORTE_ID) or "").startswith("grupo:"))
+        livres = not self.so_ver and self._modo_ferragens() == "tipo"
+        menu = QMenu(self)
+        menu.setToolTipsVisible(True)
+        mudar = menu.addAction(icone_simbolo("✎"), "Mudar o comprimento…")
+        mudar.setEnabled(livres)
+        repor = menu.addAction(icone("atualizar"), "Repor o comprimento (iMos / soma)")
+        repor.setEnabled(livres)
+        menu.addSeparator()
+        agrupar = menu.addAction(icone_simbolo("⊞"), f"Agrupar os cortes escolhidos ({len(ids)})")
+        agrupar.setEnabled(livres and len(ids) >= 2)
+        agrupar.setToolTip("Junta os cortes escolhidos num corte só (soma de Comp × Qt).")
+        desagrupar = menu.addAction(icone_simbolo("⊟"), "Desagrupar")
+        desagrupar.setEnabled(livres and num_grupo)
+        menu.addSeparator()
+        copiar = menu.addAction(icone_simbolo("⧉"), "Copiar\tCtrl+C")
+        escolha = menu.exec(self.arvore_ferragens.viewport().mapToGlobal(posicao))
+        if escolha == mudar:
+            self._mudar_comp_corte(item)
+        elif escolha == repor:
+            self._mudar_comp_corte(item, repor=True)
+        elif escolha == agrupar:
+            self._agrupar_cortes()
+        elif escolha == desagrupar:
+            self._desagrupar_cortes(perfil, [ident] if ident.startswith("grupo:")
+                                    else [str(pai.data(0, self.PAPEL_CORTE_ID))])
+        elif escolha == copiar:
+            self._copiar_celulas_ferragens()
 
     def _ferragem_atual(self) -> dict | None:
         item = self.arvore_ferragens.currentItem()
@@ -1530,6 +1707,10 @@ class ListaMaterialIntegradaDialog(QDialog):
             self._mostrar_ferragem(item)
 
     def _duplo_clique_ferragem(self, item: QTreeWidgetItem, coluna: int) -> None:
+        if item is not None and item.data(0, self.PAPEL_CORTE_ID):
+            if self._modo_ferragens() == "tipo":
+                self._mudar_comp_corte(item)   # linha de corte de um perfil
+            return
         g = item.data(0, Qt.ItemDataRole.UserRole) if item else None
         if not g:
             return
@@ -1740,6 +1921,9 @@ class ListaMaterialIntegradaDialog(QDialog):
             return
         item = self.arvore_ferragens.itemAt(posicao)
         coluna = self.arvore_ferragens.columnAt(posicao.x())
+        if item is not None and item.data(0, self.PAPEL_CORTE_ID):
+            self._menu_cortes(item, posicao)
+            return
         g = item.data(0, Qt.ItemDataRole.UserRole) if item else None
         escolhidas = self._ferragens_escolhidas() or ([g] if g else [])
         menu = QMenu(self)
@@ -1791,6 +1975,10 @@ class ListaMaterialIntegradaDialog(QDialog):
         acao(icone_simbolo("☰"), "Inserir das minhas listas…",
              lambda: self._ferragens_das_listas(g), livres,
              "As linhas marcadas ficam logo abaixo desta linha (sem linha, no grupo Extra).")
+        acao(icone("nav_materias_primas"), "Inserir da lista geral (de todos)…",
+             lambda: self._abrir_lista_geral(junto=g), True,
+             "A lista de ferragens de todos: importar para as suas listas ou pôr logo na obra, "
+             "abaixo desta linha.")
         acao(icone_simbolo("⧈"), "Duplicar linha", lambda: self._duplicar_ferragem(g),
              livres and bool(g))
         acao(icone_simbolo("★"), "Guardar as escolhidas nas minhas listas…",
@@ -1931,7 +2119,7 @@ class ListaMaterialIntegradaDialog(QDialog):
         (o Paulo, 10-12-2026). Sem linha escolhida vão para o grupo Extra."""
         if self.lista is None or self.so_ver:
             return
-        junto_de = self._chave_junto(junto)
+        self._junto_listas = self._chave_junto(junto)
         janela = ListasFerragensDialog(self.prefs.get("listas_ferragens") or {}, self,
                                        **self._opcoes_listas())
         if janela.exec() != QDialog.DialogCode.Accepted:
@@ -1943,6 +2131,14 @@ class ListaMaterialIntegradaDialog(QDialog):
         if not marcadas:
             self.status_label.setText("As suas listas de ferragens foram gravadas.")
             return
+        self._por_linhas_na_obra(marcadas)
+
+    def _por_linhas_na_obra(self, marcadas: list[dict]) -> None:
+        """Põe na obra linhas das minhas listas ou da lista geral, logo abaixo da linha
+        escolhida (``self._junto_listas``) ou, sem ela, no grupo Extra."""
+        if self.lista is None or self.so_ver or not marcadas:
+            return
+        junto_de = getattr(self, "_junto_listas", "")
         self._guardar_desfazer()
         chaves = []
         for m in marcadas:
@@ -1956,8 +2152,67 @@ class ListaMaterialIntegradaDialog(QDialog):
                 except OSError:
                     pass
             chaves.append(nova["chave"])
+        self._junto_listas = junto_de
         self._marcar_alterada()
         self._depois_de_acrescentar(chaves)
+
+    # ---- lista geral de ferragens, de todos (o Paulo, 15-12-2026) ----
+    def _abrir_lista_geral(self, minhas=None, junto: dict | None = None) -> None:
+        """Abre a lista geral. ``minhas``: a janela «As minhas listas» que a pediu (as linhas
+        importadas vão para ela); sem ela, vão para as minhas listas gravadas."""
+        from app.ui.widgets.lista_material_ferragens import ListaGeralDialog  # noqa: PLC0415
+
+        pasta = self._pasta_imagens_ferragens()
+        if pasta is None:
+            QMessageBox.information(self, "Lista geral", "Falta a pasta das imagens das listas "
+                                    "nas Definições do Martelo: é lá que a lista geral fica.")
+            return
+        if minhas is None:
+            self._junto_listas = self._chave_junto(junto)
+        opcoes = self._opcoes_listas()
+        opcoes["listas_colegas"] = lambda: self._listas_de_todos(
+            minhas.listas if minhas is not None else None)
+        pai = minhas if minhas is not None else self
+        try:
+            janela = ListaGeralDialog(
+                lmi.ficheiro_lista_geral(pasta), pai,
+                importar=(lambda linhas: minhas.receber_linhas(linhas, "da lista geral"))
+                if minhas is not None else
+                (lambda linhas: self._importar_para_as_minhas(linhas, janela)),
+                por_na_obra=None if self.lista is None or self.so_ver else self._por_linhas_na_obra,
+                **opcoes)
+        except (OSError, ValueError) as erro:
+            QMessageBox.warning(self, "Lista geral",
+                                f"Não foi possível abrir a lista geral:\n{erro}")
+            return
+        janela.exec()
+        self.prefs["listas_ferragens_colunas"] = janela.estado_colunas
+        if minhas is not None:
+            minhas.estado_colunas = janela.estado_colunas
+        else:
+            self._gravar_prefs_silencioso()
+
+    def _importar_para_as_minhas(self, linhas: list[dict], pai) -> str | None:
+        """Da lista geral diretamente para as minhas listas (pergunta a pasta) e grava-as."""
+        from app.ui.widgets.lista_material_ferragens import escolher_lista_destino  # noqa: PLC0415
+
+        listas = self.prefs.get("listas_ferragens") or {}
+        destino = escolher_lista_destino(pai, listas, len(linhas), "", "da lista geral")
+        if destino is None:
+            return None
+        listas.setdefault(destino, [])
+        listas[destino] += [dict(l) for l in linhas]
+        self.prefs["listas_ferragens"] = listas
+        return destino if self._gravar_prefs() else None
+
+    def _listas_de_todos(self, minhas: dict | None = None) -> dict:
+        """As listas dos colegas e as minhas, para encher a lista geral a partir delas."""
+        todas = dict(self._listas_dos_colegas())
+        minhas = minhas if minhas is not None else (self.prefs.get("listas_ferragens") or {})
+        minhas = {n: l for n, l in minhas.items() if l}
+        if minhas:
+            todas = {"(as minhas listas)": minhas, **todas}
+        return todas
 
     def _guardar_nas_listas(self, ferragens: list[dict]) -> None:
         linhas = [lmi.linha_minha_lista({
@@ -1967,6 +2222,7 @@ class ListaMaterialIntegradaDialog(QDialog):
             "ref_fornecedor": g.get("ref_fornecedor", ""), "preco": g.get("preco", ""),
             "imagem": self._imagem_ferragem(g), "origem": f"Obra {self.obra}",
         }) for g in ferragens]
+        self._junto_listas = ""
         janela = ListasFerragensDialog(self.prefs.get("listas_ferragens") or {}, self,
                                        novas_linhas=linhas, **self._opcoes_listas())
         if janela.exec() == QDialog.DialogCode.Accepted:
@@ -1980,7 +2236,8 @@ class ListaMaterialIntegradaDialog(QDialog):
                 "utilizador": self._utilizador_pasta(),
                 "estado_colunas": self.prefs.get("listas_ferragens_colunas") or {},
                 "procurar": self._procurar_catalogo,
-                "listas_colegas": self._listas_dos_colegas}
+                "listas_colegas": self._listas_dos_colegas,
+                "lista_geral": self._abrir_lista_geral}
 
     @staticmethod
     def _listas_dos_colegas() -> dict:
@@ -2496,6 +2753,45 @@ class ListaMaterialIntegradaDialog(QDialog):
                                  "(fica memorizada para si).")
             cabecalho.sectionResized.connect(
                 lambda c, _antes, nova, n=nome, w=widget: self._largura_mudou(n, w, c, nova))
+            if nome in self.TABELAS_COM_ORDEM:
+                # Nas Orlas o utilizador arruma as colunas a arrastar o título (15-12-2026).
+                cabecalho.setSectionsMovable(True)
+                cabecalho.setToolTip(cabecalho.toolTip() + " Arraste o título para mudar a "
+                                     "coluna de sítio (a ordem fica memorizada para si).")
+                cabecalho.sectionMoved.connect(
+                    lambda _l, _de, _para, n=nome, w=widget: self._ordem_mudou(n, w))
+
+    #: Tabelas onde as colunas mudam de sítio a arrastar o título.
+    TABELAS_COM_ORDEM = ("orlas_encomenda", "orlas_resumo")
+
+    def _ordem_mudou(self, nome: str, widget) -> None:
+        if getattr(self, "_a_aplicar_larguras", True) or self._a_encher:
+            return
+        cabecalho = self._cabecalho_de(widget)
+        self.prefs.setdefault("ordem_colunas_tabelas", {})[nome] = [
+            self._chave_coluna(widget, cabecalho.logicalIndex(v)) for v in range(cabecalho.count())]
+        self._timer_larguras.start()
+        self.status_label.setText("Ordem das colunas memorizada para si (botão direito no título "
+                                  "› «Repor a ordem das colunas» volta à de origem).")
+
+    def _aplicar_ordem_colunas(self, nome: str, widget) -> None:
+        """Põe as colunas pela ordem que o utilizador arrastou (as novas ficam no fim)."""
+        if nome not in self.TABELAS_COM_ORDEM:
+            return
+        cabecalho = self._cabecalho_de(widget)
+        titulos = [self._chave_coluna(widget, c) for c in range(cabecalho.count())]
+        guardada = [t for t in (self.prefs.get("ordem_colunas_tabelas") or {}).get(nome) or []
+                    if t in titulos]
+        ordem = guardada + [t for t in titulos if t not in guardada]
+        antes = self._a_aplicar_larguras
+        self._a_aplicar_larguras = True
+        try:
+            for destino, titulo in enumerate(ordem):
+                atual = cabecalho.visualIndex(titulos.index(titulo))
+                if atual != destino:
+                    cabecalho.moveSection(atual, destino)
+        finally:
+            self._a_aplicar_larguras = antes
 
     def _largura_mudou(self, nome: str, widget, c: int, nova: int) -> None:
         if getattr(self, "_a_aplicar_larguras", True) or self._a_encher or nova <= 0:
@@ -2542,10 +2838,16 @@ class ListaMaterialIntegradaDialog(QDialog):
         menu.addSeparator()
         todas = menu.addAction(icone_simbolo("☰"), "Mostrar todas")
         larguras = menu.addAction(icone("atualizar"), "Repor as larguras desta tabela")
+        ordem = None
+        if nome in self.TABELAS_COM_ORDEM:
+            ordem = menu.addAction(icone("atualizar"), "Repor a ordem das colunas")
         escolha = menu.exec(cabecalho.mapToGlobal(posicao))
         if escolha is None:
             return
-        if escolha == larguras:
+        if ordem is not None and escolha == ordem:
+            (self.prefs.get("ordem_colunas_tabelas") or {}).pop(nome, None)
+            self._aplicar_ordem_colunas(nome, widget)
+        elif escolha == larguras:
             (self.prefs.get("larguras") or {}).pop(nome, None)
             if isinstance(widget, QTreeWidget):
                 for c in range(widget.columnCount()):
@@ -2583,6 +2885,8 @@ class ListaMaterialIntegradaDialog(QDialog):
                     widget.setColumnHidden(c, escondida)
                 else:
                     widget.setColumnHidden(c, escondida)
+        if widget is not None:
+            self._aplicar_ordem_colunas(nome, widget)
         if not guardadas or widget is None:
             return
         self._a_aplicar_larguras = True
@@ -3651,7 +3955,8 @@ class ListaMaterialIntegradaDialog(QDialog):
             if self._conjuntos else None,
             "pdf_orlas": lambda: exportar.pdf_orlas(Path(f"{base}_ORLAS.pdf"), self.lista,
                                                     self._refs_orla, margem,
-                                                    self.prefs.get("refs_orla_escolhidas")),
+                                                    self.prefs.get("refs_orla_escolhidas"),
+                                                    descricoes=self._descricao_ref),
             "pdf_placas": lambda: exportar.pdf_placas(Path(f"{base}_PLACAS.pdf"), self.lista,
                                                       self._placas, desperdicio),
             "pdf_lacagens": lambda: exportar.pdf_lacagem(Path(f"{base}_LACAGEM.pdf"), self.lista)

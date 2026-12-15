@@ -68,6 +68,9 @@ class ValidacaoFicheiro:
     key: str
     label: str
     padrao: str
+    #: O mesmo documento exportado pela Lista Material Integrada (``LMI_<obra>_….pdf``).
+    #: Vale tanto como o do Excel: a obra faz-se por uma lista ou pela outra.
+    padroes_lmi: tuple[str, ...] = ()
     padroes_destino_legacy: tuple[str, ...] = ()
     padroes_origem: tuple[str, ...] = ()
     descricao: str = ""
@@ -82,19 +85,28 @@ VALIDACOES_FICHEIROS: tuple[ValidacaoFicheiro, ...] = (
     ),
     ValidacaoFicheiro(
         key="lista_material_pdf",
-        label="6_Lista_Material_<Nome Enc IMOS IX>.pdf",
+        label="Lista Material: LMI_<obra>_POR_ARTIGO.pdf (ou 6_Lista_Material_<obra>.pdf)",
         padrao="6_Lista_Material_*.pdf",
+        padroes_lmi=("LMI_*_POR_ARTIGO.pdf",),
         padroes_destino_legacy=("Lista_Material_*.pdf",),
         padroes_origem=("Lista_Material_*.xlsm", "Lista_Material_*.xlsx"),
-        descricao="Valida se existe na pasta da obra o PDF da Lista de Material.",
+        descricao=(
+            "Valida se existe na pasta da obra o PDF da Lista de Material: o «Por artigo» "
+            "exportado pela Lista Material Integrada (LMI_…_POR_ARTIGO.pdf) ou o do Excel "
+            "(6_Lista_Material_….pdf)."
+        ),
     ),
     ValidacaoFicheiro(
         key="ferragens_a4_pdf",
-        label="2_Lista_Ferragens_<Nome Enc IMOS IX>.pdf",
+        label="Ferragens: LMI_<obra>_FERRAGENS.pdf (ou 2_Lista_Ferragens_<obra>.pdf)",
         padrao="2_Lista_Ferragens_*.pdf",
+        padroes_lmi=("LMI_*_FERRAGENS.pdf",),
         padroes_destino_legacy=("1_List_FerragensA4.pdf",),
         padroes_origem=("1_List_Ferragens.xlsx", "1_List_Ferragens.xlsm"),
-        descricao="Valida se existe o PDF das ferragens na pasta da obra.",
+        descricao=(
+            "Valida se existe o PDF das ferragens na pasta da obra: o da Lista Material "
+            "Integrada (LMI_…_FERRAGENS.pdf) ou o do Excel (2_Lista_Ferragens_….pdf)."
+        ),
     ),
     ValidacaoFicheiro(
         key="projeto_pdf",
@@ -107,20 +119,25 @@ VALIDACOES_FICHEIROS: tuple[ValidacaoFicheiro, ...] = (
     ),
     ValidacaoFicheiro(
         key="etiqueta_palete_pdf",
-        label="5_Etiqueta_Palete_<Nome Enc IMOS IX>.pdf",
+        label="Etiqueta: LMI_<obra>_ETIQUETA_PALETE.pdf (ou 5_Etiqueta_Palete_<obra>.pdf)",
         padrao="5_Etiqueta_Palete_*.pdf",
+        padroes_lmi=("LMI_*_ETIQUETA_PALETE.pdf",),
         padroes_destino_legacy=("5_Etiqueta_Palete.pdf",),
         padroes_origem=(
             "5_Etiqueta_Palete_PDF.xlsx",
             "5_Etiqueta_Palete.xlsx",
             "5_Etiqueta_Palete.xlsm",
         ),
-        descricao="Valida se existe o PDF da etiqueta de palete.",
+        descricao=(
+            "Valida se existe o PDF da etiqueta de palete: o da Lista Material Integrada "
+            "(LMI_…_ETIQUETA_PALETE.pdf) ou o do Excel (5_Etiqueta_Palete_….pdf)."
+        ),
     ),
     ValidacaoFicheiro(
         key="resumo_ml_orlas_pdf",
-        label="4_Resumo_Orlas_<Nome Enc IMOS IX>.pdf",
+        label="Orlas: LMI_<obra>_ORLAS.pdf (ou 4_Resumo_Orlas_<obra>.pdf)",
         padrao="4_Resumo_Orlas_*.pdf",
+        padroes_lmi=("LMI_*_ORLAS.pdf",),
         padroes_destino_legacy=("6_Resumo_ML_OrlasA4.pdf",),
         padroes_origem=(
             "6_Resumo_ML_OrlasA4.xlsx",
@@ -128,7 +145,10 @@ VALIDACOES_FICHEIROS: tuple[ValidacaoFicheiro, ...] = (
             "6_List_Ferragens_Integrador.xlsx",
             "6_List_Ferragens_Integrador.xlsm",
         ),
-        descricao="Valida se existe o PDF do resumo de ML de orlas.",
+        descricao=(
+            "Valida se existe o PDF das orlas: o da Lista Material Integrada "
+            "(LMI_…_ORLAS.pdf) ou o do Excel (4_Resumo_Orlas_….pdf)."
+        ),
     ),
     ValidacaoFicheiro(
         key="cutrite_pdf",
@@ -611,6 +631,8 @@ def _estado_ficheiro(
     origem_mais_nova = _mais_recente(origens)
     if (
         origem_mais_nova is not None
+        # O PDF da Lista Material Integrada não sai dos Excel da obra: não se compara com eles.
+        and not _e_da_lista_integrada(caminho, validacao)
         and _mtime(origem_mais_nova) > _mtime(caminho) + 1
         and validacao.key != "lista_material_pdf"
     ):
@@ -840,11 +862,24 @@ def _caminho_da_validacao(
         return contexto.conj_pdf
     if validacao.key == "projeto_pdf":
         return contexto.projeto_pdf
-    for padrao in (validacao.padrao, *validacao.padroes_destino_legacy):
+    # O da Lista Material Integrada e o do Excel valem o mesmo: fica o mais recente dos dois.
+    encontrados = [
+        caminho
+        for padrao in (*validacao.padroes_lmi, validacao.padrao)
+        if (caminho := _primeiro_ficheiro(contexto.pasta_obra, padrao)) is not None
+    ]
+    if encontrados:
+        return max(encontrados, key=_mtime)
+    for padrao in validacao.padroes_destino_legacy:
         caminho = _primeiro_ficheiro(contexto.pasta_obra, padrao)
         if caminho is not None:
             return caminho
     return None
+
+
+def _e_da_lista_integrada(caminho: Path, validacao: ValidacaoFicheiro) -> bool:
+    """True quando o ficheiro encontrado é o exportado pela Lista Material Integrada."""
+    return any(caminho.match(padrao) for padrao in validacao.padroes_lmi)
 
 
 def _origens_da_validacao(
@@ -872,6 +907,12 @@ def _detalhe_em_falta(
         return (
             f"{destino} (em falta)\n"
             "Exporte-o no botão CUT-RITE → Exportar PDF CUT-RITE."
+        )
+    if validacao.padroes_lmi:
+        return (
+            f"{contexto.pasta_obra}\\{validacao.padroes_lmi[0]} (em falta)\n"
+            "Exporte-o na Lista Material Integrada › Exportar… "
+            f"(também serve o do Excel: {validacao.padrao})."
         )
     return f"{contexto.pasta_obra}\\{validacao.padrao} (em falta)"
 

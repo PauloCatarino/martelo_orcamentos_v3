@@ -1043,7 +1043,8 @@ def test_pdf_por_artigo_colunas_e_quebras_por_linha(tmp_path):
     from pypdf import PdfReader
 
     texto = PdfReader(str(destino)).pages[0].extract_text()
-    assert "Ref_Cliente" in texto and "Notas" not in texto.split("Ref_Cliente")[1][:40]
+    # Desde 15-12-2026 os títulos saem em maiúsculas.
+    assert "REF_CLIENTE" in texto and "NOTAS" not in texto.split("REF_CLIENTE")[1][:40]
     lmi.mudar_quebra_linha(lista, alvo, False)
     assert lista["quebras_linhas"] == []
 
@@ -1211,7 +1212,7 @@ def test_pdf_por_artigo_letra_do_excel_e_folha_aproveitada(tmp_path):
     from app.services import lista_material_integrada_export as ex
 
     nota = "PUXADOR TIC-TAC + RASGOS IMITAR RIPADO (PAINE SANDWICH 0.8+19+0.8) E MAIS TEXTO"
-    for n, letra_artigo in ((25, 12), (64, None)):
+    for n, letra_artigo in ((25, 13), (64, None)):     # 13 desde 15-12-2026 (era 12)
         linhas = [_linha("Teto", ncnos=(str(i),), artigo="RP_K_01") for i in range(n)]
         linhas[3]["v"]["Notas"] = nota
         destino = ex.pdf_por_artigo(tmp_path / f"{n}.pdf", lmi.nova_lista("OBRA", linhas),
@@ -1228,9 +1229,9 @@ def test_pdf_por_artigo_letra_do_excel_e_folha_aproveitada(tmp_path):
         corrido = " ".join(paginas[0].extract_text(visitor_text=ver).split())
         assert nota in corrido
         if letra_artigo:
-            assert letras["RP_K_01"] == 12 and letras["TETO"] == 12
+            assert letras["RP_K_01"] == letra_artigo and letras["TETO"] == letra_artigo
         else:
-            assert 8 <= letras["RP_K_01"] < 12 and letras["TETO"] >= 8
+            assert 8 <= letras["RP_K_01"] < 13 and letras["TETO"] >= 8
         assert sorted(y for y in fundo if y > 15)[0] < 45      # a última linha chega ao fundo
 
 

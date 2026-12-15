@@ -970,6 +970,36 @@ do Paulo** antes da seguinte. O Excel atual continua a ser o caminho oficial at�
 - **PDF do armazém:** A4 ao alto, sem a coluna UN (a unidade só aparece junto da Qt quando não é «UN»), larguras
   refeitas (200 mm úteis) e menos margem dentro das células.
 
+### 14.ª ronda (15-12-2026, por testar)
+
+Pedidos do Paulo depois dos testes dos colegas. Guião no doc 17.
+
+- **Cut-Rite pela lista aberta.** A janela guarda a obra ao abrir (`ProducaoPage._contexto_cutrite_da_lista`:
+  processo, pasta, Nome Enc e Nome Plano) e o `_enviar_cutrite(fonte_excel, contexto)` usa esses dados em vez da obra
+  escolhida na Produção. Não deixa lançar dois envios ao mesmo tempo.
+- **Preparação de Produção.** Cada validação de PDF tem `padroes_lmi` (`LMI_*_POR_ARTIGO.pdf`, `LMI_*_FERRAGENS.pdf`,
+  `LMI_*_ETIQUETA_PALETE.pdf`, `LMI_*_ORLAS.pdf`). Valem os PDF da lista integrada e os do Excel antigo; havendo os
+  dois, o mais recente. Um PDF da lista integrada não se compara com as datas dos Excel de origem.
+- **Ícone** da janela (`icon_le.ico`) e janela com título e menu de sistema, para aparecer bem na barra de tarefas.
+- **As minhas listas:** barra por cima da tabela com Subir / Descer (`_mover_varias`, uma ou várias linhas, em
+  bloco) e «Lista geral…». Importar (dos colegas ou da lista geral) pergunta a pasta de destino
+  (`escolher_lista_destino`; nome novo cria a pasta, «/» faz subpasta).
+- **Lista dos colegas:** todas as colunas com largura livre (antes a 1.ª esticava sozinha).
+- **Lista geral de ferragens** (`ListaGeralDialog`): uma só, de todos, no ficheiro
+  `<pasta das imagens das listas>\_LISTA_GERAL\LISTA_GERAL_FERRAGENS.json` (as imagens ao lado, por lista). Trinco
+  igual ao das listas das obras: um a editar, os outros abrem só para ver e importar. Cada gravação guarda a versão
+  anterior do dia em `_ARQUIVO`. Sem tabela nova na base de dados (não precisa de migração nem de permissões).
+  Botões: «Importar para a minha lista…», «Pôr as marcadas na obra», «Gravar a lista geral».
+- **Cortes de perfis agrupados.** Na marca da ferragem: `cortes_comp` (`id do corte → comprimento à mão`) e
+  `cortes_grupos` (`[{"membros": [ids], "comp": total à mão}]`). O id do corte é `artigo|comp|larg|esp` (valores do
+  iMos). `cortes_da_ferragem` devolve os cortes soltos e os grupos (total = soma de comp × qt; Qt 1; `conta` com as
+  parcelas). Um grupo desfaz-se sozinho se ficar com menos de dois cortes do iMos. Os metros do perfil acompanham
+  os comprimentos mudados. Ecrã, PDF do armazém e folha `3_SPP` do Excel usam a mesma função.
+- **PDF:** títulos das tabelas em maiúsculas e negrito e letra um ponto acima (Ferragens, Por artigo, Orlas).
+  Orlas com ordem fixa (`COLUNAS_PDF_ORLAS`), sem Origem, «ML» em vez de «ML a encomendar». Ferragens: Qt sem
+  unidade, «Enc» em vez de «Receb», Enc/Envia estreitas, linhas alternadas.
+- **Orlas no ecrã:** os títulos das colunas arrastam-se; a ordem fica nas preferências (`ordem_colunas_tabelas`).
+
 ## 11. Perguntas ao Paulo
 
 **1.ª ronda — RESPONDIDA pelo Paulo a 28-11-2026:**

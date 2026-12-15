@@ -1032,6 +1032,8 @@ def test_minhas_listas_phc_ref_fixa_e_listas_dos_colegas(janela, monkeypatch):
         return QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(lf.ListasColegasDialog, "exec", escolher_tudo)
+    # 15-12-2026: ao importar pergunta-se a pasta de destino.
+    monkeypatch.setattr(lf.QInputDialog, "getItem", lambda *a, **k: ("Iluminacao", True))
     dialogo._dos_colegas()
     copiada = dialogo.listas["Iluminacao"][1]
     assert copiada["descricao"] == "Conector" and copiada["origem"].startswith("Lista de Pedro")

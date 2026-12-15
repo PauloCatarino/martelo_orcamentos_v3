@@ -388,6 +388,8 @@ PREFERENCIAS_PADRAO: dict = {
     "listas_ferragens": {},
     # As colunas da janela «As minhas listas» (ordem e escondidas).
     "listas_ferragens_colunas": {},
+    # A ordem das colunas que o utilizador arrastou: {tabela: [títulos pela ordem à vista]}.
+    "ordem_colunas_tabelas": {},
     # As opções da coluna Tipo_Lacagem (vazio = as do Martelo, TIPOS_LACAGEM).
     "tipos_lacagem": [],
     # Corretor de rasgos de gaveta (era o frmCorrigirRasgo do Excel): Rasgo = Esp do fundo + folga.
@@ -2225,6 +2227,147 @@ def texto_medida(corte: dict) -> str:
     return " x ".join(f"{_f(p):g}".replace(".", ",") for p in partes if _f(p))
 
 
+# ---------------------------------------------------------------------------
+# Cortes dos perfis: mudar o comprimento e juntar vários cortes num só (o Paulo, 15-12-2026).
+# Ex.: o puxador gola «J» de uma cozinha sai do iMos um corte por módulo, mas corta-se uma
+# calha só com a soma. O que se muda fica por cima do iMos, na marca da ferragem:
+#   cortes_comp   = {id do corte: comprimento novo (mm)}
+#   cortes_grupos = [{"membros": [ids dos cortes], "comp": comprimento total escrito à mão}]
+# ---------------------------------------------------------------------------
+
+def id_corte(corte: dict) -> str:
+    """O nome de um corte dentro do perfil (artigo e medidas do iMos): não muda quando se
+    escreve outro comprimento por cima."""
+    return "|".join([str(corte.get("artigo") or "")]
+                    + [f"{_f(corte.get(c)):g}" for c in ("comp", "larg", "esp")])
+
+
+def _texto_comp(valor) -> str:
+    return f"{_f(valor):g}".replace(".", ",")
+
+
+def conta_do_grupo(membros: list[dict]) -> str:
+    """«1310 + 2×543 + 520»: de onde vem o comprimento de um corte agrupado."""
+    return " + ".join((f"{m['qt']}×" if m["qt"] != 1 else "") + _texto_comp(m["comp"])
+                      for m in membros)
+
+
+def cortes_da_ferragem(g: dict) -> list[dict]:
+    """Os cortes de um perfil como se mostram e imprimem: os soltos e os agrupados.
+
+    Corte solto: {id, artigo, comp, comp_imos, larg, esp, qt, editado}.
+    Corte agrupado: o mesmo, mais {grupo (n.º, a contar de 0), membros (os cortes soltos que
+    o formam), comp_soma (soma de comp × qt dos membros), conta («1310 + 2×543»)}; a qt é 1 e
+    o comp é a soma, ou o valor escrito à mão por cima dela."""
+    escritos = g.get("cortes_comp") or {}
+    soltos = []
+    for corte in cortes_por_artigo(g):
+        ident = id_corte(corte)
+        novo = dict(corte, id=ident, comp_imos=corte["comp"], editado=False)
+        if ident in escritos and _f(escritos[ident]) > 0 \
+                and _f(escritos[ident]) != _f(corte["comp"]):
+            novo["comp"], novo["editado"] = _numero_limpo(escritos[ident]), True
+        soltos.append(novo)
+    por_id = {c["id"]: c for c in soltos}
+    grupo_de: dict[str, int] = {}
+    grupos: dict[int, dict] = {}
+    for n, grupo in enumerate(g.get("cortes_grupos") or []):
+        membros = [por_id[i] for i in dict.fromkeys(grupo.get("membros") or [])
+                   if i in por_id and i not in grupo_de]
+        if len(membros) < 2:
+            continue   # os cortes já não existem no iMos: o grupo desfaz-se sozinho
+        soma = _numero_limpo(sum(_f(m["comp"]) * m["qt"] for m in membros))
+        escrito = _f(grupo.get("comp"))
+        editado = escrito > 0 and escrito != _f(soma)
+        artigos = list(dict.fromkeys(m["artigo"] for m in membros if m["artigo"]))
+        grupos[n] = {"id": f"grupo:{n}", "grupo": n, "membros": membros,
+                     "artigo": ", ".join(artigos), "comp": _numero_limpo(escrito) if editado else soma,
+                     "comp_soma": soma, "comp_imos": soma, "larg": membros[0]["larg"],
+                     "esp": membros[0]["esp"], "qt": 1, "editado": editado,
+                     "conta": conta_do_grupo(membros)}
+        for m in membros:
+            grupo_de[m["id"]] = n
+    resultado, postos = [], set()
+    for corte in soltos:
+        n = grupo_de.get(corte["id"])
+        if n is None:
+            resultado.append(corte)
+        elif n not in postos:   # o grupo fica onde estava o 1.º dos seus cortes
+            postos.add(n)
+            resultado.append(grupos[n])
+    return resultado
+
+
+def _numero_limpo(valor):
+    """1310.0 → 1310; 611.6 fica 611.6."""
+    numero = round(_f(valor), 1)
+    return int(numero) if numero == int(numero) else numero
+
+
+def tem_cortes_mudados(g: dict) -> bool:
+    return any(c["editado"] or "grupo" in c or any(m["editado"] for m in c.get("membros", []))
+               for c in cortes_da_ferragem(g))
+
+
+def metros_dos_cortes(g: dict) -> float:
+    """Os metros do perfil pelos cortes como estão agora (com o que se mudou à mão)."""
+    return round(sum(_f(c["comp"]) * c["qt"] for c in cortes_da_ferragem(g)) / 1000, 3)
+
+
+def mudar_comp_corte(lista: dict, chave: str, ident: str, comp) -> None:
+    """Escreve outro comprimento num corte (``comp`` vazio ou 0 = volta ao do iMos). ``ident``:
+    o id de um corte solto, ou «grupo:n» para o total de um corte agrupado."""
+    dados = _dados_ferragem(lista, chave)
+    valor = _f(avaliar(str(comp))) if str(comp or "").strip() else 0.0
+    if str(ident).startswith("grupo:"):
+        grupos = [dict(gr) for gr in dados.get("cortes_grupos") or []]
+        n = int(str(ident).split(":")[1])
+        if 0 <= n < len(grupos):
+            if valor > 0:
+                grupos[n]["comp"] = valor
+            else:
+                grupos[n].pop("comp", None)
+            dados["cortes_grupos"] = grupos
+        return
+    _marcar_celula(dados, "cortes_comp", ident, valor if valor > 0 else None)
+
+
+def agrupar_cortes(lista: dict, chave: str, ids) -> bool:
+    """Junta os cortes escolhidos (ids de cortes soltos; os de um grupo passam para o novo)
+    num corte só. Precisa de dois ou mais. Devolve se agrupou."""
+    ids = list(dict.fromkeys(str(i) for i in ids if not str(i).startswith("grupo:")))
+    if len(ids) < 2:
+        return False
+    dados = _dados_ferragem(lista, chave)
+    grupos = []
+    for grupo in dados.get("cortes_grupos") or []:
+        resto = [i for i in grupo.get("membros") or [] if i not in ids]
+        if len(resto) >= 2:
+            novo = dict(grupo, membros=resto)
+            if len(resto) != len(grupo.get("membros") or []):
+                novo.pop("comp", None)   # o total escrito à mão já não é o destes cortes
+            grupos.append(novo)
+    grupos.append({"membros": ids})
+    dados["cortes_grupos"] = grupos
+    return True
+
+
+def desagrupar_cortes(lista: dict, chave: str, ids) -> bool:
+    """Desfaz os grupos onde está algum destes cortes (ou o próprio «grupo:n»)."""
+    dados = _dados_ferragem(lista, chave)
+    grupos = list(dados.get("cortes_grupos") or [])
+    alvo = {str(i) for i in ids}
+    ficam = [gr for n, gr in enumerate(grupos)
+             if f"grupo:{n}" not in alvo and not alvo & set(gr.get("membros") or [])]
+    if len(ficam) == len(grupos):
+        return False
+    if ficam:
+        dados["cortes_grupos"] = ficam
+    else:
+        dados.pop("cortes_grupos", None)
+    return True
+
+
 def eliminar_extra(lista: dict, chave: str) -> bool:
     """Tira de vez uma linha acrescentada à mão (as do iMos só se riscam). Ctrl+Z desfaz."""
     extra = lista.get("ferragens_extra", [])
@@ -2254,6 +2397,11 @@ def ferragens_da_lista(lista: dict, mostrar_fora: bool = False,
                              and str(marca[c]) != str(g.get(c, ""))]
         linha.update(marca)
         linha["qt"] = _f(linha.get("qt"))
+        if g.get("tipo") == TIPO_SPP and "qt" not in marca \
+                and (marca.get("cortes_comp") or marca.get("cortes_grupos")) \
+                and tem_cortes_mudados(linha):
+            # Cortes com outro comprimento: os metros do perfil acompanham (salvo Qt à mão).
+            linha["qt"] = metros_dos_cortes(linha)
         linha["removida"] = bool(marca.get("removida") or g.get("removida"))
         if linha["removida"] and not mostrar_removidas:
             continue
@@ -2537,6 +2685,8 @@ def repor_ferragem(lista: dict, chave: str) -> None:
                 marca.pop(campo, None)
         marca.pop("contas", None)
         marca.pop("removida", None)
+        marca.pop("cortes_comp", None)
+        marca.pop("cortes_grupos", None)
 
 
 def remover_ferragem(lista: dict, chave: str, remover: bool = True) -> None:
@@ -2785,6 +2935,53 @@ def listas_ferragens_dos_colegas(session, excepto_user_id=None) -> dict[str, dic
         if listas:
             resultado[nomes.get(user_id, f"utilizador {user_id}")] = listas
     return resultado
+
+
+# ---------------------------------------------------------------------------
+# Lista geral de ferragens (o Paulo, 15-12-2026): uma só, de todos. Todos a veem, mudam e
+# importam dela para as suas listas ou diretamente para a obra. Fica num ficheiro na pasta
+# partilhada das imagens das listas (os utilizadores normais não escrevem nas
+# system_settings), com trinco: um a editar de cada vez, os outros só veem e importam.
+# ---------------------------------------------------------------------------
+
+PASTA_LISTA_GERAL = "_LISTA_GERAL"
+FICHEIRO_LISTA_GERAL = "LISTA_GERAL_FERRAGENS.json"
+
+
+def ficheiro_lista_geral(pasta_imagens: Path | str) -> Path:
+    return Path(pasta_imagens) / PASTA_LISTA_GERAL / FICHEIRO_LISTA_GERAL
+
+
+def ler_lista_geral(caminho: Path) -> dict:
+    """{"listas": {pasta: [linhas]}, "gravada_em", "gravada_por"}; sem ficheiro, vazia."""
+    caminho = Path(caminho)
+    dados: dict = {}
+    if caminho.is_file():
+        dados = json.loads(caminho.read_text(encoding="utf-8")) or {}
+    listas = dados.get("listas") if isinstance(dados, dict) else None
+    limpas = {str(nome): [linha_minha_lista(l) for l in linhas if isinstance(l, dict)]
+              for nome, linhas in (listas or {}).items() if isinstance(linhas, list)}
+    return {"listas": limpas, "gravada_em": str(dados.get("gravada_em", "") or ""),
+            "gravada_por": str(dados.get("gravada_por", "") or "")}
+
+
+def gravar_lista_geral(caminho: Path, listas: dict) -> Path:
+    """Grava a lista geral (num temporário e depois troca). A versão anterior fica em
+    ``_ARQUIVO`` (uma cópia por dia: a primeira gravação do dia guarda como estava de manhã).
+    Nada é apagado."""
+    caminho = Path(caminho)
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    if caminho.is_file():
+        arquivo = caminho.parent / "_ARQUIVO"
+        arquivo.mkdir(exist_ok=True)
+        copia = arquivo / f"{caminho.stem}_{datetime.now():%Y%m%d}.json"
+        if not copia.exists():
+            copia.write_bytes(caminho.read_bytes())
+    dados = {"listas": listas, "gravada_em": _agora(), "gravada_por": utilizador_atual()}
+    temporario = caminho.with_suffix(".json.tmp")
+    temporario.write_text(json.dumps(dados, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(temporario, caminho)
+    return caminho
 
 
 def artigos_phc(session, refs) -> dict[str, dict]:
