@@ -970,7 +970,7 @@ do Paulo** antes da seguinte. O Excel atual continua a ser o caminho oficial at�
 - **PDF do armazém:** A4 ao alto, sem a coluna UN (a unidade só aparece junto da Qt quando não é «UN»), larguras
   refeitas (200 mm úteis) e menos margem dentro das células.
 
-### 14.ª ronda (15-12-2026, por testar)
+### 14.ª ronda (15-12-2026, testada pelo Paulo e no GitHub)
 
 Pedidos do Paulo depois dos testes dos colegas. Guião no doc 17.
 

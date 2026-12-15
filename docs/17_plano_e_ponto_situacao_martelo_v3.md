@@ -4823,7 +4823,7 @@ Pedidos do Paulo de 10-12-2026. Ver doc 39 §10 (13.ª ronda). **Fechar e reabri
 **Resultado esperado:** nada do que já existia muda (listas antigas, ordem automática das ferragens enquanto não se
 usarem as setas). Amostras dos dois PDF feitas com dados de exemplo; falta ver com uma obra real.
 
-### Lista de Material Integrada: 14.ª ronda — Cut-Rite pela lista aberta, Preparação, lista geral de ferragens, cortes agrupados e PDF (2026-12-15, POR TESTAR)
+### Lista de Material Integrada: 14.ª ronda — Cut-Rite pela lista aberta, Preparação, lista geral de ferragens, cortes agrupados e PDF (2026-12-15, TESTADO pelo Paulo; falta a lista geral em dois PCs e o Cut-Rite real)
 
 Pedidos do Paulo de 15-12-2026, depois dos testes dos colegas. Ver doc 39 §10 (14.ª ronda). **Fechar e reabrir o
 Martelo antes de testar.**
@@ -4884,7 +4884,7 @@ Martelo antes de testar.**
 **Resultado esperado:** o resto fica igual. Falta ver a lista geral em dois PCs ao mesmo tempo.
 
 **1.º teste do Paulo (15-12-2026, obra 1658_03):** agrupar cortes e mudar o comprimento ficaram OK. Pediu retoques,
-feitos no mesmo dia e **por testar** (fechar e reabrir o Martelo):
+feitos no mesmo dia (fechar e reabrir o Martelo):
 
 17. **Exportar… › PDF — Orlas.** Já não sai a «Descrição da orla (PHC)» e as linhas ficam mais altas.
 18. **PDF — Ferragens (armazém).** Nenhuma linha fica baixinha: uma ferragem sem imagem (ex.: «INTERRUPTOR ON/OFF
@@ -4898,12 +4898,16 @@ feitos no mesmo dia e **por testar** (fechar e reabrir o Martelo):
 
 **2.º teste do Paulo (15-12-2026):** ícone na barra de tarefas **OK**; PDF das orlas **OK**. A linha do interruptor
 continuava baixa no PDF das ferragens: tinha uma imagem larga e baixa, e a altura mínima só valia para as linhas
-sem imagem. Corrigido e **por testar**:
+sem imagem. Corrigido:
 
 22. **PDF — Ferragens (armazém)** numa obra com ferragens de imagem baixa (ex.: 1658_03, «INTERRUPTOR ON/OFF S11
     BRANCO» e «CABO EXTENSOR PROLINE»). Esperado: todas as linhas com pelo menos 10 mm, a imagem ao centro.
 23. **Separador Orlas › botão «PDF das orlas»** (em cima, à direita). Esperado: grava `LMI_<obra>_ORLAS.pdf` na
     pasta da obra e abre-o, igual ao de «Exportar…».
+
+**3.º teste do Paulo (15-12-2026): «ficou ok».** Enviado para o GitHub no mesmo dia. Tema fechado por agora. Ficam
+por ver, pelos colegas em obras reais: a lista geral de ferragens aberta em dois PCs ao mesmo tempo e o envio real
+para o Cut-Rite a partir da lista (o Paulo vai avisá-los).
 
 ### Cópias de segurança às 21:30, com tudo o que é preciso para repor o Martelo (2026-12-03)
 
