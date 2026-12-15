@@ -1426,3 +1426,21 @@ def test_inserir_das_minhas_listas_fica_abaixo_da_linha_escolhida(janela, monkey
     ultimo = lmi.ferragens_da_lista(d.lista)[-1]
     assert ultimo["descricao"] == "Cabo" and ultimo["tipo"] == lmi.TIPO_EXTRA
     d._ferragens_das_listas(False)                 # o clique do botão manda um False: não rebenta
+
+
+def test_coluna_imagem_das_ferragens_nunca_fica_estreita(janela):
+    """Uma largura pequena memorizada para a coluna Imagem é esquecida: a imagem vê-se sempre
+    (o Paulo, 15-12-2026: ficava estreita depois de mudar o comprimento de um corte)."""
+    d = janela
+    d.lista["ferragens_imos"] = lmi.agrupar_ferragens(FERRAGENS_PURCH, [], {"10": "RP_01"})
+    chave = d._chave_coluna(d.arvore_ferragens, 0)
+    d.prefs.setdefault("larguras", {})["ferragens"] = {chave: 12}
+    d._encher_ferragens()
+    assert d.arvore_ferragens.columnWidth(0) >= d.LARGURA_MINIMA_IMAGEM
+    assert chave not in d.prefs["larguras"]["ferragens"]
+    # E encher a árvore não memoriza larguras automáticas como se fossem do utilizador.
+    d._registar_sempre = True
+    d.prefs["larguras"]["ferragens"] = {}
+    d._encher_ferragens()
+    assert d.prefs["larguras"]["ferragens"] == {}
+    assert "color: #000000" in d.btn_agrupar_cortes.styleSheet()

@@ -1000,6 +1000,19 @@ Pedidos do Paulo depois dos testes dos colegas. Guião no doc 17.
   unidade, «Enc» em vez de «Receb», Enc/Envia estreitas, linhas alternadas.
 - **Orlas no ecrã:** os títulos das colunas arrastam-se; a ordem fica nas preferências (`ordem_colunas_tabelas`).
 
+**Retoques do mesmo dia, depois do 1.º teste do Paulo (obra 1658_03):**
+
+- **PDF Orlas:** sai também sem a «Descrição da orla (PHC)» e com as linhas mais altas (`FOLGA_LINHAS_PDF_ORLAS`;
+  a secção do `_pdf_documento` aceita `folga_linhas`).
+- **PDF Ferragens:** altura mínima de 10 mm por linha (`ALTURA_MINIMA_LINHA_FERRAGENS_MM`): a célula da imagem leva
+  um espaço em branco quando a ferragem não tem imagem.
+- **Botão «Agrupar cortes»** com o texto a preto.
+- **Coluna Imagem das ferragens:** nunca abaixo de `LARGURA_MINIMA_IMAGEM` (70 px); uma largura memorizada mais
+  pequena é esquecida. As larguras automáticas de `_encher_ferragens` deixaram de poder ser memorizadas.
+- **Ícone na barra de tarefas:** `icones.forcar_icone_windows` dá o ícone diretamente ao Windows (janela e «classe»
+  das janelas do Martelo) ao abrir e 1,5 s depois. Nos ensaios fora do Martelo o ícone aparecia sempre; no Martelo
+  do Paulo aparecia o genérico e a causa não ficou provada. **Por confirmar por ele.**
+
 ## 11. Perguntas ao Paulo
 
 **1.ª ronda — RESPONDIDA pelo Paulo a 28-11-2026:**

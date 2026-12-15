@@ -4877,12 +4877,24 @@ Martelo antes de testar.**
 14. **Orlas › arrumar colunas.** No separador Orlas, arrastar o título de uma coluna para outro sítio (nas duas
     tabelas). Fechar e abrir a lista: a ordem mantém-se. Botão direito no título › **Repor a ordem das colunas**.
 15. **Exportar… › PDF — Orlas.** Esperado, sempre por esta ordem (qualquer que seja a do ecrã): MATERIAIS | ORLA |
-    LARG X ESP | REF PHC | DESCRIÇÃO ORLA PHC | ML | STOCK / ENC. | NOTAS. Sem a coluna Origem, mesmo que esteja à
-    vista na lista. Títulos em maiúsculas e negrito, letra um ponto acima.
+    LARG X ESP | REF PHC | ML | STOCK / ENC. | NOTAS. Sem a coluna Origem nem a «Descrição da orla (PHC)», mesmo
+    que estejam à vista na lista. Títulos em maiúsculas e negrito, letra um ponto acima, linhas mais altas.
 16. **Exportar… › PDF — Listagem por artigo.** Títulos em maiúsculas; letra um ponto acima (13; ID 17).
 
-**Resultado esperado:** o resto fica igual. Os PDF foram conferidos com dados de exemplo; falta ver com obras reais,
-o ícone na barra de tarefas e a lista geral em dois PCs ao mesmo tempo.
+**Resultado esperado:** o resto fica igual. Falta ver a lista geral em dois PCs ao mesmo tempo.
+
+**1.º teste do Paulo (15-12-2026, obra 1658_03):** agrupar cortes e mudar o comprimento ficaram OK. Pediu retoques,
+feitos no mesmo dia e **por testar** (fechar e reabrir o Martelo):
+
+17. **Exportar… › PDF — Orlas.** Já não sai a «Descrição da orla (PHC)» e as linhas ficam mais altas.
+18. **PDF — Ferragens (armazém).** Nenhuma linha fica baixinha: uma ferragem sem imagem (ex.: «INTERRUPTOR ON/OFF
+    S11 BRANCO») tem a mesma altura mínima (10 mm) das outras.
+19. **Separador Ferragens.** O texto do botão **Agrupar cortes** está a preto.
+20. **Coluna Imagem.** Duplo clique num corte de um perfil, mudar o comprimento, OK. Esperado: a coluna Imagem
+    continua larga, com as imagens à vista. Arrastá-la para muito estreita e mexer na lista: volta ao mínimo.
+21. **Ícone.** Abrir a lista de uma obra e olhar para a barra de tarefas do Windows. Esperado: o ícone do Martelo
+    (quadrado bege com o logótipo castanho), não o ícone genérico. Se continuar genérico, dizer se a janela principal
+    do Martelo tem o ícone certo.
 
 ### Cópias de segurança às 21:30, com tudo o que é preciso para repor o Martelo (2026-12-03)
 

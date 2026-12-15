@@ -157,13 +157,11 @@ def test_pdf_das_orlas_tem_a_ordem_pedida_e_nao_tem_a_origem(tmp_path):
     from pypdf import PdfReader
 
     assert [t for t, _w in ex.COLUNAS_PDF_ORLAS] == [
-        "Materiais", "Orla", "Larg x Esp", "Ref PHC", "Descrição orla PHC", "ML",
-        "Stock / enc.", "Notas"]
+        "Materiais", "Orla", "Larg x Esp", "Ref PHC", "ML", "Stock / enc.", "Notas"]
     encomenda = [{"materiais": ["AGL_LINHO_19MM"], "orla": "PVC_0.4_LINHO", "larg_x_esp": "22 x 0.4",
                   "ref": "FO00035", "refs": ["FO00035"], "ml_final": 346, "stock": "", "obs": "x"}]
     assert ex.linhas_pdf_orlas(encomenda, {"FO00035": "ORLA PVC LINHO CANCUN"}) == [
-        ["AGL_LINHO_19MM", "PVC_0.4_LINHO", "22 x 0.4", "FO00035", "ORLA PVC LINHO CANCUN",
-         "346", "", "x"]]
+        ["AGL_LINHO_19MM", "PVC_0.4_LINHO", "22 x 0.4", "FO00035", "346", "", "x"]]
     v = {c: "" for c in lmi.COLUNAS}
     v.update({"Descricao": "Teto", "Material": "AGL_MLM_LINHO_CANCUN_19MM", "Comp.": "900",
               "Larg.": "580", "Esp": "19", "Qt.": "1", "Artigo": "RP_01", "NCNO": "1",
@@ -173,8 +171,10 @@ def test_pdf_das_orlas_tem_a_ordem_pedida_e_nao_tem_a_origem(tmp_path):
     destino = ex.pdf_orlas(tmp_path / "orlas.pdf", lista)
     texto = " ".join(PdfReader(str(destino)).pages[0].extract_text().split())
     assert "ORIGEM" not in texto.upper()
-    for titulo in ("MATERIAIS", "LARG X ESP", "REF PHC", "DESCRIÇÃO ORLA PHC", "ML", "NOTAS"):
+    for titulo in ("MATERIAIS", "LARG X ESP", "REF PHC", "ML", "NOTAS"):
         assert titulo in texto
+    # A descrição da orla no PHC deixou de ir para o papel (o Paulo, 15-12-2026, 2.º pedido).
+    assert "DESCRI" not in texto.upper()
     assert "ML A ENCOMENDAR" not in texto.upper() and "C/ MARGEM" not in texto.upper()
     assert texto.index("MATERIAIS") < texto.index("ORLA") < texto.index("REF PHC") \
         < texto.index("STOCK")
@@ -525,3 +525,43 @@ def test_da_lista_integrada_abre_a_lista_geral_importa_e_poe_na_obra(tmp_path, m
     finally:
         d.alterada, d.so_ver = False, True
         d.close()
+
+
+def test_pdf_das_orlas_tem_as_linhas_mais_altas():
+    """A lista de orlas é curta: as linhas levam mais folga do que as das outras listas."""
+    assert ex.FOLGA_LINHAS_PDF_ORLAS >= 5
+
+
+def test_pdf_das_ferragens_linha_sem_imagem_tem_altura_minima(tmp_path):
+    """Uma ferragem sem imagem (ex.: um interruptor) não sai numa linha baixinha."""
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Spacer
+
+    lista = {"obra": "OBRA", "ferragens_imos": lmi.agrupar_ferragens(
+        [{"ID": 1, "ARTICLE_ID": "FF00001", "TEXT_SHORT": "Interruptor", "CONTYPE": 15, "CNT": 1,
+          "ASSOCPART": "10", "BOM_FLAG": 1}], SPP, ARTIGOS)}
+    ferragens = lmi.ferragens_da_lista(lista)
+    vistas = []
+    original = ex.linhas_pdf_ferragens
+
+    def espia(lista_f, imagem=lambda g: ""):
+        secoes = original(lista_f, imagem)
+        vistas.extend(secoes)
+        return secoes
+
+    ex.linhas_pdf_ferragens = espia
+    try:
+        ex.pdf_ferragens(tmp_path / "f.pdf", ferragens, lista)
+    finally:
+        ex.linhas_pdf_ferragens = original
+    celula = vistas[0]["linhas"][0][0]
+    assert isinstance(celula, Spacer)
+    assert celula.height >= ex.ALTURA_MINIMA_LINHA_FERRAGENS_MM * mm - 0.01
+    assert ex.ALTURA_MINIMA_LINHA_FERRAGENS_MM >= 9
+
+
+def test_icone_do_windows_nunca_levanta_erro():
+    """Só cosmético: fora do Windows ou sem janela devolve False em vez de rebentar."""
+    from app.ui.icones import forcar_icone_windows
+
+    assert forcar_icone_windows(object()) is False

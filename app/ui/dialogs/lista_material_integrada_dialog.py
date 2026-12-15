@@ -33,7 +33,7 @@ from app.ui.widgets.colagem_desenho import (
 )
 from app.ui.widgets.combo_sem_scroll import ComboSemScroll, SpinDuploSemScroll
 from app.services import lista_material_integrada_export as exportar
-from app.ui.icones import decorar_botoes, icone, icone_ficheiro
+from app.ui.icones import decorar_botoes, forcar_icone_windows, icone, icone_ficheiro
 from app.ui.widgets.lista_material_extras import (
     ExportarDialog, FerragemExtraDialog, LinhaFases, PreferenciasDialog,
     dica_imagem, icone_simbolo, menu_de_cores, pixmap_textura,
@@ -1114,6 +1114,9 @@ class ListaMaterialIntegradaDialog(QDialog):
         self.btn_agrupar_cortes.setIconSize(QSize(18, 18))
         self.btn_agrupar_cortes.setText("Agrupar cortes")
         self.btn_agrupar_cortes.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        # Texto a preto (o Paulo, 15-12-2026): com a cor do tema lia-se mal.
+        self.btn_agrupar_cortes.setStyleSheet(
+            "QToolButton { color: #000000; } QToolButton:disabled { color: #8A8A8A; }")
         self.btn_agrupar_cortes.setToolTip(
             "Juntar num corte só os cortes escolhidos de um perfil (ex.: o puxador gola «J» de "
             "uma cozinha, que se corta numa calha com a soma dos módulos). Em «Perfis e calhas», "
@@ -1380,14 +1383,24 @@ class ListaMaterialIntegradaDialog(QDialog):
             self.arvore_ferragens.addTopLevelItem(pai)
             pai.setExpanded(True)
         self._a_encher = False
-        for col in range(len(self.COLUNAS_FERRAGEM)):
-            self.arvore_ferragens.resizeColumnToContents(col)
-        self.arvore_ferragens.setColumnWidth(indice["descricao"],
-                                             min(self.arvore_ferragens.columnWidth(indice["descricao"]), 420))
-        self.arvore_ferragens.setColumnWidth(indice["imagem"], 62)
-        self.arvore_ferragens.setColumnWidth(indice["ref_phc"],
-                                             max(self.arvore_ferragens.columnWidth(indice["ref_phc"]), 90))
+        # As larguras automáticas nunca se memorizam como se fossem do utilizador (acontecia
+        # ao mudar o comprimento de um corte com duplo clique: o botão do rato ainda contava
+        # como carregado e a coluna Imagem ficava estreita para sempre).
+        antes = getattr(self, "_a_aplicar_larguras", False)
+        self._a_aplicar_larguras = True
+        try:
+            for col in range(len(self.COLUNAS_FERRAGEM)):
+                self.arvore_ferragens.resizeColumnToContents(col)
+            self.arvore_ferragens.setColumnWidth(
+                indice["descricao"],
+                min(self.arvore_ferragens.columnWidth(indice["descricao"]), 420))
+            self.arvore_ferragens.setColumnWidth(indice["imagem"], self.LARGURA_MINIMA_IMAGEM)
+            self.arvore_ferragens.setColumnWidth(
+                indice["ref_phc"], max(self.arvore_ferragens.columnWidth(indice["ref_phc"]), 90))
+        finally:
+            self._a_aplicar_larguras = antes
         self._aplicar_larguras("ferragens")
+        self._garantir_largura_imagem(indice["imagem"])
         if getattr(self, "separadores", None) is not None \
                 and self.separadores.currentWidget() is self.pagina_ferragens:
             self._filtrar_ferragens(self.pesquisa.text())  # a pesquisa continua aplicada
@@ -1491,6 +1504,25 @@ class ListaMaterialIntegradaDialog(QDialog):
     # Nas linhas de corte por baixo de um perfil: a chave do perfil e o id do corte.
     PAPEL_CORTE_PERFIL = Qt.ItemDataRole.UserRole + 1
     PAPEL_CORTE_ID = Qt.ItemDataRole.UserRole + 2
+
+    #: A coluna Imagem das ferragens nunca fica mais estreita do que isto (recuo da árvore +
+    #: imagem de 44 px): o Paulo, 15-12-2026.
+    LARGURA_MINIMA_IMAGEM = 70
+
+    def _garantir_largura_imagem(self, coluna: int) -> None:
+        """Se a coluna Imagem ficou estreita (largura memorizada pequena), volta ao mínimo e
+        esquece essa largura, para a imagem da ferragem se ver sempre."""
+        if self.arvore_ferragens.isColumnHidden(coluna) \
+                or self.arvore_ferragens.columnWidth(coluna) >= self.LARGURA_MINIMA_IMAGEM:
+            return
+        guardadas = (self.prefs.get("larguras") or {}).get("ferragens") or {}
+        guardadas.pop(self._chave_coluna(self.arvore_ferragens, coluna), None)
+        antes = getattr(self, "_a_aplicar_larguras", False)
+        self._a_aplicar_larguras = True
+        try:
+            self.arvore_ferragens.setColumnWidth(coluna, self.LARGURA_MINIMA_IMAGEM)
+        finally:
+            self._a_aplicar_larguras = antes
 
     def _cortes_por_artigo_na_arvore(self, filho: QTreeWidgetItem, g: dict, indice: dict) -> None:
         """Por baixo de cada perfil (SPP): os cortes por artigo e medida (Comp x Larg x Esp).
@@ -5558,6 +5590,13 @@ class ListaMaterialIntegradaDialog(QDialog):
     def reject(self) -> None:
         if self._pode_fechar():
             super().reject()
+
+    def showEvent(self, evento) -> None:  # noqa: N802
+        super().showEvent(evento)
+        # O ícone do Martelo na barra de tarefas do Windows: logo ao abrir e outra vez depois
+        # de a lista acabar de carregar (o Paulo, 15-12-2026: aparecia o ícone genérico).
+        forcar_icone_windows(self)
+        QTimer.singleShot(1500, lambda: forcar_icone_windows(self))
 
     def closeEvent(self, evento) -> None:  # noqa: N802
         if not self._pode_fechar():

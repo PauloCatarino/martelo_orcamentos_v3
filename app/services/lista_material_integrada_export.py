@@ -164,7 +164,8 @@ def _pdf_documento(destino: Path, titulo: str, lista: dict, secoes: list[dict], 
                    destacar_titulos: bool = False, mais_letra: float = 0.0) -> Path:
     """PDF com secções; cada secção = {titulo, cabecalhos, linhas, larguras (mm), fundos,
     quebras (índices das linhas que começam página nova), antes (flowables), nova_pagina,
-    zebra (linha sim, linha não a cinzento claro)}.
+    zebra (linha sim, linha não a cinzento claro), folga_linhas (pontos por cima e por baixo
+    do texto de cada linha; por omissão 1,5)}.
     As células podem ser texto ou flowables (ex.: imagens).
 
     ``destacar_titulos``: os títulos das colunas em MAIÚSCULAS, a negrito e a branco.
@@ -237,12 +238,14 @@ def _pdf_documento(destino: Path, titulo: str, lista: dict, secoes: list[dict], 
                               for c in linha])
                 linha_da_celula[id(dados[-1][0])] = ini + k_linha
             tabela = LongTable(dados, repeatRows=1, colWidths=larguras)
+            folga_linhas = float(secao.get("folga_linhas") or 1.5)
             estilo = [
                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#8C6D4F")),
                 ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
                 ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#B0A89F")),
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("TOPPADDING", (0, 0), (-1, -1), 1.5), ("BOTTOMPADDING", (0, 0), (-1, -1), 1.5),
+                ("TOPPADDING", (0, 0), (-1, -1), folga_linhas),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), folga_linhas),
             ]
             if folga is not None:  # menos margem dos lados do texto: cabe mais por coluna
                 estilo += [("LEFTPADDING", (0, 0), (-1, -1), folga),
@@ -513,26 +516,24 @@ def encomenda_da_lista(lista: dict, resumo: list[dict], refs: dict | None = None
 
 
 # As colunas do PDF das orlas, sempre por esta ordem (o Paulo, 15-12-2026), seja qual for a
-# ordem e as colunas à vista no ecrã. A «Origem» não vai para o papel.
+# ordem e as colunas à vista no ecrã. A «Origem» não vai para o papel, nem a «Descrição da
+# orla (PHC)» (o Paulo, 15-12-2026, 2.º pedido).
 COLUNAS_PDF_ORLAS: tuple[tuple[str, float], ...] = (
-    ("Materiais", 62), ("Orla", 30), ("Larg x Esp", 17), ("Ref PHC", 22),
-    ("Descrição orla PHC", 56), ("ML", 12), ("Stock / enc.", 20), ("Notas", 44),
+    ("Materiais", 80), ("Orla", 40), ("Larg x Esp", 20), ("Ref PHC", 26),
+    ("ML", 14), ("Stock / enc.", 26), ("Notas", 57),
 )
+# A lista de orlas é curta (quase sempre uma página): linhas mais altas, para se lerem bem.
+FOLGA_LINHAS_PDF_ORLAS = 6.0
 
 
 def linhas_pdf_orlas(encomenda: list[dict], descricoes=None) -> list[list[str]]:
-    """Uma linha por orla a encomendar. ``descricoes``: Ref PHC → descrição (dicionário ou
-    função); sem ele a coluna fica vazia."""
-    def descricao(ref: str) -> str:
-        if not ref or descricoes is None:
-            return ""
-        return str((descricoes(ref) if callable(descricoes) else descricoes.get(ref, "")) or "")
-
+    """Uma linha por orla a encomendar. ``descricoes`` já não se usa (a descrição do PHC
+    deixou de ir para o papel); fica para quem ainda o passa."""
     linhas = []
     for e in encomenda:
         ref = e["ref"] or ", ".join(e["refs"])
         linhas.append([", ".join(e["materiais"]), e["orla"], e["larg_x_esp"], ref,
-                       descricao(str(e["ref"] or "")), str(e["ml_final"]), e["stock"], e["obs"]])
+                       str(e["ml_final"]), e["stock"], e["obs"]])
     return linhas
 
 
@@ -546,7 +547,8 @@ def pdf_orlas(destino: Path, lista: dict, refs: dict | None = None, margem: floa
         {"titulo": "Encomenda de orlas (por orla e largura de fita; as das colagens à parte)",
          "cabecalhos": [t for t, _w in COLUNAS_PDF_ORLAS],
          "linhas": linhas_pdf_orlas(encomenda, descricoes),
-         "larguras": [w for _t, w in COLUNAS_PDF_ORLAS], "zebra": True},
+         "larguras": [w for _t, w in COLUNAS_PDF_ORLAS], "zebra": True,
+         "folga_linhas": FOLGA_LINHAS_PDF_ORLAS},
     ], a3=False, destacar_titulos=True, mais_letra=1)
 
 
@@ -574,6 +576,9 @@ def _qt_com_unidade(g) -> str:
 # com a largura mínima — só levam um visto na produção.
 VISTOS_PDF = ["Enc", "Envia"]
 LARGURAS_VISTOS = [8, 10.5]
+# Altura mínima de cada linha do PDF do armazém, em mm (o Paulo, 15-12-2026): as ferragens sem
+# imagem saíam numa linha muito baixa, difícil de ler e de marcar no armazém.
+ALTURA_MINIMA_LINHA_FERRAGENS_MM = 10.0
 
 
 def _linhas_cortes_pdf(g: dict, imagem) -> list[list]:
@@ -663,7 +668,11 @@ def pdf_ferragens(destino: Path, ferragens: list[dict], lista: dict,
     COMPRADOS | EXTRAS), sem preços; Enc e Envia em branco para marcar no papel.
     ``imagens``: chave da linha (``g["chave"]``) → caminho da imagem."""
     from reportlab.lib.units import mm  # noqa: PLC0415
-    from reportlab.platypus import Image  # noqa: PLC0415
+    from reportlab.platypus import Image, Spacer  # noqa: PLC0415
+
+    def sem_imagem():
+        # Um espaço em branco com a altura mínima: a linha nunca fica mais baixa do que isto.
+        return Spacer(1, ALTURA_MINIMA_LINHA_FERRAGENS_MM * mm)
 
     def imagem(g):
         caminho = (imagens or {}).get(g.get("chave", "")) or ""
@@ -671,8 +680,8 @@ def pdf_ferragens(destino: Path, ferragens: list[dict], lista: dict,
             try:
                 return Image(caminho, width=12 * mm, height=12 * mm, kind="proportional")
             except Exception:  # imagem estragada
-                return ""
-        return ""
+                return sem_imagem()
+        return sem_imagem()
 
     return _pdf_documento(destino, "Ferragens (armazém)", lista,
                           linhas_pdf_ferragens(ferragens, imagem), a3=False, retrato=True,

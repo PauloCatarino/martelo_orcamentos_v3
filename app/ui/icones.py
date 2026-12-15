@@ -37,6 +37,54 @@ def icone_ficheiro(nome_ficheiro: str) -> QIcon:
     return QIcon(str(_RAIZ_ICONS / nome_ficheiro))
 
 
+_ICONES_NATIVOS: dict[tuple[str, int], int] = {}  # (ficheiro, tamanho) -> HICON (não se libertam)
+
+
+def forcar_icone_windows(janela, nome_ficheiro: str = "icon_le.ico") -> bool:
+    """Dá o ícone à janela diretamente no Windows, além do que o Qt já faz.
+
+    Numa janela independente que abre ocupada (a Lista Material Integrada lê o iMos e as
+    imagens logo ao abrir), a barra de tarefas pode ficar com o ícone genérico. Aqui o ícone
+    fica também como o da «classe» das janelas do Martelo, que é o que o Windows usa quando
+    a janela não lhe responde a tempo, e a barra de tarefas é avisada outra vez.
+    Só no Windows; nunca levanta erro (é cosmético). True = feito."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes  # noqa: PLC0415
+        from ctypes import wintypes  # noqa: PLC0415
+
+        u = ctypes.windll.user32
+        u.LoadImageW.restype = wintypes.HANDLE
+        u.LoadImageW.argtypes = [wintypes.HINSTANCE, wintypes.LPCWSTR, wintypes.UINT,
+                                 ctypes.c_int, ctypes.c_int, wintypes.UINT]
+        u.SendMessageW.restype = ctypes.c_void_p
+        u.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, ctypes.c_void_p, ctypes.c_void_p]
+        u.SetClassLongPtrW.restype = ctypes.c_void_p
+        u.SetClassLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_void_p]
+        caminho = str(_RAIZ_ICONS / nome_ficheiro)
+
+        def nativo(tamanho: int) -> int:
+            chave = (caminho, tamanho)
+            if chave not in _ICONES_NATIVOS:
+                # IMAGE_ICON = 1, LR_LOADFROMFILE = 0x10
+                _ICONES_NATIVOS[chave] = u.LoadImageW(None, caminho, 1, tamanho, tamanho, 0x10) or 0
+            return _ICONES_NATIVOS[chave]
+
+        grande = nativo(u.GetSystemMetrics(11) or 32)   # SM_CXICON
+        pequeno = nativo(u.GetSystemMetrics(49) or 16)  # SM_CXSMICON
+        if not grande or not pequeno:
+            return False
+        hwnd = int(janela.winId())
+        u.SetClassLongPtrW(hwnd, -14, grande)    # GCLP_HICON
+        u.SetClassLongPtrW(hwnd, -34, pequeno)   # GCLP_HICONSM
+        u.SendMessageW(hwnd, 0x80, 1, grande)    # WM_SETICON, ICON_BIG
+        u.SendMessageW(hwnd, 0x80, 0, pequeno)   # WM_SETICON, ICON_SMALL
+        return True
+    except Exception:  # noqa: BLE001 -- cosmético
+        return False
+
+
 def icone_imagem(nome_ficheiro: str) -> QIcon:
     """QIcon de uma imagem em app/ui/assets/icons (ex.: 'imos_ix.png', o logótipo do iX)."""
     return QIcon(str(_ICONES_DIR / nome_ficheiro))
