@@ -662,6 +662,26 @@ def linhas_pdf_ferragens(ferragens: list[dict], imagem=lambda g: "") -> list[dic
     return secoes
 
 
+def _ImagemComAlturaMinima(figura, altura: float):  # noqa: N802 -- devolve um flowable
+    """A imagem dentro de uma caixa com a altura mínima da linha, centrada na vertical."""
+    from reportlab.platypus import Flowable  # noqa: PLC0415
+
+    class _Caixa(Flowable):
+        def __init__(self):
+            super().__init__()
+            self.figura = figura
+            self.width = figura.drawWidth
+            self.height = max(altura, figura.drawHeight)
+
+        def wrap(self, _largura, _altura):
+            return self.width, self.height
+
+        def draw(self):
+            self.figura.drawOn(self.canv, 0, (self.height - self.figura.drawHeight) / 2)
+
+    return _Caixa()
+
+
 def pdf_ferragens(destino: Path, ferragens: list[dict], lista: dict,
                   imagens: dict[str, str] | None = None) -> Path:
     """O PDF do armazém, uma folha por tipo (FERRAGENS | PERFIS & CALHAS (SPP) | OBJETOS
@@ -678,9 +698,14 @@ def pdf_ferragens(destino: Path, ferragens: list[dict], lista: dict,
         caminho = (imagens or {}).get(g.get("chave", "")) or ""
         if caminho and Path(caminho).is_file():
             try:
-                return Image(caminho, width=12 * mm, height=12 * mm, kind="proportional")
+                figura = Image(caminho, width=12 * mm, height=12 * mm, kind="proportional")
             except Exception:  # imagem estragada
                 return sem_imagem()
+            if figura.drawHeight < ALTURA_MINIMA_LINHA_FERRAGENS_MM * mm:
+                # Imagem larga e baixa (ex.: um cabo ou um interruptor): a célula guarda na
+                # mesma a altura mínima, com a imagem ao centro.
+                return _ImagemComAlturaMinima(figura, ALTURA_MINIMA_LINHA_FERRAGENS_MM * mm)
+            return figura
         return sem_imagem()
 
     return _pdf_documento(destino, "Ferragens (armazém)", lista,

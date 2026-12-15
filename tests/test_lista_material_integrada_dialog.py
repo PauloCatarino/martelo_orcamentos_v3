@@ -1444,3 +1444,13 @@ def test_coluna_imagem_das_ferragens_nunca_fica_estreita(janela):
     d._encher_ferragens()
     assert d.prefs["larguras"]["ferragens"] == {}
     assert "color: #000000" in d.btn_agrupar_cortes.styleSheet()
+
+
+
+def test_separador_orlas_tem_botao_do_pdf(janela, monkeypatch):
+    d = janela
+    pedidos = []
+    monkeypatch.setattr(d, "_exportar", lambda escolhidos=None: pedidos.append(escolhidos))
+    assert d.btn_pdf_orlas.toolTip()
+    d.btn_pdf_orlas.click()
+    assert pedidos == [["pdf_orlas"]]

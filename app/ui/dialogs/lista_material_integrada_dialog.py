@@ -739,6 +739,14 @@ class ListaMaterialIntegradaDialog(QDialog):
                                             "para as recuperar (botão direito).")
         self.ver_orlas_removidas.toggled.connect(lambda _x: self._encher_resumo_orlas())
         linha_titulo.addWidget(self.ver_orlas_removidas)
+        # Como no separador Ferragens: o PDF sem ir ao «Exportar…» (o Paulo, 15-12-2026).
+        self.btn_pdf_orlas = QPushButton("PDF das orlas")
+        self.btn_pdf_orlas.setToolTip(
+            "Gravar o PDF da encomenda de orlas na pasta da obra (LMI_<obra>_ORLAS.pdf) e "
+            "abri-lo. Sai sempre com as mesmas colunas: Materiais, Orla, Larg x Esp, Ref PHC, "
+            "ML, Stock / enc. e Notas.")
+        self.btn_pdf_orlas.clicked.connect(lambda: self._exportar(["pdf_orlas"]))
+        linha_titulo.addWidget(self.btn_pdf_orlas)
         vc.addLayout(linha_titulo)
         self._fonte_destaque = QFont()
         self._fonte_destaque.setBold(True)

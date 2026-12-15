@@ -4896,6 +4896,15 @@ feitos no mesmo dia e **por testar** (fechar e reabrir o Martelo):
     (quadrado bege com o logótipo castanho), não o ícone genérico. Se continuar genérico, dizer se a janela principal
     do Martelo tem o ícone certo.
 
+**2.º teste do Paulo (15-12-2026):** ícone na barra de tarefas **OK**; PDF das orlas **OK**. A linha do interruptor
+continuava baixa no PDF das ferragens: tinha uma imagem larga e baixa, e a altura mínima só valia para as linhas
+sem imagem. Corrigido e **por testar**:
+
+22. **PDF — Ferragens (armazém)** numa obra com ferragens de imagem baixa (ex.: 1658_03, «INTERRUPTOR ON/OFF S11
+    BRANCO» e «CABO EXTENSOR PROLINE»). Esperado: todas as linhas com pelo menos 10 mm, a imagem ao centro.
+23. **Separador Orlas › botão «PDF das orlas»** (em cima, à direita). Esperado: grava `LMI_<obra>_ORLAS.pdf` na
+    pasta da obra e abre-o, igual ao de «Exportar…».
+
 ### Cópias de segurança às 21:30, com tudo o que é preciso para repor o Martelo (2026-12-03)
 
 Além da base `martelo_v3`, vão para `\\SERVER_LE\Backup\Backup_Martelo_V3` os catálogos, o Martelo V2, o

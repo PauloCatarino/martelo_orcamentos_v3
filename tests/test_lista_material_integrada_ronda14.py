@@ -565,3 +565,35 @@ def test_icone_do_windows_nunca_levanta_erro():
     from app.ui.icones import forcar_icone_windows
 
     assert forcar_icone_windows(object()) is False
+
+
+
+def test_pdf_das_ferragens_imagem_baixa_tambem_tem_altura_minima(tmp_path):
+    """Uma imagem larga e baixa (um cabo, um interruptor) não deixa a linha ficar baixinha."""
+    from PySide6.QtGui import QImage
+    from reportlab.lib.units import mm
+
+    figura = tmp_path / "cabo.png"
+    imagem = QImage(400, 40, QImage.Format.Format_RGB32)
+    imagem.fill(0xFFFFFF)
+    assert imagem.save(str(figura))
+    lista = {"obra": "OBRA", "ferragens_imos": lmi.agrupar_ferragens(
+        [{"ID": 1, "ARTICLE_ID": "FF00001", "TEXT_SHORT": "Interruptor", "CONTYPE": 15, "CNT": 1,
+          "ASSOCPART": "10", "BOM_FLAG": 1}], SPP, ARTIGOS)}
+    ferragens = lmi.ferragens_da_lista(lista)
+    vistas = []
+    original = ex.linhas_pdf_ferragens
+
+    def espia(lista_f, imagem=lambda g: ""):
+        secoes = original(lista_f, imagem)
+        vistas.extend(secoes)
+        return secoes
+
+    ex.linhas_pdf_ferragens = espia
+    try:
+        ex.pdf_ferragens(tmp_path / "f.pdf", ferragens, lista,
+                         {ferragens[0]["chave"]: str(figura)})
+    finally:
+        ex.linhas_pdf_ferragens = original
+    celula = vistas[0]["linhas"][0][0]
+    assert celula.wrap(100, 100)[1] >= ex.ALTURA_MINIMA_LINHA_FERRAGENS_MM * mm - 0.01

@@ -1011,7 +1011,9 @@ Pedidos do Paulo depois dos testes dos colegas. Guião no doc 17.
   pequena é esquecida. As larguras automáticas de `_encher_ferragens` deixaram de poder ser memorizadas.
 - **Ícone na barra de tarefas:** `icones.forcar_icone_windows` dá o ícone diretamente ao Windows (janela e «classe»
   das janelas do Martelo) ao abrir e 1,5 s depois. Nos ensaios fora do Martelo o ícone aparecia sempre; no Martelo
-  do Paulo aparecia o genérico e a causa não ficou provada. **Por confirmar por ele.**
+  do Paulo aparecia o genérico e a causa não ficou provada. **Confirmado por ele a 15-12: já aparece.**
+- **Altura mínima também com imagem baixa:** `_ImagemComAlturaMinima` põe a imagem numa caixa de 10 mm.
+- **Separador Orlas:** botão «PDF das orlas» (`btn_pdf_orlas`), igual ao «PDF do armazém» das Ferragens.
 
 ## 11. Perguntas ao Paulo
 
