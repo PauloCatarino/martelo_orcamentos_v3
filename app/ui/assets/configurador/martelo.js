@@ -853,7 +853,7 @@
           // frentes com folgas diferentes (por gaveta): uma linha por cada medida
           const gr = {};
           for (const p of fr) {
-            const k = Math.round(p.h)+"x"+Math.round(p.w)+"-"+(p.caixa==="C"?"C":"")+JSON.stringify(p.hw.map(x=>[x.grupo,x.ref,x.q]));
+            const k = Math.round(p.h)+"x"+Math.round(p.w)+"-"+(p.caixa==="C"?"C":"")+(p.profCorr||"")+JSON.stringify(p.hw.map(x=>[x.grupo,x.ref,x.q]));
             (gr[k] ||= []).push(p);
           }
           for(const grupo of Object.values(gr)) {
@@ -861,7 +861,8 @@
             trocas=comCorredica(trocas,f);
             if(f.caixa==="C") { gavetaCorrer(lista,extra0,o,art,layout.parts,grupo,trocas); continue; }
             const u=junta(lista,cod || "GAVETA_CAIXA_MADEIRA+PUXADOR",
-              {...extra,trocas,qt:grupo.length,comp:Math.round(f.h),larg:Math.round(f.w)});
+              // a profundidade da caixa (lados e fundo, pelas fórmulas da Biblioteca) é a da corrediça aplicada
+              {...extra,trocas,qt:grupo.length,comp:Math.round(f.h),larg:Math.round(f.w),...(f.profCorr?{esp:f.profCorr}:{})});
             registaGavetas(u,grupo,art.id);
           }
           if (fr.length && autoOps) { opera(extra0.zona, RG.gaveteiro, 1); opera(extra0.zona, RG.gaveta, fr.length); }
@@ -903,7 +904,44 @@
               comp: Math.round(pa.cut.L), larg: Math.round(pb.cut.W), esp: Math.round(pa.cut.W), qts: {OPERACAO_MANUAL: toca.length}});
             if (!toca.length) avisos.push(t.n + ": não toca em nenhuma peça, por isso não leva operação de CNC");
           }
-        } else if (o.tipo === "portas_correr") fora(t.n);
+        } else if (o.tipo === "portas_correr") {
+          // Sistema de correr: portas + 2 calhas em cima e 2 em baixo (a barra que serve o comprimento) + um jogo de
+          // carros por porta + amortecedores por roupeiro. As referências são as linhas SISTEMA_CORRER_* do ValueSet.
+          const portasC = layout.parts.filter(p => p.inst === o.id && p.role === "door" && p.cut);
+          if (!portasC.length) { avisos.push(t.n + ": sem portas desenhadas, reveja as medidas"); continue; }
+          const sc = M.SISTEMAS_CORRER[o.p.sis] || M.SISTEMAS_CORRER.F2, nP = portasC.length, sob = o.p.sob != null ? +o.p.sob || 0 : 20;
+          const altP = Math.round(portasC[0].cut.L), largP = Math.round(portasC[0].cut.W), vao = Math.round(nP * portasC[0].cut.W - sob * (nP - 1));
+          const falta = c => { if (id(c)) return false; avisos.push(t.n + ": a peça " + c + " não existe na Biblioteca de peças, falta orçamentar à mão"); return true; };
+          if (!falta(cod || "PORTA_SIMPLES")) junta(lista, cod || "PORTA_SIMPLES", {...extra, qt: nP, comp: altP, larg: largP});
+          // a barra mais curta que serve o comprimento, dentro da família da prioridade 1 (ex.: FLOW 2,35 m ou 3,90 m)
+          const metros = r => { const c = +((M.MP[r] || {}).comp) || 0; if (c >= 500) return Math.round(c); const x = /\((\d+(?:[.,]\d+)?)\s*m\)/i.exec((M.MP[r] || {}).d || ""); return x ? Math.round(parseFloat(x[1].replace(",", ".")) * 1000) : 0; };
+          const familia = r => ((M.MP[r] || {}).d || "").replace(/\(\d+(?:[.,]\d+)?\s*m\)/i, "").replace(/\s+/g, " ").trim();
+          const barra = (chave, precisa) => {
+            const ops = (M.REGRAS.prioridades?.[chave] || []).map(x => x.ref).filter(r => M.MP[r]), base = ops[0] || M.REGRAS.vsm[chave];
+            if (!base || !metros(base)) return {ref: base, vezes: 1};
+            const iguais = ops.filter(r => familia(r) === familia(base) && metros(r)).sort((a, b) => metros(a) - metros(b));
+            const serve = iguais.find(r => metros(r) >= precisa) || iguais[iguais.length - 1] || base;
+            return {ref: serve, vezes: Math.max(1, Math.ceil(precisa / metros(serve))), curta: metros(serve) < precisa, m: metros(serve)};
+          };
+          const linha = (c, chave, qt, precisa) => {
+            if (falta(c)) return;
+            const b = precisa ? barra(chave, precisa) : {ref: M.REGRAS.vsm[chave], vezes: 1};
+            if (!b.ref) { avisos.push(t.n + ": sem linha no ValueSet para " + chave + ", falta escolher a referência"); return; }
+            if (b.curta) avisos.push(t.n + ": a maior barra de " + chave + " tem " + b.m + " mm e são precisos " + precisa + " mm; vão " + b.vezes + " barras por calha, com emenda");
+            const ml = /^ML/i.test((M.MP[b.ref] || {}).un || "");
+            junta(lista, c, {...extra0, qt: qt * (ml ? 1 : b.vezes), ...(ml && precisa ? {comp: precisa} : {}), trocas: {[chave]: b.ref}});
+          };
+          linha("CALHA_SUP_SISTEMA_CORRER", "SISTEMA_CORRER_CALHA_SUP", sc.calhas, vao);
+          linha("CALHA_INF_SISTEMA_CORRER", "SISTEMA_CORRER_CALHA_INF", sc.calhas, vao);
+          linha("RODAS_PORTA_CORRER_SUP", "SISTEMA_CORRER_RODIZIO_SUP", nP);
+          // o jogo de carros da porta já traz os de cima e os de baixo: não se conta duas vezes
+          if (M.REGRAS.vsm.SISTEMA_CORRER_RODIZIO_INF && M.REGRAS.vsm.SISTEMA_CORRER_RODIZIO_INF !== M.REGRAS.vsm.SISTEMA_CORRER_RODIZIO_SUP) linha("RODAS_PORTA_CORRER_INF", "SISTEMA_CORRER_RODIZIO_INF", nP);
+          linha("AMORTECEDOR_PORTA_CORRER_SUP", "SISTEMA_CORRER_AMORTECEDOR", sc.amortecedores);
+          if (o.p.pux === "C") linha("PUXADOR_PORTA_CORRER", "SISTEMA_CORRER_PUXADOR", nP, altP);
+          else if (o.p.pux === "E" && !falta("PUXADOR")) junta(lista, "PUXADOR", {...extra0, qt: nP, ...(o.ferr?.puxador?.ref ? {trocas: {FERRAGEM_PUXADOR: o.ferr.puxador.ref}} : {})});
+          const peso = altP * largP * (+portasC[0].d || 19) * 7.5e-7;
+          if (peso > sc.pesoMax) avisos.push(t.n + ": cada porta pesa cerca de " + Math.round(peso) + " kg, acima dos " + sc.pesoMax + " kg do sistema " + sc.n);
+        }
         else if (o.tipo === "guarnicao") {
           // Guarnição em «L». De compra: uma só linha (a ferragem da Biblioteca), à unidade, com a barra escolhida pela regra
           // (2 unidades se o comprimento passar da barra). Produzida: a frente (variante escolhida) e a aba («Enchimento
@@ -1018,7 +1056,7 @@
           if(frente) gavetaCorrer(pecas,{zona:z},it,m,partes,[frente],comCorredica(trocasDe(it, m, partes),frente));
           else avisos.push("Gaveta de correr sem frente válida.");
         }
-        else if (it.tipo === "gaveta_int") { const v = variante(it, "gaveta_int"), frente = partes.find(p=>p.inst===it.id && p.tipo==="gaveta_int" && p.cut); const u=junta(pecas, (v && v.cod) || "GAVETA_CAIXA_MADEIRA", {zona: z, qt: 1, comp: Math.round(frente ? frente.h : +it.p.alt || 180), larg: frente ? Math.round(frente.w) : "LM", trocas: comCorredica(trocasDe(it, m, partes),frente)});
+        else if (it.tipo === "gaveta_int") { const v = variante(it, "gaveta_int"), frente = partes.find(p=>p.inst===it.id && p.tipo==="gaveta_int" && p.cut); const u=junta(pecas, (v && v.cod) || "GAVETA_CAIXA_MADEIRA", {zona: z, qt: 1, comp: Math.round(frente ? frente.h : +it.p.alt || 180), larg: frente ? Math.round(frente.w) : "LM", ...(frente && frente.profCorr ? {esp: frente.profCorr} : {}), trocas: comCorredica(trocasDe(it, m, partes),frente)});
           if(frente) registaGavetas(u,[frente],frente.mod);
           else avisos.push("Gaveta interior sem frente válida.");
         }
@@ -1164,7 +1202,7 @@
   }},"Gravar dados e 3D");
   const row = h("div", {id: "mt-row"}, bVoltar, tabs, estado, gravar3d, h("button",{title:"Compare linhas e preços ou duplique a versão gravada. A cópia não inclui alterações só em rascunho.",onclick:compararVersao},"Comparar / versão"), h("button",{title:"Simula todos os artigos e assinala diferenças de custeio, referências e quantidades sem alterar o orçamento.",onclick:()=>correr(false,true)},"Verificar orçamento 3D"), bPreco, bCriar, bTodos);
   document.querySelector("header").after(row);
-  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.14n";
+  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.14p";
   const diz = t => { estado.textContent = t; estado.title = t; if (B) B.dizer(t); };
 
   const artigoDe = id => S.P.modules.find(m => m.id === id);

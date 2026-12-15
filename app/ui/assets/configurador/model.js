@@ -306,6 +306,9 @@ const Model = (() => {
       avulsas:[{ref:"FER0065",q:0.6},{ref:"FER0064",q:2}].filter(a=>MP[a.ref]),
       root:zonasV([650,650,null],[lavNoL(lavDespenseiro(),650,D),lavNoL(lavDespenseiro(),650,D),abertoZona])});
   }
+  // Fichas dos sistemas de portas de correr. dh = quanto a porta tem a menos do que a altura interior; prof = o que o
+  // sistema tira à profundidade do interior; calhas = por cima e por baixo; amortecedores = conjuntos por roupeiro.
+  const SISTEMAS_CORRER = {F2: {n: "Emuca FLOW 2", dh: 12, prof: 80, calhas: 2, amortecedores: 2, pesoMax: 50}};
   const TEMPLATES = {
     lavLEsq:{n:"Lavandaria em L · lado esquerdo (4070 × 630)",cat:"Lavandarias",make:lavandariaLEsquerda},
     lavLDir:{n:"Lavandaria em L · lado direito (1960 × 600)",cat:"Lavandarias",make:lavandariaLDireita},
@@ -1107,8 +1110,11 @@ const Model = (() => {
         let hinge = spans.length === 1 ? (o.p.dob === "D" ? "R" : "L") : (i < spans.length / 2 ? "L" : "R");
         if (spans.length % 2 === 1 && spans.length > 1 && i === (spans.length - 1) / 2) hinge = "L";
         const sliding = !!correr;
-        piece(o, o.tipo, {HF, LF, LV: s.w, N: spans.length, FB: fb, FC: fc}, sz => sliding
-          ? [fx0 + i * (sz[0] - 30), y0 + 5, CD + 8 + (i % 2) * 28]
+        // Portas de correr (ficha do sistema): correm DENTRO do móvel, entre o teto e o fundo. HI / LI = interior do
+        // caixote; DH = o que a porta tem a menos na altura; a sobreposição entre portas vem da peça (20 mm por defeito).
+        const sc = sliding ? SISTEMAS_CORRER[o.p.sis] || SISTEMAS_CORRER.F2 : null, sob = sliding ? (o.p.sob != null ? +o.p.sob || 0 : 20) : 0;
+        piece(o, o.tipo, {HF, LF, LV: s.w, N: spans.length, FB: fb, FC: fc, ...(sliding ? {HI: rect.h, LI: rect.w, DH: sc.dh, SOB: sob} : {})}, sz => sliding
+          ? [rect.x + i * (sz[0] - sob), rect.y + sc.dh / 2, CD + 8 + (i % 2) * 28]
           : [s.x + fl, y0 + fb, CD + 1],
         // com outro tipo de peça no sítio da porta (lateral, costas) fica um painel fixo: não abre nem leva dobradiças
         o.como ? {key: o.id + ":po" + i, name: T[o.como].n + " (frente) " + (i + 1), role: "estrutura", sel: {type: "peca", mod: m.id, inst: o.id, door: i}}
@@ -1392,7 +1398,7 @@ const Model = (() => {
     m.estrutura.push(o); return {inst: o};
   }
 
-  return {opcoesLavandaria,nomeLocal, CAT, T, MP, PROD, FRONT, temPortas, uid, clone, clamp, leaf, item, inst, itemH, artigo, caixa, cols, TEMPLATES, BOARDS, boardsAll, mpByTipo, decor, esp, isBoard,
+  return {SISTEMAS_CORRER,opcoesLavandaria,nomeLocal, CAT, T, MP, PROD, FRONT, temPortas, uid, clone, clamp, leaf, item, inst, itemH, artigo, caixa, cols, TEMPLATES, BOARDS, boardsAll, mpByTipo, decor, esp, isBoard,
     newProject, walk, eachMod, findMod, findNode, findItem, findInst, splitLeaf, divide, redivide, parseDiv, divExpr, mergeAt, joinGroup, collectItems, putSub, takeSub,
     layout, flat, cost, check, fitWall, repack, parseCommand, reid, migrate, addInst, vsGet, matFor, foot, inRow, defaults, pesAlt, REGRAS, matPadrao, ferrPadrao, hasFronts, corBranca, ticTac, ePuxadorTicTac, ePuxadorJ, puxadorJ, puxadorJGaveta};
 })();

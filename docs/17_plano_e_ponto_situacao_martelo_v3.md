@@ -5718,3 +5718,35 @@ Guião de teste:
    depois em «Em L à direita»: o artigo encosta à frente do lado esquerdo, na ponta direita.
 4. Carregar em «+10» e «−10» em «Esquerda / direita» e em «Parede / frente»: o artigo anda 10 mm de cada vez.
 5. Escrever 3470 em «Da esquerda» e 630 em «Da parede»: o artigo fica nessa posição.
+
+## 3D 12.14o — gaveta de caixa de madeira com a profundidade da corrediça (14-12-2026)
+
+O que mudou: no custeio, os lados e o fundo da gaveta de caixa de madeira passam a ter a profundidade da corrediça aplicada
+(antes saíam com a profundidade do móvel). Os testes automáticos passam e o ensaio dá «OK».
+
+Guião de teste:
+1. Fechar e reabrir o Martelo, abrir um orçamento por enviar e o configurador 3D. No canto deve ler-se «3D 12.14o».
+2. Inserir um roupeiro com 600 mm de profundidade e juntar «Gavetas exteriores» (3 gavetas, caixa de madeira).
+3. Simular. Na conferência, os lados da gaveta devem ter 500 mm de comprimento e o fundo 500 mm numa das medidas; a corrediça
+   é a de 500 mm.
+4. Mudar a profundidade do artigo para 520 e simular outra vez: lados e fundo passam a 450 e a corrediça à de 450 mm.
+5. Passar para o custeio e abrir o item: a linha da gaveta tem 450 na coluna da espessura (é a profundidade da caixa) e os
+   lados e o fundo têm 450.
+
+## 3D 12.14p — portas de correr FLOW 2 no custeio (14-12-2026)
+
+O que mudou: as portas de correr deixaram de ser só desenho. Vão para o custeio as portas, as calhas (2 em cima e 2 em baixo),
+um jogo de carros por porta e 2 conjuntos de amortecedores por roupeiro, com as referências do ValueSet do orçamento
+(linhas «SISTEMA_CORRER…»). Os testes automáticos passam e o ensaio dá «OK».
+
+Guião de teste:
+1. Fechar e reabrir o Martelo, abrir um orçamento por enviar e o configurador 3D. No canto deve ler-se «3D 12.14p».
+2. Biblioteca › Roupeiros › «Roupeiro de correr». Entra um roupeiro de 1800 × 2600 × 650 com 2 portas de correr.
+3. Clicar numa porta. No painel há «N.º de portas», «Sistema» (Emuca FLOW 2), «Sobreposição entre portas» (20) e «Puxador»
+   (Sem puxador).
+4. Simular. Na conferência devem aparecer: 2 portas com 891 mm de largura, 2 calhas de cima e 2 de baixo de 2,35 m, 2 jogos de
+   rodízios e 2 amortecedores.
+5. Mudar a largura do artigo para 2700 e o n.º de portas para 3. Simular: 3 portas, as 4 calhas passam às de 3,90 m, 3 jogos de
+   rodízios e continuam 2 amortecedores.
+6. Em «Puxador» escolher «Calha puxador (Wave / Style)» e simular: entram 3 calhas puxador, a de 2,7 m.
+7. Passar para o custeio e conferir as linhas no item.

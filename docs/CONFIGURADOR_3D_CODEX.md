@@ -701,3 +701,41 @@ escolhido, e num artigo feito de módulos em zonas o clique escolhe o módulo de
 - Respostas do Paulo: tanque fica o de fábrica (só representação), costa do módulo aberto em 19 mm, varão com suportes.
 
 **Verificação:** ensaio Qt «OK» (painel, encosto em L à direita e passo de 100 mm). Bateria completa a passar. Por ver no ecrã.
+
+## 3D 12.14o — Claude · gaveta de caixa de madeira: custeio pela profundidade da corrediça
+
+Decisão do Paulo (14-12-2026): a caixa de madeira segue a mesma regra da gaveta de correr.
+- Na Biblioteca de peças, a gaveta composta guarda a profundidade no campo `esp` (por defeito `PM`); os lados usam
+  `PAI_ESP` no comprimento e o fundo também. Bastava enviar essa medida.
+- `martelo.js`: as linhas `GAVETA_CAIXA_MADEIRA(+PUXADOR)`, exteriores e interiores, levam `esp = profCorr` (a corrediça
+  aplicada). O agrupamento das gavetas exteriores passa a separar profundidades diferentes.
+- `app/domain/configurador_traducao.py`: `_peca` deixava cair o campo `esp`; passou a aceitá-lo.
+- Sem corrediça com a medida pedida nas matérias-primas, vale a regra já existente: vai a mais próxima da família, com aviso.
+
+**Verificação:** teste novo `test_caixa_da_gaveta_com_a_profundidade_da_corredica` (lado 450 × 160, fundo 450 × 540 com
+`esp` 450); ensaio Qt «OK» (a linha da gaveta leva `esp` 450). Artigos já gravados só mudam quando forem reabertos e gravados.
+
+## 3D 12.14p — Claude · portas de correr FLOW 2 no custeio (primeira ficha de sistema)
+
+Até aqui as «Portas de correr» eram só desenho («fora da biblioteca»). Decisões do Paulo (14-12-2026): começar pelo Emuca
+FLOW 2; sobreposição de 20 mm; 2, 3 ou 4 portas sempre em 2 calhas em cima e 2 em baixo (a mesma calha, embutida); os
+amortecedores ficam nas calhas de cima, 2 conjuntos por roupeiro seja qual for o número de portas; sem calha puxador por defeito;
+a calha vai inteira para custeio, escolhendo a barra que serve o comprimento; carros e amortecedores de 50 kg.
+
+- `model.js`: `SISTEMAS_CORRER` (ficha: `dh` 12, `prof` 80, `calhas` 2, `amortecedores` 2, `pesoMax` 50), exportada. As portas
+  passam a medir-se pelo interior do caixote (`rect`): altura `HI − DH`, largura `(LI + SOB × (N − 1)) / N`, postas com a
+  sobreposição pedida, alternadas pelas duas calhas.
+- `catalogo_pecas` (`.js` e `.json`): parâmetros novos `sis` (sistema), `sob` (sobreposição, 20) e `pux` (sem puxador / de
+  embutir / calha puxador); fórmulas novas; as ferragens fixas do catálogo (Placard) saíram.
+- `martelo.js`: em vez de «fora da biblioteca», seguem `PORTA_SIMPLES` × N (com o material da frente), `CALHA_SUP_SISTEMA_CORRER`
+  × 2 e `CALHA_INF_SISTEMA_CORRER` × 2 (a barra mais curta da família da prioridade 1 que serve o vão, pelo comprimento da
+  matéria-prima; se nenhuma chega, várias barras e aviso), `RODAS_PORTA_CORRER_SUP` × N (o jogo já traz os de baixo: a linha
+  `RODAS_PORTA_CORRER_INF` só entra se o ValueSet tiver outra referência), `AMORTECEDOR_PORTA_CORRER_SUP` × 2 e, se pedido,
+  `PUXADOR_PORTA_CORRER` × N (barra pela altura da porta) ou `PUXADOR` × N. Aviso de peso acima dos 50 kg por porta
+  (estimativa a 750 kg/m³) e de peça em falta na Biblioteca.
+- A profundidade tirada ao interior continua nos 80 mm (por confirmar com o Paulo; pelas cotas da Emuca seriam cerca de 60).
+- Por fazer: SPACE+ (portas à frente do móvel), alinhar divisórias com as sobreposições, aviso de gaveta atrás de duas portas,
+  operação de montagem das portas de correr.
+
+**Verificação:** ensaio Qt «OK» (2 portas a 1800, 3 portas a 2700 com calha de 3,90 m e calha puxador, 4 portas a 3600 com
+puxador de embutir, carros de baixo com referência própria). Por ver no ecrã e com as referências reais.

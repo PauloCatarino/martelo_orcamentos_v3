@@ -1271,41 +1271,39 @@ window.CATALOGO_PECAS = {
           "def": 2,
           "min": 2,
           "max": 4
+        },
+        "sis": {
+          "n": "Sistema",
+          "op": {
+            "F2": "Emuca FLOW 2 (calhas embutidas)"
+          },
+          "def": "F2"
+        },
+        "sob": {
+          "n": "Sobreposição entre portas",
+          "def": 20,
+          "min": 0,
+          "max": 60
+        },
+        "pux": {
+          "n": "Puxador",
+          "op": {
+            "N": "Sem puxador",
+            "E": "Puxador de embutir",
+            "C": "Calha puxador (Wave / Style)"
+          },
+          "def": "N"
         }
       },
       "medidas": {
-        "COMP": "HF - 10",
-        "LARG": "(LF + 30 * (N - 1)) / N"
+        "COMP": "HI - DH",
+        "LARG": "(LI + SOB * (N - 1)) / N"
       },
       "material": "frente",
       "orla": "2222",
-      "ferragens": [
-        {
-          "grupo": "calha_sup",
-          "n": "Calha superior",
-          "tipo_mp": "ROUPEIROS CORRER",
-          "ref": "FER0050",
-          "qtd": "1",
-          "por": "conjunto"
-        },
-        {
-          "grupo": "calha_inf",
-          "n": "Calha inferior",
-          "tipo_mp": "ROUPEIROS CORRER",
-          "ref": "FER0042",
-          "qtd": "1",
-          "por": "conjunto"
-        },
-        {
-          "grupo": "amortecedor",
-          "n": "Amortecedor",
-          "tipo_mp": "ROUPEIROS CORRER",
-          "ref": "FER0055",
-          "qtd": "1"
-        }
-      ],
+      "ferragens": [],
       "desenho": "porta_correr",
-      "ajuda": "Portas sobrepostas em 2 calhas (a caixa fica 80 mm menos funda)",
+      "ajuda": "Portas a correr dentro do móvel, em 2 calhas em cima e 2 em baixo (a caixa fica 80 mm menos funda). Calhas, carros e amortecedores vão para o custeio pelo ValueSet.",
       "variantes": [
         "2222"
       ]

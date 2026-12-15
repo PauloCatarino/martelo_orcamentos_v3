@@ -365,7 +365,7 @@ ensaio = """
      r=mede(520); // cabe a de 450, que não existe nesta família: vai a de 400 para custeio, com aviso; a caixa fica a 450
      verificar(r.lat.cut.L===450 && r.fd.cut.W===450 && r.fr.every(f=>f.hw.find(x=>x.grupo==="corredica").ref==="ZC400") && r.L.notasGavetas.some(t=>/450 mm não existe/.test(t) && /400 mm/.test(t)),"corrediça mais próxima "+JSON.stringify(r.L.notasGavetas));
      const linhas=c.configDe(r.m).config.pecas;
-     verificar(linhas.find(x=>x.peca_id===717).trocas.FERRAGEM_CORREDICA==="ZC400" && linhas.find(x=>x.peca_id===714).trocas.FERRAGEM_CORREDICA==="ZC400" && linhas.find(x=>x.peca_id===716).larg===450,"corrediça aplicada segue para o custeio "+JSON.stringify(linhas.filter(x=>[714,716,717].includes(x.peca_id))));
+     verificar(linhas.find(x=>x.peca_id===717).trocas.FERRAGEM_CORREDICA==="ZC400" && linhas.find(x=>x.peca_id===714).trocas.FERRAGEM_CORREDICA==="ZC400" && linhas.find(x=>x.peca_id===716).larg===450 && linhas.find(x=>x.peca_id===714).esp===450,"corrediça aplicada segue para o custeio "+JSON.stringify(linhas.filter(x=>[714,716,717].includes(x.peca_id))));
      r=mede(470); // cabe a de 400, que existe
      verificar(r.lat.cut.L===400 && r.fr.every(f=>f.hw.find(x=>x.grupo==="corredica").ref==="ZC400") && r.L.notasGavetas.every(t=>!/não existe/.test(t)),"corrediça de 400 "+r.lat.cut.L+JSON.stringify(r.L.notasGavetas));
      delete MPs.ZC500; delete MPs.ZC400;
@@ -404,6 +404,32 @@ ensaio = """
        verificar(s.P.modules[1].x===x0+100,"passo de 100 mm");
      }
      for(const r of postas) delete MPs[r]; Model.REGRAS.prioridades=pri;
+   }
+   {
+     // Portas de correr FLOW 2: portas dentro do móvel, calhas pelo comprimento, carros por porta e amortecedores por roupeiro.
+     const MPs=window.MATERIAS_PRIMAS, R=Model.REGRAS, pri=R.prioridades, vsm=R.vsm;
+     Object.assign(MPs,{ZK235:{d:"CALHA ENSAIO FLOW (2.35m)",un:"UND",preco:1},ZK390:{d:"CALHA ENSAIO FLOW (3.90m)",un:"UND",preco:1},ZKX:{d:"CALHA OUTRA (3,9m)",un:"UND",preco:1},
+       ZROD:{d:"RODIZIOS ENSAIO",un:"UND",preco:1},ZAM:{d:"AMORTECEDOR ENSAIO",un:"UND",preco:1},ZPX:{d:"CALHA PUX ENSAIO (2,7m)",un:"UND",preco:1}});
+     R.prioridades={...pri,SISTEMA_CORRER_CALHA_SUP:[{p:1,ref:"ZK235"},{p:2,ref:"ZK390"},{p:3,ref:"ZKX"}],SISTEMA_CORRER_CALHA_INF:[{p:1,ref:"ZK235"},{p:2,ref:"ZK390"}],SISTEMA_CORRER_PUXADOR:[{p:1,ref:"ZPX"}]};
+     R.vsm={...vsm,SISTEMA_CORRER_CALHA_SUP:"ZK235",SISTEMA_CORRER_CALHA_INF:"ZK235",SISTEMA_CORRER_RODIZIO_SUP:"ZROD",SISTEMA_CORRER_RODIZIO_INF:"ZROD",SISTEMA_CORRER_AMORTECEDOR:"ZAM",SISTEMA_CORRER_PUXADOR:"ZPX"};
+     c.ids({LATERAL_2111:601,TETO_2100:602,FUNDO_2200:603,COSTA_ONS_0000:604,PORTA_SIMPLES:730,CALHA_SUP_SISTEMA_CORRER:731,CALHA_INF_SISTEMA_CORRER:732,RODAS_PORTA_CORRER_SUP:733,RODAS_PORTA_CORRER_INF:734,AMORTECEDOR_PORTA_CORRER_SUP:735,PUXADOR_PORTA_CORRER:736,PUXADOR:737,"VARAO+SUPORTES":738,"PRAT_AMOV[2111]+SUP_PRAT":739,"RODAPE_AGL[2000]":740,RODAPE:741});
+     const corre=(w,n,pux)=>{ const m=Model.TEMPLATES.roupeiro_correr.make(); m.w=w; const pc=m.estrutura.find(o=>o.tipo==="portas_correr"); pc.p.n=n; if(pux) pc.p.pux=pux;
+       s.P.modules=[m];s.sel={type:"module",mod:m.id};s.render();
+       const L=s.layouts[0].L, portas=L.parts.filter(p=>p.role==="door"&&p.cut), r=c.configDe(m), todas=[...r.config.estrutura,...r.config.pecas];
+       return {m,L,portas,todas,avisos:r.avisos||[],l:id=>todas.find(x=>x.peca_id===id)}; };
+     let r=corre(1800,2);
+     const esp=19, li=1800-2*esp;
+     verificar(r.portas.length===2 && Math.round(r.portas[0].cut.W)===Math.round((li+20)/2) && Math.abs(r.portas[1].x-r.portas[0].x-(r.portas[0].cut.W-20))<1,"2 portas com 20 mm de sobreposição "+JSON.stringify(r.portas.map(p=>[Math.round(p.cut.L),Math.round(p.cut.W),Math.round(p.x)])));
+     verificar(r.l(730)?.qt===2 && r.l(730).larg===Math.round((li+20)/2) && r.l(731)?.qt===2 && r.l(731)?.trocas.SISTEMA_CORRER_CALHA_SUP==="ZK235" && r.l(732)?.qt===2 && r.l(733)?.qt===2 && !r.l(734) && r.l(735)?.qt===2 && !r.l(736) && !r.l(737),"FLOW 2 no custeio "+JSON.stringify(r.todas.filter(x=>x.peca_id>=730&&x.peca_id<=737))+JSON.stringify(r.avisos));
+     r=corre(2700,3,"C");
+     verificar(r.portas.length===3 && r.l(730).qt===3 && r.l(731).trocas.SISTEMA_CORRER_CALHA_SUP==="ZK390" && r.l(732).trocas.SISTEMA_CORRER_CALHA_INF==="ZK390" && r.l(733).qt===3 && r.l(735).qt===2 && r.l(736).qt===3 && r.l(736).trocas.SISTEMA_CORRER_PUXADOR==="ZPX","3 portas: calha de 3,90 m, amortecedores 2, calha puxador por porta "+JSON.stringify(r.todas.filter(x=>x.peca_id>=730&&x.peca_id<=737)));
+     r=corre(3600,4,"E");
+     verificar(r.portas.length===4 && r.l(730).qt===4 && r.l(737).qt===4 && !r.l(736) && Math.round(r.portas[0].cut.W)===Math.round((3600-2*esp+60)/4),"4 portas com puxador de embutir "+JSON.stringify(r.portas.map(p=>Math.round(p.cut.W))));
+     R.vsm={...R.vsm,SISTEMA_CORRER_RODIZIO_INF:"ZKX"}; r=corre(1800,2);
+     verificar(r.l(734) && r.l(734).qt===2,"carros de baixo com referência própria contam-se à parte");
+     c.ids({...Object.fromEntries(["LATERAL_2111","TETO_2100","FUNDO_2200","COSTA_INS_0000+RASGO","PRAT_AMOV[2111]+SUP_PRAT","PES","PORTA_SIMPLES+DOBRADICA+PUXADOR","FUNDO_ACABAMENTO_2222","LATERAL_ACABAMENTO_2222","TAMPO_ACABAMENTO_2222"].map((k,i)=>[k,[701,702,703,704,706,707,708,710,712,713][i]])),
+       REMATE_VERTICAL_2222:720,"RODAPE_PVC/ALUM+GRAMPAS":721,"VARAO+SUPORTES":722,"FUNDO_2200+PES":723,LATERAL_2222:724,LATERAL_2011:725,LATERAL_2000:726,COSTA_ONS_0000:727});
+     R.prioridades=pri; R.vsm=vsm; for(const k of ["ZK235","ZK390","ZKX","ZROD","ZAM","ZPX"]) delete MPs[k];
    }
    {
      const obj=Model.TEMPLATES.lavObjMaq.make(); s.P.modules=[obj];s.sel={type:"module",mod:obj.id};s.render();

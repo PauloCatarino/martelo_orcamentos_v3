@@ -656,6 +656,36 @@ def test_grupos_gavetas_preservam_origem_e_quantidades(base):
             assert all(l["custo"] > 0 for l in linhas)
 
 
+def test_caixa_da_gaveta_com_a_profundidade_da_corredica(base):
+    """A profundidade enviada na gaveta (a da corrediça aplicada) manda nos lados e no fundo."""
+    from app.models.def_peca_componente import DefPecaComponente
+    from app.repositories.def_peca_repository import DefPecaRepository
+
+    with Session(base.engine) as s:
+        repo = DefPecaRepository(s)
+        pai = repo.create_def_peca(codigo="GAVETA_CAIXA_MADEIRA", nome="Gaveta",
+                                   descricao=None, grupo="GAVETAS", tipo_peca="COMPOSTA")
+        s.flush()
+        pid = pai.id
+        formulas = {"LADO_GAVETA": ("PAI_ESP", "PAI_COMP"), "FUNDO_GAVETA_0000": ("PAI_ESP", "PAI_LARG"),
+                    "FRENTE_GAVETA": ("PAI_COMP", "PAI_LARG")}
+        for ordem, (cod, (fc, fl)) in enumerate(formulas.items(), 1):
+            p = repo.create_def_peca(codigo=cod, nome=cod, descricao=None, grupo="GAVETAS",
+                                     tipo_peca="SIMPLES", chave_valueset_material="MATERIAL_LATERAIS")
+            s.flush()
+            s.add(DefPecaComponente(def_peca_pai_id=pid, def_peca_componente_id=p.id,
+                                    ordem=ordem, quantidade=1, formula_comp=fc, formula_larg=fl))
+        s.commit()
+    config = _config(base.peca, estrutura=[
+        {"u": "c1", "peca_id": pid, "qt": 1, "comp": 160, "larg": 540, "esp": 450},
+    ])
+    sim = ConfiguradorService(base.engine).simular(base.versao, config)
+    medidas = {l["cod"]: (float(l["c"]), float(l["l"])) for l in sim.linhas if l["u"] == "c1" and l["tipo"] == "PECA"}
+    assert medidas["LADO_GAVETA"] == (450, 160)
+    assert medidas["FUNDO_GAVETA_0000"] == (450, 540)
+    assert medidas["FRENTE_GAVETA"] == (160, 540)
+
+
 def test_componentes_seletivos(base):
     from copy import deepcopy
     from decimal import Decimal

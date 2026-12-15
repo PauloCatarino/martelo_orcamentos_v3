@@ -111,7 +111,7 @@ def _peca(origem: dict, bloco: str, **medidas) -> dict[str, Any]:
     if not origem.get("peca_id") and not origem.get("ref"):
         raise ConfiguracaoInvalida(f"a peça «{origem.get('u', '?')}» não tem peça da biblioteca nem referência")
     peca: dict[str, Any] = {"u": _u(origem["u"]), "mod": bloco}
-    for campo in ("peca_id", "ref", "qt", "comp", "larg", "trocas", "porta_comprada"):
+    for campo in ("peca_id", "ref", "qt", "comp", "larg", "esp", "trocas", "porta_comprada"):
         if origem.get(campo) not in (None, ""):
             peca[campo] = origem[campo]
     peca.update(medidas)
