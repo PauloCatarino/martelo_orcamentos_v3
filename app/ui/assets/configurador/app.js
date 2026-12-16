@@ -395,7 +395,9 @@
       const it = Model.item(tipo, 0);
       if (pExtra) Object.assign(it.p, pExtra);
       it.y = clamp(y == null ? bestY(tipo, lf) : y, 0, Math.max(0, lf.h - Model.itemH(it)));
-      lf.node.items.push(it); sel = {type: "item", mod: lf.mod, leaf: lf.id, item: it.id};
+      lf.node.items.push(it);
+      ajustarGrupoInterior(lf.node,it);
+      sel = {type: "item", mod: lf.mod, leaf: lf.id, item: it.id};
     });
   }
   function addStruct(m, tipo) {
@@ -684,9 +686,11 @@
       renderLive(); hint(`${AXN[d.axis][d.end]}: ${v > 0 ? "+" : ""}${v} mm` + (r.st ? ` · ${txtAresta(r.st)}` : "") + (r.st && r.st.estado === "ancorado" ? " (íman)" : "") + " · passo 5 mm, Alt = 1 mm sem íman");
     } else if (d.mode === "item") {
       const f = Model.findItem(P, sel.item); if (!f) return;
+      if(f.item.tipo==="gaveta_int" && f.leaf.distribGav) return hint("Para mover a gaveta, volte às medidas manuais.");
       let lf = leafById(f.leaf.id);
       const other = view.pickLeaf(e.clientX, e.clientY);
       if (other && other.leaf.id !== lf.id && fits(f.item.tipo, other.leaf).ok) {
+        if(other.leaf.node.distribGav && f.item.tipo!=="led") return hint("A zona está reservada às gavetas.");
         f.leaf.items = f.leaf.items.filter(i => i !== f.item);
         other.leaf.node.items.push(f.item);
         sel = {type: "item", mod: other.leaf.mod, leaf: other.leaf.id, item: f.item.id};
@@ -842,7 +846,16 @@
     toast(`${m.name} inserido`);
   }
   // módulo da biblioteca dentro de uma zona: toma as medidas da zona (e volta a tomá-las quando ela muda)
-  function insertInZone(sub, lf) {
+  function insertInZone(sub, lf, escolha) {
+    const porta=sub.estrutura.find(o=>o.tipo==="portas" && !o.como && !o.cego);
+    if(!escolha && lf.w<600 && !sub.canto && +porta?.p.n===2) {
+      const copia=clone(sub);
+      return escolher("Esta zona tem "+(+lf.w.toFixed(2))+" mm de largura. Pretende mudar de duas portas para uma? O interior mantém-se.",[
+        ["Uma porta",()=>insertInZone(copia,lf,1),"primary"],
+        ["Manter duas portas",()=>insertInZone(copia,lf,2),"ghost"]
+      ]);
+    }
+    if(escolha===1) { porta.p.n=1; porta.p.dist="iguais"; }
     const host = modOf(lf.mod), f = host && Model.findNode(host, lf.id); if (!f) return;
     change(() => { Model.reid(sub); Model.migrate({modules: [sub]}); Model.putSub(f.node, sub); sel = {type: "module", mod: sub.id}; });
     toast(`${sub.name} inserido na zona (${mm(lf.h)} × ${mm(lf.w)} mm)`);
@@ -935,13 +948,19 @@
   }
 
   // ---------- Ações ----------
+  function ajustarGrupoInterior(node,it) {
+    if(!node.distribGav || it.tipo!=="gaveta_int") return;
+    const n=node.items.filter(t=>t.tipo==="gaveta_int").length;
+    if(n) node.distribGav.expr=Array(n).fill("1").join(":");
+    else delete node.distribGav;
+  }
   function removeSel() {
     if (!sel) return;
     const m = modOf(sel.mod);
-    if (sel.type === "item") change(() => { const f = Model.findItem(P, sel.item); f.leaf.items = f.leaf.items.filter(i => i !== f.item); sel = {type: "leaf", mod: m.id, leaf: f.leaf.id}; });
+    if (sel.type === "item") change(() => { const f = Model.findItem(P, sel.item); f.leaf.items = f.leaf.items.filter(i => i !== f.item); ajustarGrupoInterior(f.leaf,f.item); sel = {type: "leaf", mod: m.id, leaf: f.leaf.id}; });
     else if (sel.type === "peca") change(() => { m.estrutura = m.estrutura.filter(i => i.id !== sel.inst); sel = {type: "module", mod: m.id}; });
     else if (sel.type === "sep") change(() => { Model.mergeAt(m, sel.node, sel.index); sel = {type: "module", mod: m.id}; });
-    else if (sel.type === "leaf") change(() => { const f = Model.findNode(m, sel.leaf); f.node.items = []; });
+    else if (sel.type === "leaf") change(() => { const f = Model.findNode(m, sel.leaf); f.node.items = []; delete f.node.distribGav; });
     else if (sel.type === "module") {
       const f = Model.findMod(P, m.id);
       if (f.host) return change(() => { Model.takeSub(f.host.node); sel = {type: "leaf", mod: f.host.m.id, leaf: f.host.node.id}; });
@@ -953,7 +972,7 @@
     const m = modOf(sel.mod);
     if (sel.type === "item") return change(() => {
       const f = Model.findItem(P, sel.item), lf = leafById(f.leaf.id), it = clone(f.item), H = Model.itemH(it); it.id = Model.uid("p");
-      it.y = clamp(f.item.y + H + (it.tipo === "prateleira" ? 320 : 4), 0, lf.h - H); f.leaf.items.push(it); sel = {...sel, item: it.id, key: null};
+      it.y = clamp(f.item.y + H + (it.tipo === "prateleira" ? 320 : 4), 0, lf.h - H); f.leaf.items.push(it); ajustarGrupoInterior(f.leaf,it); sel = {...sel, item: it.id, key: null};
     });
     if (sel.type === "peca") { const o = Model.findInst(m, sel.inst); if (T[o.tipo].coloc !== "painel") return toast("Só os painéis livres se duplicam; as outras peças da estrutura são únicas"); return change(() => { const c = clone(o); c.id = Model.uid("e"); c.p.x = (+c.p.x || 0) + 50; m.estrutura.push(c); sel = {type: "peca", mod: m.id, inst: c.id}; }); }
     if (sel.type === "module") {
@@ -1746,45 +1765,122 @@
     if (tg) inspectPiece(box, tg, m, L);
   }
 
+  function distribuicaoGavetas(box,o,m,L,lf,n,frentes) {
+    const ext=!lf, dono=ext?o:lf.node, d=dono.distribGav;
+    const zona=ext?(d?.dentro?L.alturaInterior:L.alturaGavetas):lf.h;
+    const iguais=Array(n).fill("1").join(":");
+    if(!d) {
+      box.append(btn("Adaptar ao vão",()=>{
+        if(ext ? m.root.sub || m.root.dir || m.root.items?.length || m.estrutura.some(x=>/^portas/.test(x.tipo)||x.pratCorrer)
+               : lf.node.items.some(x=>!["gaveta_int","led"].includes(x.tipo)))
+          return toast("Reserve primeiro uma zona para as gavetas, sem outras peças.");
+        const entre=ext?+o.p.fv||0:lf.node.folgaGavetas??4, lado=ext?+o.p.fl||0:3;
+        const novo={expr:iguais,entre,topo:ext?entre/2:0,base:ext?entre/2:0,esq:lado,dir:lado,frente:ext?0:27,tras:0};
+        const plano=Model.planoGavetas(novo,zona,n);
+        if(plano.erro) return toast(plano.erro);
+        change(()=>dono.distribGav=novo);
+      },"primary","Distribuir e acompanhar as mudanças de altura do vão."));
+      return;
+    }
+    const plano=Model.planoGavetas(d,zona,n);
+    const divisao=txt(d.expr,v=>{
+      const tentativa=Model.planoGavetas({...d,expr:v},zona,n);
+      if(tentativa.erro) return toast(tentativa.erro);
+      d.expr=v.trim();
+    });
+    divisao.setAttribute("aria-label","Distribuição das frentes");
+    box.append(field("Divisão do topo para a base",divisao,"1:1:2 · 150mm:1:1 · 3*1. Para três frentes com folgas explícitas use 3mm:1:3mm:1:3mm:1:3mm."),
+      h("div",{class:"row wrap"},btn("Repartir por igual",()=>change(()=>d.expr=iguais)),
+        btn("Voltar às medidas manuais",()=>change(()=>delete dono.distribGav),"ghost","Recupera as alturas e posições anteriores.")));
+    if(ext) box.append(field("Construção",selectBox(d.dentro?"I":"E",{E:"Por fora",I:"Por dentro"},v=>d.dentro=v==="I")));
+    const grid=h("div",{class:"grid2"});
+    const folga=(k,t)=>grid.append(field(t,num(d[k],v=>d[k]=Math.max(0,v),{min:0,step:0.5})));
+    box.append(h("h4",{},"Folgas e recuos do conjunto (mm)"));
+    if(plano.intercalada) box.append(h("small",{},"Folgas verticais na divisão, do topo para a base · "+plano.folgas.join(" / ")+" mm"));
+    else { folga("topo","Em cima");folga("base","Em baixo");folga("entre","Entre frentes"); }
+    folga("esq","Esquerda");folga("dir","Direita");folga("frente","Recuo frontal");folga("tras","Reserva atrás");
+    box.append(grid,h("p",{class:"muted"},"Alturas finais do topo para a base · "+[...frentes].reverse().map(f=>+f.h.toFixed(2)).join(" / ")+" mm. As arestas de cada frente somam-se às folgas."));
+    if(!ext && n<8) box.append(btn("Acrescentar gaveta e repartir",()=>{
+      const novo={...d,expr:iguais+":1"};
+      const teste=Model.planoGavetas(novo,zona,n+1);
+      if(teste.erro || teste.filas.some(f=>f.h<70)) return toast("Sem altura para mais uma gaveta.");
+      change(()=>{
+        const primeira=lf.node.items.find(t=>t.tipo==="gaveta_int");
+        const it=Model.item("gaveta_int",Math.max(...lf.node.items.filter(t=>t.tipo==="gaveta_int").map(t=>t.y+Model.itemH(t)))+4);
+        it.p.caixa=primeira.p.caixa;
+        lf.node.items.push(it);
+        dono.distribGav=novo;
+        sel={type:"item",mod:m.id,leaf:lf.id,item:it.id};
+      });
+    }));
+  }
+
+  const paineisGavetas=new WeakMap();
   function editorGavetas(box, o, m, L) {
     const ext = o.tipo === "gavetas_ext";
     const lf = ext ? null : leafById(sel.leaf);
     if (!ext && !lf) return;
+    if(!ext) {
+      const tem=o.un?.some(u=>u.k==="puxador");
+      box.append(field("Puxador desta gaveta",selectBox(tem?"sim":"nao",{nao:"Não",sim:"Sim"},v=>{
+        if(v==="sim" && !tem) (o.un ||= []).push(o.puxAnterior||{id:Model.uid("u"),k:"puxador"});
+        if(v==="nao" && tem) {
+          o.puxAnterior=o.un.find(u=>u.k==="puxador");
+          o.un=o.un.filter(u=>u.k!=="puxador");
+        }
+        delete o.vm;
+      })));
+    }
     const internas = lf ? lf.node.items.filter(i=>i.tipo==="gaveta_int").sort((a,b)=>a.y-b.y) : [];
+    if(lf?.node.distribGav) box.append(h("small",{},"Gaveta "+(internas.indexOf(o)+1)+" de "+internas.length+" · a primeira fica em baixo."));
     const n = ext ? Math.max(1,Math.min(8,Math.round(+o.p.n||1))) : internas.length;
     const zona = ext ? L.alturaGavetas : lf.h;
     const frentes = L.parts.filter(p=>ext ? p.inst===o.id && p.role==="front" :
       p.tipo==="gaveta_int" && p.leaf===lf.id).sort((a,b)=>a.y-b.y);
-    const ocupado = ext ? frentes.reduce((s,f)=>s+f.passo,0) :
-      Math.max(...internas.map(i=>i.y+Model.itemH(i)));
+    const adapt=ext?o.distribGav:lf.node.distribGav;
     box.append(h("h4",{}, "Distribuição das gavetas"),
-      h("p",{class:"muted"},n+" gaveta(s) · zona "+Math.round(zona)+" mm · "+
-        (ocupado>zona+0.01 ? "excesso " : "livre em cima ")+Math.round(Math.abs(zona-ocupado))+" mm"));
+      h("p",{class:"muted"},n+" gaveta(s) · zona "+mm(ext && adapt?.dentro?L.alturaInterior:zona)+" mm"));
+    distribuicaoGavetas(box,o,m,L,lf,n,frentes);
     if (ext) {
+      if(!adapt)
       box.append(btn("Ocupar zona por igual",()=> {
         if (m.root.sub || m.root.dir || m.root.items?.length || m.estrutura.some(i=>/^portas/.test(i.tipo)))
           return toast("Há peças ou portas na zona. Divida o vão antes de ocupar toda a altura.");
         if (zona/n-(+o.p.fv||0)<70) return toast("Reduza o número de gavetas ou a folga.");
         change(()=>{ o.p.alt=0; delete o.alturas; });
       },"primary"),h("p",{class:"muted"},"De baixo para cima. Altura inclui a folga entre frentes. Use 0 para repartir o espaço restante. As arestas mantêm os ajustes."));
-      const grid=h("div",{class:"grid2"});
+      box.append(h("p",{class:"muted"},"A gaveta 1 fica em baixo. Abra uma frente para alterar apenas essa gaveta."));
+      if(!paineisGavetas.has(o)) paineisGavetas.set(o,{});
+      const abertos=paineisGavetas.get(o);
+      const escolhida=Number(/:f(\d+)$/.exec(sel.key||"")?.[1]??0);
       for (let i=0;i<n;i++) {
+        const grid=h("div",{class:"grid2"});
         const f=frentes.find(p=>p.gav===i);
         const ajuste=(k,label)=>field(label,num(o.gadj?.[i]?.[k]??0,v=>{
           ((o.gadj ||= {})[i] ||= {})[k]=v;
         },{step:0.5,min:-1000}));
-        grid.append(h("div",{style:"grid-column:1/-1"},"Frente "+(i+1)+" · recobrimento adicional (mm)"),
+        const nomeCaixa=Model.T.gavetas_ext.params.caixa.op[f?.caixa]||"";
+        const resumo="Gaveta "+(i+1)+" · "+(f?+f.h.toFixed(2)+" mm · "+nomeCaixa:"Sem frente válida");
+        const painel=h("details",{class:"ptable",open:abertos[i]??(i===escolhida)},h("summary",{},resumo),grid);
+        painel.addEventListener("toggle",()=>{if(painel.isConnected) abertos[i]=painel.open;});
+        box.append(painel);
+        grid.append(h("div",{style:"grid-column:1/-1"},"Recobrimento adicional (mm) · negativo para recuar"),
           ajuste("y0","Em baixo"),ajuste("y1","Em cima"));
-        grid.append(field("Gaveta "+(i+1)+" (mm)",num(o.alturas?.[i] ?? o.p.alt,v=>{
+        grid.append(ajuste("x0","Esquerda"),ajuste("x1","Direita"));
+        if(!adapt) grid.append(field("Gaveta "+(i+1)+" (mm)",num(o.alturas?.[i] ?? o.p.alt,v=>{
           (o.alturas ||= {})[i]=Math.max(0,v);
         },{min:0}), f ? "Frente "+Math.round(f.h)+" mm" : "Sem frente válida"));
         grid.append(field("Tipo da gaveta "+(i+1),selectBox(o.caixas?.[i]||"",{"":"Como o conjunto",N:"Madeira",F:"Madeira + frente interm.",M:"Lateral metálica",C:"De correr (frente + fundo)"},v=>{
           if(v) (o.caixas ||= {})[i]=v; else if(o.caixas) { delete o.caixas[i]; if(!Object.keys(o.caixas).length) delete o.caixas; }
         }),"De correr: só frente, fundo e corrediça"));
+        const opt=o.opcoesGaveta?.[i]||{};
+        const local=(k,v)=>{ ((o.opcoesGaveta ||= {})[i] ||= {})[k]=v; };
+        grid.append(field("Puxador "+(i+1),selectBox(opt.pux||"",{"":"Como o conjunto",sim:"Sim",nao:"Não"},v=>local("pux",v))),
+          field("Corrediça "+(i+1),refPicker("CORREDICAS",opt.guia||"",{"":"Como o conjunto"},v=>local("guia",v),"Corrediça da gaveta "+(i+1))));
+
       }
-      box.append(grid);
-      if (o.alturas) box.append(btn("Repor altura comum",()=>change(()=>delete o.alturas),"ghost"));
-    } else {
+      if (!adapt && o.alturas) box.append(btn("Repor altura comum",()=>change(()=>delete o.alturas),"ghost"));
+    } else if(!adapt) {
       const gap=lf.node.folgaGavetas ?? 4;
       box.append(field("Folga ao repartir (mm)",num(gap,v=>lf.node.folgaGavetas=Math.max(0,v),{min:0})),
         btn("Ocupar zona por igual",()=>{
@@ -1816,7 +1912,8 @@
       box.append(h("h4", {}, "Tipo de peça"), field("Nesta posição fica", selectBox(o.como || "", ops, v => { if (v) o.como = v; else delete o.como; delete o.orla; delete o.vm; o.mat = null; o.ferr = {}; }),
         "Como no imos: a posição é a mesma, a peça é que muda (ex.: uma porta no sítio da lateral, ou um painel fixo no sítio da porta). Material, variante e ferragens passam a ser os desse tipo."));
     }
-    if (sel.type === "item") {
+    const interiorAdapt=tipo==="gaveta_int" && tg.leaf?.distribGav;
+    if (sel.type === "item" && !interiorAdapt) {
       const lf = leafById(tg.leaf.id), H = Model.itemH(o);
       box.append(h("div", {class: "grid2"}, field("Altura do fundo do vão", num(o.y, v => o.y = clamp(v, 0, lf.h - H)))));
       box.append(h("div", {class: "row"}, btn("▲ 32", () => change(() => o.y = clamp(o.y + 32, 0, lf.h - H)), "ghost"), btn("▼ 32", () => change(() => o.y = clamp(o.y - 32, 0, lf.h - H)), "ghost"), btn("Topo", () => change(() => o.y = lf.h - H), "ghost"), btn("Fundo", () => change(() => o.y = 0), "ghost")));
@@ -1841,18 +1938,23 @@
       box.append(h("h4", {}, "Parâmetros"));
       const g = h("div", {class: "grid2"});
       pars.forEach(([k, d]) => {
+        if(interiorAdapt && k==="alt") return;
+        if(tipo==="gavetas_ext" && o.distribGav && ["alt","fl","fv"].includes(k)) return;
         if (tipo==="gavetas_ext" && k==="alt" && o.alturas) return;
         if (tipo==="gavetas_ext" && ["fl","fv","alt"].includes(k)) {
           g.append(field(k==="alt" ? "Altura comum (0 = repartir)" : d.n+" (mm)",num(+o.p[k],v=>o.p[k]=Math.max(0,v),{min:0,step:0.5})));
           return;
         }
         if (tg.sep && k === "desl") return; // (só o fundo do caixote sobe ou desce; um fundo que divide zonas não)
-        if (d.op) g.append(field(d.n, seg(o.p[k], d.op, v => { if (k === t.unico_por && sel.type === "peca" && m.estrutura.some(i => i !== o && i.tipo === tipo && i.p[k] === v)) return toast("Já existe uma peça igual nessa posição"); o.p[k] = v; })));
+        if (d.op) g.append(field(d.n, seg(o.p[k], d.op, v => { if (k === t.unico_por && sel.type === "peca" && m.estrutura.some(i => i !== o && i.tipo === tipo && i.p[k] === v)) return toast("Já existe uma peça igual nessa posição"); o.p[k] = v;
+          if(k==="caixa" && ["gaveta_int","gavetas_ext"].includes(tipo)) delete o.vm;
+        })));
         else if (d.txt) g.append(h("div", {}, field(d.n, txt(o.p[k], v => { o.p[k] = v.trim() || d.def; }), d.ajuda),
           d.atalhos ? h("div", {class: "chips"}, ...d.atalhos.map(x => h("button", {class: "chip" + (o.p[k] === x ? " on" : ""), onclick: () => change(() => { o.p[k] = x; })}, x))) : null));
         else if (d.min != null && d.max != null && d.max - d.min <= 10) g.append(field(d.n, stepper(+o.p[k], v => {
           o.p[k] = v;
-          if (tipo==="gavetas_ext" && k==="n") for (const map of [o.alturas,o.gadj,o.caixas])
+          if(tipo==="gavetas_ext" && k==="n" && o.distribGav) o.distribGav.expr=Array(v).fill("1").join(":");
+          if (tipo==="gavetas_ext" && k==="n") for (const map of [o.alturas,o.gadj,o.caixas,o.opcoesGaveta])
             for (const i of Object.keys(map||{})) if (+i>=v) delete map[i];
         }, d.min, d.max)));
         else g.append(field(d.n + " (mm)", num(+o.p[k], v => o.p[k] = v, {step: d.def % 1 ? 0.5 : 1})));

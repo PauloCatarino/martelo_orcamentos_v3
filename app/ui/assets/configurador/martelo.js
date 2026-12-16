@@ -35,6 +35,12 @@
   const soDesenho = m => !!(m && m.objeto);
   function variante(o, tipo) {
     const t = T[tipo], vm = (t && t.vm) || []; if (!vm.length) return null;
+    if(tipo==="gavetas_ext" || tipo==="gaveta_int") {
+      const caixa=o.p?.caixa==="F"?"N":o.p?.caixa||"N";
+      const pux=tipo==="gavetas_ext"?!o.ferr?.puxador?.off:!!o.un?.some(u=>u.k==="puxador");
+      const v=vm.find(x=>x.set?.caixa===caixa && !!(x.on||x.un||[]).includes("puxador")===pux);
+      if(v) return v;
+    }
     const escolhida = vm.find(v => v.cod === o.vm); if (escolhida) return escolhida;
     if (!o.orla && PADRAO[tipo]) { const v = vm.find(x => x.cod === PADRAO[tipo]); if (v) return v; }
     const orla = String(o.orla || t.orla || "0000"), p = o.p || {};
@@ -893,14 +899,16 @@
           // frentes com folgas diferentes (por gaveta): uma linha por cada medida
           const gr = {};
           for (const p of fr) {
-            const k = Math.round(p.h)+"x"+Math.round(p.w)+"-"+(p.caixa==="C"?"C":"")+(p.profCorr||"")+JSON.stringify(p.hw.map(x=>[x.grupo,x.ref,x.q]));
+            const k = Math.round(p.h)+"x"+Math.round(p.w)+"-"+p.caixa+"-"+(p.profCorr||"")+JSON.stringify(p.hw.map(x=>[x.grupo,x.ref,x.q]));
             (gr[k] ||= []).push(p);
           }
           for(const grupo of Object.values(gr)) {
-            const f=grupo[0]; let trocas=trocasDe(o,art,grupo);
+            const f=grupo[0], local=M.gavetaLocal(o,f.gav);
+            const codLocal=variante(local,"gavetas_ext")?.cod;
+            let trocas=trocasDe(local,art,grupo);
             trocas=comCorredica(trocas,f);
             if(f.caixa==="C") { gavetaCorrer(lista,extra0,o,art,layout.parts,grupo,trocas); continue; }
-            const u=junta(lista,cod || "GAVETA_CAIXA_MADEIRA+PUXADOR",
+            const u=junta(lista,codLocal || cod || "GAVETA_CAIXA_MADEIRA+PUXADOR",
               // a profundidade da caixa (lados e fundo, pelas fórmulas da Biblioteca) é a da corrediça aplicada
               {...extra,trocas,qt:grupo.length,comp:Math.round(f.h),larg:Math.round(f.w),...(f.profCorr?{esp:f.profCorr}:{})});
             registaGavetas(u,grupo,art.id);

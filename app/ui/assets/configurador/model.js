@@ -89,6 +89,58 @@ const Model = (() => {
     }
     return out.length >= 2 && out.length <= 24 && out.some(t => t.r) ? out : null;
   }
+  // A expressão lê-se do topo para a base. No desenho os índices começam em baixo.
+  function planoGavetas(d, altura, n) {
+    if(!d) return null;
+    const erro=msg=>({erro:msg});
+    if(n<1) return erro("Selecione pelo menos uma gaveta.");
+    const expr=String(d.expr).trim(), termos=expr==="1"?[{r:1}]:parseDiv(expr);
+    if(!termos || !Number.isFinite(altura)) return erro("Divisão inválida. Use 1:1:1 ou 150mm:1:1.");
+    const intercalada=termos.length===2*n+1 && termos.every((t,i)=>i%2 || t.mm!=null);
+    const fr=intercalada?termos.filter((_,i)=>i%2):termos;
+    if(fr.length!==n) return erro("A divisão tem de corresponder às "+n+" gaveta(s) da zona.");
+    const folgas=intercalada ? termos.filter((_,i)=>!(i%2)).map(t=>t.mm===ZERO?0:t.mm) :
+      [d.topo,...Array(n-1).fill(d.entre),d.base];
+    const livre=altura-folgas.reduce((a,b)=>a+b,0)-fr.reduce((a,b)=>a+(b.mm||0),0);
+    const peso=fr.reduce((a,b)=>a+(b.r||0),0);
+    if(!(livre>0 && peso>0)) return erro("As alturas e folgas excedem o espaço da zona.");
+    let y=altura-folgas[0];
+    const filas=fr.map((t,i)=>{
+      const h=t.mm||livre*t.r/peso;
+      y-=h;
+      const fila={y,h};
+      y-=folgas[i+1];
+      return fila;
+    }).reverse();
+    if(filas.some(f=>!Number.isFinite(f.h)||f.h<35)) return erro("Uma frente ficou com menos de 35 mm. Reveja a divisão.");
+    return {filas,folgas,intercalada};
+  }
+
+  function gavetaLocal(o,i) {
+    const caixa=o.caixas?.[i], local=o.opcoesGaveta?.[i];
+    if(!caixa && !local) return o;
+    const ferr={...o.ferr};
+    if(local?.pux) ferr.puxador={...ferr.puxador,off:local.pux==="nao"};
+    if(local?.guia) ferr.corredica={...ferr.corredica,ref:local.guia,off:false};
+    return {...o,vm:caixa||local?.pux?null:o.vm,p:{...o.p,caixa:caixa||o.p.caixa},ferr};
+  }
+
+  function interioresDistribuidos(node,altura,avisos) {
+    if(!node.distribGav) return node.items;
+    const gav=node.items.filter(t=>t.tipo==="gaveta_int").sort((a,b)=>a.y-b.y);
+    if(!gav.length) return node.items;
+    const plano=planoGavetas(node.distribGav,altura,gav.length);
+    if(plano.erro || node.items.some(t=>!["gaveta_int","led"].includes(t.tipo))) {
+      avisos?.push(plano.erro||"Há outras peças na zona das gavetas. Reveja a divisão.");
+      return node.items;
+    }
+    return node.items.map(t=>{
+      if(t.tipo!=="gaveta_int") return t;
+      const {y,h}=plano.filas[gav.indexOf(t)];
+      return {...t,y,p:{...t.p,alt:h}};
+    });
+  }
+
   const divExpr = node => node.kids.map((_, i) => node.sizes[i] ? (node.sizes[i] < 0.5 ? "0" : Math.round(node.sizes[i] * 10) / 10 + "mm") : String((node.ratio || [])[i] || 1)).join(":");
   function divide(m, leafId, dir, expr, virt) {
     const parts = parseDiv(expr), f = findNode(m, leafId); if (!parts || !f || f.node.kids) return null;
@@ -706,7 +758,7 @@ const Model = (() => {
         if(u.k==="pes" && (u.q==null || u.q===""))
           q=quantidadeBiblioteca(o,o.tipo,"pe",ctx,q);
         if (!Number.isFinite(q) || q <= 0) continue;
-        out.push({grupo: "un:" + u.id, n: a.n, ref, q: Math.round(q * 1000) / 1000, tipo_mp: a.tipo_mp, inst: o.id, un: u.id, uniao:u.k});
+        out.push({grupo: o.tipo==="gaveta_int" && u.k==="puxador"?"puxador":"un:" + u.id, n: a.n, ref, q: Math.round(q * 1000) / 1000, tipo_mp: a.tipo_mp, inst: o.id, un: u.id, uniao:u.k});
       }
       return out;
     }
@@ -806,7 +858,10 @@ const Model = (() => {
       // Regra do Paulo (14-12-2026): por defeito a corrediça é de 500 mm; quando não cabe, vai a maior que couber
       // (450, 400…). A caixa da gaveta tem, em profundidade, o comprimento da corrediça aplicada. Se as
       // matérias-primas não tiverem essa medida na mesma família, vai para custeio a mais próxima, com aviso.
-      const corr = !metal && (f.hw || []).find(h => h.grupo === "corredica" && h.ref);
+      const guia=(f.hw || []).find(h => h.grupo === "corredica" && h.ref);
+      if(guia && compCorr(guia.ref)>livre-10 && (metal || livre<260))
+        problemasGavetas.push(f.name+" · a corrediça excede a profundidade útil. Reveja a referência e os recuos.");
+      const corr = !metal && guia;
       if (corr) {
         const util = livre - 10, pedida = [500, 450, 400, 350, 300, 250].find(v => v <= util) || 0;
         const atual = compCorr(corr.ref), manual = !!(o.ferr && o.ferr.corredica && o.ferr.corredica.ref);
@@ -960,24 +1015,39 @@ const Model = (() => {
       const alturas = Array.from({length:n}, (_,i) => Math.max(0, +(gx.alturas?.[i] ?? gx.p.alt) || 0));
       const livres = alturas.filter(v => !v).length;
       const resto = fyT - fyB - alturas.reduce((s,v) => s+v,0);
+      const d=gx.distribGav, dentro=d?.dentro;
+      const yBase=dentro?yF:fyB, yLim=dentro?yT:fyT;
+      const plano=planoGavetas(d,yLim-yBase,n);
+      if(plano?.erro) problemasGavetas.push(plano.erro+" Mostram-se as medidas manuais.");
+      if(plano?.filas && (m.root.sub || m.root.dir || m.root.items?.length || portas || correr))
+        problemasGavetas.push("A distribuição adaptativa requer uma zona reservada às gavetas.");
       let anterior = -Infinity;
       for (let i = 0; i < n; i++) {
-        const alt = alturas[i] || Math.max(0, resto / livres);
+        const fila=plano?.filas?.[i], local=gavetaLocal(gx,i);
+        const alt = fila?.h ?? (alturas[i] || Math.max(0, resto / livres));
+        const baixo=fila?yBase+fila.y:fyB+zone+fv/2;
+        const alto=baixo+alt-(fila?0:fv);
+        const esquerda=fila?(dentro?xi0:fx0)+d.esq:fx0+fl;
+        const direita=fila?(dentro?xi1:fx1)-d.dir:fx1-fl;
+        if(fila && direita<=esquerda) problemasGavetas.push("As folgas laterais excedem a largura disponível.");
         // tipo de caixa só desta gaveta (ex.: gavetão normal + gaveta de correr por cima)
         const cxI = gx.caixas?.[i], flags = cxI ? {CAIXA_N: +(cxI === "N"), CAIXA_F: +(cxI === "F"), CAIXA_M: +(cxI === "M"), CAIXA_C: +(cxI === "C")} : {};
         const slide = m.id + ":gx" + i, sel = {type: "peca", mod: m.id, inst: gx.id};
         // folgas de cada frente: as do conjunto (gx.adj) mais as so desta gaveta (gx.gadj[i])
         const aG = (gx.gadj || {})[i], adjF = aG ? {...(gx.adj || {})} : gx.adj;
         if (aG) for (const [k, v] of Object.entries(aG)) adjF[k] = (adjF[k] || 0) + (+v || 0);
-        const f = piece(gx, "gavetas_ext", {N: n, LF: fx1 - fx0, ALT: alt, ...flags}, s => [fx0 + fl, fyB + zone + fv / 2, gx.faceFrente ? m.d-s[2] : CD + 1], {key: gx.id + ":f" + i, name: "Frente gaveta " + (i + 1), role: "front", adj: adjF, part: {slide, passo: alt, gav: i, caixa: cxI || gx.p.caixa || "N", pj: {c: +gx.p.pj_c || 0}}});
+        const f = piece(local, "gavetas_ext", {N:n, LF:fila?direita-esquerda:fx1-fx0, ALT:alt, ...(fila?{FL:0,FV:0}:{}), ...flags},
+          s => [esquerda, baixo, fila?(dentro?CD-s[2]:CD+1)-d.frente:gx.faceFrente?m.d-s[2]:CD+1], {key: gx.id + ":f" + i, name: "Frente gaveta " + (i + 1), role: "front", adj: adjF, part: {slide, passo: alt, gav: i, caixa: cxI || gx.p.caixa || "N", pj: {c: +gx.p.pj_c || 0}}});
         if (f) {
-          if (f.y < anterior - 0.01 || f.y + f.h > Y0 + fyT + 0.01 || f.y < Y0 + fyB - 0.01)
+          const foraLados=fila && (f.x<X+(dentro?xi0:fx0)-.01 || f.x+f.w>X+(dentro?xi1:fx1)+.01);
+          if (foraLados || f.y < anterior - 0.01 || f.y + f.h > Y0 + yLim + 0.01 || f.y < Y0 + yBase - 0.01)
             problemasGavetas.push(f.name + " sobreposta ou fora da zona.");
           anterior = f.y + f.h;
         }
-        caixaGaveta(gx, "gavetas_ext", {LM: xi1 - xi0, PM: CD - 30,baseCaixa:Y0+fyB+zone+fv/2,limiteCaixa:Y0+fyB+zone+alt-fv/2, ...flags}, X + xi0 + 13, (f?.y ?? Y0) + 20, f, sel, slide, !!f && f.hw.some(x => x.grupo === "corredica"), n - i);
+        caixaGaveta(local, "gavetas_ext", {LM: xi1 - xi0, PM: CD - 30,baseCaixa:Y0+baixo,limiteCaixa:Y0+alto,trasCaixa:Z0+zi0+(fila?d.tras:0), ...flags}, X + xi0 + 13, (f?.y ?? Y0) + 20, f, sel, slide, !!f && f.hw.some(x => x.grupo === "corredica"), n - i);
         zone += alt;
       }
+      if(plano?.filas) zone=fyT-fyB;
       if (zone > fyT - fyB + 0.01) problemasGavetas.push("Gavetas exteriores excedem a altura disponível.");
     }
     // ----- Gaveta de correr: frente baixa + fundo + corrediça, por cima das gavetas exteriores -----
@@ -1061,7 +1131,7 @@ const Model = (() => {
       const ctx = {LM: r.w, PM: r.d, HM: r.h}, zF = r.z + r.d;
       const fixBar = (h, d) => { const pt = parts[parts.length - 1]; pt.h = h; pt.d = d; };
       const intervalosGavetas = [];
-      for (const it of node.items) {
+      for (const it of interioresDistribuidos(node,r.h,problemasGavetas)) {
         const t = T[it.tipo]; if (!t) continue;
         const sel = {type: "item", mod: m.id, leaf: node.id, item: it.id}, y = r.y + it.y;
         const ex = {sel, role: "item", part: {item: it.id, leaf: node.id}};
@@ -1083,14 +1153,18 @@ const Model = (() => {
           } else varaoSob(it, r, y, sel); } }
         else if (it.tipo === "gaveta_int") {
           const slide = it.id;
-          const f = piece(it, "gaveta_int", ctx, s => [r.x + (r.w - s[0]) / 2, y, zF - s[2] - 27], {...ex, name: "Frente gaveta int.", part: {...ex.part, slide}});
+          const d=node.distribGav;
+          const largura=d?r.w-d.esq-d.dir:r.w-6;
+          if(largura<=0) problemasGavetas.push("As folgas laterais excedem a largura interior.");
+          const f = piece(it, "gaveta_int", {...ctx,LM:largura+6}, s => [r.x+(d?d.esq:(r.w-s[0])/2),y,zF-s[2]-(d?.frente??27)], {...ex, name: "Frente gaveta int.", part: {...ex.part, slide}});
           if (f) {
-            if (f.y < Y0+r.y-0.01 || f.y+f.h > Y0+r.y+r.h+0.01 ||
+            if ((d && (f.x<X+r.x-.01 || f.x+f.w>X+r.x+r.w+.01)) ||
+                f.y < Y0+r.y-0.01 || f.y+f.h > Y0+r.y+r.h+0.01 ||
                 intervalosGavetas.some(g=>f.y < g.y+g.h-0.01 && g.y < f.y+f.h-0.01))
               problemasGavetas.push("Frente interior sobreposta ou fora da zona. Reveja as folgas.");
             intervalosGavetas.push(f);
           }
-          caixaGaveta(it, "gaveta_int", {LM: r.w - 20, PM: r.d - 50,baseCaixa:Y0+y,limiteCaixa:Y0+r.y+r.h,trasCaixa:Z0+r.z}, X + r.x + 13, (f?.y ?? Y0 + y) + 15, f, sel, slide, !!f && f.hw.some(x => x.grupo === "corredica"));
+          caixaGaveta(it, "gaveta_int", {LM: r.w - 20, PM: r.d - 50,baseCaixa:Y0+y,limiteCaixa:Y0+r.y+r.h,trasCaixa:Z0+r.z+(d?.tras||0)}, X + r.x + 13, (f?.y ?? Y0 + y) + 15, f, sel, slide, !!f && f.hw.some(x => x.grupo === "corredica"));
         } else if (it.tipo === "varao") piece(it, "varao", ctx, () => [r.x, y, r.z + r.d / 2 - 15], {...ex, part: {...ex.part, h: 30, d: 30}}) && fixBar(30, 30);
         else if (it.tipo === "led") {
           // profundidade pela regra do divisor (frente:trás): «1:1» a meio, «0:1» à frente, «1:0» atrás, «75mm:1» a 75 mm da frente
@@ -1175,7 +1249,7 @@ const Model = (() => {
     // Máquina de lavar: só desenho (objeto solto, ou dentro do caixote da máquina). Nunca vai para o custeio.
     const maquina=m.objeto==="maquina"?{x:X,y:Y0,z:Z0,w:m.w,h:m.h,d:m.d}
       :m.maquina?{x:X+xi0,y:Y0+yF,z:Z0,w:xi1-xi0,h:yT-yF,d:CD}:null;
-    return {tanque,maquina,problemasGavetas,notasGavetas, alturaGavetas: fyT - fyB, parts, leaves, nodes, tops, rect, cd: CD, errs, S, subs, box: {bx0, bx1, yTop, BASE, zi0}};
+    return {tanque,maquina,problemasGavetas,notasGavetas, alturaGavetas: fyT - fyB, alturaInterior:yT-yF, parts, leaves, nodes, tops, rect, cd: CD, errs, S, subs, box: {bx0, bx1, yTop, BASE, zi0}};
   }
   // lista plana: artigos do projeto e os que estão dentro de zonas
   function flat(p) {
@@ -1268,13 +1342,10 @@ const Model = (() => {
           W("erro",nome+" · reveja a largura da zona cega e do remate",sm);
       }
       const portas = L.parts.filter(pt => pt.role === "door" && !pt.door?.sliding && pt.w > 0);
-      for (const pt of portas) {
-        const largura = Math.round(pt.w);
-        if (largura > 650 || largura < 200) {
-          const dica = largura > 650 ? "considere dividir em duas portas" :
-            portas.length > 1 ? "considere reduzir o número de portas" : "confirme a largura do vão";
-          W("aviso", `${nome}: ${pt.name} com ${largura} mm, ${dica} (referência 200–650 mm)`, pt.sel || sm);
-        }
+      for(const pt of portas) if(pt.w>610+1e-7) {
+        const dica=portas.length===1?"considere dividir em duas portas":"reveja a divisão das portas";
+        W("aviso", `${nome}: ${pt.name} com ${+pt.w.toFixed(2)} mm, acima de 610 mm por folha — ${dica}`,
+          pt.sel||sm,{label:"Mais 1 porta",act:"door+",mod:m.id});
       }
       for(const pt of L.parts) {
         const guia=pt.hw?.find(x=>x.grupo==="corredica");
@@ -1295,10 +1366,9 @@ const Model = (() => {
       }
       if (m.estrutura.some(i => /^recorte/.test(i.tipo))) W("info", `${nome}: tem recorte de pilar/viga — as peças atravessadas aparecem recortadas no 3D; a lista de peças mantém a medida inteira (mão de obra do recorte a confirmar)`, sm);
       for (const lf of L.leaves) {
-        const its = [...lf.node.items].sort((a, b) => a.y - b.y);
+        const its = [...interioresDistribuidos(lf.node,lf.h)].sort((a, b) => a.y - b.y);
         its.forEach((it, k) => {
           const t = T[it.tipo], sel = {type: "item", mod: m.id, leaf: lf.id, item: it.id}, H = itemH(it);
-          if (["prateleira", "sapateira"].includes(it.tipo) && lf.w > 900) W("aviso", `${nome}: prateleira com ${Math.round(lf.w)} mm de vão pode fletir — dividir a zona`, sel, {label: "Dividir em 2", act: "split2", leaf: lf.id, mod: m.id});
           if (it.tipo === "varao") {
             const below = its.filter(o => o !== it && o.y + itemH(o) <= it.y).reduce((s, o) => Math.max(s, o.y + itemH(o)), 0);
             if (it.y - below < 900) W("aviso", `${nome}: só ${Math.round(it.y - below)} mm livres por baixo do varão (roupa curta precisa de ≥ 900)`, sel);
@@ -1312,9 +1382,6 @@ const Model = (() => {
           if (it.y + H > lf.h + 0.5) W("erro", `${nome}: ${t.n} sai da zona`, sel);
         });
       }
-      L.parts.filter(x => x.door && !x.door.sliding).forEach(d => {
-        if (d.w > 620) W("aviso", `${nome}: porta com ${Math.round(d.w)} mm de largura (recomendado ≤ 600)`, d.sel, {label: "Mais 1 porta", act: "door+", mod: m.id});
-      });
       const varaos=L.parts.find(x=>x.hw?.some(h=>h.grupo==="varao" && h.regra==="prioridade_2"));
       if(varaos && !temPortas(top)) W("info",nome+" · Varão pela prioridade 2 do ValueSet. Confirme o acabamento Silk preto.",varaos.sel);
       if (L.parts.some(x => (x.hw || []).some(h => !h.ref || !MP[h.ref] || !MP[h.ref].preco))) W("info", `${nome}: tem ferragens sem referência ou sem preço — a confirmar`, sm);
@@ -1419,6 +1486,6 @@ const Model = (() => {
   }
 
   return {SISTEMAS_CORRER,opcoesLavandaria,nomeLocal, CAT, T, MP, PROD, FRONT, temPortas, uid, clone, clamp, leaf, item, inst, itemH, artigo, caixa, cols, TEMPLATES, BOARDS, boardsAll, mpByTipo, decor, esp, isBoard,
-    newProject, walk, eachMod, findMod, findNode, findItem, findInst, splitLeaf, divide, redivide, parseDiv, divExpr, mergeAt, joinGroup, collectItems, putSub, takeSub,
+    newProject, walk, eachMod, findMod, findNode, findItem, findInst, splitLeaf, divide, redivide, parseDiv, planoGavetas, gavetaLocal, interioresDistribuidos, divExpr, mergeAt, joinGroup, collectItems, putSub, takeSub,
     layout, flat, cost, check, fitWall, repack, parseCommand, reid, migrate, addInst, vsGet, vsGeral, matFor, foot, inRow, defaults, pesAlt, REGRAS, matPadrao, ferrPadrao, hasFronts, corBranca, ticTac, ePuxadorTicTac, ePuxadorJ, puxadorJ, puxadorJGaveta};
 })();
