@@ -5963,3 +5963,13 @@ Ensaio com um orçamento fictício novo numa instalação de ensaio. Não aplica
 4. Num volume com altura livre, escolher duas gavetas exteriores. Colocar um acessório na inferior, aumentar para três e verificar a posição do acessório. Rever as alturas no editor de gavetas. Verificar no desenho se há interferência com o interior.
 5. Numa zona dedicada, adaptar as gavetas interiores ao vão. Escolher um puxador individual. No artigo, mudar a quantidade de três para quatro. Se a divisão era personalizada, cancelar e verificar que se manteve. Repetir e aceitar a divisão igual. Conferir quatro caixas e um puxador na simulação de custeio, sem aplicar.
 6. Clicar fora do móvel. Confirmar que o menu de composição da 12.14y desapareceu. Usar Planta (tecla 3), mover e rodar os artigos. Verificar que os artigos já posicionados não foram reorganizados.
+
+## 3D 12.15a — Ponto 5.4 da tabela do Paulo, separar frentes e interiores (16-12-2026)
+
+1. Num projeto fictício, criar um roupeiro de 2200 × 900 × 600 mm (A × L × P). Usar duas portas de abrir, duas gavetas exteriores e uma prateleira. Ajustar uma folga da porta e a aresta inferior de uma gaveta. Registar o interior útil.
+2. Selecionar o artigo. Em «Opções rápidas» → «Frente do módulo», escolher «Sem frente neste nível». Conferir o novo espaço útil. Cancelar e verificar que continuam presentes as quatro frentes.
+3. Repetir e premir «Aplicar frente». Verificar que a prateleira permanece, a profundidade aumenta e o painel indica as frentes guardadas. Na simulação, confirmar a ausência de portas, dobradiças, gavetas exteriores e respetivas corrediças. Não aplicar ao orçamento.
+4. Guardar o desenho de ensaio e reabrir. Escolher «Portas de abrir», depois «Gavetas exteriores» e por fim «Portas e gavetas». Aplicar cada opção e conferir as quantidades no desenho e na simulação. No fim verificar as folgas e as medidas iniciais.
+5. Noutro módulo, criar dois vãos com uma divisória, fixando um em 400 mm. Inserir um bloco com prateleira nesse vão. Retirar a frente exterior, aumentar a profundidade 50 mm e repor as portas. A divisória deve acompanhar os 50 mm e o vão fixo deve manter 400 mm.
+6. Experimentar uma combinação sem altura para as portas. Confirmar que a prévia explica o conflito e não altera o desenho. Usar Desfazer após uma troca válida.
+7. Distinguir a opção de vista «Sem portas», que só oculta, da troca aplicada no módulo, que altera as peças da simulação. Conferir também as frentes dos blocos interiores, que são independentes.

@@ -523,6 +523,7 @@
       if(tipo==="portas" && host?.estrutura.some(o=>o.tipo==="portas_correr"))
         return toast("A frente já está ocupada.");
       if(atual) { abrir(host,atual); render(); return; }
+      if(tipo==="portas" && reporFrente(host,tipo)) return;
       const botoes=[tipo,...(COMO[tipo]||[])].map(t=>[COMO_N[t]||T[t].n,()=>{
         change(()=>{
           const m=blocoZona(host,f);
@@ -592,7 +593,8 @@
       const t = T[tipo], o = host && host.estrutura.find(i => i.tipo === tipo && (!par || Object.entries(par).every(([k, v]) => i.p[k] === v)));
       const open = () => { sel = {type: "peca", mod: host.id, inst: o.id}; render(); };
       const cb = h("input", {type: "checkbox", checked: o ? true : null, "aria-label": nome, onchange: () => {
-        if (o) return change(() => { host.estrutura = host.estrutura.filter(i => i !== o); });
+        if (o) return change(()=>retirarPeca(host,o));
+        if(reporFrente(host,tipo)) return;
         let r; change(() => {
           let b = host;
           if (!b) { b = Model.artigo({name: "Zona com peças", w: 600, h: 600, d: 500}); Model.putSub(f.node, b); sel = {type: "leaf", mod: b.id, leaf: b.root.id}; }
@@ -1086,7 +1088,7 @@
       delete mod.texturas3d;
       delete mod.vsGrupos;
       delete mod.vsLocal;
-      for(const o of mod.estrutura||[]) {
+      for(const o of [...mod.estrutura,...Model.guardadas(mod).map(r=>r.peca)]) {
         if(o.aro) o.aro.preco=0;
         delete o.aroAnterior;
       }
@@ -1578,8 +1580,8 @@
       if(remates.includes(tipo)) {wrap.append(linhaRemate(m,null,tipo));continue;}
       const t = T[tipo], o = m.estrutura.find(i => i.tipo === tipo && (!par || Object.entries(par).every(([k, v]) => i.p[k] === v)));
       const cb = h("input", {type: "checkbox", checked: o ? true : null, "aria-label": nome, onchange: () => {
-        if (o) change(() => { m.estrutura = m.estrutura.filter(i => i !== o); });
-        else { let r; change(() => { r = Model.addInst(m, tipo, par || {}); }); if (r.erro) toast(r.erro); }
+        if (o) change(()=>retirarPeca(m,o));
+        else if(!reporFrente(m,tipo)) { let r; change(() => { r = Model.addInst(m, tipo, par || {}); }); if (r.erro) toast(r.erro); }
       }});
       const tx = (o && o.como && T[o.como]) || t;
       const extra = !o ? h("span", {}) : tx.vm || tx.variantes ? orlaSelect(o, tx) : h("small", {class: "muted"}, o.tipo === "pes" ? `${Model.pesAlt(P, m, o)} mm` : o.p.alt != null ? `${o.p.alt} mm` : "");
@@ -1688,6 +1690,42 @@
     for(const mapa of [o.alturas,o.gadj,o.caixas,o.opcoesGaveta])
       for(const i of Object.keys(mapa||{})) if(+i>=n) delete mapa[i];
   }
+  const nomesFrente=["Sem frente neste nível","Portas de abrir","Gavetas exteriores","Portas e gavetas"];
+  function painelFrente(m,L){
+    if(!Model.frenteSeparavel(m)) return [];
+    const atual=Model.modoFrente(m);
+    const guardadas=Model.guardadas(m).map(r=>T[r.peca.tipo].n);
+    const medida=r=>[r.h,r.w,r.d].map(v=>+v.toFixed(2)).join(" × ")+" mm";
+    const previa=h("div",{});
+    const seletor=h("select",{"aria-label":"Frente do módulo"},
+      ...nomesFrente.map((nome,i)=>h("option",{value:i,selected:i===atual},nome)));
+    seletor.onchange=()=>{
+      previa.replaceChildren();
+      const modo=+seletor.value;
+      if(modo===atual) return;
+      const plano=Model.preverFrente(P,m,modo);
+      const cancelar=btn("Cancelar",()=>{seletor.value=String(atual);previa.replaceChildren();},"ghost");
+      if(plano.erro) return previa.append(h("p",{class:"note"},plano.erro),cancelar);
+      previa.append(h("p",{class:"note"},"Após a troca · "+plano.portas+" porta(s) · "+plano.gavetas+" gaveta(s) exteriores. Interior útil (A × L × P) "+medida(plano.rect)+". Só as frentes ativas entram no custeio."),
+        h("div",{class:"row"},btn("Aplicar frente",()=>change(()=>Model.trocarFrente(m,modo)),"primary"),cancelar));
+    };
+    return [field("Frente do módulo",seletor,"Interior útil (A × L × P) "+medida(L.rect)),
+      ...(guardadas.length?[h("small",{},"Guardado para repor · "+guardadas.join(" · "))]:[]),previa];
+  }
+  function retirarPeca(m,o){
+    const bit=o.tipo==="portas"?1:o.tipo==="gavetas_ext"?2:0;
+    if(bit && Model.frenteSeparavel(m)) Model.trocarFrente(m,Model.modoFrente(m)&~bit);
+    else m.estrutura=m.estrutura.filter(i=>i!==o);
+  }
+  function reporFrente(m,tipo){
+    if(!m || !Model.guardadas(m).some(r=>r.peca.tipo===tipo) || !Model.frenteSeparavel(m)) return false;
+    const modo=Model.modoFrente(m)|(tipo==="portas"?1:2);
+    const plano=Model.preverFrente(P,m,modo);
+    if(plano.erro) {render();toast(plano.erro);return true;}
+    change(()=>Model.trocarFrente(m,modo));
+    return true;
+  }
+
   function opcoesRapidas(m,L){
     if(!Model.podeAdaptar(m) || m.maquina) return [];
     const porta=m.estrutura.find(o=>o.tipo==="portas"), gav=m.estrutura.find(o=>o.tipo==="gavetas_ext");
@@ -1709,8 +1747,22 @@
         const n=+input.value;
         input.value=porVao?"vao":String(atual);
         if(!Number.isInteger(n)) return;
-        if(!n) return escolher("Retirar "+nome.toLowerCase()+" e os respetivos ajustes deste módulo? O interior mantém-se.",[
-          ["Retirar",()=>change(()=>{m.estrutura=m.estrutura.filter(i=>i!==o);}),"primary"]]);
+        if(!n) return escolher("Retirar "+nome.toLowerCase()+" deste módulo? O interior mantém-se.",[
+          ["Retirar",()=>change(()=>retirarPeca(m,o)),"primary"]]);
+        const novaFrente=()=>{
+          if(Model.frenteSeparavel(m)){
+            const plano=Model.preverFrente(P,m,Model.modoFrente(m)|(portas?1:2),{tipo,n});
+            if(plano.erro) return toast(plano.erro);
+          }
+          change(()=>Model.addInst(m,tipo,{n}));
+        };
+        const anterior=!o && Model.guardadas(m).find(r=>r.peca.tipo===tipo)?.peca;
+        if(anterior && Model.frenteSeparavel(m)){
+          if(+anterior.p.n===n) return reporFrente(m,tipo);
+          return escolher("Há uma frente guardada com "+anterior.p.n+" peça(s). Pode repor os ajustes e depois mudar a quantidade ou criar uma frente nova com "+n+" peça(s).",[
+            ["Repor ajustes",()=>reporFrente(m,tipo),"primary"],
+            ["Substituir por nova",novaFrente,"ghost"]]);
+        }
         if(portas && !o && gav && (gav.distribGav || alturaBloco(gav,+gav.p.n)>=L.alturaGavetas))
           return toast("Reserve altura para as portas antes de as inserir.");
         if(!portas && !o?.distribGav && alturaBloco(o,n)+(porta?1:0)>L.alturaGavetas)
@@ -1718,8 +1770,8 @@
         if(!portas && o && (o.acess||[]).some(a=>+a.gav>0 && antigoIndice(a)>n))
           return toast("Mude primeiro os acessórios das gavetas que pretende retirar.");
         function antigoIndice(a){return atual+1-Number(a.gav);}
+        if(!o) return novaFrente();
         const aplicar=()=>change(()=>{
-          if(!o) {Model.addInst(m,tipo,{n});return;}
           if(portas) {delete o.folhasAuto;o.p.n=n;o.p.dist="iguais";}
           else ajustarGavetas(o,n);
         });
@@ -1771,7 +1823,7 @@
       },"ghost"));
     }
     const unica=porta && L.parts.filter(p=>p.inst===porta.id && p.role==="door").length===1;
-    return [h("h4",{},"Opções rápidas"),grid,
+    return [h("h4",{},"Opções rápidas"),...painelFrente(m,L),grid,
       unica?field("Lado das dobradiças",seg(porta.p.dob,T.portas.params.dob.op,v=>porta.p.dob=v)):false,acoes];
   }
 

@@ -928,6 +928,57 @@ ensaio = """
      }
    }
    {
+     const estante=Model.item("prateleira",420);
+     const arm=Model.artigo({w:900,h:2200,d:600,estrutura:Model.caixa({portas:2,gav:2,rod:0}),root:Model.leaf([estante])});
+     const porta=arm.estrutura.find(o=>o.tipo==="portas"),gx=arm.estrutura.find(o=>o.tipo==="gavetas_ext");
+     porta.p.fc=13;porta.p.fl=2;gx.gadj={0:{y0:-4}};gx.opcoesGaveta={0:{pux:"nao"}};
+     const ordem=arm.estrutura.map(o=>o.id).join();
+     s.P.modules=[arm];s.sel={type:"module",mod:arm.id};s.render();
+     c.ids({"PORTA_SIMPLES+DOBRADICA+PUXADOR":931,"GAVETA_CAIXA_MADEIRA":932,"GAVETA_CAIXA_MADEIRA+PUXADOR":933});
+     const mostrarFrente=n=>alterar(document.querySelector('#inspector [aria-label="Frente do módulo"]'),n);
+     const escolherFrente=t=>[...document.querySelectorAll("#inspector button")].find(b=>b.textContent===t).click();
+     const aplicarFrente=n=>{
+       const ensaio=Model.preverFrente(s.P,arm,n);
+       verificar(!ensaio.erro,"prévia "+n+" · "+ensaio.erro);
+       mostrarFrente(n);escolherFrente("Aplicar frente");
+     };
+     const quantFrente=()=>c.configDe(arm).config.estrutura.filter(l=>[931,932,933].includes(l.peca_id)).reduce((n,l)=>n+Number(l.qt),0);
+     const inicial=c.configDe(arm).config.interior;
+     verificar(quantFrente()===4,"duas portas e duas gavetas no custeio");
+     const antesFrente=JSON.stringify(arm);
+     mostrarFrente(0);escolherFrente("Cancelar");
+     verificar(JSON.stringify(arm)===antesFrente,"prévia não altera o artigo");
+     aplicarFrente(0);
+     const aberto=c.configDe(arm).config;
+     verificar(quantFrente()===0 && aberto.interior.profundidade>inicial.profundidade && aberto.interior.altura>inicial.altura,"aberto sem custo das frentes e com mais espaço");
+     verificar(arm.root.items[0]===estante && estante.y===420 && !s.layouts[0].L.parts.some(p=>p.inst===gx.id||p.inst===porta.id),"preserva interior e retira ferragens");
+     const copia=Model.reid(Model.clone(aberto.desenho));
+     Model.trocarFrente(copia,3);
+     verificar(copia.estrutura.some(o=>o.tipo==="portas" && o.p.fc===13 && o.id!==porta.id),"reabrir cópia independente");
+     aplicarFrente(1);
+     verificar(quantFrente()===2 && arm.estrutura.includes(porta) && !arm.estrutura.includes(gx),"só portas");
+     aplicarFrente(2);
+     verificar(quantFrente()===2 && !arm.estrutura.includes(porta) && arm.estrutura.includes(gx),"só gavetas");
+     aplicarFrente(3);
+     verificar(quantFrente()===4 && gx.gadj[0].y0===-4 && porta.p.fc===13 && arm.estrutura.map(o=>o.id).join()===ordem &&
+       JSON.stringify(c.configDe(arm).config.interior)===JSON.stringify(inicial),"recupera ajustes, ordem, medidas e quantidades");
+     const divido=Model.artigo({w:1000,h:2100,d:600,estrutura:Model.caixa({portas:2,rod:0}),root:Model.cols(2)});
+     const subFrente=Model.artigo({estrutura:Model.caixa({rod:0}),root:Model.leaf([Model.item("prateleira",650)])});
+     divido.root.kids[0].sub=subFrente;
+     divido.root.sizes[0]=400;
+     const divisoria=()=>Model.layout(s.P,divido).parts.find(o=>o.role==="divider");
+     const antesDiv=divisoria(), idsDiv=divido.root.kids.map(k=>k.id).join();
+     Model.trocarFrente(divido,0);
+     verificar(divisoria().d>antesDiv.d,"divisória aproveita a profundidade sem portas");
+     divido.d+=50;
+     Model.trocarFrente(divido,1);
+     verificar(Math.abs(divisoria().d-antesDiv.d-50)<0.01 && divido.root.kids.map(k=>k.id).join()===idsDiv &&
+       divido.root.kids[0].sub===subFrente && subFrente.w===400 && subFrente.root.items[0].y===650,"divisória e bloco ajustados à nova profundidade, vão fixo conservado");
+     const pequena=Model.artigo({w:600,h:400,d:500,estrutura:Model.caixa({rod:0}),root:Model.leaf([Model.item("prateleira",120)])});
+     verificar(Model.preverFrente({...s.P,modules:[pequena]},pequena,3).erro && Model.modoFrente(pequena)===0,"bloqueia frente sem espaço");
+     c.ids({});
+   }
+   {
      const artigo=Model.artigo({w:1000,h:2200,d:600});
      const mostrar=()=>{s.P.modules=[artigo];s.sel={type:"module",mod:artigo.id};s.render();};
      mostrar();

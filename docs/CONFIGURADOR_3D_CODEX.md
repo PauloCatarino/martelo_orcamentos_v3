@@ -834,3 +834,11 @@ puxador de embutir, carros de baixo com referência própria). Por ver no ecrã 
 - Retirados menu e cálculo de composição da 12.14y. Mantidas posições e vista Planta. Metadados antigos ficam inativos.
 - Ponto de situação segundo a tabela do Paulo. 5.4 parcial, portas de abrir editáveis sem reconstruir o interior, sem troca integral de sistemas. 5.5 parcial, editores e conferência de gavetas e LED já disponíveis, sem fichas comuns de sistema. 5.6 pendente, composição manual em planta, sem automatismo de peças comuns.
 - 197 testes e ensaio Qt passaram em ambiente isolado com dados fictícios. Guião em docs/17. Falta validar no posto as pegas e as interferências entre gavetas e interiores.
+
+## 3D 12.15a — Ponto 5.4 da tabela do Paulo, frentes independentes (16-12-2026)
+
+- Em módulos simples, «Frente do módulo» oferece quatro combinações de portas de abrir e gavetas exteriores. A escolha é local ao nível selecionado. A prévia calcula o artigo numa cópia, apresenta as medidas úteis e impede a aplicação se criar erros geométricos detetados. Cancelar conserva o original.
+- A estrutura ativa alimenta desenho e custeio. frentesGuardadas conserva a última peça desativada de cada tipo, posição, identificador e opções. Na reposição recupera a peça, sem recriar a árvore interior. As divisórias e os submódulos acompanham o espaço disponível pelas regras do desenho. As escolhas automáticas podem adaptar-se às novas medidas.
+- As caixas de seleção e a opção «Sem» guardam as frentes compatíveis. Uma quantidade diferente permite repor a anterior ou substituí-la. Eliminar uma peça explicitamente continua a ser uma operação distinta. Duplicar gera identificadores novos. Biblioteca e transferência tratam os preços dos aros guardados como os ativos.
+- Sem migração de desenhos anteriores. Não é uma biblioteca de versões de frentes. Os blocos especiais e os sistemas de correr ficam fora desta funcionalidade. Não se alterou o processo de confirmação do custeio.
+- 197 testes e ensaio Qt passaram em ambiente isolado com dados fictícios. Guião em docs/17. Falta a validação visual no posto e a gravação e reabertura pela interface do Martelo num ambiente de ensaio.

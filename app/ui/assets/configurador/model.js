@@ -614,6 +614,70 @@ const Model = (() => {
       !m.estrutura.some(o=>o.tipo==="portas_correr" || o.cego);
   }
 
+  // As frentes inativas pertencem ao desenho. Só a estrutura ativa gera peças e ferragens.
+  const tiposFrente=["portas","gavetas_ext"];
+  function frenteSeparavel(m) {
+    if(!podeAdaptar(m) || m.maquina || m.tampoJF || m.estrutura.some(o=>tiposFrente.includes(o.tipo) && o.como)) return false;
+    let livre=true;
+    eachMod({modules:[m]},a=>{ if(a.estrutura.some(o=>o.tipo==="portas_correr")) livre=false; });
+    return livre;
+  }
+  function modoFrente(m) {
+    return tiposFrente.reduce((modo,t,i)=>modo+(m.estrutura.some(o=>o.tipo===t)?1<<i:0),0);
+  }
+  function guardadas(m) {
+    return Array.isArray(m.frentesGuardadas)?m.frentesGuardadas.filter(r=>tiposFrente.includes(r?.peca?.tipo) && r.peca.p):[];
+  }
+  function trocarFrente(m,modo) {
+    if(!frenteSeparavel(m) || ![0,1,2,3].includes(modo)) return false;
+    const todas=[...m.estrutura];
+    for(const {pos,peca} of guardadas(m).sort((a,b)=>a.pos-b.pos))
+      if(!todas.some(o=>o.tipo===peca.tipo)) todas.splice(pos,0,peca);
+    const reserva=[];
+    m.estrutura=todas.filter((peca,pos)=>{
+      const i=tiposFrente.indexOf(peca.tipo);
+      if(i<0 || (modo & (1<<i))) return true;
+      reserva.push({pos,peca});
+      return false;
+    });
+    if(reserva.length) m.frentesGuardadas=reserva;
+    else delete m.frentesGuardadas;
+    tiposFrente.forEach((tipo,i)=>{
+      if((modo & (1<<i)) && !m.estrutura.some(o=>o.tipo===tipo))
+        addInst(m,tipo,tipo==="portas"?{n:clamp(Math.ceil(m.w/(610+2*defaults(tipo).fl)),1,8)}:{});
+    });
+    return true;
+  }
+  function preverFrente(p,m,modo,nova=null) {
+    const top=findMod(p,m.id)?.top;
+    if(!top) return {erro:"Selecione novamente o módulo."};
+    // layout atualiza submódulos e regras adaptativas. A prévia usa uma cópia completa do artigo.
+    const sim={...p,modules:[clone(top)]};
+    const antes=check(sim).filter(a=>a.level==="erro");
+    const copia=findMod(sim,m.id).m;
+    if(!trocarFrente(copia,modo)) return {erro:"A frente deste módulo não é independente."};
+    if(nova){
+      const o=copia.estrutura.find(i=>i.tipo===nova.tipo);
+      if(!o || !tiposFrente.includes(nova.tipo)) return {erro:"Frente indisponível."};
+      const pos=copia.estrutura.indexOf(o);
+      const tmp={estrutura:[]};
+      addInst(tmp,nova.tipo,{n:nova.n});
+      copia.estrutura[pos]=tmp.estrutura[0];
+    }
+    const fl=flat(sim), L=fl.find(l=>l.m===copia)?.L;
+    if(!L) return {erro:"Não foi possível calcular o vão."};
+    const portas=L.parts.filter(t=>t.tipo==="portas" && t.role==="door");
+    const gavetas=L.parts.filter(t=>t.tipo==="gavetas_ext" && t.role==="front");
+    if((modo&1) && (!portas.length || portas.some(t=>t.h<=0 || t.w<=0)))
+      return {erro:"As gavetas ocupam o vão das portas. Reduza primeiro a altura das gavetas."};
+    const interior=copia.root;
+    if((interior.kids || interior.sub || interior.items?.length) && (L.rect.h<1 || L.rect.d<1))
+      return {erro:"Esta frente não deixa espaço para o interior atual."};
+    const novo=check(sim,fl).find(a=>a.level==="erro" && !antes.some(b=>b.text===a.text && b.sel?.mod===a.sel?.mod));
+    if(novo) return {erro:novo.text};
+    return {rect:L.rect,portas:portas.length,gavetas:gavetas.length};
+  }
+
   // Captura as proporções no modelo, antes de o volume receber as medidas do destino.
   function adaptarModelo(p,m,ativo,manterDuas=false) {
     if(!podeAdaptar(m)) return;
@@ -1532,7 +1596,7 @@ const Model = (() => {
   function reid(m) {
     m.id = uid("m"); delete m.dentro; delete m.zin; delete m.dzona;
     delete m.martelo; delete m.martelo_preco; delete m.pedido; delete m.refaz;
-    m.estrutura.forEach(i => { i.id = uid("e"); });
+    for(const i of [...m.estrutura,...guardadas(m).map(r=>r.peca)]) i.id=uid("e");
     walk(m.root, n => { n.id = uid("v"); if (n.items) n.items.forEach(i => { i.id = uid("p"); }); if (n.sub) reid(n.sub); });
     return m;
   }
@@ -1591,6 +1655,10 @@ const Model = (() => {
       const other = m.estrutura.find(i => T[i.tipo].grupo_unico === t.grupo_unico && i.tipo !== tipo);
       if (other) m.estrutura = m.estrutura.filter(i => i !== other);
     }
+    if(tiposFrente.includes(tipo) && m.frentesGuardadas) {
+      m.frentesGuardadas=guardadas(m).filter(r=>r.peca.tipo!==tipo);
+      if(!m.frentesGuardadas.length) delete m.frentesGuardadas;
+    }
     const o = inst(tipo, p);
     // variante por defeito ao inserir a mao (ex.: Lateral [2011]); os modelos ja feitos trazem a deles
     const vd = t.vm_def && (t.vm || []).find(v => v.cod === t.vm_def); if (vd) { o.vm = vd.cod; o.orla = vd.orla; }
@@ -1600,5 +1668,5 @@ const Model = (() => {
 
   return {SISTEMAS_CORRER,opcoesLavandaria,nomeLocal, CAT, T, MP, PROD, FRONT, temPortas, uid, clone, clamp, leaf, item, inst, itemH, artigo, caixa, cols, TEMPLATES, BOARDS, boardsAll, mpByTipo, decor, esp, isBoard,
     newProject, walk, eachMod, findMod, findNode, findItem, findInst, splitLeaf, divide, redivide, parseDiv, planoGavetas, gavetaLocal, interioresDistribuidos, divExpr, mergeAt, joinGroup, collectItems, putSub, takeSub,
-    podeAdaptar, adaptarModelo, layout, flat, cost, check, fitWall, repack, parseCommand, reid, migrate, addInst, vsGet, vsGeral, matFor, foot, inRow, defaults, pesAlt, REGRAS, matPadrao, ferrPadrao, hasFronts, corBranca, ticTac, ePuxadorTicTac, ePuxadorJ, puxadorJ, puxadorJGaveta};
+    frenteSeparavel, modoFrente, guardadas, trocarFrente, preverFrente, podeAdaptar, adaptarModelo, layout, flat, cost, check, fitWall, repack, parseCommand, reid, migrate, addInst, vsGet, vsGeral, matFor, foot, inRow, defaults, pesAlt, REGRAS, matPadrao, ferrPadrao, hasFronts, corBranca, ticTac, ePuxadorTicTac, ePuxadorJ, puxadorJ, puxadorJGaveta};
 })();

@@ -1300,7 +1300,7 @@
         if (!original) return diz("Selecione o artigo a copiar.");
         const artigo=M.reid(M.clone(original));
         M.eachMod({modules:[artigo]}, mod=>{
-          for(const o of mod.estrutura||[]) {
+          for(const o of [...mod.estrutura,...M.guardadas(mod).map(r=>r.peca)]) {
             if(o.aro) o.aro.preco=0;
             delete o.aroAnterior;
           }
