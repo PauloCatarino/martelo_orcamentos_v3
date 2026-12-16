@@ -20,6 +20,22 @@ def upgrade():
         sa.Column("ultimo_login", sa.DateTime, nullable=False),
     )
 
+    # Permissões dos utilizadores do Martelo na tabela nova (só existe no MySQL real).
+    ligacao = op.get_bind()
+    if ligacao.dialect.name != "mysql":
+        return
+    existe = ligacao.execute(
+        sa.text(
+            "SELECT COUNT(*) FROM information_schema.routines "
+            "WHERE routine_schema = DATABASE() "
+            "AND routine_name = 'martelo_aplicar_grants' "
+            "AND routine_type = 'PROCEDURE'"
+        )
+    ).scalar_one()
+    if existe:
+        resultado = ligacao.execute(sa.text("CALL martelo_aplicar_grants()"))
+        resultado.close()
+
 
 def downgrade():
     if op.get_bind().scalar(sa.text("SELECT COUNT(*) FROM versoes_postos")):
