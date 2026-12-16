@@ -826,3 +826,11 @@ puxador de embutir, carros de baixo com referência própria). Por ver no ecrã 
 - Aplicar altera x, z e rotação dos artigos selecionados. A edição das medidas continua independente. Reabrir e reaplicar para alinhar após alterações. Desagrupar conserva as posições. Não há reorganização automática ao abrir desenhos.
 - Resumo das peças existentes por tipo e material para uma unidade de cada artigo desenhado. Rodapés, rodatetos e remates verticais em metros, tetos com variante TAMPO em área. Não cria peças contínuas, remates de canto ou linhas adicionais de custeio. As quantidades do orçamento e a conferência de custos continuam por artigo.
 - 197 testes e ensaio Qt passaram em ambiente isolado com dados fictícios. Guião em docs/17. Falta a confirmação visual dos encontros no posto.
+
+## 3D 12.14z — Opções rápidas e decisão ao alargar (16-12-2026)
+
+- No painel de módulos simples, escolher a quantidade de portas de abrir e gavetas exteriores. Uma porta permite escolher o lado das dobradiças. A quantidade explícita usa folhas iguais e fixa a escolha. A estrutura interior permanece. Ao alargar um módulo de uma folha para além de 610 mm de folha útil, perguntar se mantém uma ou divide. O aviso mantém-se se escolher uma.
+- Quantidade das gavetas interiores nas zonas adaptadas e acesso ao editor nas manuais. Alterar a quantidade adaptada reparte por igual. Confirmação ao reduzir ou substituir divisão personalizada. A gaveta 1 continua em baixo. Acessórios das gavetas exteriores mantêm a posição a contar da base no seletor rápido.
+- Retirados menu e cálculo de composição da 12.14y. Mantidas posições e vista Planta. Metadados antigos ficam inativos.
+- Ponto de situação segundo a tabela do Paulo. 5.4 parcial, portas de abrir editáveis sem reconstruir o interior, sem troca integral de sistemas. 5.5 parcial, editores e conferência de gavetas e LED já disponíveis, sem fichas comuns de sistema. 5.6 pendente, composição manual em planta, sem automatismo de peças comuns.
+- 197 testes e ensaio Qt passaram em ambiente isolado com dados fictícios. Guião em docs/17. Falta validar no posto as pegas e as interferências entre gavetas e interiores.

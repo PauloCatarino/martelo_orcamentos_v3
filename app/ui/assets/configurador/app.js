@@ -115,8 +115,9 @@
   function save() { try { localStorage.setItem(KEY + "-chips", JSON.stringify(zoneChips)); localStorage.setItem(KEY + "-proj", JSON.stringify(P)); if (!window.qt) localStorage.setItem(KEY + "-lib", JSON.stringify(lib)); localStorage.setItem(KEY + "-var" + versaoVar, JSON.stringify(variants)); } catch (e) {} if (window.SIM_ON_SAVE) window.SIM_ON_SAVE(); }
   function snap() { hist.push(JSON.stringify(P)); if (hist.length > 120) hist.shift(); redo = []; }
   function change(fn) {
-    const fechados=P.modules.filter(Model.temPortas);
+    const antes=portasAntes(), fechados=P.modules.filter(Model.temPortas);
     snap(); fn(); save(); render();
+    confirmarLarguras(antes);
     for(const top of fechados) {
       if(!P.modules.includes(top) || Model.temPortas(top)) continue;
       const ferragens=layouts.filter(l=>l.top===top).flatMap(l=>l.L.parts)
@@ -653,7 +654,7 @@
   vp.addEventListener("pointerup", e => {
     const d = ui.drag; ui.drag = null; if (!d) return;
     if (!d.moved) { if (d.btn === 2) openCtx(e); else if (d.btn === 0) clickAt(d.pk, e); return; }
-    if (d.mode && d.mode !== "orbit" && d.started) { save(); render(); }
+    if (d.mode && d.mode !== "orbit" && d.started) { save(); render(); confirmarLarguras(d.antes); }
   });
   vp.addEventListener("dblclick", e => {
     if (porCima(e)) return;
@@ -731,7 +732,7 @@
   function startDrag(d, e) {
     if (d.mode === "item-maybe") { d.mode = "item"; const q = d.pk.part.sel; sel = {type: "item", mod: q.mod, leaf: q.leaf, item: q.item, key: d.pk.part.key}; }
     if (!d.mode) { d.mode = "orbit"; return; }
-    snap(); d.started = true;
+    snap(); d.started = true; d.antes=portasAntes();
     if (d.mode === "item") {
       const f = Model.findItem(P, sel.item); const lf = leafById(f.leaf.id);
       const pt = view.planeZ(e.clientX, e.clientY, lf.z + lf.d, lf.mod);
@@ -1461,10 +1462,10 @@
       });
   }
   // pergunta com vários botões (cada um: [texto, função, classe])
-  function escolher(msg, botoes) {
+  function escolher(msg, botoes, cancelar=true) {
     askDlg.innerHTML = "";
     askDlg.append(h("div", {class: "dbody"}, h("p", {}, msg), h("div", {class: "row wrap", style: "justify-content:flex-end;margin-top:12px"},
-      h("button", {class: "btn small ghost", onclick: () => askDlg.close()}, "Cancelar"),
+      cancelar && h("button", {class: "btn small ghost", onclick: () => askDlg.close()}, "Cancelar"),
       ...botoes.map(([txt, fn, cls]) => h("button", {class: "btn small " + (cls || ""), onclick: () => { askDlg.close(); fn(); }}, txt)))));
     askDlg.showModal();
   }
@@ -1641,95 +1642,137 @@
     box.append(h("p", {class: "muted"}, "O caminho em cima mostra todos os níveis: clique em qualquer um para lá ir."));
   }
 
-  function editarComposicao(indice=-1) {
-    const lista=P.composicoes||[], anterior=lista[indice];
-    const ocupados=new Set(lista.flatMap((c,i)=>i===indice?[]:c.itens.map(t=>t.id)));
-    Model.eachMod(P,(m,top)=>{
-      if(m.estrutura.some(o=>o.tipo==="portas_correr")) ocupados.add(top.id);
-    });
-    const disponiveis=P.modules.filter(m=>!ocupados.has(m.id) && !m.objeto && !m.maquina);
-    if(!anterior && disponiveis.length<2) return toast("São necessários dois artigos disponíveis fora de outros conjuntos.");
-    const porId=new Map(disponiveis.map(m=>[m.id,m]));
-    const c=anterior?clone(anterior):{nome:"Conjunto "+(lista.length+1),x:0,z:0,folga:0,itens:[]};
-    const itens=c.itens.filter(t=>porId.has(t.id));
-    const faltam=c.itens.length-itens.length;
-    for(const m of disponiveis) if(!itens.some(t=>t.id===m.id))
-      itens.push({id:m.id,ramo:anterior?"":"F"});
-    const dlg=h("dialog",{id:"compor",style:"width:min(850px,95vw);max-height:92vh;overflow:auto;padding:18px;border:0;border-radius:12px"});
-    const nomes={F:"Fila principal",E:"Lado esquerdo",D:"Lado direito","":"Fora do conjunto"};
-    const linhas=h("div"), previa=h("div"), estado=h("div",{"aria-live":"polite"});
-    const aplicar=btn("Aplicar composição",()=>{
-      const plano=atualizar();
-      if(plano.erro) return;
-      change(()=>{
-        for(const {id,x,z,rot} of plano.pecas) Object.assign(porId.get(id),{x,z,rot});
-        if(!P.composicoes) P.composicoes=[];
-        P.composicoes[indice<0?P.composicoes.length:indice]=clone(c);
-        sel=null; ui.isolate=null;
-      });
-      dlg.close(); view.fit();
-    },"primary");
-    function atualizar(){
-      c.itens=itens.filter(t=>t.ramo);
-      const plano=Model.plantaComposicao(P,c);
-      aplicar.disabled=!!plano.erro;
-      previa.replaceChildren(); estado.replaceChildren();
-      if(plano.pecas.length) {
-        const {largura,profundidade,forma}=plano;
-        const canvas=h("canvas",{width:680,height:400,style:"width:100%;background:#faf6f0","aria-label":"Planta da composição"});
-        const ctx=canvas.getContext("2d"), k=Math.min(640/largura,360/profundidade);
-        ctx.translate((680-largura*k)/2,(400-profundidade*k)/2);
-        for(const t of plano.pecas) {
-          const x=(t.x-c.x)*k,z=(t.z-c.z)*k,w=t.w*k,d=t.d*k;
-          ctx.fillStyle="#efd5be"; ctx.fillRect(x,z,w,d);
-          ctx.strokeStyle="#986d51";ctx.lineWidth=1;ctx.strokeRect(x,z,w,d);
-          ctx.fillStyle="#b03924";
-          if(t.rot===0) ctx.fillRect(x,z+d-4,w,4);
-          else ctx.fillRect(t.rot===90?x+w-4:x,z,4,d);
-          ctx.fillStyle="#38241b"; ctx.font="bold 21px sans-serif";ctx.textAlign="center";
-          ctx.fillText(String(itens.findIndex(v=>v.id===t.id)+1),x+w/2,z+d/2+7);
-        }
-        previa.append(h("b",{},forma+" · "+mm(largura)+" × "+mm(profundidade)+" mm"),canvas,
-          h("small",{},"Vista de cima · frentes a vermelho. Os cantos ficam livres."));
-        if(forma!=="Fila" && !c.folga) estado.append(h("p",{},"Cantos sem folga. Verifique as frentes e os puxadores antes de aplicar."));
-        if(c.x+largura>P.wall.len) estado.append(h("p",{},"Ultrapassa a parede em "+mm(c.x+largura-P.wall.len)+" mm."));
-        const resumo=Model.resumoComposicao(layouts,new Set(c.itens.map(t=>t.id)));
-        if(resumo.length) previa.append(h("h4",{},"Peças existentes · uma unidade de cada artigo"));
-        for(const r of resumo) previa.append(h("div",{},r.nome+" · "+r.n+(r.n===1?" peça · ":" peças · ")+
-          (r.total/(r.area?1e6:1000)).toLocaleString("pt-PT",{maximumFractionDigits:4})+(r.area?" m²":" m")));
-      }
-      if(plano.erro) estado.append(h("p",{style:"color:#a6361c"},plano.erro));
-      return plano;
+  function portasAntes(){
+    const lista=[];
+    for(const {m,L} of layouts) {
+      const o=m.estrutura.find(i=>i.tipo==="portas" && !i.como && !i.cego);
+      if(o && +o.p.n===1 && Model.podeAdaptar(m) && L.parts.filter(p=>p.inst===o.id && p.role==="door").length===1)
+        lista.push({m,o,w:m.w});
     }
-    function desenhar(){
-      linhas.replaceChildren();
-      itens.forEach((t,i)=>{
-        const m=porId.get(t.id);
-        const seletor=h("select",{"aria-label":"Ramo "+(i+1),onchange:e=>{t.ramo=e.target.value;atualizar();}},
-          ...Object.entries(nomes).map(([v,n])=>h("option",{value:v,selected:t.ramo===v},n)));
-        const mover=delta=>{
-          const j=i+delta;
-          if(j<0 || j>=itens.length) return;
-          [itens[i],itens[j]]=[itens[j],itens[i]];desenhar();
+    return lista;
+  }
+  function confirmarLarguras(antes){
+    const perguntas=[];
+    for(const {m,o,w} of antes) {
+      if(m.w<=w || !m.estrutura.includes(o)) continue;
+      const atual=layouts.find(l=>l.m===m);
+      if(!atual) continue;
+      const folhas=atual.L.parts.filter(p=>p.inst===o.id && p.role==="door");
+      const auto=o.folhasAuto && m.adaptarVao;
+      if(!folhas.length || (folhas.length>1 && !auto)) continue;
+      const largura=folhas.reduce((s,p)=>s+p.w,0)+(folhas.length-1)*2*(+o.p.fl||0);
+      if(largura<=610+1e-7) continue;
+      if(auto) { delete o.folhasAuto; o.p.n=1; }
+      perguntas.push({m,o,largura,auto});
+    }
+    if(!perguntas.length) return;
+    if(perguntas.some(q=>q.auto)) {save(); render();}
+    function seguinte(){
+      if(askDlg.open) {askDlg.addEventListener("close",seguinte,{once:true});return;}
+      const {m,o,largura}=perguntas.shift();
+      const n=Math.min(8,Math.ceil((largura+2*(+o.p.fl||0))/(610+2*(+o.p.fl||0))));
+      escolher(m.name+" · A folha teria "+(+largura.toFixed(2))+" mm, acima de 610 mm. Pretende dividir a frente? O interior mantém-se.",[
+        ["Mudar para "+n+" portas",()=>change(()=>{o.p.n=n;o.p.dist="iguais";}),"primary"],
+        ["Manter 1 porta",()=>{},"ghost"]
+      ],false);
+      if(perguntas.length) askDlg.addEventListener("close",seguinte,{once:true});
+    }
+    seguinte();
+  }
+
+  function ajustarGavetas(o,n){
+    const antigo=+o.p.n;
+    for(const a of o.acess||[]) if(+a.gav>0) a.gav=+a.gav+n-antigo;
+    o.p.n=n;
+    if(o.distribGav) o.distribGav.expr=Array(n).fill("1").join(":");
+    for(const mapa of [o.alturas,o.gadj,o.caixas,o.opcoesGaveta])
+      for(const i of Object.keys(mapa||{})) if(+i>=n) delete mapa[i];
+  }
+  function opcoesRapidas(m,L){
+    if(!Model.podeAdaptar(m) || m.maquina) return [];
+    const porta=m.estrutura.find(o=>o.tipo==="portas"), gav=m.estrutura.find(o=>o.tipo==="gavetas_ext");
+    if(porta?.como || gav?.como) return [];
+    const grid=h("div",{class:"grid2"});
+    const abrir=o=>{sel={type:"peca",mod:m.id,inst:o.id};render();};
+    function alturaBloco(o,n){
+      const altas=Array.from({length:n},(_,i)=>+(o?.alturas?.[i]??o?.p.alt??T.gavetas_ext.params.alt.def));
+      const soma=altas.reduce((s,v)=>s+v,0);
+      return altas.includes(0)?Math.max(soma,L.alturaGavetas):soma;
+    }
+    function quantidade(tipo,o,nome){
+      const portas=tipo==="portas", atual=+(o?.p.n||0);
+      const porVao=portas && o?.p.dist==="vao" && L.tops.length>1;
+      const input=h("select",{"aria-label":"Opções rápidas · "+nome},
+        ...Array.from({length:T[tipo].params.n.max+1},(_,n)=>h("option",{value:n,selected:n===atual&&!porVao},n?String(n):"Sem")),
+        porVao?h("option",{value:"vao",selected:true},"Por vão"):false);
+      input.onchange=()=>{
+        const n=+input.value;
+        input.value=porVao?"vao":String(atual);
+        if(!Number.isInteger(n)) return;
+        if(!n) return escolher("Retirar "+nome.toLowerCase()+" e os respetivos ajustes deste módulo? O interior mantém-se.",[
+          ["Retirar",()=>change(()=>{m.estrutura=m.estrutura.filter(i=>i!==o);}),"primary"]]);
+        if(portas && !o && gav && (gav.distribGav || alturaBloco(gav,+gav.p.n)>=L.alturaGavetas))
+          return toast("Reserve altura para as portas antes de as inserir.");
+        if(!portas && !o?.distribGav && alturaBloco(o,n)+(porta?1:0)>L.alturaGavetas)
+          return toast("Sem altura disponível. Ajuste as alturas das gavetas ou reserve uma zona.");
+        if(!portas && o && (o.acess||[]).some(a=>+a.gav>0 && antigoIndice(a)>n))
+          return toast("Mude primeiro os acessórios das gavetas que pretende retirar.");
+        function antigoIndice(a){return atual+1-Number(a.gav);}
+        const aplicar=()=>change(()=>{
+          if(!o) {Model.addInst(m,tipo,{n});return;}
+          if(portas) {delete o.folhasAuto;o.p.n=n;o.p.dist="iguais";}
+          else ajustarGavetas(o,n);
+        });
+        if(!portas && o && (n<atual || (o.distribGav && o.distribGav.expr!==Array(atual).fill("1").join(":"))))
+          return escolher("Alterar para "+n+" gaveta(s)? Mantêm-se as inferiores. Os ajustes das retiradas perdem-se."+(o.distribGav?" A divisão passa a igual.":""),[["Aplicar",aplicar,"primary"]]);
+        aplicar();
+      };
+      grid.append(field(nome,input));
+    }
+    quantidade("portas",porta,"Portas de abrir");
+    quantidade("gavetas_ext",gav,"Gavetas exteriores");
+    const acoes=h("div",{class:"row wrap"});
+    if(porta) acoes.append(btn("Editar portas",()=>abrir(porta),"ghost"));
+    if(gav) acoes.append(btn("Editar gavetas",()=>abrir(gav),"ghost"));
+    for(const [indice,lf] of L.leaves.entries()){
+      const node=lf.node;
+      const internas=node.items.filter(i=>i.tipo==="gaveta_int").sort((a,b)=>a.y-b.y);
+      if(!internas.length) continue;
+      const nome="Gavetas interiores"+(L.leaves.length>1?" · zona "+(indice+1):"");
+      if(node.distribGav && node.items.every(i=>["gaveta_int","led"].includes(i.tipo))){
+        const input=h("select",{"aria-label":"Opções rápidas · "+nome},
+          ...Array.from({length:Math.max(8,internas.length)},(_,i)=>h("option",{value:i+1,selected:i+1===internas.length},String(i+1))));
+        input.onchange=()=>{
+          const n=+input.value;
+          input.value=String(internas.length);
+          const novo={...node.distribGav,expr:Array(n).fill("1").join(":")};
+          const plano=Model.planoGavetas(novo,lf.h,n);
+          if(plano.erro || plano.filas.some(f=>f.h<70)) return toast("Sem altura para esta distribuição.");
+          const aplicar=()=>change(()=>{
+            const retiradas=internas.slice(n);
+            node.items=node.items.filter(i=>!retiradas.includes(i));
+            let ultima=internas[internas.length-1];
+            for(let i=internas.length;i<n;i++){
+              const it=Model.item("gaveta_int",ultima.y+Model.itemH(ultima)+4);
+              it.p.caixa=internas[0].p.caixa;
+              node.items.push(it);
+              ultima=it;
+            }
+            node.distribGav=novo;
+          });
+          if(n<internas.length || node.distribGav.expr!==Array(internas.length).fill("1").join(":"))
+            escolher("Repartir a zona em "+n+" gavetas iguais?"+(n<internas.length?" As gavetas de cima e os respetivos acessórios serão retirados.":""),[["Aplicar",aplicar,"primary"]]);
+          else aplicar();
         };
-        linhas.append(h("div",{style:"margin:9px 0"},h("b",{},(i+1)+" · "+m.name+" · "+mm(m.w)+" × "+mm(m.d)),
-          h("div",{class:"row"},seletor,btn("↑",()=>mover(-1),"ghost","Subir"),btn("↓",()=>mover(1),"ghost","Descer"))));
-      });
-      atualizar();
+        grid.append(field(nome,input));
+      }
+      acoes.append(btn(nome+" · "+internas.length,()=>{
+        sel={type:"item",mod:m.id,leaf:lf.id,item:internas[0].id};render();
+      },"ghost"));
     }
-    const distancia=(nome,chave)=>field(nome,h("input",{type:"number",min:0,step:"any",value:c[chave],
-      oninput:e=>{c[chave]=e.target.valueAsNumber;atualizar();}}));
-    dlg.append(h("h3",{},"Compor em fila, L ou U"),
-      field("Nome do conjunto",h("input",{value:c.nome,oninput:e=>c.nome=e.target.value.trim()||"Conjunto"})),
-      h("div",{class:"grid3"},distancia("Esquerda (mm)","x"),distancia("Da parede (mm)","z"),distancia("Folga nos cantos (mm)","folga")),
-      h("p",{},"Fila da esquerda para a direita. Nos lados, comece junto ao canto. Ajuste a folga para a abertura das portas. O custeio mantém as peças de cada artigo."),
-      faltam?h("p",{},"Há artigos indisponíveis. Ao aplicar ficam apenas os artigos selecionados."):null,
-      h("div",{class:"grid2"},linhas,previa),estado,
-      h("div",{class:"row"},btn("Cancelar",()=>dlg.close(),"ghost"),aplicar,
-        anterior?btn("Desagrupar sem mover",()=>{change(()=>P.composicoes.splice(indice,1));dlg.close();},"ghost"):null));
-    dlg.addEventListener("keydown",e=>e.stopPropagation());
-    dlg.addEventListener("close",()=>dlg.remove());
-    document.body.append(dlg); dlg.showModal(); desenhar();
+    const unica=porta && L.parts.filter(p=>p.inst===porta.id && p.role==="door").length===1;
+    return [h("h4",{},"Opções rápidas"),grid,
+      unica?field("Lado das dobradiças",seg(porta.p.dob,T.portas.params.dob.op,v=>porta.p.dob=v)):false,acoes];
   }
 
   function renderInspector() {
@@ -1744,18 +1787,6 @@
       box.append(h("div", {class: "grid3"}, field("Parede (mm)", num(P.wall.len, v => P.wall.len = v)), field("Pé-direito", num(P.wall.h, v => P.wall.h = v)),
         field("Mostrar", selectBox(P.wall.show ? "1" : "", {"1": "Sim", "": "Não"}, v => P.wall.show = !!v))));
       box.append(h("div", {class: "row"}, btn("Ajustar larguras à parede", () => change(() => Model.fitWall(P))), btn("Encostar artigos", () => change(() => Model.repack(P)), "ghost")));
-      if(P.modules.length>1 || P.composicoes?.length) {
-        box.append(h("h4",{},"Composições"));
-        for(const [i,c] of (P.composicoes||[]).entries()) {
-          const plano=Model.plantaComposicao(P,c);
-          const mudou=plano.erro || plano.pecas.some(t=>{
-            const m=P.modules.find(v=>v.id===t.id);
-            return m.x!==t.x || m.z!==t.z || m.rot!==t.rot;
-          });
-          box.append(btn(c.nome+" · "+(plano.forma||"Rever")+(mudou?" · rever posição":""),()=>editarComposicao(i),"ghost"));
-        }
-        if(P.modules.length>1) box.append(btn("Compor em fila, L ou U",()=>editarComposicao()));
-      }
       box.append(h("h4", {}, "ValueSet do orçamento"), h("p", {class: "muted"}, "Materiais e ferragens por defeito. Mudam todos os artigos e peças que estão a «herdar». O botão «ValueSet» por cima do 3D mostra o do orçamento e o do artigo lado a lado."));
       box.append(noMartelo() ? btn("Editar materiais do orçamento", showVS, "primary") : vsEditor(P.vs, null));
       if (!noMartelo()) box.append(h("h4", {}, "Preço"));
@@ -1821,11 +1852,13 @@
             field("Reserva superior (mm)",num(m.canto.topo,v=>m.canto.topo=Math.max(0,v)))),
           h("p",{class:"muted"},"A porta e o remate cobrem os pés e a reserva superior. Ao inserir rodateto, vale a altura da peça."));
       }
+      if(sub) box.append(...opcoesRapidas(m,L));
       if (sub) box.append(h("p", {class: "note"}, `Está dentro de uma zona de «${host.m.name}»: a altura e a largura são as da zona (mudam com ela); a profundidade pode ser só deste módulo.`),
         h("div", {class: "row wrap"}, btn("Ir para a zona", () => { sel = {type: "leaf", mod: m.id, leaf: (biggestLeaf(m) || {}).id}; if (!sel.leaf) sel = {type: "module", mod: host.m.id}; render(); }, "ghost"), btn("Pôr solto no ambiente", () => extractSub(m), "ghost"), btn("Gravar na biblioteca", () => saveToLib(m)), btn("Tirar da zona", removeSel, "danger")));
       else {
         box.append(h("div", {class: "grid3"}, field("Altura A", num(m.h, v => m.h = clamp(v, 150, 3400))), field("Largura L", num(m.w, v => setWidth(m, v))), field("Profund. P", num(m.d, v => m.d = clamp(v, 150, 1200)))));
         box.append(h("div", {class: "grid3"}, field("Quantidade", num(m.qty, v => m.qty = Math.max(1, Math.round(v)))), field("Elevação", num(m.elev, v => m.elev = clamp(v, 0, 2500)), "suspensos")));
+        box.append(...opcoesRapidas(m,L));
         // Mover o artigo sem arrastar: posição escrita, passos de 10 e 100 mm e encosto em L a outro artigo.
         const passo = (dx, dz) => btn((dx || dz) > 0 ? "+" + (dx || dz) : String(dx || dz), () => change(() => { m.x = Math.max(0, Math.round(m.x + dx)); m.z = Math.max(0, Math.round((m.z || 0) + dz)); }), "ghost");
         box.append(h("h4", {}, "Mover no chão"),

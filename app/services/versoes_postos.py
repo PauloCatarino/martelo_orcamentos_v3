@@ -6,7 +6,7 @@ from sqlalchemy import inspect, text
 from app.config.versao import VERSAO_APLICACAO
 from app.domain.versoes_instalador import ha_versao_mais_recente
 
-BUILD = "20261216-3D12.14y"
+BUILD = "20261216-3D12.14z"
 
 
 def instalada_windows():

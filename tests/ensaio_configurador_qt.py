@@ -894,40 +894,38 @@ ensaio = """
      else verificar(pai.root.sub.root.items.length===4 && s.layouts[1].L.parts.filter(p=>p.role==="door").length===(opcao==="Uma porta"?1:2),"adaptação "+opcao);
    }
    {
-     const conj=[800,500,700].map((w,i)=>Model.artigo({name:"Teste "+i,w,d:600,x:3000+i*1000,
-       estrutura:[Model.inst("teto"),Model.inst("rodape_pvc",{alt:100})]}));
-     s.P.modules=conj;s.sel=null;s.render();
-     const esquema={x:100,z:50,folga:30,itens:conj.map(m=>({id:m.id,ramo:"F"}))};
-     const planta=()=>Model.plantaComposicao(s.P,esquema);
-     verificar(planta().largura===2000 && planta().pecas[2].x===1400,"fila ordenada");
-     esquema.itens[1].ramo="E";
-     verificar(planta().forma==="L esquerdo" && planta().pecas[2].z===680 && planta().pecas[0].x===730,"L com folga");
-     esquema.itens[1].ramo="D";
-     verificar(planta().forma==="L direito" && planta().pecas[2].rot===270,"L direito");
-     esquema.itens[2].ramo="E";
-     verificar(planta().forma==="U" && planta().largura===2060 && planta().profundidade===1330,"U com dois retornos");
-     verificar(Model.plantaComposicao({modules:[...conj,Model.artigo({x:740,w:200})]},esquema).erro.includes("Sobreposição"),"outro artigo protegido");
-     const res=Model.resumoComposicao(s.layouts,new Set(conj.map(m=>m.id)));
-     verificar(res.reduce((a,r)=>a+r.total,0)===2000,"rodapés da fila sem duplicação");
-     const abrir=()=>clique("Compor em fila, L ou U");
-     const lado=(i,v)=>alterar(document.querySelector('#compor [aria-label="Ramo '+i+'"]'),v);
-     abrir();lado(2,"E");lado(3,"D");
-     document.querySelector("#compor").close();document.querySelector("#compor").remove();
-     verificar(conj[0].x===3000 && !s.P.composicoes?.length,"cancelar não move");
-     abrir();lado(2,"E");lado(3,"D");clique("Aplicar composição");
-     verificar(conj[0].x===600 && conj[1].rot===90 && conj[2].rot===270 && conj[2].x===1400 && s.P.composicoes.length===1,"aplicar U");
-     verificar(Model.resumoComposicao(s.layouts,new Set(conj.map(m=>m.id))).reduce((a,r)=>a+r.total,0)===2000,"rodapés em U iguais");
-     const restaurado=JSON.parse(JSON.stringify(s.P));
-     verificar(Model.plantaComposicao(restaurado,restaurado.composicoes[0]).forma==="U","conjunto após leitura do projeto");
-     conj[0].w=900;s.render();
-     verificar(conj[2].x===1400,"a revisão espera pela confirmação");
-     clique("Conjunto 1 · U · rever posição");
-     document.querySelector("#compor[open] button.primary").click();
-     verificar(conj[2].x===1500,"reaplicar após mudar a largura");
-     clique("Conjunto 1 · U");
-     [...document.querySelectorAll("#compor[open] button")].find(b=>b.textContent==="Desagrupar sem mover").click();
-     verificar(!document.querySelector("#compor[open]"),"fechar a composição ativa");
-     verificar(!s.P.composicoes.length && conj[2].rot===270,"desagrupar mantém a planta");
+     s.sel=null;s.render();
+     verificar(!document.querySelector("#inspector").textContent.includes("Compor em fila"),"sem menu de composição");
+     const rapido=nome=>document.querySelector('#inspector select[aria-label="Opções rápidas · '+nome+'"]');
+     const larguraRapida=v=>alterar([...document.querySelectorAll("#inspector label")].find(l=>l.firstChild.textContent==="Largura L").querySelector("input"),v);
+     const responderPortas=nome=>[...document.querySelectorAll("#askdlg[open] button")].find(b=>b.textContent===nome).click();
+     for(const auto of [false,true]){
+       const est=Model.item("prateleira",1100);
+       const armario=Model.artigo({w:550,h:2500,d:600,estrutura:Model.caixa({portas:1}),root:Model.leaf([est])});
+       if(auto) Model.adaptarModelo(s.P,armario,true);
+       s.P.modules=[armario];s.sel={type:"module",mod:armario.id};s.render();
+       const portasRapidas=()=>s.layouts[0].L.parts.filter(p=>p.role==="door");
+       larguraRapida(1000);
+       verificar(portasRapidas().length===1 && document.querySelector("#askdlg").open,"pergunta antes de dividir");
+       responderPortas("Manter 1 porta");
+       verificar(portasRapidas().length===1 && s.warns.some(w=>w.text.includes("610 mm por folha")),"manter uma e aviso");
+       larguraRapida(550);larguraRapida(1000);
+       responderPortas("Mudar para 2 portas");
+       verificar(portasRapidas().length===2 && armario.root.items.includes(est),"duas portas sem refazer interior");
+       alterar(rapido("Portas de abrir"),1);
+       [...document.querySelectorAll("#inspector button")].find(b=>b.textContent==="À direita").click();
+       verificar(portasRapidas()[0].door.hinge==="R","dobradiças à direita");
+       alterar(rapido("Gavetas exteriores"),2);
+       const gavRap=armario.estrutura.find(o=>o.tipo==="gavetas_ext");
+       verificar(s.layouts[0].L.parts.filter(p=>p.role==="front").length===2 && gavRap,"duas gavetas no painel");
+       gavRap.acess=[{id:"ficticio",gav:2}];
+       alterar(rapido("Gavetas exteriores"),3);
+       verificar(gavRap.acess[0].gav===3,"acessório mantém a gaveta inferior");
+       alterar(rapido("Gavetas exteriores"),0);responderPortas("Cancelar");
+       verificar(armario.estrutura.includes(gavRap),"cancelar mantém gavetas");
+       alterar(rapido("Gavetas exteriores"),0);responderPortas("Retirar");
+       verificar(!armario.estrutura.includes(gavRap) && armario.root.items.includes(est),"retira apenas as gavetas exteriores");
+     }
    }
    {
      const artigo=Model.artigo({w:1000,h:2200,d:600});
@@ -1042,6 +1040,18 @@ ensaio = """
    const seletorPux=[...document.querySelectorAll("label.fld")].find(l=>l.textContent.includes("Puxador desta gaveta")).querySelector("select");
    alterar(seletorPux,"sim");
    verificar(fi().filter(f=>f.hw.some(x=>x.grupo==="puxador")).length===1 && c.configDe(gav).config.pecas.filter(p=>p.peca_id===802).length===1,"puxador interior individual");
+   s.sel={type:"module",mod:gav.id};s.render();
+   const quantidadeInterior=()=>document.querySelector('[aria-label="Opções rápidas · Gavetas interiores"]');
+   alterar(quantidadeInterior(),4);
+   const escolherQuantidade=t=>[...document.querySelectorAll("#askdlg[open] button")].find(b=>b.textContent===t).click();
+   escolherQuantidade("Cancelar");
+   verificar(fi().length===3 && perto(fi()[0].h,2*fi()[1].h),"cancelar mantém distribuição");
+   alterar(quantidadeInterior(),4);escolherQuantidade("Aplicar");
+   const caixasRapidas=c.configDe(gav).config.pecas;
+   verificar(fi().length===4 && perto(fi()[0].h,fi()[3].h),"quatro frentes interiores iguais");
+   verificar(caixasRapidas.filter(p=>p.peca_id===801).length===3 && caixasRapidas.filter(p=>p.peca_id===802).length===1,"quatro caixas, uma com puxador local no custeio");
+   alterar(quantidadeInterior(),2);escolherQuantidade("Aplicar");
+   verificar(fi().length===2 && gav.root.items.includes(int),"preserva a gaveta inferior");
    c.ids({});
  }
  s.ui.left="lib"; s.renderLeft();

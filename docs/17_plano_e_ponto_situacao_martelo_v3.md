@@ -5954,3 +5954,12 @@ Ensaio com um orçamento fictício novo numa instalação de ensaio. Não aplica
 6. Guardar e reabrir o projeto fictício. Aumentar a largura principal para 900 mm. Clicar no conjunto marcado «rever posição» e reaplicar. Confirmar o avanço de 100 mm no lado direito.
 7. Experimentar «Desagrupar sem mover» e desfazer. Com outro artigo fora do conjunto a ocupar o mesmo volume, verificar que a sobreposição impede aplicar. Afastar o conjunto para resolver.
 8. Confirmar que a posição do S41 validada na 12.14x se mantém e que uma folha de abrir acima de 610 mm continua a gerar aviso.
+
+## 3D 12.14z — Opções rápidas do módulo (16-12-2026)
+
+1. Em projeto fictício, inserir um roupeiro simples de 550 mm com uma porta de abrir e uma prateleira. Selecionar o artigo. Procurar «Opções rápidas» junto às medidas.
+2. Alterar a largura para 1000 mm. Escolher «Manter 1 porta». Verificar o aviso de folha acima de 610 mm. Repor 550 e alargar novamente. Escolher «Mudar para 2 portas». Verificar as duas folhas e a mesma prateleira. Repetir em modo automático, com a cota e com a pega lateral.
+3. Selecionar uma porta no painel, escolher dobradiças à direita e abrir a porta. Mudar para a esquerda. Experimentar a opção «Sem» e cancelar. Confirmar que a frente se mantém.
+4. Num volume com altura livre, escolher duas gavetas exteriores. Colocar um acessório na inferior, aumentar para três e verificar a posição do acessório. Rever as alturas no editor de gavetas. Verificar no desenho se há interferência com o interior.
+5. Numa zona dedicada, adaptar as gavetas interiores ao vão. Escolher um puxador individual. No artigo, mudar a quantidade de três para quatro. Se a divisão era personalizada, cancelar e verificar que se manteve. Repetir e aceitar a divisão igual. Conferir quatro caixas e um puxador na simulação de custeio, sem aplicar.
+6. Clicar fora do móvel. Confirmar que o menu de composição da 12.14y desapareceu. Usar Planta (tecla 3), mover e rodar os artigos. Verificar que os artigos já posicionados não foram reorganizados.
