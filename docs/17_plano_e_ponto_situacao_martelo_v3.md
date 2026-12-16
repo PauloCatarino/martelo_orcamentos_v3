@@ -5825,7 +5825,13 @@ O que mudou: as portas de correr deixaram de ser só desenho. Vão para o custei
 um jogo de carros por porta e 2 conjuntos de amortecedores por roupeiro, com as referências do ValueSet do orçamento
 (linhas «SISTEMA_CORRER…»). Os testes automáticos passam e o ensaio dá «OK».
 
-Guião de teste:
+**Fora da versão 1.0.42 (decisão do Paulo, 16-12-2026):** as portas de correr no custeio ainda estão em testes e não vão
+para os colegas. No Martelo instalado ficam como na 1.0.41 (só desenho, com o aviso «fora da biblioteca, falta orçamentar à
+mão», e sem os campos Sistema, Sobreposição e Puxador). A correr pelo VS Code continuam ligadas, para o Paulo testar. O
+interruptor está em `ensaios_configurador()` (`app/services/orcamento_passos_dados_service.py`): quando o Paulo validar,
+passa a devolver sempre `True`.
+
+Guião de teste (só pelo VS Code):
 1. Fechar e reabrir o Martelo, abrir um orçamento por enviar e o configurador 3D. No canto deve ler-se «3D 12.14p».
 2. Biblioteca › Roupeiros › «Roupeiro de correr». Entra um roupeiro de 1800 × 2600 × 650 com 2 portas de correr.
 3. Clicar numa porta. No painel há «N.º de portas», «Sistema» (Emuca FLOW 2), «Sobreposição entre portas» (20) e «Puxador»

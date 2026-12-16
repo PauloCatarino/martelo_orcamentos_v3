@@ -427,6 +427,10 @@ ensaio = """
      verificar(r.portas.length===4 && r.l(730).qt===4 && r.l(737).qt===4 && !r.l(736) && Math.round(r.portas[0].cut.W)===Math.round((3600-2*esp+60)/4),"4 portas com puxador de embutir "+JSON.stringify(r.portas.map(p=>Math.round(p.cut.W))));
      R.vsm={...R.vsm,SISTEMA_CORRER_RODIZIO_INF:"ZKX"}; r=corre(1800,2);
      verificar(r.l(734) && r.l(734).qt===2,"carros de baixo com referência própria contam-se à parte");
+     // Ensaio desligado (Martelo instalado): as portas de correr não vão para o custeio, só o aviso.
+     R.correrNoCusteio=false; r=corre(1800,2);
+     verificar(!r.l(730) && !r.l(731) && !r.l(733) && !r.l(735) && r.avisos.some(a=>/fora da biblioteca/.test(a)),"ensaio desligado: portas de correr fora da biblioteca "+JSON.stringify(r.avisos));
+     delete R.correrNoCusteio;
      c.ids({...Object.fromEntries(["LATERAL_2111","TETO_2100","FUNDO_2200","COSTA_INS_0000+RASGO","PRAT_AMOV[2111]+SUP_PRAT","PES","PORTA_SIMPLES+DOBRADICA+PUXADOR","FUNDO_ACABAMENTO_2222","LATERAL_ACABAMENTO_2222","TAMPO_ACABAMENTO_2222"].map((k,i)=>[k,[701,702,703,704,706,707,708,710,712,713][i]])),
        REMATE_VERTICAL_2222:720,"RODAPE_PVC/ALUM+GRAMPAS":721,"VARAO+SUPORTES":722,"FUNDO_2200+PES":723,LATERAL_2222:724,LATERAL_2011:725,LATERAL_2000:726,COSTA_ONS_0000:727});
      R.prioridades=pri; R.vsm=vsm; for(const k of ["ZK235","ZK390","ZKX","ZROD","ZAM","ZPX"]) delete MPs[k];

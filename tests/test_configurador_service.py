@@ -903,3 +903,14 @@ def test_impacto_da_orla_inclui_maquina_sem_duplicar_cnc():
     linha = SimpleNamespace(custo_orlas=Decimal("1.50"), custo_orlagem=Decimal("0.70"), custo_cnc=3)
     assert _custo_componente(linha, "Orlas", "custo_orlas") == Decimal("2.20")
     assert _custo_componente(linha, "CNC", "custo_cnc") == 3
+
+
+def test_portas_de_correr_no_custeio_so_fora_do_instalador(monkeypatch) -> None:
+    import sys
+
+    from app.services.orcamento_passos_dados_service import ensaios_configurador
+
+    monkeypatch.delattr(sys, "frozen", raising=False)
+    assert ensaios_configurador() == {"portas_correr": True}
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    assert ensaios_configurador() == {"portas_correr": False}

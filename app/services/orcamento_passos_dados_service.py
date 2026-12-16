@@ -199,6 +199,19 @@ def regras_pes(session):
                  (C.tipo_componente == "FERRAGEM"))))).all())
 
 
+def ensaios_configurador() -> dict[str, bool]:
+    """Funcionalidades do configurador que ainda estão em testes.
+
+    Portas de correr no custeio (sistema FLOW 2): decisão do Paulo a 16-12-2026, ainda
+    não vão para os colegas. No Martelo instalado ficam desligadas (só desenho, «fora
+    da biblioteca»); a correr pelo código (VS Code) ficam ligadas, para ele testar.
+    Quando ele as validar, passar a devolver sempre True.
+    """
+    import sys
+
+    return {"portas_correr": not getattr(sys, "frozen", False)}
+
+
 def dados_configurador(session: Session, orcamento_versao_id: int) -> dict[str, Any]:
     """What the 3D configurator page needs to start: the budget and the library codes."""
     versao = session.get(OrcamentoVersao, orcamento_versao_id)
@@ -207,6 +220,7 @@ def dados_configurador(session: Session, orcamento_versao_id: int) -> dict[str, 
     return {
         "codigo": versao.codigo_versao if versao else "",
         "cliente": cliente.nome if cliente else "",
+        "ensaios": ensaios_configurador(),
         # código da peça na Biblioteca -> id (é pelo código que o desenho escolhe a variante)
         "pecas": {
             codigo: peca_id

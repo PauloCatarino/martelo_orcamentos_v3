@@ -904,7 +904,8 @@
               comp: Math.round(pa.cut.L), larg: Math.round(pb.cut.W), esp: Math.round(pa.cut.W), qts: {OPERACAO_MANUAL: toca.length}});
             if (!toca.length) avisos.push(t.n + ": não toca em nenhuma peça, por isso não leva operação de CNC");
           }
-        } else if (o.tipo === "portas_correr") {
+        } else if (o.tipo === "portas_correr" && M.REGRAS.correrNoCusteio === false) fora(t.n); // ensaio desligado no instalador
+        else if (o.tipo === "portas_correr") {
           // Sistema de correr: portas + 2 calhas em cima e 2 em baixo (a barra que serve o comprimento) + um jogo de
           // carros por porta + amortecedores por roupeiro. As referências são as linhas SISTEMA_CORRER_* do ValueSet.
           const portasC = layout.parts.filter(p => p.inst === o.id && p.role === "door" && p.cut);
@@ -1101,6 +1102,10 @@
   // regras do ValueSet do Martelo no motor do desenho: a linha de cada peca, as prioridades e o ValueSet de cada item
   function ligaRegras(d) {
     M.REGRAS.pes=d.regras_pes||{};
+    // Portas de correr no custeio: ensaio. O Martelo instalado desliga-o (ensaios.portas_correr = false) e as portas
+    // voltam a ficar «fora da biblioteca», sem os campos do sistema no menu.
+    M.REGRAS.correrNoCusteio = !(d.ensaios && d.ensaios.portas_correr === false);
+    if (M.REGRAS.correrNoCusteio === false) { const pc = M.T.portas_correr; if (pc && pc.params) for (const k of ["sis", "sob", "pux"]) delete pc.params[k]; if (pc) pc.ajuda = "Portas de correr dentro do móvel (só desenho: orçamentar à mão)"; }
     M.REGRAS.prioridades=d.vs_prioridades;
     M.REGRAS.opsItem=Object.fromEntries((d.itens||[]).map(i=>[i.id,i.vs_ops]));
     const itens = {}; (d.itens || []).forEach(it => { if (it.vs && Object.keys(it.vs).length) itens[it.id] = it.vs; });
