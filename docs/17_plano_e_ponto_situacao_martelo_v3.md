@@ -5943,3 +5943,14 @@ Ensaio com um orçamento fictício novo numa instalação de ensaio. Não aplica
 5. Inserir novamente o modelo. Confirmar que as edições locais não mudaram a biblioteca. Manter a regra dos 610 mm por folha e apenas a regra de suportes nas prateleiras.
 6. Num móvel com teto, porta de abrir, rodateto de 70 mm e LED vertical, selecionar S41. Abrir a porta e confirmar o círculo na frente do teto, centrado na espessura. Repetir com a porta a cobrir o remate e sem cobrir.
 7. Desativar o teto no ensaio. Confirmar que o sensor desaparece do desenho e o remate fica livre. Voltar a ligar o teto. Conferir a quantidade e a referência do sensor na simulação de LED, sem aplicar ao orçamento.
+
+## 3D 12.14y — Ponto 5.4, conjuntos de artigos (16-12-2026)
+
+1. Num projeto de ensaio sem dados reais, criar três módulos com larguras de 800, 500 e 700 mm, profundidade 600 mm e um rodapé PVC frontal por módulo. Usar quantidade 1. Confirmar que «Limites do modelo» desapareceu e que o cubo continua disponível.
+2. Clicar fora dos móveis. Em Projeto, abrir «Compor em fila, L ou U». Dar um nome e manter todos na fila principal. Verificar 2000 × 600 mm na planta. Trocar a ordem com as setas e voltar à ordem inicial.
+3. Passar o segundo artigo para o lado esquerdo. Confirmar o L com a frente virada para a direita. Experimentar o lado direito e verificar a orientação inversa. Cancelar e confirmar que o desenho inicial se mantém.
+4. Reabrir. Escolher o segundo à esquerda e o terceiro à direita. Com posição e folga a zero, confirmar o U de 2000 × 1300 mm. Com folga de 30 mm, confirmar 2060 × 1330 mm. A folga é de ensaio. Verificar as portas e os puxadores no 3D.
+5. Aplicar e verificar a posição dos três artigos. Conferir os três perfis e o total de 2 m na prévia e na simulação de custeio, sem aplicar ao orçamento. Não somar outra vez o resumo do conjunto.
+6. Guardar e reabrir o projeto fictício. Aumentar a largura principal para 900 mm. Clicar no conjunto marcado «rever posição» e reaplicar. Confirmar o avanço de 100 mm no lado direito.
+7. Experimentar «Desagrupar sem mover» e desfazer. Com outro artigo fora do conjunto a ocupar o mesmo volume, verificar que a sobreposição impede aplicar. Afastar o conjunto para resolver.
+8. Confirmar que a posição do S41 validada na 12.14x se mantém e que uma folha de abrir acima de 610 mm continua a gerar aviso.

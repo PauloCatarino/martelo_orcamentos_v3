@@ -817,3 +817,12 @@ puxador de embutir, carros de baixo com referência própria). Por ver no ecrã 
 - O painel e a lista de avisos usam as medidas atuais do módulo, incluindo submódulos e modo manual. Sem imposição de medidas, sem limites novos nos desenhos antigos e sem alteração das regras de portas e prateleiras.
 - O S41 procura um teto sobre a posição do sensor, inclusive junto à base de um rodateto coberto pela porta. Sem teto compatível omite-se a representação. O símbolo fica na frente, centrado na espessura, também com a seleção automática por LED e porta. Mantêm-se o agrupamento, a referência e a quantidade no custeio.
 - Passaram 197 testes e o ensaio Qt com dados fictícios em ambiente isolado. Guião em docs/17. Confirmar visualmente o S41 no posto. A maquinação CNC fica no IMOS.
+
+## 3D 12.14y — Ponto 5.4, composição em fila, L e U (16-12-2026)
+
+- Retirados o painel e os avisos de limites da 12.14x a pedido do Paulo. Os dados antigos ficam inativos. O S41 foi validado pelo Paulo e a sua representação mantém-se.
+- Projeto → Compor em fila, L ou U. A composição guarda nome, origem, folga e lista ordenada de identificadores com ramo. Admite conjuntos independentes. Exclui artigos já agrupados noutro conjunto, objetos, máquinas e artigos com portas de correr. A prévia desenha as frentes e calcula a dimensão em planta. Há aviso se exceder a parede. Sobreposição com volumes exteriores bloqueia a aplicação.
+- Frente principal da esquerda para a direita. Retornos a 90° e 270° do canto para fora, com costas alinhadas. Reserva a maior profundidade do ramo vizinho e a folga indicada nos dois eixos. Os cantos ficam vazios. A verificação geométrica usa volumes, sem prever o movimento de frentes ou puxadores.
+- Aplicar altera x, z e rotação dos artigos selecionados. A edição das medidas continua independente. Reabrir e reaplicar para alinhar após alterações. Desagrupar conserva as posições. Não há reorganização automática ao abrir desenhos.
+- Resumo das peças existentes por tipo e material para uma unidade de cada artigo desenhado. Rodapés, rodatetos e remates verticais em metros, tetos com variante TAMPO em área. Não cria peças contínuas, remates de canto ou linhas adicionais de custeio. As quantidades do orçamento e a conferência de custos continuam por artigo.
+- 197 testes e ensaio Qt passaram em ambiente isolado com dados fictícios. Guião em docs/17. Falta a confirmação visual dos encontros no posto.

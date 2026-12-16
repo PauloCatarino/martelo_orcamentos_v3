@@ -1412,22 +1412,6 @@ const Model = (() => {
   }
 
   // ---------- Regras e avisos ----------
-  const eixosModelo={h:"Altura",w:"Largura",d:"Profundidade"};
-  function avisosModelo(m) {
-    const avisos=[];
-    if(!m.limitesModelo || !podeAdaptar(m)) return avisos;
-    const mm=v=>Number((+v).toFixed(3)).toLocaleString("pt-PT")+" mm";
-    for(const [k,nome] of Object.entries(eixosModelo)) {
-      const min=+m.limitesModelo[k+"Min"], max=+m.limitesModelo[k+"Max"];
-      if(min>0 && max>0 && min>max)
-        avisos.push(nome+" · mínimo de "+mm(min)+" superior ao máximo de "+mm(max));
-      else if(min>0 && m[k]<min-1e-7)
-        avisos.push(nome+" de "+mm(m[k])+" abaixo do mínimo de "+mm(min));
-      else if(max>0 && m[k]>max+1e-7)
-        avisos.push(nome+" de "+mm(m[k])+" acima do máximo de "+mm(max));
-    }
-    return avisos;
-  }
   function check(p, fl) {
     const out = [], W = (level, text, sel, fix) => out.push({level, text, sel, fix});
     fl = fl || flat(p);
@@ -1441,7 +1425,6 @@ const Model = (() => {
     for (const m of p.modules) if (p.wall.show && m.elev + m.h > p.wall.h - 10) W("erro", `${m.name}: altura ${m.elev + m.h} mm não cabe no pé-direito (${p.wall.h} mm, folga mín. 10 mm)`, {type: "module", mod: m.id});
     for (const {m, L, top} of fl) {
       const nome = top === m ? m.name : `${top.name} › ${m.name}`, sm = {type: "module", mod: m.id};
-      for(const msg of avisosModelo(m)) W("aviso",nome+" · "+msg,sm);
       if(m.estrutura.some(o=>o.tipo==="costas" && o.p.tipo==="inset")) {
         for(const pt of L.parts) {
           if(["lateral","teto","fundo"].includes(pt.tipo) && pt.cut && String(pt.cut.o||"0000").padStart(4,"0")[1]==="0")
@@ -1507,6 +1490,63 @@ const Model = (() => {
     else if (p.wall.show && p.wall.len - end > 5 && end > 0) W("info", `Sobram ${Math.round(p.wall.len - end)} mm na parede`, null, {label: "Ajustar à parede", act: "fit"});
     return out;
   }
+  // Planta em mm. Costas alinhadas à parede de cada ramo, frentes para dentro.
+  function plantaComposicao(p,c) {
+    const falha=erro=>({erro,pecas:[]});
+    const modulos=new Map(p.modules.map(m=>[m.id,m]));
+    const ramos={F:[],E:[],D:[]}, ids=new Set();
+    if(![c.x,c.z,c.folga].every(v=>Number.isFinite(v)&&v>=0)) return falha("Indique distâncias positivas ou zero.");
+    for(const {id,ramo} of c.itens) {
+      const m=modulos.get(id);
+      if(!m || ids.has(id) || !Array.isArray(ramos[ramo])) return falha("Reveja a seleção de artigos.");
+      if(![m.w,m.d,m.h].every(v=>Number.isFinite(+v)&&v>0)) return falha("Reveja as medidas de "+m.name);
+      ids.add(id); ramos[ramo].push(m);
+    }
+    const {F,E,D}=ramos;
+    if(!F.length || ids.size<2) return falha("Escolha pelo menos dois artigos, incluindo um na fila principal.");
+    const forma=E.length && D.length?"U":E.length?"L esquerdo":D.length?"L direito":"Fila";
+    const prof=arr=>Math.max(0,...arr.map(m=>+m.d));
+    const lateral=arr=>arr.length?prof(arr)+c.folga:0;
+    const largura=lateral(E)+F.reduce((s,m)=>s+ +m.w,0)+lateral(D);
+    const pecas=[];
+    let x=c.x+lateral(E);
+    for(const m of F) {
+      pecas.push({id:m.id,x,z:c.z,rot:0,w:+m.w,d:+m.d});
+      x+=+m.w;
+    }
+    for(const grupo of [E,D]) {
+      let z=c.z+prof(F)+c.folga;
+      for(const m of grupo) {
+        pecas.push({id:m.id,x:grupo===E?c.x:c.x+largura-m.d,z,rot:grupo===E?90:270,w:+m.d,d:+m.w});
+        z+=+m.w;
+      }
+    }
+    const profundidade=Math.max(...pecas.map(t=>t.z+t.d))-c.z;
+    const conflitos=new Set();
+    for(const t of pecas) for(const outro of p.modules) {
+      if(ids.has(outro.id)) continue;
+      const a=modulos.get(t.id), b=foot(outro);
+      const cruza=(x,w,y,d)=>Math.min(x+w,y+d)>Math.max(x,y)+1e-6;
+      if(cruza(t.x,t.w,b.x,b.w) && cruza(t.z,t.d,b.z,b.d) &&
+        cruza(+a.elev||0,+a.h,+outro.elev||0,+outro.h)) conflitos.add(outro.name);
+    }
+    return {forma,largura,profundidade,pecas,erro:conflitos.size?"Sobreposição com "+[...conflitos].join(", ")+". Ajuste a posição.":""};
+  }
+  function resumoComposicao(fl,ids) {
+    const totais=new Map();
+    for(const {top,m,L} of fl) if(ids.has(top.id)) for(const p of L.parts) {
+      const tampo=p.tipo==="teto" && String(m.estrutura.find(o=>o.id===p.inst)?.vm||"").startsWith("TAMPO");
+      const nome=tampo?"Tampo":({rodape:"Rodapé de placa",rodape_pvc:"Rodapé PVC/alumínio",rodateto:"Rodateto",remate_v:"Remate vertical"})[p.tipo];
+      if(!nome || p.como) continue;
+      const medida=tampo?p.cut?.L*p.cut?.W:p.comprimento||p.cut?.L;
+      if(!(medida>0)) continue;
+      const chave=nome+" · "+(p.mat||"sem referência");
+      const linha=totais.get(chave)||{nome:chave,n:0,total:0,area:tampo};
+      linha.n++; linha.total+=medida; totais.set(chave,linha);
+    }
+    return [...totais.values()];
+  }
+
   function fitWall(p) {
     const floor = p.modules.filter(inRow).sort((a, b) => a.x - b.x), sum = floor.reduce((s, m) => s + m.w, 0); if (!sum) return;
     let x = 0; floor.forEach((m, i) => { m.w = i === floor.length - 1 ? p.wall.len - x : Math.round(m.w * p.wall.len / sum); m.x = x; x += m.w; });
@@ -1617,5 +1657,5 @@ const Model = (() => {
 
   return {SISTEMAS_CORRER,opcoesLavandaria,nomeLocal, CAT, T, MP, PROD, FRONT, temPortas, uid, clone, clamp, leaf, item, inst, itemH, artigo, caixa, cols, TEMPLATES, BOARDS, boardsAll, mpByTipo, decor, esp, isBoard,
     newProject, walk, eachMod, findMod, findNode, findItem, findInst, splitLeaf, divide, redivide, parseDiv, planoGavetas, gavetaLocal, interioresDistribuidos, divExpr, mergeAt, joinGroup, collectItems, putSub, takeSub,
-    eixosModelo, avisosModelo, podeAdaptar, adaptarModelo, layout, flat, cost, check, fitWall, repack, parseCommand, reid, migrate, addInst, vsGet, vsGeral, matFor, foot, inRow, defaults, pesAlt, REGRAS, matPadrao, ferrPadrao, hasFronts, corBranca, ticTac, ePuxadorTicTac, ePuxadorJ, puxadorJ, puxadorJGaveta};
+    plantaComposicao, resumoComposicao, podeAdaptar, adaptarModelo, layout, flat, cost, check, fitWall, repack, parseCommand, reid, migrate, addInst, vsGet, vsGeral, matFor, foot, inRow, defaults, pesAlt, REGRAS, matPadrao, ferrPadrao, hasFronts, corBranca, ticTac, ePuxadorTicTac, ePuxadorJ, puxadorJ, puxadorJGaveta};
 })();

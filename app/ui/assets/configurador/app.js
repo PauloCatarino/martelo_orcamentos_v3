@@ -1369,36 +1369,6 @@
   }
 
   // ---------- Inspetor ----------
-  const limitesAbertos=new WeakSet();
-  function painelLimites(m) {
-    const avisos=Model.avisosModelo(m), limites=m.limitesModelo||{};
-    const total=Object.values(limites).filter(v=>v>0).length;
-    const grelha=h("div",{class:"grid2"});
-    for(const [k,nome] of Object.entries(Model.eixosModelo)) {
-      for(const lado of ["Min","Max"]) {
-        const chave=k+lado, label=nome+(lado==="Min"?" mínima":" máxima")+" (mm)";
-        const input=num(limites[chave]||0,v=>{
-          limitesAbertos.add(m);
-          const dados={...m.limitesModelo};
-          if(v>0) dados[chave]=v;
-          else delete dados[chave];
-          if(Object.keys(dados).length) m.limitesModelo=dados;
-          else delete m.limitesModelo;
-        },{min:0,step:"any",ph:"Sem limite",empty:!limites[chave],allowEmpty:true});
-        input.setAttribute("aria-label",label);
-        if(limites[chave]) input.value=limites[chave];
-        grelha.append(field(label,input));
-      }
-    }
-    const painel=h("details",{},h("summary",{},"Limites do modelo · "+(total||"sem limites")),
-      h("small",{},"Deixe em branco para retirar o limite. Grave na biblioteca para reutilizar estes valores. Os avisos mantêm as medidas do vão."),grelha);
-    painel.open=limitesAbertos.has(m);
-    painel.addEventListener("toggle",()=>{
-      if(painel.isConnected) painel.open?limitesAbertos.add(m):limitesAbertos.delete(m);
-    });
-    return h("div",{},painel,...avisos.map(msg=>h("p",{style:"color:#a6361c"},"⚠ "+msg)));
-  }
-
   const field = (label, input, hint) => h("label", {class: "fld", title: dica(label) || (typeof hint === "string" ? hint : null)}, h("span", {}, label), input, hint ? h("small", {}, hint) : null);
   const num = (val, onset, o = {}) => {
     const i = h("input", {type: "number", value: Math.round(val * 10) / 10, step: o.step || 1, min: o.min, max: o.max, placeholder: o.ph});
@@ -1671,6 +1641,97 @@
     box.append(h("p", {class: "muted"}, "O caminho em cima mostra todos os níveis: clique em qualquer um para lá ir."));
   }
 
+  function editarComposicao(indice=-1) {
+    const lista=P.composicoes||[], anterior=lista[indice];
+    const ocupados=new Set(lista.flatMap((c,i)=>i===indice?[]:c.itens.map(t=>t.id)));
+    Model.eachMod(P,(m,top)=>{
+      if(m.estrutura.some(o=>o.tipo==="portas_correr")) ocupados.add(top.id);
+    });
+    const disponiveis=P.modules.filter(m=>!ocupados.has(m.id) && !m.objeto && !m.maquina);
+    if(!anterior && disponiveis.length<2) return toast("São necessários dois artigos disponíveis fora de outros conjuntos.");
+    const porId=new Map(disponiveis.map(m=>[m.id,m]));
+    const c=anterior?clone(anterior):{nome:"Conjunto "+(lista.length+1),x:0,z:0,folga:0,itens:[]};
+    const itens=c.itens.filter(t=>porId.has(t.id));
+    const faltam=c.itens.length-itens.length;
+    for(const m of disponiveis) if(!itens.some(t=>t.id===m.id))
+      itens.push({id:m.id,ramo:anterior?"":"F"});
+    const dlg=h("dialog",{id:"compor",style:"width:min(850px,95vw);max-height:92vh;overflow:auto;padding:18px;border:0;border-radius:12px"});
+    const nomes={F:"Fila principal",E:"Lado esquerdo",D:"Lado direito","":"Fora do conjunto"};
+    const linhas=h("div"), previa=h("div"), estado=h("div",{"aria-live":"polite"});
+    const aplicar=btn("Aplicar composição",()=>{
+      const plano=atualizar();
+      if(plano.erro) return;
+      change(()=>{
+        for(const {id,x,z,rot} of plano.pecas) Object.assign(porId.get(id),{x,z,rot});
+        if(!P.composicoes) P.composicoes=[];
+        P.composicoes[indice<0?P.composicoes.length:indice]=clone(c);
+        sel=null; ui.isolate=null;
+      });
+      dlg.close(); view.fit();
+    },"primary");
+    function atualizar(){
+      c.itens=itens.filter(t=>t.ramo);
+      const plano=Model.plantaComposicao(P,c);
+      aplicar.disabled=!!plano.erro;
+      previa.replaceChildren(); estado.replaceChildren();
+      if(plano.pecas.length) {
+        const {largura,profundidade,forma}=plano;
+        const canvas=h("canvas",{width:680,height:400,style:"width:100%;background:#faf6f0","aria-label":"Planta da composição"});
+        const ctx=canvas.getContext("2d"), k=Math.min(640/largura,360/profundidade);
+        ctx.translate((680-largura*k)/2,(400-profundidade*k)/2);
+        for(const t of plano.pecas) {
+          const x=(t.x-c.x)*k,z=(t.z-c.z)*k,w=t.w*k,d=t.d*k;
+          ctx.fillStyle="#efd5be"; ctx.fillRect(x,z,w,d);
+          ctx.strokeStyle="#986d51";ctx.lineWidth=1;ctx.strokeRect(x,z,w,d);
+          ctx.fillStyle="#b03924";
+          if(t.rot===0) ctx.fillRect(x,z+d-4,w,4);
+          else ctx.fillRect(t.rot===90?x+w-4:x,z,4,d);
+          ctx.fillStyle="#38241b"; ctx.font="bold 21px sans-serif";ctx.textAlign="center";
+          ctx.fillText(String(itens.findIndex(v=>v.id===t.id)+1),x+w/2,z+d/2+7);
+        }
+        previa.append(h("b",{},forma+" · "+mm(largura)+" × "+mm(profundidade)+" mm"),canvas,
+          h("small",{},"Vista de cima · frentes a vermelho. Os cantos ficam livres."));
+        if(forma!=="Fila" && !c.folga) estado.append(h("p",{},"Cantos sem folga. Verifique as frentes e os puxadores antes de aplicar."));
+        if(c.x+largura>P.wall.len) estado.append(h("p",{},"Ultrapassa a parede em "+mm(c.x+largura-P.wall.len)+" mm."));
+        const resumo=Model.resumoComposicao(layouts,new Set(c.itens.map(t=>t.id)));
+        if(resumo.length) previa.append(h("h4",{},"Peças existentes · uma unidade de cada artigo"));
+        for(const r of resumo) previa.append(h("div",{},r.nome+" · "+r.n+(r.n===1?" peça · ":" peças · ")+
+          (r.total/(r.area?1e6:1000)).toLocaleString("pt-PT",{maximumFractionDigits:4})+(r.area?" m²":" m")));
+      }
+      if(plano.erro) estado.append(h("p",{style:"color:#a6361c"},plano.erro));
+      return plano;
+    }
+    function desenhar(){
+      linhas.replaceChildren();
+      itens.forEach((t,i)=>{
+        const m=porId.get(t.id);
+        const seletor=h("select",{"aria-label":"Ramo "+(i+1),onchange:e=>{t.ramo=e.target.value;atualizar();}},
+          ...Object.entries(nomes).map(([v,n])=>h("option",{value:v,selected:t.ramo===v},n)));
+        const mover=delta=>{
+          const j=i+delta;
+          if(j<0 || j>=itens.length) return;
+          [itens[i],itens[j]]=[itens[j],itens[i]];desenhar();
+        };
+        linhas.append(h("div",{style:"margin:9px 0"},h("b",{},(i+1)+" · "+m.name+" · "+mm(m.w)+" × "+mm(m.d)),
+          h("div",{class:"row"},seletor,btn("↑",()=>mover(-1),"ghost","Subir"),btn("↓",()=>mover(1),"ghost","Descer"))));
+      });
+      atualizar();
+    }
+    const distancia=(nome,chave)=>field(nome,h("input",{type:"number",min:0,step:"any",value:c[chave],
+      oninput:e=>{c[chave]=e.target.valueAsNumber;atualizar();}}));
+    dlg.append(h("h3",{},"Compor em fila, L ou U"),
+      field("Nome do conjunto",h("input",{value:c.nome,oninput:e=>c.nome=e.target.value.trim()||"Conjunto"})),
+      h("div",{class:"grid3"},distancia("Esquerda (mm)","x"),distancia("Da parede (mm)","z"),distancia("Folga nos cantos (mm)","folga")),
+      h("p",{},"Fila da esquerda para a direita. Nos lados, comece junto ao canto. Ajuste a folga para a abertura das portas. O custeio mantém as peças de cada artigo."),
+      faltam?h("p",{},"Há artigos indisponíveis. Ao aplicar ficam apenas os artigos selecionados."):null,
+      h("div",{class:"grid2"},linhas,previa),estado,
+      h("div",{class:"row"},btn("Cancelar",()=>dlg.close(),"ghost"),aplicar,
+        anterior?btn("Desagrupar sem mover",()=>{change(()=>P.composicoes.splice(indice,1));dlg.close();},"ghost"):null));
+    dlg.addEventListener("keydown",e=>e.stopPropagation());
+    dlg.addEventListener("close",()=>dlg.remove());
+    document.body.append(dlg); dlg.showModal(); desenhar();
+  }
+
   function renderInspector() {
     const box = $("#inspector"); box.innerHTML = "";
     const m = selMod();
@@ -1683,6 +1744,18 @@
       box.append(h("div", {class: "grid3"}, field("Parede (mm)", num(P.wall.len, v => P.wall.len = v)), field("Pé-direito", num(P.wall.h, v => P.wall.h = v)),
         field("Mostrar", selectBox(P.wall.show ? "1" : "", {"1": "Sim", "": "Não"}, v => P.wall.show = !!v))));
       box.append(h("div", {class: "row"}, btn("Ajustar larguras à parede", () => change(() => Model.fitWall(P))), btn("Encostar artigos", () => change(() => Model.repack(P)), "ghost")));
+      if(P.modules.length>1 || P.composicoes?.length) {
+        box.append(h("h4",{},"Composições"));
+        for(const [i,c] of (P.composicoes||[]).entries()) {
+          const plano=Model.plantaComposicao(P,c);
+          const mudou=plano.erro || plano.pecas.some(t=>{
+            const m=P.modules.find(v=>v.id===t.id);
+            return m.x!==t.x || m.z!==t.z || m.rot!==t.rot;
+          });
+          box.append(btn(c.nome+" · "+(plano.forma||"Rever")+(mudou?" · rever posição":""),()=>editarComposicao(i),"ghost"));
+        }
+        if(P.modules.length>1) box.append(btn("Compor em fila, L ou U",()=>editarComposicao()));
+      }
       box.append(h("h4", {}, "ValueSet do orçamento"), h("p", {class: "muted"}, "Materiais e ferragens por defeito. Mudam todos os artigos e peças que estão a «herdar». O botão «ValueSet» por cima do 3D mostra o do orçamento e o do artigo lado a lado."));
       box.append(noMartelo() ? btn("Editar materiais do orçamento", showVS, "primary") : vsEditor(P.vs, null));
       if (!noMartelo()) box.append(h("h4", {}, "Preço"));
@@ -1788,7 +1861,6 @@
       if (!m.estrutura.length) box.append(h("p", {class: "muted"}, "Volume vazio. Ligue as peças uma a uma ou comece com a caixa completa:"),
         h("div", {class: "row"}, btn("Caixa completa", () => change(() => { m.estrutura = Model.caixa({}); })), btn("Caixa sem rodapé", () => change(() => { m.estrutura = Model.caixa({rod: 0}); }), "ghost")));
       if(Model.podeAdaptar(m)) {
-        box.append(painelLimites(m));
         box.append(field("Adaptar o módulo ao vão",seg(m.adaptarVao?"S":"N",{S:"Automático",N:"Manual"},
           v=>Model.adaptarModelo(P,m,v==="S")),
           "Ajusta as portas iguais à largura e as posições interiores à altura. Uma edição manual fixa essa medida."));

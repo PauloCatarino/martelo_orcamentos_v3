@@ -888,30 +888,51 @@ ensaio = """
        verificar(dlg.open && !pai.root.sub,"aguarda confirmação");
        [...dlg.querySelectorAll("button")].find(b=>b.textContent===opcao).click();
      } else verificar(!dlg.open,"600 sem pergunta");
-     if(opcao!=="Cancelar") verificar(s.warns.some(w=>w.sel?.mod===pai.root.sub.id && w.text.includes("abaixo do mínimo"))===(opcao!=="600"),"limite do modelo inserido a "+pai.w);
+     verificar(!s.warns.some(w=>w.text.includes("abaixo do mínimo")) && !document.querySelector("#inspector").textContent.includes("Limites do modelo"),"limites antigos inativos");
      if(opcao==="Uma porta") verificar(roupeiro.estrutura.find(t=>t.tipo==="portas").p.n===2,"modelo original inalterado");
      if(opcao==="Cancelar") verificar(!pai.root.sub,"cancelar sem inserir");
      else verificar(pai.root.sub.root.items.length===4 && s.layouts[1].L.parts.filter(p=>p.role==="door").length===(opcao==="Uma porta"?1:2),"adaptação "+opcao);
    }
    {
+     const conj=[800,500,700].map((w,i)=>Model.artigo({name:"Teste "+i,w,d:600,x:3000+i*1000,
+       estrutura:[Model.inst("teto"),Model.inst("rodape_pvc",{alt:100})]}));
+     s.P.modules=conj;s.sel=null;s.render();
+     const esquema={x:100,z:50,folga:30,itens:conj.map(m=>({id:m.id,ramo:"F"}))};
+     const planta=()=>Model.plantaComposicao(s.P,esquema);
+     verificar(planta().largura===2000 && planta().pecas[2].x===1400,"fila ordenada");
+     esquema.itens[1].ramo="E";
+     verificar(planta().forma==="L esquerdo" && planta().pecas[2].z===680 && planta().pecas[0].x===730,"L com folga");
+     esquema.itens[1].ramo="D";
+     verificar(planta().forma==="L direito" && planta().pecas[2].rot===270,"L direito");
+     esquema.itens[2].ramo="E";
+     verificar(planta().forma==="U" && planta().largura===2060 && planta().profundidade===1330,"U com dois retornos");
+     verificar(Model.plantaComposicao({modules:[...conj,Model.artigo({x:740,w:200})]},esquema).erro.includes("Sobreposição"),"outro artigo protegido");
+     const res=Model.resumoComposicao(s.layouts,new Set(conj.map(m=>m.id)));
+     verificar(res.reduce((a,r)=>a+r.total,0)===2000,"rodapés da fila sem duplicação");
+     const abrir=()=>clique("Compor em fila, L ou U");
+     const lado=(i,v)=>alterar(document.querySelector('#compor [aria-label="Ramo '+i+'"]'),v);
+     abrir();lado(2,"E");lado(3,"D");
+     document.querySelector("#compor").close();document.querySelector("#compor").remove();
+     verificar(conj[0].x===3000 && !s.P.composicoes?.length,"cancelar não move");
+     abrir();lado(2,"E");lado(3,"D");clique("Aplicar composição");
+     verificar(conj[0].x===600 && conj[1].rot===90 && conj[2].rot===270 && conj[2].x===1400 && s.P.composicoes.length===1,"aplicar U");
+     verificar(Model.resumoComposicao(s.layouts,new Set(conj.map(m=>m.id))).reduce((a,r)=>a+r.total,0)===2000,"rodapés em U iguais");
+     const restaurado=JSON.parse(JSON.stringify(s.P));
+     verificar(Model.plantaComposicao(restaurado,restaurado.composicoes[0]).forma==="U","conjunto após leitura do projeto");
+     conj[0].w=900;s.render();
+     verificar(conj[2].x===1400,"a revisão espera pela confirmação");
+     clique("Conjunto 1 · U · rever posição");
+     document.querySelector("#compor[open] button.primary").click();
+     verificar(conj[2].x===1500,"reaplicar após mudar a largura");
+     clique("Conjunto 1 · U");
+     [...document.querySelectorAll("#compor[open] button")].find(b=>b.textContent==="Desagrupar sem mover").click();
+     verificar(!document.querySelector("#compor[open]"),"fechar a composição ativa");
+     verificar(!s.P.composicoes.length && conj[2].rot===270,"desagrupar mantém a planta");
+   }
+   {
      const artigo=Model.artigo({w:1000,h:2200,d:600});
      const mostrar=()=>{s.P.modules=[artigo];s.sel={type:"module",mod:artigo.id};s.render();};
      mostrar();
-     const limite=(label,v)=>alterar(document.querySelector('#inspector [aria-label="'+label+' (mm)"]'),v);
-     limite("Largura máxima",999);
-     const avisosLimite=()=>Model.check(s.P).filter(w=>w.text.includes("acima do máximo") && w.sel.mod===artigo.id);
-     verificar(avisosLimite().length===1 && artigo.w===1000 && document.querySelector("#inspector").textContent.includes("999 mm"),"limite avisa sem alterar medidas");
-     limite("Largura mínima",1000);
-     verificar(Model.avisosModelo(artigo)[0].includes("superior ao máximo"),"limites contraditórios");
-     limite("Largura máxima",1000);
-     verificar(!Model.avisosModelo(artigo).length,"mínimo e máximo inclusivos");
-     const copiaLimite=JSON.parse(JSON.stringify(artigo));
-     copiaLimite.limitesModelo.hMax=2199;
-     copiaLimite.limitesModelo.dMin=601;
-     copiaLimite.w=999;
-     verificar(Model.avisosModelo(copiaLimite).length===3 && !Model.avisosModelo(artigo).length,"três medidas independentes");
-     limite("Largura mínima","");limite("Largura máxima","");
-     verificar(!artigo.limitesModelo,"retirar limites");
      const tocar=label=>{
        const el=document.querySelector('#inspector [aria-label="'+label+'"]');
        verificar(el,"comando "+label);
