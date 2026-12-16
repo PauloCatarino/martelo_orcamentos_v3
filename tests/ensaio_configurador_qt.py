@@ -61,7 +61,7 @@ window.onerror=(msg,url,line,col,error)=>console.log(msg+" "+line+" "+error?.sta
 </script>""")
 # Apenas no ensaio, permitir passar do pedido sem desenho ao artigo já associado.
 script_teste = (pasta / "martelo.js").read_text(encoding="utf-8").replace(
-    "ITENS = d.itens || [];", "ITENS = d.itens || []; window.itensTeste=ITENS;window.sincronizarTeste=atualizarMateriaisItem;"
+    "ITENS = d.itens || [];", "ITENS = d.itens || []; window.itensTeste=ITENS;window.quadroTeste=quadroComparacao;window.sincronizarTeste=atualizarMateriaisItem;"
     "window.bloqueioTeste=valor=>{bloqueio=valor;tabsTxt='';bCriar.disabled=bTodos.disabled=false;desenhaTabs();};")
 html = html.replace('<script src="martelo.js"></script>', "<script>" + script_teste + "</script>")
 html = html.replace('<script src="model.js">', """<script>
@@ -664,8 +664,8 @@ ensaio = """
  gx.alturas={0:160}; gx.gadj={0:{x0:-60,y1:-49}};s.render();encaixa();
  verificar(desenho().parts.find(p=>p.gav===0).h===108,"altura individual");
  const conf=c.configDe(arm),cfgG=conf.config;
- const ambas=[{tipo:"PECA",cod:"LADO_GAVETA",ref:"PLC1",qt:2,custo:10,cnc_min:3},
-              {tipo:"PECA",cod:"FUNDO_GAVETA",ref:"PLC1",qt:1,custo:5}];
+ const ambas=[{tipo:"PECA",cod:"LADO_GAVETA",ref:"PLC1",preco:5,qt:2,custo:10,cnc_min:3},
+              {tipo:"PECA",cod:"FUNDO_GAVETA",ref:"PLC1",preco:5,qt:1,custo:5}];
  const uniao={tipo:"FERRAGEM",cod:"SISTEMAS_UNIAO",ref:"FER",preco:1,custo:2,qt:2,prioridade:2};
  const teto={...uniao,composta:"TETO",k:"a:2"},fundo={...uniao,composta:"FUNDO",k:"b:2",qt:4};
  const trocadas=c.compararLinhas({item:{preco:1},linhas:[teto,fundo]},{preco:1,linhas:[{...fundo,qt:2},{...teto,qt:4}]});
@@ -701,10 +701,37 @@ ensaio = """
    const antigas=[{...cav,k:"a"},{...cav,k:"b"}];
    verificar(!comp(antigas,[{...cav,k:"z1"},{...cav,k:"z2"}]).length,"composição antiga igual");
    const amb=comp(antigas,[{...cav,k:"z1",qt:5,custo:5},{...cav,k:"z2",qt:6,custo:6}]);
-   verificar(amb.length===2 && amb.every(t=>t.startsWith("Correspondência ambígua · só para conferência")),"ambíguas "+amb);
+   verificar(amb.length===4 && amb.every(t=>t.startsWith("Correspondência ambígua · só para conferência")),"ambíguas "+amb);
    const troca=comp([{...cav,k:"a"}],[{...cav,k:"a",ref:"FER7"}]);
-   verificar(troca.length===2 && troca.some(t=>t.includes("só no custeio gravado")&&t.includes("FER1")) &&
-     troca.some(t=>t.includes("só na simulação 3D")&&t.includes("FER7")),"mudança de referência "+troca);
+   verificar(troca.length===1 && troca[0].includes("possível mudança de referência") &&
+     troca[0].includes("FER1") && troca[0].includes("FER7"),"troca provável "+troca);
+   const origem={...cav,k:"db:5",origem_3d:"c1:2:U",mao:["material"]};
+   const nova={...cav,k:"c1:2:U",ref:"FER7"};
+   const direta=comp([origem],[nova]);
+   verificar(direta.length===1 && direta[0].includes("mudança de referência") && direta[0].includes("alterada à mão") &&
+     !direta[0].includes("provável") && !direta[0].includes("db:"),"troca confirmada "+direta);
+   const cruzadas=comp([origem,{...origem,origem_3d:"c2:2:U",ref:"FER7"}],[nova,{...cav,k:"c2:2:U"}]);
+   verificar(cruzadas.length===2 && cruzadas.every(t=>t.includes("mudança de referência")),"trocas compensadas "+cruzadas);
+   const deslocada=comp([origem],[{...cav,k:"c3:2:U"}]);
+   verificar(deslocada.length===2 && deslocada.some(t=>t.includes("só no custeio")),"origens diferentes "+deslocada);
+   const manualIgual=comp([{...cav,k:"m:1"}],[nova],{excluidas_3d:[nova.k]});
+   verificar(manualIgual.length===2 && manualIgual.some(t=>t.includes("retirada à mão")) &&
+     manualIgual.some(t=>t.includes("sem origem")),"exclusão escondida "+manualIgual);
+   const antiga=comp(antigas,antigas,{sem_origens_3d:true});
+   verificar(antiga.length===1 && antiga[0].includes("só para conferência"),"aviso de desenho antigo");
+   const positivos=comp([{...semPreco,custo:2}],[{...semPreco,preco:0,custo:2}]);
+   verificar(positivos.some(t=>t.includes("gravado · preço em falta") && t.includes("simulado · preço líquido registado")),"preço ausente com custo "+positivos);
+   const tabela=window.quadroTeste({item:{preco:null},linhas:[{...semPreco,custo:null,origem_3d:"x"}]},
+     {preco:1,linhas:[{...semPreco,preco:2,custo:0}]});
+   verificar(tabela.textContent.includes("Preço unitário gravado em falta") &&
+     tabela.textContent.includes("diferença —"),"preço em falta no cabeçalho");
+   const celulas=tabela.querySelectorAll("td");
+   verificar(celulas.length===8 && celulas[2].textContent==="Preço em falta" && celulas[3].textContent==="Por calcular" &&
+      celulas[7].textContent==="—" && tabela.textContent.includes("custo zero"),"tabela sem falsos zeros "+tabela.textContent);
+   const incertas=window.quadroTeste({item:{preco:1},linhas:antigas},
+     {preco:1,linhas:[{...nova,qt:7},{...nova,qt:8}]});
+   verificar([...incertas.querySelectorAll("tr")].slice(1).every(t=>t.lastChild.textContent==="—" &&
+     t.textContent.includes("ambígua")),"diferença inventada entre linhas ambíguas");
    const placa={tipo:"PECA",cod:"LATERAL_2111",k:"p",ref:"PLC1",qt:1,preco:10,custo:10,orlas:{codigo:"2111",bandas:[{ref:"ORL1",ml:3.2,custo:1}]},ops_ativas:["CORTE"]};
    const orl=comp([placa],[{...placa,orlas:{codigo:"2011",bandas:[{ref:"ORL1",ml:2.6,custo:.8}]},ops_ativas:["CORTE","FURACAO"]}]);
    verificar(orl.length===1 && orl[0].includes("orlas 2111") && orl[0].includes("2011") && orl[0].includes("FURACAO"),"orlas e operações "+orl);
@@ -714,7 +741,7 @@ ensaio = """
  const repetidas=[{...ambas[0],preco:5},{...ambas[0],preco:7}];
  const difPreco=c.compararLinhas({item:{preco:20},linhas:repetidas},
    {preco:20,linhas:repetidas.map(x=>({...x,preco:6}))});
- verificar(difPreco.length===2 && difPreco[0].includes("líquido"),"diferenças compensadas");
+ verificar(difPreco.length===4 && difPreco.every(t=>t.includes("ambígua") && t.includes("líquido")),"diferenças compensadas");
  verificar(c.conferirGavetas({config:{},orlasPrevistas:[{cod:"LAT",u:"f1",orla:"2011"}]},
     [{u:"f1",tipo:"PECA",orlas:{codigo:"2000",bandas:[]}}]).some(x=>x.includes("2011")),"orlas diferentes");
  const orlada={...ambas[0],orlas:{codigo:"2000",bandas:[{esp:"1,0",previsto:2,ml:0,custo:0}]}};

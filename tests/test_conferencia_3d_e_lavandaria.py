@@ -26,7 +26,7 @@ def test_linha_retirada_a_mao_fica_identificada_na_conferencia(base):  # noqa: F
     item = ConfiguradorService(base.engine).criar(base.versao, _config(base.peca, desenho={"name": "R1"})).item_id
     consulta = OrcamentoPassosService(base.engine)
     antes = consulta.ler_item(base.versao, item, comparar_3d=True)
-    assert antes["excluidas_3d"] == []
+    assert antes["excluidas_3d"] == [] and not antes["sem_origens_3d"]
     origens = _desenho(base, item)["_origens"]
     # alguém apaga no custeio a linha das 3 prateleiras (p1)
     linha_id, chave = next((int(i), k) for i, k in origens.items() if k.startswith("p1:"))
@@ -57,6 +57,7 @@ def test_desenho_antigo_sem_origens_so_serve_para_conferir(base):  # noqa: F811
 
     lido = OrcamentoPassosService(base.engine).ler_item(base.versao, criado.item_id, comparar_3d=True)
 
+    assert lido["sem_origens_3d"]
     assert not any("origem_3d" in l for l in lido["linhas"]) and "excluidas_3d" not in lido
     # sem origens não há aplicação automática de preços nem de componentes
     config = {**_config(base.peca, desenho={"name": "R1"}), "item_base": criado.item_id}
@@ -150,3 +151,53 @@ def test_vidro_ao_m2_entra_solto_com_medidas_e_placa_continua_recusada(base):  #
     cfg_placa["estrutura"] = cfg_placa["estrutura"] + [{"u": "c8", "ref": "PLCX", "qt": 1}]
     with pytest.raises(ValueError, match="placa"):
         servico.simular(base.versao, cfg_placa)
+
+@pytest.mark.parametrize("mapa", [None, {}, {"1": "a", "2": "a"}, {"inválido": "a"}, {"1": None}])
+def test_origens_inseguras_apenas_conferencia(base, monkeypatch, tmp_path, mapa):
+    from app.services.configurador_service import ItemAlteradoNoCusteio
+    from test_configurador_service import _pedidos
+
+    p = _pedidos(base, monkeypatch, tmp_path)
+    cfg = _config(base.peca, desenho={"name": "Teste"})
+    item = p.configurador.criar(base.versao, cfg)
+    with Session(base.engine) as db:
+        reg = db.scalar(select(OrcamentoItemConfiguracao).filter_by(orcamento_item_id=item.item_id))
+        dados = json.loads(reg.config_json)
+        dados["_origens"] = mapa
+        reg.config_json = json.dumps(dados)
+        db.commit()
+    inicio = p.responder("cfg_inicio", {})["itens"][0]
+    assert inicio["sem_origens_3d"] and "só para conferência" in inicio["protegido"]
+    consulta = p.servico.ler_item(base.versao, item.item_id, comparar_3d=True)
+    assert consulta["sem_origens_3d"] and "excluidas_3d" not in consulta
+    proposta = dict(cfg, item_base=item.item_id)
+    args = base.versao, item.item_id, proposta, item.revisao
+    with pytest.raises(ValueError, match="sem ligação segura"):
+        p.configurador.precos_linhas(*args)
+    with pytest.raises(ValueError, match="sem ligação segura"):
+        p.configurador.seletiva(*args)
+    with pytest.raises(ItemAlteradoNoCusteio):
+        p.configurador.atualizar(base.versao, item.item_id, proposta, revisao=item.revisao)
+    assert consulta == p.servico.ler_item(base.versao, item.item_id, comparar_3d=True)
+    assert _desenho(base, item.item_id) == dados
+
+
+def test_leitura_distingue_preco_em_falta_zero_e_custo_por_calcular(base):
+    from app.models import OrcamentoItem
+    s = ConfiguradorService(base.engine)
+    item = s.criar(base.versao, _config(base.peca, desenho={"name": "Teste"}))
+    with Session(base.engine) as db:
+        pecas = db.scalars(select(OrcamentoItemCusteioLinha).filter_by(
+            orcamento_item_id=item.item_id, tipo_linha="PECA")).all()
+        db.get(OrcamentoItem, item.item_id).preco_unitario = None
+        pecas[0].preco_liquido = None
+        pecas[0].custo_total = None
+        pecas[1].preco_liquido = Decimal(0)
+        pecas[1].custo_total = Decimal(0)
+        pecas[1].override_manual = True
+        db.commit()
+    consulta = s.passos.ler_item(base.versao, item.item_id, comparar_3d=True)
+    assert consulta["item"]["preco"] is None
+    assert s.passos.ler_item(base.versao, item.item_id)["item"]["preco"] == 0
+    assert any(l["preco"] is None and l["custo"] is None for l in consulta["linhas"])
+    assert any(l["preco"] == l["custo"] == 0 and "bloqueio manual" in l["mao"] for l in consulta["linhas"])

@@ -15,7 +15,7 @@ from app.services.configurador_service import _atualizar_formato, estado_custeio
 from app.services.orcamento_passos_dados_service import (
     itens_para_configurador, opcoes_valueset, valueset_simples, valueset_simples_do_item,
 )
-from app.services.orcamento_passos_service import _Edicao, bloqueio_3d
+from app.services.orcamento_passos_service import _Edicao, bloqueio_3d, origens_seguras
 
 
 def _validar_versao(db, versao_id):
@@ -57,7 +57,7 @@ def _retrato(db, versao_id, escolhas):
         if not led or (led in itens and led != chave and itens[led]["editavel"]):
             estado = estado_custeio(editor, chave, led)
         dados.append((chave, r.config_json, estado))
-        if not estado or estado != cfg.get("_estado") or cfg.get("_preservar"):
+        if not origens_seguras(cfg) or not estado or estado != cfg.get("_estado") or cfg.get("_preservar"):
             itens[chave]["motivo"] = "Custeio protegido ou ligação por rever"
     dados.append(itens)
     token = hashlib.sha256(json.dumps(dados, sort_keys=True, default=str).encode()).hexdigest()

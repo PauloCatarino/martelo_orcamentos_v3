@@ -41,7 +41,7 @@ from app.repositories.def_modulo_repository import DefModuloRepository
 from app.services import desenho_ia_service, desenho_local_service
 from app.services import orcamento_passos_dados_service as dados_passos
 from app.services.configurador_service import ConfiguradorService, ItemAlteradoNoCusteio, assinatura_custeio, estado_custeio
-from app.services.orcamento_passos_service import OrcamentoPassosService, _Edicao, bloqueio_3d
+from app.services.orcamento_passos_service import OrcamentoPassosService, _Edicao, bloqueio_3d, origens_seguras
 
 PAGINA = Path(__file__).resolve().parents[1] / "assets" / "passos" / "passos.html"
 #: Ecrã novo do configurador 3D (gerado a partir do simulador; ver o cabeçalho dos ficheiros).
@@ -242,7 +242,10 @@ class PedidosPassos:
             item["desenho"] = (desenho or {}).get("desenho")
             if desenho:
                 item["protegido"] = "Desenho anterior à conferência completa"
-                if desenho.get("_preservar"):
+                if not origens_seguras(desenho):
+                    item["sem_origens_3d"] = True
+                    item["protegido"] = "Desenho sem ligações seguras · só para conferência"
+                elif desenho.get("_preservar"):
                     item["protegido"] = "Linhas manuais preservadas"
                 elif desenho.get("_estado"):
                     with SessionLocal() as db:

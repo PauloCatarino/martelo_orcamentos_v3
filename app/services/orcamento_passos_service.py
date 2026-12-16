@@ -121,6 +121,17 @@ class ArtigoMontado:
     led: ArtigoMontado | None = None
 
 
+def origens_seguras(config):
+    """Só as ligações gravadas, individuais e sem repetições permitem aplicar alterações."""
+    origens = config.get("_origens") if isinstance(config, dict) else None
+    if not isinstance(origens, dict) or not origens:
+        return False
+    if not all(isinstance(i, str) and i.isascii() and i.isdecimal() and not i.startswith("0")
+               and isinstance(k, str) and k.strip() for i, k in origens.items()):
+        return False
+    return len(set(origens.values())) == len(origens)
+
+
 def bloqueio_3d(session, versao_id, *, escrita=False):
     """Verificar na própria transação, mesmo que a janela tenha aberto antes do envio."""
     from app.domain.orcamento_estados import ESTADOS_POR_ENVIAR
@@ -160,7 +171,7 @@ class OrcamentoPassosService:
         """One existing item as it is in the database, manual changes included."""
         with Session(self.engine, autoflush=False, future=True) as session:
             motor = _Edicao(session, orcamento_versao_id)
-            dados = motor.ler(item_id)
+            dados = motor.ler(item_id, comparar_3d=comparar_3d)
             if comparar_3d:
                 import json
                 from app.models.orcamento_item_configuracao import OrcamentoItemConfiguracao
@@ -170,8 +181,10 @@ class OrcamentoPassosService:
                     config = json.loads(texto or "{}")
                 except ValueError:
                     config = {}
-                origens = config.get("_origens") if isinstance(config, dict) else None
-                if isinstance(origens, dict):
+                seguras = origens_seguras(config)
+                dados["sem_origens_3d"] = texto is not None and not seguras
+                if seguras:
+                    origens = config["_origens"]
                     por_chave = {k: origens.get(str(i)) for i, k in motor.chaves.items()}
                     for linha in dados["linhas"]:
                         origem = por_chave.get(linha["k"])
@@ -754,7 +767,7 @@ class _Montagem:
 class _Edicao(_Montagem):
     """An item that already exists: read it, or apply only what changed."""
 
-    def ler(self, item_id: int) -> dict[str, Any]:
+    def ler(self, item_id: int, *, comparar_3d: bool = False) -> dict[str, Any]:
         item = self._item(item_id)
         blocos = self._blocos(item)
         return {
@@ -767,7 +780,7 @@ class _Edicao(_Montagem):
                 "L": _float(item.largura),
                 "P": _float(item.profundidade),
                 "descricao": item.descricao or "",
-                "preco": _float(item.preco_unitario) or 0.0,
+                "preco": _float(item.preco_unitario) if comparar_3d else (_float(item.preco_unitario) or 0.0),
             },
             "marca": self._marca(item),
             "blocos": blocos,
@@ -1038,6 +1051,7 @@ def _mudado_a_mao(linha) -> list[str]:
     return [
         nome
         for campo, nome in (
+            ("override_manual", "bloqueio manual"),
             ("material_editado_localmente", "material"),
             ("quantidade_editada_localmente", "quantidade"),
             ("acabamento_editado_localmente", "acabamento"),

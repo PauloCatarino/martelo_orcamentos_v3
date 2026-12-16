@@ -1349,19 +1349,28 @@
   function quadroComparacao(antes,depois) {
     const tabela=h("table",{class:"mt-t",style:"width:100%"},h("tr",{},
       ...["Linha de custeio","Qt. anterior","Líquido anterior","Custo anterior","Qt. nova","Líquido novo","Custo novo","Diferença"].map(t=>h("th",{},t))));
-    const valores=l=>l?[l.total_unidades??l.qt??"—",liquido(l.preco),eur(l.custo||0)]:["—","—","—"];
-    for(const [a,b,ambiguo] of paresCusteio(antes.linhas,depois.linhas)) {
-      const diferenca=(b?.custo||0)-(a?.custo||0);
-      const descricao=[rotuloLinha(a),rotuloLinha(b)].filter(Boolean);
+    const valores=l=>l?[l.total_unidades??l.qt??"—",
+      material(l) && ausente(l.preco)?"Preço em falta":liquido(l.preco),
+      ausente(l.custo)?"Por calcular":eur(l.custo)]:["—","—","—"];
+    const pares=paresCusteio(antes,depois);
+    const incompleta=l=>l && (ausente(l.custo) || (material(l) && (!l.ref || ausente(l.preco))));
+    for(const [a,b,ambiguo,inferido] of pares) {
+      const diferenca=ambiguo || incompleta(a) || incompleta(b) ? "—" : eur((b?.custo??0)-(a?.custo??0));
       const l=a||b;
-      const estado=ambiguo?"Correspondência ambígua":!a?"Só no 3D":!b?"Só no custeio":"";
-      const nome=[estado,l.composta,l.prioridade?"P"+l.prioridade:"",...new Set(descricao)].filter(Boolean).join(" · ")+(a?.mao?.length?" · manual ("+a.mao.join(", ")+")":"");
-      tabela.append(h("tr",{style:assinaturaLinha(a)!==assinaturaLinha(b)?"background:#fff1d9":""},
-        ...[nome,...valores(a),...valores(b),eur(diferenca)].map(v=>h("td",{},String(v)))));
+      const estado=ambiguo?"Correspondência ambígua · só para conferência":
+        !a?(antes.excluidas_3d?.includes(b.k)?"Retirada à mão":"Só no 3D"):
+        !b?"Só no custeio":inferido?"Correspondência provável · só para conferência":"";
+      const descricao=[...new Set([rotuloLinha(a),rotuloLinha(b)].filter(Boolean))].join(" → ");
+      const nome=[estado,origemLegivel(l,a?antes.linhas:depois.linhas),l.prioridade?"P"+l.prioridade:"",descricao].filter(Boolean).join(" · ")+(a?.mao?.length?" · manual ("+a.mao.join(", ")+")":"");
+      const destaque=ambiguo || assinaturaLinha(a)!==assinaturaLinha(b) || motivoSemCusto(a) || motivoSemCusto(b);
+      tabela.append(h("tr",{style:destaque?"background:#fff1d9":""},
+        ...[nome,...valores(a),...valores(b),diferenca].map(v=>h("td",{},String(v)))));
     }
-    return h("div",{},h("p",{},h("b",{},"Preço unitário gravado "+eur(antes.item.preco)+
-      "   →   proposto "+eur(depois.preco)+"   ·   diferença "+eur(depois.preco-antes.item.preco))),
-      tabela, ...compararLinhas(antes,depois).map(t=>h("p",{class:"muted"},t)));
+    const gravado=antes.item.preco, proposto=depois.preco;
+    const falta=ausente(gravado) || ausente(proposto);
+    return h("div",{},h("p",{},h("b",{},"Preço unitário gravado "+(ausente(gravado)?"em falta":eur(gravado))+
+      "   →   proposto "+(ausente(proposto)?"em falta":eur(proposto))+"   ·   diferença "+(falta?"—":eur(proposto-gravado)))),
+      tabela, ...compararLinhas(antes,depois,pares).map(t=>h("p",{class:"muted"},t)));
   }
   async function compararVersao() {
     if(bPreco.disabled) return;
@@ -1433,7 +1442,7 @@
         painel.append(listaAvisos("Alterações diretas antes de recalcular", r.plano.alteracoes));
       painel.append(quadroComparacao(antes,r));
       if(!parcial && it.item_led && r.led)
-        painel.append(h("h4",{},"Opção LED"),quadroComparacao(await pede("item",{id:it.item_led}),r.led));
+        painel.append(h("h4",{},"Opção LED"),quadroComparacao(await pede("item",{id:it.item_led,comparar_3d:true}),r.led));
       if(it.item_led && !r.led) painel.append(h("p",{},"Opção LED separada · fora desta comparação."));
       const alertas=parcial?[...c.avisos,...(r.avisos||[])]:conferir(m,c,r);
       if(alertas.length) painel.append(listaAvisos("A rever",alertas));
@@ -1517,34 +1526,43 @@
       painel.append(resumo,tabela,prever,confirmar);
       atualizar();
     }
-    if(it.desenho && !bloqueio) botoes.append(botao("Escolher preços por linha",()=>escolherPrecos()),
+    if(it.desenho && !it.sem_origens_3d && !bloqueio) botoes.append(botao("Escolher preços por linha",()=>escolherPrecos()),
       botao("Operações, ferragens e orlas",()=>escolherPrecos(true)));
     botoes.append(botao("Simulação completa",()=>comparar(false)));
-    if(it.desenho && !bloqueio) botoes.append(botao("Pré-visualizar atualização seletiva",()=>comparar(true)));
+    if(it.desenho && !it.sem_origens_3d && !bloqueio) botoes.append(botao("Pré-visualizar atualização seletiva",()=>comparar(true)));
     await tarefa(()=>comparar(false));
   }
   async function compararGravado(id,r) {
     const anterior=await pede("item",{id,comparar_3d:true});
     return compararLinhas(anterior,r);
   }
-  const liquido=v=>v==null?"—":Number(v).toLocaleString("pt-PT",{minimumFractionDigits:2,maximumFractionDigits:4})+" €";
+  const liquido=v=>ausente(v)?"—":Number(v).toLocaleString("pt-PT",{minimumFractionDigits:2,maximumFractionDigits:4})+" €";
   const rotuloLinha=l=>l?[l.cod||l.nome||l.tipo,refDescrita(l),l.c&&l.l?l.c+" × "+l.l:"",l.un].filter(Boolean).join(" · "):"";
   const detalheOperacoes=l=>JSON.stringify((l.detalhe_ops?.length?l.detalhe_ops:l.ops_ativas||[]).map(x=>JSON.stringify(x)).sort());
-  const assinaturaLinha=l=>l?JSON.stringify([l.mat,l.nome,l.preco,l.custo,l.total_unidades??l.qt,l.minutos,l.cnc_min,l.maquina,l.orlas,detalheOperacoes(l)]):"";
+  const assinaturaLinha=l=>l?JSON.stringify([l.ref,l.c,l.l,l.e,l.mat,l.nome,l.preco,l.custo,l.total_unidades??l.qt,l.minutos,l.cnc_min,l.maquina,l.orlas,detalheOperacoes(l)]):"";
   // Custo zero não é tudo igual: dizer o que falta (referência, preço) e o que é um zero registado.
+  const ausente=v=>v==null || (typeof v==="string" && !v.trim());
+  const material=l=>["PECA","FERRAGEM","ACESSORIO"].includes(l.tipo) && !/^OPERACAO/.test(l.cod||"");
+  function motivoPreco(l) {
+    if(!material(l)) return "";
+    if(!l.ref) return "referência em falta";
+    if(ausente(l.preco)) return "preço em falta (não há preço líquido nesta linha)";
+    if(Number(l.preco)===0) return "preço líquido registado a "+eur(0)+" · confirmar se é mesmo sem custo";
+    if(!Number.isFinite(Number(l.preco)) || Number(l.preco)<0) return "preço líquido inválido";
+    return "";
+  }
   function motivoSemCusto(l) {
-    if(!l || l.custo>0) return "";
-    const q=Number(l.total_unidades??l.qt);
+    if(!l) return "";
+    const preco=motivoPreco(l);
+    if(l.custo>0) return preco ? preco+" · custo calculado "+eur(l.custo) : "";
     if(/^OPERACAO/.test(l.tipo||""))
       return !(l.minutos>0)&&!(l.cnc_min>0) ? "sem custo · operação sem minutos" : "sem custo · confirmar o custo/hora da máquina "+(l.maquina||"(sem máquina)");
-    if(["PECA","FERRAGEM","ACESSORIO"].includes(l.tipo)) {
-      if(!l.ref) return "sem custo · referência em falta";
-      if(l.preco==null) return "sem custo · preço em falta (não há preço líquido nesta linha)";
-      if(!(Number(l.preco)>0)) return "sem custo · preço líquido registado a 0,00 € · confirmar se é mesmo sem custo";
-    }
-    if(Number.isFinite(q) && q===0) return "sem custo · quantidade zero";
-    if(l.custo==null) return "sem custo calculado";
-    return "sem custo · custo 0,00 € apesar de ter preço e quantidade · rever o cálculo";
+    if(preco) return (ausente(l.custo)?"custo por calcular":"sem custo")+" · "+preco;
+    if(ausente(l.custo)) return "custo por calcular";
+    if(l.custo<0) return "custo negativo · rever o cálculo";
+    const q=l.total_unidades??l.qt;
+    if(!ausente(q) && Number(q)===0) return "sem custo · quantidade zero";
+    return "sem custo · custo zero apesar de ter preço e quantidade · rever o cálculo";
   }
   // A peça de origem em linguagem de quem orçamenta: nome da composta, medidas e qual das repetidas.
   function origemLegivel(l,linhas) {
@@ -1555,41 +1573,70 @@
     return ["Peça "+(pai.nome||pai.cod),pai.c&&pai.l?pai.c+" × "+pai.l+" mm":"",
       iguais.length>1?"n.º "+(iguais.indexOf(pai)+1)+" de "+iguais.length:""].filter(Boolean).join(" · ");
   }
-  function paresCusteio(antes,depois) {
-    // Conservar as repetições. Emparelhar primeiro linhas iguais, mesmo após reordenação.
-    const grupos=new Map(), pares=[];
-    for(const [i,ls] of [antes,depois].entries()) for(const l of ls) {
-      if(["PECA_COMPOSTA","DIVISAO_INDEPENDENTE","SEPARADOR"].includes(l.tipo)) continue;
-      const k=JSON.stringify([l.composta,l.prioridade,l.tipo,l.cod||l.vs||l.nome,l.ref,l.un,l.c,l.l,l.e]);
-      if(!grupos.has(k)) grupos.set(k,[[],[]]);
-      grupos.get(k)[i].push(l);
+  function paresCusteio(anterior,depois) {
+    // Uma chave da base identifica a linha gravada, não a posição no desenho.
+    const detalhe=l=>!["PECA_COMPOSTA","DIVISAO_INDEPENDENTE","SEPARADOR"].includes(l.tipo);
+    const aa=anterior.linhas.filter(detalhe), bb=depois.linhas.filter(detalhe);
+    const unicas=(ls,campo)=>{
+      const mapa=new Map();
+      for(const l of ls) if(l[campo]) mapa.set(l[campo],mapa.has(l[campo])?null:l);
+      return mapa;
+    };
+    const gravadas=unicas(aa,"origem_3d"), simuladas=unicas(bb,"k");
+    const retiradas=new Set(anterior.excluidas_3d||[]);
+    const pares=[], usadas=new Set(), antigas=[];
+    const identidade=l=>[l.tipo,l.composta,l.prioridade,l.cod||l.vs||l.nome,l.un];
+    for(const a of aa) {
+      if(!a.origem_3d) {
+        if(anterior.excluidas_3d) pares.push([a,null]);
+        else antigas.push(a);
+        continue;
+      }
+      const b=simuladas.get(a.origem_3d);
+      const repetida=gravadas.get(a.origem_3d)===null || b===null;
+      if(!repetida && b && !retiradas.has(b.k) && JSON.stringify(identidade(a))===JSON.stringify(identidade(b))) {
+        usadas.add(b);
+        pares.push([a,b]);
+      } else pares.push([a,null,repetida]);
     }
-    for(const [aa,bb] of grupos.values()) {
-      // A mesma ferragem pode ocorrer no teto e no fundo, mesmo com custos iguais.
+    // Sem origem estável, só comparar dentro da mesma composição e medidas.
+    const grupos=new Map();
+    for(const [lado,ls] of [antigas,bb].entries()) {
+      const pais=unicas(lado?depois.linhas:anterior.linhas,"k");
+      for(const l of ls) {
+        if(lado && usadas.has(l)) continue;
+        if(lado && (retiradas.has(l.k) || gravadas.has(l.k))) {
+          pares.push([null,l,gravadas.get(l.k)===null || simuladas.get(l.k)===null]);
+          continue;
+        }
+        const pai=pais.get(l.pai);
+        const chave=JSON.stringify([...identidade(l),l.c,l.l,l.e,pai?.cod,pai?.c,pai?.l,pai?.e]);
+        if(!grupos.has(chave)) grupos.set(chave,[[],[]]);
+        grupos.get(chave)[lado].push(l);
+      }
+    }
+    for(const [as,bs] of grupos.values()) {
+      // Cancelar repetições idênticas antes de procurar diferenças, sem depender da ordem.
+      const sobram=[];
+      for(const a of as) {
+        const sig=assinaturaLinha(a), i=bs.findIndex(b=>assinaturaLinha(b)===sig);
+        if(i>=0) pares.push([a,bs.splice(i,1)[0],false,true]);
+        else sobram.push(a);
+      }
       const livres=[];
-      const origem=l=>l.origem_3d||l.k;
-      const indexar=(lista,fn)=>{
-        const mapa=new Map();
-        for(const x of lista) if(fn(x)) mapa.set(fn(x),mapa.has(fn(x))?null:x);
-        return mapa;
-      };
-      const gravadas=indexar(aa,origem), simuladas=indexar(bb,l=>l.k);
-      for(const a of aa) {
-        const b=simuladas.get(origem(a));
-        if(b && gravadas.get(origem(a))===a) {
-          pares.push([a,b]);
-          bb.splice(bb.indexOf(b),1);
-        } else livres.push(a);
+      for(const a of sobram) {
+        const i=bs.findIndex(b=>b.ref===a.ref);
+        if(i>=0 && sobram.filter(x=>x.ref===a.ref).length===1 && bs.filter(x=>x.ref===a.ref).length===1)
+          pares.push([a,bs.splice(i,1)[0],false,true]);
+        else livres.push(a);
       }
-      const restantes=[];
-      for(const a of livres) {
-        const sig=assinaturaLinha(a), j=bb.findIndex(b=>assinaturaLinha(b)===sig);
-        if(j>=0) pares.push([a,bb.splice(j,1)[0]]);
-        else restantes.push(a);
+      if(livres.length===1 && bs.length===1 && (livres[0].cod || livres[0].vs)) {
+        pares.push([livres[0],bs[0],false,true]);
+        continue;
       }
-      const ambiguo=restantes.length>0 && bb.length>0 && (restantes.length>1 || bb.length>1);
-      for(const a of restantes) pares.push([a,bb.shift(),ambiguo]);
-      for(const b of bb) pares.push([null,b]);
+      const ambiguo=!!(livres.length && bs.length);
+      for(const a of livres) pares.push([a,null,ambiguo]);
+      for(const b of bs) pares.push([null,b,ambiguo]);
     }
     return pares;
   }
@@ -1599,29 +1646,36 @@
       if(l.vs!=="FERRAGEM_UNIOES" && l.cod!=="SISTEMAS_UNIAO") continue;
       if(l.ref && l.preco>0) continue;
       const tipo=l.prioridade===2?"P2 · Parafusos":l.prioridade===1?"P1 · Cavilhas":"Uniões · prioridade por confirmar";
-      const chave=tipo+(l.ref?" · "+refDescrita(l)+(l.preco==null?" sem preço (preço em falta)":" sem preço (preço líquido registado a 0,00 €)"):" sem referência");
+      const chave=tipo+(l.ref?" · "+refDescrita(l)+" · "+motivoPreco(l):" sem referência");
       const total=faltas.get(chave)||{q:0,n:0};
       total.q+=Number(l.total_unidades??l.qt??0);total.n++;
       faltas.set(chave,total);
     }
     return [...faltas].map(([k,t])=>origem+" · "+k+" · "+t.q+" un. em "+t.n+(t.n===1?" linha":" linhas")+" · reveja Ferragens → Uniões no ValueSet.");
   }
-  function compararLinhas(anterior,r) {
+  function compararLinhas(anterior,r,pares=paresCusteio(anterior,r)) {
     const avisos=conferirUnioes(anterior.linhas,"Gravado");
-    if(Math.abs(anterior.item.preco-r.preco)>=0.005)
+    if(anterior.sem_origens_3d) avisos.unshift("Desenho sem ligações seguras às linhas. Comparação por composição, prioridade e medidas, só para conferência.");
+    if(ausente(anterior.item.preco) || ausente(r.preco))
+      avisos.push("Preço unitário em falta · "+(ausente(anterior.item.preco)?"no Martelo":"na simulação"));
+    else if(Math.abs(anterior.item.preco-r.preco)>=0.005)
       avisos.push("Preço no Martelo "+eur(anterior.item.preco)+" → simulado "+eur(r.preco));
     const retiradas=new Set(anterior.excluidas_3d||[]);
-    for(const [a,b,ambiguo] of paresCusteio(anterior.linhas,r.linhas)) {
+    for(const [a,b,ambiguo,inferido] of pares) {
       const dif=[];
       if(!a||!b) {
         const l=a||b;
-        dif.push((a?"só no custeio gravado":"só na simulação 3D")+" · "+(l.total_unidades??l.qt??"—")+" "+(l.un||"")+" · "+(l.custo>0?eur(l.custo):motivoSemCusto(l)));
+        dif.push((a?"só no custeio gravado":"só na simulação 3D")+" · "+(l.total_unidades??l.qt??"—")+" "+(l.un||"")+" · "+(motivoSemCusto(l)||eur(l.custo)));
+        if(ambiguo && material(l) && !ausente(l.preco)) dif.push("preço líquido "+liquido(l.preco));
         if(!a && retiradas.has(b.k)) dif.push("retirada à mão do custeio depois de gravado o desenho · a conferência não a repõe");
         if(a && a.mao?.length) dif.push("alterada à mão no custeio ("+a.mao.join(", ")+")");
         if(a && !a.origem_3d && anterior.excluidas_3d) dif.push("sem origem no desenho gravado · pode ter sido acrescentada à mão");
       }
       else {
+        if((a.ref??null)!==(b.ref??null))
+          dif.push((inferido?"possível mudança de referência":"mudança de referência")+" "+(refDescrita(a)||"sem referência")+" → "+(refDescrita(b)||"sem referência"));
         for(const [nome,x,y,fmt] of [
+          ["comprimento",a.c,b.c,String],["largura",a.l,b.l,String],["espessura",a.e,b.e,String],
           ["quantidade",a.total_unidades??a.qt,b.total_unidades??b.qt,String],
           ["preço líquido",a.preco,b.preco,liquido],["custo",a.custo,b.custo,eur],
           ["min manuais",a.minutos,b.minutos,String],["min CNC",a.cnc_min,b.cnc_min,String],
@@ -1629,19 +1683,22 @@
           if((x??null)!==(y??null)) dif.push(nome+" "+(x==null?"—":fmt(x))+" → "+(y==null?"—":fmt(y)));
         }
         if(JSON.stringify(a.orlas)!==JSON.stringify(b.orlas)) {
-          const resumo=l=>l.orlas?[l.orlas.codigo,...l.orlas.bandas.map(t=>[t.ref,t.ml+" m",eur(t.custo||0)].join(" "))].join(" · "):"—";
+          const resumo=l=>l.orlas?[l.orlas.codigo,...l.orlas.bandas.map(t=>[t.ref,t.ml+" m",ausente(t.custo)?"por calcular":eur(t.custo)].join(" "))].join(" · "):"—";
           dif.push("orlas "+resumo(a)+" → "+resumo(b));
         }
         if(detalheOperacoes(a)!==detalheOperacoes(b)) dif.push("operações ou parâmetros alterados · "+
           ((a.ops_ativas||[]).join(", ")||"—")+" → "+((b.ops_ativas||[]).join(", ")||"—"));
-        // Mesmo sem diferença entre gravado e simulado, uma linha sem custo tem de aparecer com o motivo.
-        if(!(b.custo>0) && !["PECA_COMPOSTA","DIVISAO_INDEPENDENTE","SEPARADOR"].includes(b.tipo) && (b.ref||b.custo!=null||dif.length))
-          dif.push("simulado "+motivoSemCusto(b));
+        const gravado=motivoSemCusto(a), simulado=motivoSemCusto(b);
+        if(gravado && gravado===simulado) dif.push("gravado e simulado · "+gravado);
+        else {
+          if(gravado) dif.push("gravado · "+gravado);
+          if(simulado) dif.push("simulado · "+simulado);
+        }
         if(dif.length && a.mao?.length) dif.push("alterada à mão no custeio ("+a.mao.join(", ")+") · conferir antes de aceitar qualquer alteração");
       }
       if(dif.length) {
         const l=a||b;
-        const contexto=[ambiguo?"Correspondência ambígua · só para conferência":"",origemLegivel(l,a?anterior.linhas:r.linhas),l.prioridade?"P"+l.prioridade:"",rotuloLinha(l)].filter(Boolean);
+        const contexto=[ambiguo?"Correspondência ambígua · só para conferência":inferido?"Correspondência provável · só para conferência":"",origemLegivel(l,a?anterior.linhas:r.linhas),l.prioridade?"P"+l.prioridade:"",rotuloLinha(l)].filter(Boolean);
         if(!l.ref && ["PECA","FERRAGEM","ACESSORIO"].includes(l.tipo)) dif.push("sem referência");
         avisos.push(contexto.join(" · ")+(a&&b?" · gravado → simulado · ":" · ")+dif.join(", "));
       }
@@ -1909,7 +1966,7 @@
     return [...new Set([...c.avisos,...(r.avisos || []),...conferirUnioes(r.linhas,"Simulado"),
       ...(r.led ? problemas({avisos:[]},r.led).map(x=>"LED · "+x) : []),
       ...r.linhas.filter(l=>l.vs!=="FERRAGEM_UNIOES" && l.cod!=="SISTEMAS_UNIAO" && ["PECA","FERRAGEM","ACESSORIO"].includes(l.tipo) && !/^OPERACAO/.test(l.cod || "") &&
-        (!l.ref || !(l.preco > 0))).map(l=>(l.cod || l.nome) + (!l.ref ? " sem referência" : l.preco==null ? " sem preço (preço em falta)" : " sem preço (preço líquido registado a 0,00 €)")),
+        (!l.ref || !(l.preco > 0))).map(l=>(l.cod || l.nome) + (!l.ref ? " sem referência" : " · "+motivoPreco(l))),
       ...(!(r.preco > 0) ? ["Preço por confirmar"] : [])])];
   }
   function registaLed(linha, r, qt, criar) {

@@ -5883,3 +5883,16 @@ Usar um orçamento fictício novo em ambiente isolado. Usar duas placas de ensai
 6. Repetir a alteração. Com a prévia aberta, editar a observação de C numa segunda sessão fictícia e gravar. Tentar «Confirmar e gravar ValueSet» na primeira. A aplicação deve ser recusada. Fechar e reabrir para obter a situação atual.
 7. Repetir sem edições concorrentes e confirmar. O padrão do orçamento passa a PLC2. Antes de qualquer atualização dos artigos, confirmar em Itens que os custeios, os preços, a observação de C e o LED continuam como estavam. Ao fechar, manter apenas o rascunho.
 8. Numa versão de ensaio nova com uniões P1 e sem P2, escolher em «ValueSet» › «Orçamento» › «Ferragens» uma referência de parafusos ativa em «Parafusos P2». Rever o impacto. A prévia deve manter P1 e mostrar a nova P2. Cancelar. Reabrir e confirmar que a P2 continua por definir.
+
+
+## 3D 12.14t — Conferir desenho e custeio sem alterar o gravado (16-12-2026)
+
+Usar apenas um orçamento fictício novo em ambiente isolado. Os casos sem origem e sem preço usam dados preparados no ensaio, sem editar registos reais.
+
+1. Em Orçamentos › «Configurar 3D», criar um roupeiro de abrir de 2200 × 1000 × 600 mm, com duas portas e duas prateleiras. Usar PLC1 nas laterais. Gravar o artigo, registar as referências e quantidades e reabrir.
+2. Escolher uma lateral e mudar apenas o material no rascunho para PLC2. Abrir «Comparar / versão» › «Simulação completa». Esperar uma linha da mesma origem com PLC1 → PLC2. Conferir os valores anterior e proposto. Escolher «Manter custeio e fechar».
+3. Usar «Verificar orçamento 3D». Confirmar a mesma troca. As referências gravadas no Custeio devem continuar em PLC1. Uma troca inversa entre peças de origens diferentes deve produzir dois avisos mesmo que a soma fique igual.
+4. Num exemplo preparado com duas composições antigas iguais sem origem, abrir «Comparar / versão». Confirmar o aviso de consulta. Alterar a ordem das peças idênticas não deve produzir diferenças. Se só existir um par compatível com referências distintas, a troca aparece como provável. Com duas repetições de cada lado e quantidades diferentes, esperar «Correspondência ambígua» e um traço na diferença. Os botões de aplicação seletiva não devem aparecer.
+5. No exemplo de ferragem com quantidade 4 e preço líquido em falta, confirmar «Preço em falta». Na variante com preço explicitamente registado a zero, esperar a indicação de preço registado a zero. Na variante com preço positivo e custo zero, verificar o aviso de revisão do cálculo. Uma linha com custo nulo na base deve dizer «Por calcular».
+6. Conferir o exemplo com uma linha retirada à mão e outra acrescentada sem origem. Ambas devem permanecer identificáveis em separado, mesmo com referências iguais. As uniões P1 e P2 também devem aparecer separadas.
+7. Fechar mantendo o custeio, voltar a Itens › Custeio e conferir que preços, medidas, quantidades, linhas manuais e exclusões permanecem iguais ao início. Não atualizar os artigos durante o ensaio.

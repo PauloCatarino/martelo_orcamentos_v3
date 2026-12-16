@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from app.domain.configurador_traducao import artigo_de_configuracao
 from app.models.orcamento_item_configuracao import OrcamentoItemConfiguracao
-from app.services.orcamento_passos_service import ArtigoMontado, OrcamentoPassosService, _Edicao, _Montagem, _Refazer
+from app.services.orcamento_passos_service import ArtigoMontado, OrcamentoPassosService, _Edicao, _Montagem, _Refazer, origens_seguras
 
 #: Formato atual do JSON da configuração. Subir quando o formato mudar e tratar as
 #: versões antigas em ``_atualizar_formato``.
@@ -257,7 +257,7 @@ class ConfiguradorService:
             reg = db.scalar(select(OrcamentoItemConfiguracao).where(
                 OrcamentoItemConfiguracao.orcamento_item_id == item_id).with_for_update())
             antigo = json.loads(reg.config_json) if reg else {}
-            if not antigo.get("_origens") or not revisao or antigo.get("_revisao") != revisao:
+            if not origens_seguras(antigo) or not revisao or antigo.get("_revisao") != revisao:
                 raise ValueError("Desenho sem ligação segura ou revisão diferente. Reabra o artigo.")
             if _identidades_desenho(antigo.get("desenho")) != _identidades_desenho(config.get("desenho")):
                 raise ValueError("A composição do desenho mudou. Compare numa nova versão.")
@@ -413,7 +413,7 @@ class ConfiguradorService:
                 OrcamentoItemConfiguracao.orcamento_item_id == item_id).with_for_update())
             preco_antes = item.preco_unitario
             antigo = json.loads(reg.config_json) if reg else {}
-            if not antigo.get("_origens"):
+            if not origens_seguras(antigo):
                 raise ValueError("Desenho sem ligação segura às linhas. Mantenha o custeio ou teste numa nova versão.")
             if revisao != antigo.get("_revisao") or config.get("item_base") != item_id:
                 raise ValueError("Artigo ou revisão diferente. Reabra o desenho.")
@@ -619,7 +619,7 @@ class ConfiguradorService:
                 estado = estado_custeio(editor, item_id, id_led)
                 if forcar and revisao is not None and config.get("_confirmado") != estado:
                     raise ValueError("O custeio mudou. Volte a comparar.")
-                if (anterior.get("_preservar") or anterior.get("_estado") != estado or
+                if (not origens_seguras(anterior) or anterior.get("_preservar") or anterior.get("_estado") != estado or
                         marca != editor.ler(item_id)["marca"] or
                         (id_led and editor.ler(id_led)["marca"] != anterior.get("_marca_led"))):
                     raise ItemAlteradoNoCusteio(
