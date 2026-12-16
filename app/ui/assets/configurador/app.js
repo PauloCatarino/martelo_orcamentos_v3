@@ -1369,6 +1369,36 @@
   }
 
   // ---------- Inspetor ----------
+  const limitesAbertos=new WeakSet();
+  function painelLimites(m) {
+    const avisos=Model.avisosModelo(m), limites=m.limitesModelo||{};
+    const total=Object.values(limites).filter(v=>v>0).length;
+    const grelha=h("div",{class:"grid2"});
+    for(const [k,nome] of Object.entries(Model.eixosModelo)) {
+      for(const lado of ["Min","Max"]) {
+        const chave=k+lado, label=nome+(lado==="Min"?" mínima":" máxima")+" (mm)";
+        const input=num(limites[chave]||0,v=>{
+          limitesAbertos.add(m);
+          const dados={...m.limitesModelo};
+          if(v>0) dados[chave]=v;
+          else delete dados[chave];
+          if(Object.keys(dados).length) m.limitesModelo=dados;
+          else delete m.limitesModelo;
+        },{min:0,step:"any",ph:"Sem limite",empty:!limites[chave],allowEmpty:true});
+        input.setAttribute("aria-label",label);
+        if(limites[chave]) input.value=limites[chave];
+        grelha.append(field(label,input));
+      }
+    }
+    const painel=h("details",{},h("summary",{},"Limites do modelo · "+(total||"sem limites")),
+      h("small",{},"Deixe em branco para retirar o limite. Grave na biblioteca para reutilizar estes valores. Os avisos mantêm as medidas do vão."),grelha);
+    painel.open=limitesAbertos.has(m);
+    painel.addEventListener("toggle",()=>{
+      if(painel.isConnected) painel.open?limitesAbertos.add(m):limitesAbertos.delete(m);
+    });
+    return h("div",{},painel,...avisos.map(msg=>h("p",{style:"color:#a6361c"},"⚠ "+msg)));
+  }
+
   const field = (label, input, hint) => h("label", {class: "fld", title: dica(label) || (typeof hint === "string" ? hint : null)}, h("span", {}, label), input, hint ? h("small", {}, hint) : null);
   const num = (val, onset, o = {}) => {
     const i = h("input", {type: "number", value: Math.round(val * 10) / 10, step: o.step || 1, min: o.min, max: o.max, placeholder: o.ph});
@@ -1758,6 +1788,7 @@
       if (!m.estrutura.length) box.append(h("p", {class: "muted"}, "Volume vazio. Ligue as peças uma a uma ou comece com a caixa completa:"),
         h("div", {class: "row"}, btn("Caixa completa", () => change(() => { m.estrutura = Model.caixa({}); })), btn("Caixa sem rodapé", () => change(() => { m.estrutura = Model.caixa({rod: 0}); }), "ghost")));
       if(Model.podeAdaptar(m)) {
+        box.append(painelLimites(m));
         box.append(field("Adaptar o módulo ao vão",seg(m.adaptarVao?"S":"N",{S:"Automático",N:"Manual"},
           v=>Model.adaptarModelo(P,m,v==="S")),
           "Ajusta as portas iguais à largura e as posições interiores à altura. Uma edição manual fixa essa medida."));

@@ -810,3 +810,10 @@ puxador de embutir, carros de baixo com referência própria). Por ver no ecrã 
 - Painel e medidas de corte ordenados como as gavetas exteriores no desenho. A 1 está em baixo. Acessórios antigos conservam a posição através da conversão da numeração na interface. As expressões de distribuição continuam do topo para a base.
 - Corrediças escolhidas nas Matérias-Primas. Não está prevista biblioteca por fabricante nem distribuição por fila de furos. Ficam para especificar os processamentos dianteiros iguais, regras de maquinação por corrediça e validação de folgas e referências de fabrico.
 - BUILD 20261216-3D12.14w. Comparadas as duas árvores JavaScript antes das edições e conferidos os ficheiros alterados após a edição. Passaram 197 testes com dados fictícios e o ensaio Qt com ponte simulada. Guião em docs/17. Sem orçamento de trabalho, instalador ou envio.
+
+## 3D 12.14x — Ponto 5.3, limites por modelo e posição do S41 (16-12-2026)
+
+- Os módulos simples compatíveis com a adaptação têm seis limites opcionais em mm. O artigo guarda limitesModelo, que acompanha a cópia da biblioteca e a inserção na zona. Campos vazios ou zero retiram o limite. As medidas extremas são válidas. Um mínimo superior ao máximo gera um aviso de intervalo.
+- O painel e a lista de avisos usam as medidas atuais do módulo, incluindo submódulos e modo manual. Sem imposição de medidas, sem limites novos nos desenhos antigos e sem alteração das regras de portas e prateleiras.
+- O S41 procura um teto sobre a posição do sensor, inclusive junto à base de um rodateto coberto pela porta. Sem teto compatível omite-se a representação. O símbolo fica na frente, centrado na espessura, também com a seleção automática por LED e porta. Mantêm-se o agrupamento, a referência e a quantidade no custeio.
+- Passaram 197 testes e o ensaio Qt com dados fictícios em ambiente isolado. Guião em docs/17. Confirmar visualmente o S41 no posto. A maquinação CNC fica no IMOS.

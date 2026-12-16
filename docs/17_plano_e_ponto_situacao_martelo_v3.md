@@ -5933,3 +5933,13 @@ Ensaio com um orçamento fictício novo numa instalação de ensaio. Não aplica
 5. Inserir o bloco de três prateleiras de 1200 mm num vão de 1800 mm. Verificar cinco prateleiras. Voltar a 1200 mm e confirmar três. Repetir alterando o material da última prateleira adicional antes de reduzir a altura. A peça editada deve ser preservada. Confirmar as quantidades e os suportes na simulação.
 6. Criar três gavetas exteriores. Verificar no painel, de cima para baixo, Gaveta 3, Gaveta 2 e Gaveta 1. Alterar a aresta inferior da 1 e confirmar que muda a frente de baixo. Conferir as medidas de corte por frente. Colocar um acessório na 1 e abrir a gaveta inferior. Reabrir também um exemplo fictício anterior com acessório na gaveta de cima, que deve continuar em cima.
 7. Escolher uma corrediça nas Matérias-Primas só para a segunda gaveta, simular e confirmar a referência e a profundidade. Diminuir a profundidade disponível e rever eventuais avisos ou substituição proposta. Fechar sem aplicar e comparar o custeio manual antes e depois.
+
+## 3D 12.14x — Limites por modelo e sensor de porta (16-12-2026)
+
+1. Num projeto fictício e numa biblioteca de ensaio, criar um roupeiro simples de duas portas. Em Peças do artigo, abrir «Limites do modelo». Confirmar que os seis campos estão vazios.
+2. Definir largura mínima 600, altura máxima 2200 e profundidade mínima 550 mm. Gravar como novo modelo de ensaio.
+3. Inserir numa zona de 599 × 2201 × 549 mm (L × A × P). Escolher uma porta. Confirmar três avisos no painel e na lista do 3D. Abrir o aviso e confirmar o módulo selecionado. As medidas do vão mantêm-se.
+4. Redimensionar para 600 × 2200 × 550 mm. Confirmar que os três avisos desaparecem. Repetir em modo manual. Introduzir largura máxima 590 e confirmar o aviso de intervalo inválido. Limpar o máximo e confirmar que o mínimo continua ativo.
+5. Inserir novamente o modelo. Confirmar que as edições locais não mudaram a biblioteca. Manter a regra dos 610 mm por folha e apenas a regra de suportes nas prateleiras.
+6. Num móvel com teto, porta de abrir, rodateto de 70 mm e LED vertical, selecionar S41. Abrir a porta e confirmar o círculo na frente do teto, centrado na espessura. Repetir com a porta a cobrir o remate e sem cobrir.
+7. Desativar o teto no ensaio. Confirmar que o sensor desaparece do desenho e o remate fica livre. Voltar a ligar o teto. Conferir a quantidade e a referência do sensor na simulação de LED, sem aplicar ao orçamento.

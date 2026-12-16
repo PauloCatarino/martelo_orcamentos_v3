@@ -507,9 +507,14 @@
         const leds=barras.filter(p=>p.x<fim && p.x+p.w>a.x && p.y<a.y+a.h && p.y+p.h>a.y);
         if (!leds.length) continue;
         const x=b ? (a.x+a.w+b.x)/2 : a.door?.hinge==="R" ? a.x+50 : fim-50;
-        const apoio=partes.filter(p=>p.cut && p.w>p.h && p.x<=x && p.x+p.w>=x &&
-          p.y+p.h>=a.y+a.h-40 && p.y<=a.y+a.h+60 && !["door","front"].includes(p.role))
-          .sort((p,q)=>Math.abs(p.y+p.h-a.y-a.h)-Math.abs(q.y+q.h-a.y-a.h))[0];
+        // O remate pode coincidir com a aresta da porta. Só um teto suporta o S41.
+        const topo=a.y+a.h;
+        const remate=partes.filter(p=>p.tipo==="rodateto" && p.x<=x && p.x+p.w>=x &&
+          p.y<=topo && p.y+p.h>=topo-40);
+        const distancia=p=>Math.max(0,p.y-topo,topo-p.y-p.h);
+        const apoio=partes.filter(p=>p.tipo==="teto" && p.cut && p.h>0 && p.d>0 &&
+          p.x<=x && p.x+p.w>=x && (p.y+p.h>=topo-40 || remate.some(r=>Math.abs(p.y+p.h-r.y)<=1)) && p.y<=topo+60)
+          .sort((p,q)=>distancia(p)-distancia(q) || Math.abs(p.y+p.h-topo)-Math.abs(q.y+q.h-topo))[0];
         grupos.push({x,apoio,porta:a});
       }
     }

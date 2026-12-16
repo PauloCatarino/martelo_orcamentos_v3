@@ -179,6 +179,21 @@ ensaio = """
  const grupos=c.gruposLed(s.layouts[0].L.parts);
  verificar(grupos.length===1 && grupos[0].apoio && Math.abs(grupos[0].x-grupos[0].porta.x-grupos[0].porta.w+50)<0.001,"S41 lateral");
  verificar(s.view.gm.get(m.id).children.filter(x=>x.name==="S41").length===2,"S41 3D");
+ const g41=grupos[0], t41=g41.apoio, topo41=g41.porta.y+g41.porta.h;
+ const teste41=[{...t41,tipo:"rodateto",h:70,y:topo41-70},g41.porta,...s.layouts[0].L.parts.filter(p=>p.tipo==="led")];
+ verificar(!c.gruposLed(teste41)[0].apoio,"S41 sem teto não passa para o remate");
+ const teto41={...t41,y:topo41-t41.h-3};
+ teste41.push({...t41,y:topo41-t41.h-30},teto41,{...t41,x:g41.x+1});
+ verificar(c.gruposLed(teste41)[0].apoio===teto41,"S41 no teto mais próximo dentro do vão");
+ const arm41=Model.artigo({estrutura:Model.caixa({portas:1,rodateto:70}),w:600,h:2200,d:600});
+ arm41.estrutura.find(o=>o.tipo==="portas").p.cobre_c="S";
+ const parts41=Model.layout(s.P,arm41).parts;
+ const rem41=parts41.find(p=>p.tipo==="rodateto");
+ const apoio41=c.gruposLed([...parts41,{tipo:"led",x:100,y:300,w:10,h:900}])[0]?.apoio;
+ verificar(apoio41?.tipo==="teto" && Math.abs(apoio41.y+apoio41.h-rem41.y)<0.001,"S41 com porta a cobrir o rodateto de 70 mm");
+ const sensor41=s.view.gm.get(m.id).children.find(x=>x.name==="S41");
+ verificar(t41.tipo==="teto" && Math.abs(sensor41.position.y/s.view.S-t41.y-t41.h/2)<0.001 &&
+   Math.abs(sensor41.position.z/s.view.S-t41.z-t41.d)<1 && sensor41.rotation.x===Math.PI/2,"S41 embutido a meio da espessura e virado para a frente");
  verificar(c.sugestaoLed([["a",{d:"36W"}],["b",{d:"60W"}]],121).n===3,"vários transformadores");
  m.luz.nTrafo=2;
  const r=c.configDe(m).config.led_separado;
@@ -866,12 +881,14 @@ ensaio = """
      const pai=Model.artigo({w:opcao==="600"?600:599,h:2400,d:600});
      const roupeiro=Model.artigo({estrutura:Model.caixa({portas:2}),root:Model.leaf(["prateleira","varao","prateleira","varao"].map((t,i)=>Model.item(t,300+400*i)))});
      s.P.modules=[pai];s.sel=null;s.render();
+     roupeiro.limitesModelo={wMin:600};
      s.insertInZone(roupeiro,s.layouts[0].L.leaves[0]);
      const dlg=document.querySelector("#askdlg");
      if(opcao!=="600") {
        verificar(dlg.open && !pai.root.sub,"aguarda confirmação");
        [...dlg.querySelectorAll("button")].find(b=>b.textContent===opcao).click();
      } else verificar(!dlg.open,"600 sem pergunta");
+     if(opcao!=="Cancelar") verificar(s.warns.some(w=>w.sel?.mod===pai.root.sub.id && w.text.includes("abaixo do mínimo"))===(opcao!=="600"),"limite do modelo inserido a "+pai.w);
      if(opcao==="Uma porta") verificar(roupeiro.estrutura.find(t=>t.tipo==="portas").p.n===2,"modelo original inalterado");
      if(opcao==="Cancelar") verificar(!pai.root.sub,"cancelar sem inserir");
      else verificar(pai.root.sub.root.items.length===4 && s.layouts[1].L.parts.filter(p=>p.role==="door").length===(opcao==="Uma porta"?1:2),"adaptação "+opcao);
@@ -880,6 +897,21 @@ ensaio = """
      const artigo=Model.artigo({w:1000,h:2200,d:600});
      const mostrar=()=>{s.P.modules=[artigo];s.sel={type:"module",mod:artigo.id};s.render();};
      mostrar();
+     const limite=(label,v)=>alterar(document.querySelector('#inspector [aria-label="'+label+' (mm)"]'),v);
+     limite("Largura máxima",999);
+     const avisosLimite=()=>Model.check(s.P).filter(w=>w.text.includes("acima do máximo") && w.sel.mod===artigo.id);
+     verificar(avisosLimite().length===1 && artigo.w===1000 && document.querySelector("#inspector").textContent.includes("999 mm"),"limite avisa sem alterar medidas");
+     limite("Largura mínima",1000);
+     verificar(Model.avisosModelo(artigo)[0].includes("superior ao máximo"),"limites contraditórios");
+     limite("Largura máxima",1000);
+     verificar(!Model.avisosModelo(artigo).length,"mínimo e máximo inclusivos");
+     const copiaLimite=JSON.parse(JSON.stringify(artigo));
+     copiaLimite.limitesModelo.hMax=2199;
+     copiaLimite.limitesModelo.dMin=601;
+     copiaLimite.w=999;
+     verificar(Model.avisosModelo(copiaLimite).length===3 && !Model.avisosModelo(artigo).length,"três medidas independentes");
+     limite("Largura mínima","");limite("Largura máxima","");
+     verificar(!artigo.limitesModelo,"retirar limites");
      const tocar=label=>{
        const el=document.querySelector('#inspector [aria-label="'+label+'"]');
        verificar(el,"comando "+label);

@@ -151,12 +151,14 @@ class View3D {
     for (const {L, top} of layouts) pecasDoTopo.set(top.id, (pecasDoTopo.get(top.id) || []).concat(L.parts));
     for (const [id,partes] of pecasDoTopo) {
       const top=layouts.find(l=>l.top.id===id).top;
-      if (ui.isolate && id!==ui.isolate || top.luz?.tipo!=="S41" || !window.MARTELO_CFG?.gruposLed) continue;
+      if (ui.isolate && id!==ui.isolate || (top.luz ? top.luz.tipo!=="S41" : !partes.some(p=>p.tipo==="led")) || !window.MARTELO_CFG?.gruposLed) continue;
       const grupos=window.MARTELO_CFG.gruposLed(partes);
-      for (const {x,apoio} of grupos.slice(0,+top.luz.quantidade || grupos.length)) {
+      for (const {x,apoio} of grupos.slice(0,+top.luz?.quantidade || grupos.length)) {
         if (!apoio || ui.hide?.(apoio)) continue;
         const y=apoio.y+apoio.h/2, z=apoio.z+apoio.d;
-        for (const [raio,prof,mat] of [[8,1,"rail"],[5.5,2,"dark"]]) {
+        const r=Math.min(8,apoio.h/2,x-apoio.x,apoio.x+apoio.w-x);
+        if(r<=0) continue;
+        for (const [raio,prof,mat] of [[r,-0.9,"rail"],[r*0.69,-0.7,"dark"]]) {
           const sensor=new THREE.Mesh(new THREE.CylinderGeometry(raio*S,raio*S,2*S,24),this.material("",mat));
           sensor.name="S41"; sensor.rotation.x=Math.PI/2;
           sensor.position.set(x*S,y*S,(z+prof)*S); this.gm.get(id).add(sensor);

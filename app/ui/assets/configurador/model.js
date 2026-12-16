@@ -1412,6 +1412,22 @@ const Model = (() => {
   }
 
   // ---------- Regras e avisos ----------
+  const eixosModelo={h:"Altura",w:"Largura",d:"Profundidade"};
+  function avisosModelo(m) {
+    const avisos=[];
+    if(!m.limitesModelo || !podeAdaptar(m)) return avisos;
+    const mm=v=>Number((+v).toFixed(3)).toLocaleString("pt-PT")+" mm";
+    for(const [k,nome] of Object.entries(eixosModelo)) {
+      const min=+m.limitesModelo[k+"Min"], max=+m.limitesModelo[k+"Max"];
+      if(min>0 && max>0 && min>max)
+        avisos.push(nome+" · mínimo de "+mm(min)+" superior ao máximo de "+mm(max));
+      else if(min>0 && m[k]<min-1e-7)
+        avisos.push(nome+" de "+mm(m[k])+" abaixo do mínimo de "+mm(min));
+      else if(max>0 && m[k]>max+1e-7)
+        avisos.push(nome+" de "+mm(m[k])+" acima do máximo de "+mm(max));
+    }
+    return avisos;
+  }
   function check(p, fl) {
     const out = [], W = (level, text, sel, fix) => out.push({level, text, sel, fix});
     fl = fl || flat(p);
@@ -1425,6 +1441,7 @@ const Model = (() => {
     for (const m of p.modules) if (p.wall.show && m.elev + m.h > p.wall.h - 10) W("erro", `${m.name}: altura ${m.elev + m.h} mm não cabe no pé-direito (${p.wall.h} mm, folga mín. 10 mm)`, {type: "module", mod: m.id});
     for (const {m, L, top} of fl) {
       const nome = top === m ? m.name : `${top.name} › ${m.name}`, sm = {type: "module", mod: m.id};
+      for(const msg of avisosModelo(m)) W("aviso",nome+" · "+msg,sm);
       if(m.estrutura.some(o=>o.tipo==="costas" && o.p.tipo==="inset")) {
         for(const pt of L.parts) {
           if(["lateral","teto","fundo"].includes(pt.tipo) && pt.cut && String(pt.cut.o||"0000").padStart(4,"0")[1]==="0")
@@ -1600,5 +1617,5 @@ const Model = (() => {
 
   return {SISTEMAS_CORRER,opcoesLavandaria,nomeLocal, CAT, T, MP, PROD, FRONT, temPortas, uid, clone, clamp, leaf, item, inst, itemH, artigo, caixa, cols, TEMPLATES, BOARDS, boardsAll, mpByTipo, decor, esp, isBoard,
     newProject, walk, eachMod, findMod, findNode, findItem, findInst, splitLeaf, divide, redivide, parseDiv, planoGavetas, gavetaLocal, interioresDistribuidos, divExpr, mergeAt, joinGroup, collectItems, putSub, takeSub,
-    podeAdaptar, adaptarModelo, layout, flat, cost, check, fitWall, repack, parseCommand, reid, migrate, addInst, vsGet, vsGeral, matFor, foot, inRow, defaults, pesAlt, REGRAS, matPadrao, ferrPadrao, hasFronts, corBranca, ticTac, ePuxadorTicTac, ePuxadorJ, puxadorJ, puxadorJGaveta};
+    eixosModelo, avisosModelo, podeAdaptar, adaptarModelo, layout, flat, cost, check, fitWall, repack, parseCommand, reid, migrate, addInst, vsGet, vsGeral, matFor, foot, inRow, defaults, pesAlt, REGRAS, matPadrao, ferrPadrao, hasFronts, corBranca, ticTac, ePuxadorTicTac, ePuxadorJ, puxadorJ, puxadorJGaveta};
 })();
