@@ -406,15 +406,20 @@ class View3D {
             c.position.set((p.door.hinge === "L" ? -1 : 1) * (W / 2 - 0.03), -H / 2 + 0.1 + i * (H - 0.2) / Math.max(1, n - 1), -D / 2 - 0.002);
             mesh.add(c);
           }
-          // suportes de prateleira: 4 pinos por baixo da prateleira
-          if ((p.hw || []).some(x => x.grupo === "suporte" || /suporte/i.test(x.n || "")) && p.h < 60) for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+          // Distribuição indicativa por lado, com a quantidade da peça.
+          const suportes=(p.hw||[]).filter(x=>x.grupo==="suporte" || x.tipo_mp==="SUPORTE PRATELEIRA");
+          const nPinos=Math.round(suportes.reduce((n,x)=>n+x.q,0));
+          if(p.h<60) for(let i=0;i<nPinos;i++) {
+            const sx=i%2?1:-1, lado=Math.ceil((nPinos-i%2)/2);
+            const sz=lado===1?0:2*Math.floor(i/2)/(lado-1)-1;
             const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.012, 8), this.material("", "rail"));
-            pin.rotation.z = Math.PI / 2; pin.position.set(sx * (W / 2 + 0.002), -H / 2 - 0.004, sz * (D / 2 - 0.05)); mesh.add(pin);
+            pin.rotation.z = Math.PI / 2; pin.position.set(sx * (W / 2 + 0.002), -H / 2 - 0.004, sz * Math.max(0,D / 2 - 0.05)); mesh.add(pin);
           }
         }
         // uniões juntas à mão (pés no fundo, fechadura, ligadores, pendurais…): ficam à vista no 3D
         if (p.kind === "board" && !(p.holes && p.holes.length)) for (const u of (p.hw || []).filter(x => x.un)) {
-          const tp = u.tipo_mp || (Model.MP[u.ref] || {}).tipo || "", n = Math.max(1, Math.min(8, Math.round(u.q)));
+          const tp = u.tipo_mp || (Model.MP[u.ref] || {}).tipo || "", n = Math.max(1, Math.min(tp==="PES"?100:8, Math.round(u.q)));
+          if (tp === "SUPORTE PRATELEIRA" && p.h<60) continue;
           if (tp === "PUXADOR" && (p.role === "door" || (p.slide && (p.role === "front" || p.tipo === "gaveta_int")))) continue; // já desenhado como puxador
           const thin = W <= H && W <= D ? "x" : H <= D ? "y" : "z";
           if (tp === "PES" && thin === "y") {

@@ -1135,6 +1135,10 @@
         vs, herdar, base_vs, arvore, estrutura, divisores, pecas, zonas_extra: extras, modulos, operacoes,
         desenho: JSON.parse(JSON.stringify({...comTexturas(m),pendente3d:undefined,luz:ledOp,vsChaves:m.vsChaves || {}})), // o desenho completo, para o reabrir mais tarde tal como estava
       },
+      ferragensPrevistas:partes.flatMap(p=>p.hw||[]).map(h=>({
+        grupo:h.tipo_mp==="SUPORTE PRATELEIRA"?"suporte":h.uniao==="pes"?"pe":h.grupo,
+        q:h.q
+      })),
       gavetas, orlasPrevistas, avisos: [...new Set(avisos)], resumo: linhas,
     };
   }
@@ -1142,6 +1146,7 @@
   // regras do ValueSet do Martelo no motor do desenho: a linha de cada peca, as prioridades e o ValueSet de cada item
   function ligaRegras(d) {
     M.REGRAS.pes=d.regras_pes||{};
+    M.REGRAS.montagem=d.regras_montagem||{};
     // Portas de correr no custeio: ensaio. O Martelo instalado desliga-o (ensaios.portas_correr = false) e as portas
     // voltam a ficar «fora da biblioteca», sem os campos do sistema no menu.
     M.REGRAS.correrNoCusteio = !(d.ensaios && d.ensaios.portas_correr === false);
@@ -1707,8 +1712,29 @@
   }
   // A chave u liga a instância enviada à biblioteca às linhas que ela gerou.
   // Os grupos são transitórios. Nunca ficam no desenho nem no ValueSet.
+  function conferirFerragens(c,linhas) {
+    if(!c.ferragensPrevistas) return [];
+    const grupos=[
+      ["dobradica","Dobradiças","FERRAGEM_DOBRADICA",["DOBRADICA","DOBRADICAS"]],
+      ["suporte","Suportes de prateleira","FERRAGEM_SUPORTE_PRATELEIRA",["SUP_PRAT","SUPORTE_PRATELEIRA"]],
+      ["pe","Pés","FERRAGEM_PE_NIVELADOR",["PES","PE_NIVELADOR"]]
+    ];
+    const avisos=[];
+    for(const [grupo,nome,chave,codigos] of grupos) {
+      const previsto=c.ferragensPrevistas.filter(h=>h.grupo===grupo).reduce((n,h)=>n+h.q,0);
+      const associadas=linhas.filter(l=>l.tipo!=="PECA_COMPOSTA" && (l.vs===chave || codigos.includes(l.cod)));
+      if(associadas.some(l=>l.qt==null || !Number.isFinite(+l.qt))) {
+        avisos.push(nome+" · quantidade por confirmar no custeio.");
+        continue;
+      }
+      const real=associadas.reduce((n,l)=>n+Number(l.qt),0);
+      if(Math.abs(previsto-real)>.0001)
+        avisos.push(nome+" por módulo · desenho "+previsto+" / custeio "+real+". Confirme a regra e as quantidades manuais.");
+    }
+    return avisos;
+  }
   function conferirGavetas(c, linhas) {
-    const avisos=[], porOrigem=new Map();
+    const avisos=conferirFerragens(c,linhas), porOrigem=new Map();
     const codigoOrla=x=>String(x??"0000").replace(/[\[\]]/g,"");
     function diferencaOrla(previsto,real) {
       return ["C1","C2","L1","L2"].flatMap((nome,i)=>previsto[i]===real[i]?[]:

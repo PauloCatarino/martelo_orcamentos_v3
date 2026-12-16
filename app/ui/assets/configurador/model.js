@@ -647,6 +647,23 @@ const Model = (() => {
     const artigoGroups = new Set();
 
     // ferragens de uma peça: regras do catálogo (+ trocas da instância) e uniões juntas à mão
+    // A regra dos Itens trabalha por peça. O número de módulos só entra no total.
+    function quantidadeBiblioteca(o, tipo, grupo, ctx, padrao) {
+      const cod=REGRAS.variante?.(o,tipo)?.cod;
+      const dados=REGRAS.montagem?.[cod];
+      const antiga=grupo==="pe" && REGRAS.pes?.[cod];
+      if(!dados?.hasOwnProperty(grupo) && !antiga) return padrao;
+      const r=dados?.[grupo] ?? (antiga ? {expr:antiga} : null);
+      if(r && (!r.porTopo || [1,2].includes(r.topos))) {
+        const {COMP,LARG,ESP}=ctx;
+        const medida=r.dim==="ESP"?ESP:r.dim==="COMP"?COMP:LARG;
+        const [valor,erro]=F.tryEval(r.expr,{COMP,LARG,ESP,QT_PAI:1,MEDIDA_TOPO:medida,NUM_TOPOS:r.topos||0});
+        const q=Math.max(0,Math.ceil(valor))*(r.porTopo?r.topos:1);
+        if(!erro && Number.isSafeInteger(q) && q<=100) return q;
+      }
+      errs.push(cod+" · confirme a regra de "+({pe:"pés",dobradica:"dobradiças",suporte:"suportes"})[grupo]+" nos Itens. Quantidade provisória.");
+      return padrao;
+    }
     function ferragens(o, t, ctx, scope) {
       const out = [];
       for (const a of t.ferragens || []) {
@@ -672,6 +689,10 @@ const Model = (() => {
         if (!ref && a.escolha) for (const e of a.escolha) { if (!e.se || ev(e.se, ctx, t.n) === true) { ref = e.ref; break; } }
         if (!ref) ref = a.ref || null;
         let q = ovr.q != null && ovr.q !== "" ? +ovr.q : ev(a.qtd, ctx, t.n + " / " + a.n);
+        if((ovr.q==null || ovr.q==="") && !o.aro && (a.grupo==="dobradica" || a.grupo==="suporte")) {
+          const tipo=a.grupo==="dobradica"?"portas":"prateleira";
+          q=quantidadeBiblioteca(o,tipo,a.grupo,{...ctx,COMP:Math.round(ctx.COMP),LARG:Math.round(ctx.LARG)},q);
+        }
         if (!Number.isFinite(q)) q = 0;
         if (q <= 0) continue;
         out.push({grupo: a.grupo, n: a.n, ref, q: Math.round(q * 1000) / 1000, tipo_mp: a.tipo_mp, inst: o.id, regra: fp.regra});
@@ -682,16 +703,10 @@ const Model = (() => {
         const a = CAT.unioes[u.k] || {n: (MP[u.ref] || {}).d || u.ref || "Ferragem", qtd: "1"};
         const ref = u.ref || (a.vs && vsGet(p, m, a.vs)) || a.ref || null;
         let q = u.q != null && u.q !== "" ? +u.q : ev(a.qtd || "1", ctx, t.n + " / " + a.n);
-        if(u.k==="pes" && u.q==null) {
-          const regra=REGRAS.pes?.[REGRAS.variante?.(o,o.tipo)?.cod];
-          if(regra) {
-            const [total,erro]=F.tryEval(regra,ctx);
-            if(!erro && Number.isInteger(total) && total>=2 && total<=100) q=total;
-            else errs.push("Confirme a regra de pés da biblioteca para este fundo.");
-          }
-        }
+        if(u.k==="pes" && (u.q==null || u.q===""))
+          q=quantidadeBiblioteca(o,o.tipo,"pe",ctx,q);
         if (!Number.isFinite(q) || q <= 0) continue;
-        out.push({grupo: "un:" + u.id, n: a.n, ref, q: Math.round(q * 1000) / 1000, tipo_mp: a.tipo_mp, inst: o.id, un: u.id});
+        out.push({grupo: "un:" + u.id, n: a.n, ref, q: Math.round(q * 1000) / 1000, tipo_mp: a.tipo_mp, inst: o.id, un: u.id, uniao:u.k});
       }
       return out;
     }
@@ -809,6 +824,8 @@ const Model = (() => {
       const depth = Math.max(100, ev((comp.find(k => /Lateral/.test(k.n)) || {}).COMP || "PM - 70", c, "gaveta") || 0), z = zFace - depth;
       const extra = (key, name, bx, mov) => parts.push({key: o.id + ":" + key + (slide || ""), name, role: "drawerbox", kind: "rail", mod: m.id, inst: o.id, slide: mov ? slide : undefined, sel,
         x: bx.x, y: bx.y, z: bx.z, w: bx.w, h: bx.h, d: bx.d, hw: []});
+      const varianteCaixa=REGRAS.variante?.(o,tipoKey)?.cod;
+      const orlaLateral=REGRAS.montagem?.[varianteCaixa]?.lateral;
       for (const k of comp) {
         if (k.se && !ev(k.se, c, k.n)) continue;
         const mat = CHV_CX[k.material] ? matCaixa(o, k.material, /Costas/.test(k.n) ? "MATERIAL_TRASEIRA_GAVETA" : CHV_CX[k.material]) : matFor(p, m, null, k.material), e = esp(mat);
@@ -825,7 +842,7 @@ const Model = (() => {
             continue;
           }
           parts.push({key: o.id + ":" + k.n + i + (slide || ""), name: k.n, role: "drawerbox", kind: "board", mod: m.id, inst: o.id, mat, slide, sel, cx: k.material,
-            x: bx.x, y: bx.y, z: bx.z, w: bx.w, h: bx.h, d: bx.d, cut: {L: C, W, T: e, o: String(k.orla || "0000")}, hw: []});
+            x: bx.x, y: bx.y, z: bx.z, w: bx.w, h: bx.h, d: bx.d, cut: {L: C, W, T: e, o: String((/Lateral/.test(k.n) ? orlaLateral : null) ?? k.orla ?? "0000")}, hw: []});
         }
       }
       // acessórios dentro da gaveta (grelha de veludo, porta-talheres…): preço fixo da Matéria-Prima, por unidade.
@@ -921,13 +938,9 @@ const Model = (() => {
         const c={...S,...params(o),COMP:base?.cut.L??S.LM,LARG:base?.cut.W??S.PM,ESP:base?.cut.T??tBody};
         const hw = ferragens(o, t, c, "conjunto");
         if(!hw.length) continue;
-        const regra=fundo && REGRAS.pes?.[REGRAS.variante?.(fundo,"fundo")?.cod];
-        if(regra && o.ferr?.pe?.q==null) {
-          const [q,erro]=F.tryEval(regra,c);
-          if(!erro && Number.isInteger(q) && q>=2 && q<=100) hw[0].q=q;
-          else errs.push("Confirme a regra de pés da biblioteca para este fundo.");
-        }
-        const n = hw[0] ? Math.max(2, Math.round(hw[0].q)) : 4, half = Math.ceil(n / 2), alt = pesAlt(p, m, o), LB = bx1 - bx0;
+        if(fundo && (o.ferr?.pe?.q==null || o.ferr.pe.q===""))
+          hw[0].q=quantidadeBiblioteca(fundo,"fundo","pe",c,hw[0].q);
+        const n = Math.round(hw[0].q), half = Math.ceil(n / 2), alt = pesAlt(p, m, o), LB = bx1 - bx0;
         for (let i = 0; i < n; i++) {
           const k = i % half, fx = bx0 + (half > 1 ? 50 + k * (LB - 100) / (half - 1) : LB / 2), fz = i < half ? CD - 60 : 60;
           parts.push({key: o.id + ":pe" + i, tipo: "pes", name: "Pé", role: "estrutura", kind: "pe", desenho: "pe", mod: m.id, inst: o.id, x: X + fx - 20, y: Y0 - (o.p.fora === "S" ? alt : 0) + (o.p.fora !== "S" && DESL ? BASE - alt : 0), z: Z0 + fz - 20, w: 40, h: alt, d: 40, hw: i ? [] : hw, sel: {type: "peca", mod: m.id, inst: o.id}});
@@ -1301,7 +1314,6 @@ const Model = (() => {
       }
       L.parts.filter(x => x.door && !x.door.sliding).forEach(d => {
         if (d.w > 620) W("aviso", `${nome}: porta com ${Math.round(d.w)} mm de largura (recomendado ≤ 600)`, d.sel, {label: "Mais 1 porta", act: "door+", mod: m.id});
-        if (d.h > 2400) W("info", `${nome}: porta com ${Math.round(d.h)} mm — confirmar empeno`, d.sel);
       });
       const varaos=L.parts.find(x=>x.hw?.some(h=>h.grupo==="varao" && h.regra==="prioridade_2"));
       if(varaos && !temPortas(top)) W("info",nome+" · Varão pela prioridade 2 do ValueSet. Confirme o acabamento Silk preto.",varaos.sel);

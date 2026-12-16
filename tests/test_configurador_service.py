@@ -912,3 +912,49 @@ def test_portas_de_correr_no_custeio_so_fora_do_instalador(monkeypatch) -> None:
     assert ensaios_configurador() == {"portas_correr": True}
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     assert ensaios_configurador() == {"portas_correr": False}
+
+
+def test_montagem_3d_resolve_associados_e_orlas_por_variante(base):
+    from app.models.def_peca import DefPeca
+    from app.models.def_peca_componente import DefPecaComponente
+    from app.models.def_regra_quantidade import DefRegraQuantidade
+    from app.services.orcamento_passos_dados_service import regras_montagem
+
+    with Session(base.engine) as db:
+        def peca(cod, chave=None):
+            p = DefPeca(codigo=cod, nome=cod, grupo="LATERAIS", tipo_peca="SIMPLES",
+                        chave_valueset_material=chave)
+            db.add(p)
+            db.flush()
+            return p
+
+        def ligar(pai, filho=None, ref=None, regra=None, ordem=1):
+            db.add(DefPecaComponente(
+                def_peca_pai_id=pai.id, def_peca_componente_id=filho.id if filho else None,
+                tipo_componente="PECA" if filho else "FERRAGEM", referencia_componente=ref,
+                def_regra_quantidade_id=regra and regra.id, ordem=ordem,
+                modo_quantidade="POR_TOPO", numero_topos=2, dimensao_referencia="LARG"))
+
+        r = DefRegraQuantidade(codigo="APOIOS", nome="Apoios", expressao="3 if MEDIDA_TOPO > 400 else 2")
+        db.add(r)
+        porta = peca("PORTA_TESTE")
+        folha = peca("FOLHA_TESTE")
+        ligar(porta, folha)
+        ligar(folha, peca("DOB_TESTE", "FERRAGEM_DOBRADICA"), regra=r)
+        ligar(peca("PRAT_TESTE"), ref="SUP_PRAT", regra=r)
+        ligar(peca("FUNDO_TESTE"), ref="PES", regra=r)
+        for i in (0, 2):
+            lado = peca(f"LADO_GAVETA_{i}")
+            lado.orla_l2 = i
+            ligar(peca(f"GAVETA_TESTE_{i}"), lado)
+        db.flush()
+        dados = regras_montagem(db)
+        for cod, grupo in (("PORTA", "dobradica"), ("PRAT", "suporte"), ("FUNDO", "pe")):
+            assert dados[cod+"_TESTE"][grupo] == {
+                "expr": r.expressao, "dim": "LARG", "topos": 2, "porTopo": True}
+        assert dados["GAVETA_TESTE_0"]["lateral"] == "0000"
+        assert dados["GAVETA_TESTE_2"]["lateral"] == "0002"
+        r.ativo = False
+        db.flush()
+        fixa = regras_montagem(db)["PRAT_TESTE"]["suporte"]
+        assert float(fixa["expr"]) == 1 and fixa["porTopo"]

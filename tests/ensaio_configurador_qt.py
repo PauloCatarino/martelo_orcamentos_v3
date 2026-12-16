@@ -594,6 +594,49 @@ ensaio = """
    }
    delete rv.FERRAGEM_VARAO;delete rv.FERRAGEM_SUPORTE_LATERAL_VARAO;
  }
+ {
+   const pr=Model.item("prateleira",400),art=Model.artigo({estrutura:Model.caixa({pes:75,portas:2}),root:Model.leaf([pr])});
+   const porta=art.estrutura.find(x=>x.tipo==="portas"),base=art.estrutura.find(x=>x.tipo==="fundo");
+   base.vm="FUNDO[2000]+PES";
+   pr.vm="PRAT_AMOV[2111]+SUP_PRAT";
+   const antes=Model.REGRAS.montagem;
+   Model.REGRAS.montagem={
+     [Model.REGRAS.variante(porta,"portas").cod]:{dobradica:{expr:"7 if COMP > 2400 else 3"}},
+     [base.vm]:{pe:{expr:"8 if LARG > 300 else 4"}},
+     [pr.vm]:{suporte:{expr:"2.5 if MEDIDA_TOPO > 400 else 2",dim:"LARG",porTopo:true,topos:2}}
+   };
+   s.P.modules=[art];s.sel={type:"module",mod:art.id};s.render();
+   const partesTeste=()=>s.layouts[0].L.parts;
+   const total=g=>partesTeste().flatMap(p=>p.hw).reduce((n,h)=>n+(h.grupo===g?h.q:0),0);
+   verificar(total("dobradica")===14 && total("suporte")===6 && partesTeste().filter(p=>p.kind==="pe").length===8,"regras dos Itens");
+   verificar(!s.warns.some(w=>w.text.includes("empeno")),"sem aviso de empeno");
+   s.sel={type:"peca",mod:art.id,inst:porta.id};s.render();
+   verificar(document.body.textContent.includes("Itens · 7 if COMP"),"fórmula da biblioteca no painel");
+   porta.ferr.dobradica={q:4};art.d=350;s.render();
+   verificar(document.body.textContent.includes("Quantidade manual"),"indicação manual");
+
+   verificar(total("dobradica")===8 && total("suporte")===4,"quantidade manual e profundidade");
+   const previsto={config:{},ferragensPrevistas:[{grupo:"suporte",q:6}]};
+   verificar(c.conferirGavetas(previsto,[{vs:"FERRAGEM_SUPORTE_PRATELEIRA",qt:6}]).length===0,"confere suportes");
+   verificar(c.conferirGavetas(previsto,[{cod:"SUP_PRAT",qt:4}]).some(x=>x.includes("desenho 6 / custeio 4")),"aviso suportes");
+   verificar(c.conferirGavetas(previsto,[{cod:"SUP_PRAT",qt:null}]).some(x=>x.includes("por confirmar")),"quantidade em falta");
+   Model.REGRAS.montagem[pr.vm].suporte.expr="1 / 0";
+   s.render();
+   verificar(s.warns.some(w=>w.text.includes("Quantidade provisória")),"regra inválida visível");
+   for(const tipo of ["gaveta_int","gavetas_ext"]) {
+     const gv=Model.artigo({estrutura:Model.caixa(tipo==="gavetas_ext"?{gav:2}:{}),root:Model.leaf([])});
+     if(tipo==="gaveta_int") gv.root.items.push(Model.item(tipo,300));
+     const obj=gv.estrutura.find(x=>x.tipo===tipo)||gv.root.items[0];
+     const cod=Model.REGRAS.variante(obj,tipo).cod;
+     for(const lateral of ["0000","2011"]) {
+       Model.REGRAS.montagem={[cod]:{lateral}};
+       s.P.modules=[gv];s.sel={type:"module",mod:gv.id};s.render();
+       const lados=partesTeste().filter(p=>p.role==="drawerbox" && /Lateral/.test(p.name));
+       verificar(lados.length===(tipo==="gaveta_int"?2:4) && lados.every(p=>p.cut.o===lateral),"orla "+tipo+" "+lateral);
+     }
+   }
+   Model.REGRAS.montagem=antes;
+ }
  const emU=Model.artigo({w:3080,h:2560,d:1610,root:Model.cols(4)});
  emU.root.virt=true;emU.root.sizes=[600,null,null,600];
  emU.root.kids.forEach((f,i)=>f.sub=Model.artigo({estrutura:Model.caixa({pes:75}),pd:i===1||i===2?600:null,retorno:i===0?90:i===3?-90:0}));

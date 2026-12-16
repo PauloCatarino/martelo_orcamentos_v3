@@ -184,6 +184,63 @@ def referencias_modelo_3d(session, user_id, modelo_id):
     return {"codigo": modelo.codigo, "refs": refs, "grupos": grupos}
 
 
+def regras_montagem(session: Session) -> dict:
+    """Resolve por variante os associados ativos, incluindo os da peça principal."""
+    from app.models.def_regra_quantidade import DefRegraQuantidade as R
+
+    C = DefPecaComponente
+    pecas = {p.id: p for p in session.execute(
+        select(DefPeca.id, DefPeca.codigo, DefPeca.chave_valueset_material,
+               DefPeca.orla_c1, DefPeca.orla_c2, DefPeca.orla_l1, DefPeca.orla_l2)
+        .where(DefPeca.ativo.is_(True))
+    )}
+    filhos = {}
+    for c, expressao in session.execute(
+        select(C, R.expressao).outerjoin(R, (C.def_regra_quantidade_id == R.id) & R.ativo.is_(True))
+        .where(C.ativo.is_(True))
+    ):
+        filhos.setdefault(c.def_peca_pai_id, []).append((c, expressao))
+
+    grupos = {"DOBRADICA": "dobradica", "DOBRADICAS": "dobradica", "SUP_PRAT": "suporte",
+              "SUPORTE_PRATELEIRA": "suporte", "PES": "pe", "PE_NIVELADOR": "pe"}
+    resultado = {}
+    for raiz in pecas.values():
+        if not raiz.codigo.upper().startswith(("PORTA_", "PRAT", "FUNDO", "GAVETA_")):
+            continue
+        dados = {}
+        pendentes = [raiz.id]
+        vistos = set()
+        while pendentes:
+            pai = pendentes.pop()
+            if pai in vistos:
+                continue
+            vistos.add(pai)
+            for c, expr in filhos.get(pai, ()):
+                filho = pecas.get(c.def_peca_componente_id)
+                if c.def_peca_componente_id and not filho:
+                    continue
+                codigo = (filho.codigo if filho else c.referencia_componente or "").upper()
+                chave = (filho.chave_valueset_material or "").upper() if filho else ""
+                if filho and (codigo.startswith("LADO_GAVETA") or chave == "MATERIAL_LADOS_GAVETA"):
+                    orla = f"{filho.orla_c1}{filho.orla_c2}{filho.orla_l1}{filho.orla_l2}"
+                    if "lateral" in dados and dados["lateral"] != orla:
+                        orla = None
+                    dados["lateral"] = orla
+                grupo = grupos.get(chave.removeprefix("FERRAGEM_")) or grupos.get(codigo.removeprefix("FERRAGEM_"))
+                if grupo and (filho or c.tipo_componente == "FERRAGEM"):
+                    # Sem expressão ativa, os Itens usam a quantidade fixa do associado.
+                    valor = expr or str(c.quantidade if c.quantidade is not None else 1)
+                    dados[grupo] = None if grupo in dados else {
+                        "expr": valor, "dim": c.dimensao_referencia, "topos": c.numero_topos,
+                        "porTopo": c.modo_quantidade == "POR_TOPO",
+                    }
+                elif filho and not grupo:
+                    pendentes.append(filho.id)
+        if dados:
+            resultado[raiz.codigo] = dados
+    return resultado
+
+
 def regras_pes(session):
     from sqlalchemy.orm import aliased
     from app.models.def_peca_componente import DefPecaComponente as C
@@ -228,7 +285,7 @@ def dados_configurador(session: Session, orcamento_versao_id: int) -> dict[str, 
                 select(DefPeca.codigo, DefPeca.id).where(DefPeca.ativo.is_(True))
             )
         },
-        "regras_pes": regras_pes(session),
+        "regras_montagem": regras_montagem(session),
         "chaves": chaves_material_das_pecas(session),
         "vs_grupos": {normalize_valueset_key(c.codigo): c.grupo
                       for c in DefValuesetChaveRepository(session).list_all()},

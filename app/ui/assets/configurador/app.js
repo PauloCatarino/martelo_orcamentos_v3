@@ -1984,6 +1984,9 @@
       tv.ferragens.forEach(a => {
         if(o.aro && o.aro.extras!=="ambos" && o.aro.extras!==a.grupo) return;
         const ov = o.ferr[a.grupo] || {}, cur = got[a.grupo];
+        const baseRegra=a.grupo==="pe"?m.estrutura.find(x=>x.tipo==="fundo"):o;
+        const textoRegra=rotuloRegra(baseRegra,a.grupo==="pe"?"fundo":tipo,a.grupo,
+          "regra: " + (a.por==="artigo"?"1 por artigo":a.por==="conjunto"?a.qtd+" (por conjunto)":a.qtd),ov.q);
         // as outras prioridades da mesma linha do ValueSet (dobradiças, corrediças, varão…): escolhem-se aqui
         const RG = Model.REGRAS, chv = (a.vs && (RG.mapa[a.vs] || [])[0]) || (RG.grupos || {})[a.grupo], fops = prioridadesDaPeca(m,chv);
         const def = cur && cur.ref && !ov.ref ? cur.ref : a.ref || "";
@@ -2001,7 +2004,7 @@
           h("div", {class: "fn"}, h("b", {}, a.n, h("span", {class: "fq"}, ov.off ? "tirada" : cur ? ` ${Math.round(cur.q * 100) / 100} ${S ? (S.un || "").toLowerCase() : "un"}` : " 0 pela regra")),
             h("small", {}, ov.off ? "" : S ? `${cur.ref} · ${S.d}${S.preco ? ` · ${S.preco.toFixed(2)} €` : ""}` : cur ? "sem referência" : "", !ov.off && cur && conf ? h("span", {class: "conf"}, " · a confirmar") : null,
               !ov.off && !ov.ref && cur?.regra?.startsWith("prioridade_") ? h("span", {class: "muted"}, " · ValueSet prioridade "+cur.regra.split("_")[1]) : null),
-            h("span", {class: "formula"}, "regra: " + (a.por === "artigo" ? "1 por artigo" : a.por === "conjunto" ? `${a.qtd} (por conjunto)` : a.qtd))),
+            h("span", {class: "formula"}, textoRegra)),
           rs, qi,
           h("label", {class: "inc"}, h("input", {type: "checkbox", checked: ov.off ? null : true, onchange: ev => change(() => setOv(x => x.off = !ev.target.checked))}), "incluir")));
       });
@@ -2063,6 +2066,16 @@
     return m.vsGrupos?.[ch] || top.vsGrupos?.[ch] || r.opsItem?.[top.martelo?.item_id]?.[ch]
       || r.prioridades?.[ch] || r.ops[ch] || [];
   }
+  function rotuloRegra(o,tipo,grupo,padrao,manual) {
+    if(manual!=null && manual!=="") return "Quantidade manual";
+    if(!o || o.aro) return padrao;
+    const cod=Model.REGRAS.variante?.(o,tipo)?.cod;
+    const dados=Model.REGRAS.montagem?.[cod];
+    if(!dados || !(grupo in dados)) return padrao;
+    const r=dados[grupo];
+    if(!r) return "Regra dos Itens por confirmar";
+    return "Itens · "+r.expr+(r.porTopo?" × "+r.topos+" topos":"");
+  }
   function unioesEditor(box, o, tipo) {
     o.un = o.un || [];
     box.append(h("h4", {}, "Uniões: ferragens juntas a esta peça"));
@@ -2076,9 +2089,10 @@
         const antes = refU; u.ref = v || null;
         if (v && antes && v !== antes) setTimeout(() => sugerirFerragem(o, mU, a.tipo_mp, a.n, antes, v), 0);
       }, "Referência de " + a.n);
-      const qi = num(u.q != null ? u.q : 0, v => u.q = v, {step: 0.1, ph: "regra", empty: u.q == null, allowEmpty: true}); qi.title = "Quantidade (vazio = pela regra" + (a.qtd ? ": " + a.qtd : "") + ")";
+      const textoRegra=rotuloRegra(o,tipo,u.k==="pes"?"pe":u.k,"regra: "+a.qtd+" por peça",u.q);
+      const qi = num(u.q != null ? u.q : 0, v => u.q = v, {step: 0.1, ph: "regra", empty: u.q == null, allowEmpty: true}); qi.title = "Quantidade (vazio = pela regra" + (a.qtd ? " · " + textoRegra : "") + ")";
       const mU = selMod(), refU = u.ref || (a.vs && mU && Model.vsGet(P, mU, a.vs)) || a.ref, SU = refU && MP[refU];
-      box.append(h("div", {class: "frow"}, h("div", {class: "fn"}, h("b", {}, a.n), a.qtd ? h("span", {class: "formula"}, "regra: " + a.qtd + " por peça") : null,
+      box.append(h("div", {class: "frow"}, h("div", {class: "fn"}, h("b", {}, a.n), a.qtd ? h("span", {class: "formula"}, textoRegra) : null,
         h("small", {title: u.ref ? "Escolhida nesta peça" : a.vs ? "Vem do ValueSet (pode mudar aqui ao lado)" : "Referência normal desta união"},
           SU ? `${refU} · ${SU.d}${SU.preco ? ` · ${SU.preco.toFixed(2)} €` : ""}` : refU ? refU + " (não existe nas Matérias-Primas)" : "sem referência: a confirmar",
           !u.ref && a.vs ? " · do ValueSet" : "")), rs, qi,

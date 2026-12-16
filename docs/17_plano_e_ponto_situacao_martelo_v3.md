@@ -5896,3 +5896,15 @@ Usar apenas um orçamento fictício novo em ambiente isolado. Os casos sem orige
 5. No exemplo de ferragem com quantidade 4 e preço líquido em falta, confirmar «Preço em falta». Na variante com preço explicitamente registado a zero, esperar a indicação de preço registado a zero. Na variante com preço positivo e custo zero, verificar o aviso de revisão do cálculo. Uma linha com custo nulo na base deve dizer «Por calcular».
 6. Conferir o exemplo com uma linha retirada à mão e outra acrescentada sem origem. Ambas devem permanecer identificáveis em separado, mesmo com referências iguais. As uniões P1 e P2 também devem aparecer separadas.
 7. Fechar mantendo o custeio, voltar a Itens › Custeio e conferir que preços, medidas, quantidades, linhas manuais e exclusões permanecem iguais ao início. Não atualizar os artigos durante o ensaio.
+
+## 3D 12.14u — Conferir ferragens e lados das gavetas (16-12-2026)
+
+Ensaio num orçamento novo e fictício, em ambiente isolado. Os números são apenas exemplos de teste.
+
+1. Preparar na biblioteca de ensaio uma porta com sete dobradiças acima de 2400 mm e três nas restantes alturas. Na prateleira amovível usar três suportes por topo acima de 400 mm de profundidade e dois nos restantes casos, em dois topos. No fundo com pés usar oito acima de 300 mm de profundidade e quatro nos restantes casos.
+2. Em Itens, abrir Configurar 3D. Criar um móvel de 2600 × 1000 × 600 mm com duas portas de abrir, uma prateleira amovível e fundo com pés. Selecionar as variantes de ensaio. Confirmar no painel a fórmula dos Itens e a ausência do aviso de empeno.
+3. Abrir as portas. Contar sete dobradiças por folha, seis suportes e oito pés. Simular o custeio e comparar por módulo. Duplicar a quantidade de móveis e verificar que o total duplica uma única vez.
+4. Reduzir a profundidade para 350 mm. Confirmar quatro suportes. Reduzir novamente até o fundo medir menos de 300 mm de profundidade e verificar os quatro pés. Verificar também os valores exatos nos limites da regra.
+5. Introduzir quatro dobradiças por porta à mão no desenho alto. Confirmar a indicação de quantidade manual. Se a simulação continuar com sete por porta, verificar a diferença 8 / 14 antes de aplicar. Limpar a quantidade no desenho e confirmar o regresso à regra. Não substituir o custeio manual.
+6. Experimentar uma gaveta interior e duas exteriores em variantes com lados de madeira. Usar primeiro a orla 0000 e depois 2011 nos lados, reabrindo o configurador entre bibliotecas de ensaio. Comparar as quatro arestas de ambos os lados de cada caixa. Uma diferença real deve continuar visível. Testar também uma caixa metálica sem lados de madeira.
+7. Fechar sem aplicar e confirmar que os dados gravados se mantêm. Registar o código da variante, as medidas da peça e as quantidades observadas se houver uma diferença.
