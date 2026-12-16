@@ -739,3 +739,13 @@ a calha vai inteira para custeio, escolhendo a barra que serve o comprimento; ca
 
 **Verificação:** ensaio Qt «OK» (2 portas a 1800, 3 portas a 2700 com calha de 3,90 m e calha puxador, 4 portas a 3600 com
 puxador de embutir, carros de baixo com referência própria). Por ver no ecrã e com as referências reais.
+
+
+## 3D 12.14q — Conflitos entre a prévia e a confirmação (16-12-2026)
+
+- Em app/services/configurador_service.py, a confirmação da atualização completa, das medidas e dos preços volta a verificar o conjunto. A transação bloqueia as linhas existentes do móvel e da opção LED, os ValueSets dos itens e as operações. Recusa LED em falta, de outra versão, com preço manual ou modalidade incompatível. A assinatura inclui marcas de edição manual e fator de série quando presentes. Desenhos antigos com essas marcas podem passar a aparecer protegidos.
+- A substituição integral de custeio protegido ficou impedida, mesmo com o antigo parâmetro forcar. Em martelo.js, «Rever custeio protegido» abre a comparação. Um conflito novo mantém o conjunto e pede nova comparação. Em versões enviadas ou bloqueadas, a comparação permite consultar e simular, sem aplicação seletiva. Ajustada a mensagem da ponte em app/ui/dialogs/orcamento_passos_dialog.py.
+- Comparadas as árvores antes da edição. Só mudou martelo.js nas duas pastas, conferido sem cabeçalho gerado e diferenças de fim de linha. Catálogos, matérias-primas e HTML têm diferenças prévias entre as árvores e ficaram intactos. BUILD em app/services/versoes_postos.py atualizado para 20261216-3D12.14q.
+- Testes em tests/test_configurador_revisoes.py e tests/test_configurador_service.py. 18 combinações de três ações com seis alterações entre a prévia e a confirmação. O retrato dos itens, linhas e desenho depois da edição do segundo posto mantém-se após a recusa.
+- 180 testes passaram (test_configurador*.py, test_orcamento_passos.py, test_conferencia_3d_e_lavandaria.py e test_rascunho_3d_recuperacao.py). tests/ensaio_configurador_qt.py passou, incluindo a revisão individual e os menus de consulta.
+- Limite do ensaio com dados fictícios em SQLite. As sessões intercalam operações e a segunda confirma antes da primeira. Fica por testar a contenção simultânea em MySQL isolado e a utilização em dois postos. Sem alterações a orçamentos reais.

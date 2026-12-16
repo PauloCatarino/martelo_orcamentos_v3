@@ -46,7 +46,8 @@ window.onerror=(msg,url,line,col,error)=>console.log(msg+" "+line+" "+error?.sta
 </script>""")
 # Apenas no ensaio, permitir passar do pedido sem desenho ao artigo já associado.
 script_teste = (pasta / "martelo.js").read_text(encoding="utf-8").replace(
-    "ITENS = d.itens || [];", "ITENS = d.itens || []; window.itensTeste=ITENS;")
+    "ITENS = d.itens || [];", "ITENS = d.itens || []; window.itensTeste=ITENS;"
+    "window.bloqueioTeste=valor=>{bloqueio=valor;tabsTxt='';bCriar.disabled=bTodos.disabled=false;desenhaTabs();};")
 html = html.replace('<script src="martelo.js"></script>', "<script>" + script_teste + "</script>")
 html = html.replace('<script src="model.js">', """<script>
 Object.assign(window.MATERIAS_PRIMAS,{
@@ -789,14 +790,24 @@ ensaio = """
    const aplicado=s.P.modules[0];
    verificar(aplicado.martelo.item_id===13 && aplicado.h===2477 && aplicado.canto.lado==="D" &&
      aplicado.vsChaves.MATERIAL_PORTAS==="PLC1" && !window.gravouItem,"canto no pedido existente");
-   [...document.querySelectorAll("button")].find(b=>b.textContent==="Comparar / versão").click();await espera();
+   const tab=nome=>[...document.querySelectorAll("button")].find(b=>b.textContent===nome);
+   tab("Rever custeio protegido").click();await espera();
+   verificar(!window.gravouItem,"rever custeio protegido não grava");
    verificar(botao("Criar nova versão"),"comparação "+[...document.querySelectorAll("dialog[open]")].map(d=>d.textContent.slice(0,90)));
    const quadro=botao("Criar nova versão").closest("dialog");
    for(let i=0;i<10 && !quadro.textContent.includes("Preço unitário gravado");i++) await espera();
    verificar(quadro.textContent.includes("Preço unitário gravado") && !quadro.textContent.includes("Pré-visualizar atualização seletiva"),quadro.textContent);
    quadro.close();
-   const tab=nome=>[...document.querySelectorAll("button")].find(b=>b.textContent===nome);
    window.itensTeste.find(x=>x.id===13).desenho={name:"Teste"};
+   window.bloqueioTeste("Versão enviada");
+   verificar(tab("🔒 Versão bloqueada").disabled && lote.disabled,"gravação bloqueada");
+   tab("Comparar / versão").click();await espera();await espera();
+   const consulta=botao("Criar nova versão").closest("dialog");
+   verificar(consulta.textContent.includes("Simulação completa") &&
+     !/Escolher preços por linha|Operações, ferragens e orlas|atualização seletiva/.test(consulta.textContent),
+     "menu de consulta "+consulta.textContent);
+   consulta.close();
+   window.bloqueioTeste("");
    tab("Comparar / versão").click();await espera();await espera();
    botao("Operações, ferragens e orlas").click();await espera();
    verificar(botao("Pré-visualizar alterações").disabled,"componentes desmarcados");

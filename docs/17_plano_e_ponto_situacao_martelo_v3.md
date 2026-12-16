@@ -5842,3 +5842,17 @@ Guião de teste (só pelo VS Code):
    rodízios e continuam 2 amortecedores.
 6. Em «Puxador» escolher «Calha puxador (Wave / Style)» e simular: entram 3 calhas puxador, a de 2,7 m.
 7. Passar para o custeio e conferir as linhas no item.
+
+
+## 3D 12.14q — Proteger o móvel e a opção LED (16-12-2026)
+
+Usar apenas duas sessões de ensaio A e B numa instalação isolada com dados fictícios. Usar um novo exemplo independente em cada repetição.
+
+1. Em Orçamentos, abrir um orçamento fictício em trabalho. Em «Configurar 3D», criar um roupeiro de abrir de 2400 × 1000 × 600 mm (altura × largura × profundidade), com uma prateleira. Em «Iluminação», escolher uma calha vertical e item LED separado. Gravar no Martelo. Confirmar dois itens e anotar medidas, quantidades e referências.
+2. Em A, alterar uma medida de peça editável, por exemplo o comprimento de uma prateleira de 950 para 940 mm, sem alterar o volume do artigo. Abrir «Comparar / versão» e «Pré-visualizar atualização seletiva». Deixar a prévia aberta.
+3. Em B, abrir Itens e o Custeio do LED. Escrever «Revisto em B» nas observações de uma linha e gravar. Registar o estado dos dois itens.
+4. Em A, escolher «Aplicar atualização seletiva» e confirmar. Espera-se um aviso de conflito. Reabrir os itens e confirmar que a observação de B continua presente, a medida de A não foi aplicada e não há duplicações.
+5. Repetir com a observação no móvel. Repetir também com o LED em preço manual. Em «Rever custeio protegido» deve abrir a comparação sem substituir linhas. «Atualizar todos» mantém o artigo protegido.
+6. Para testar preços, usar um exemplo com uma diferença de preço simulada na referência fictícia. Em «Comparar / versão» abrir «Escolher preços por linha», aceitar uma proposta e pré-visualizar. Repetir o passo 3 antes de confirmar. O preço proposto não deve ser aplicado.
+7. Noutro ensaio, bloquear em B a versão de teste antes da confirmação em A. Espera-se recusa. Reabrir «Configurar 3D» e confirmar «Versão bloqueada», sem atualização de todos nem aplicação de preços ou medidas. «Simulação completa» deve continuar disponível. Repetir numa versão fictícia marcada como enviada, sem efetuar qualquer envio.
+8. Como controlo, repetir os passos 1 e 2 sem edição em B. Confirmar apenas a medida proposta e verificar que o LED fica igual.

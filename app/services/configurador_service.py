@@ -62,6 +62,30 @@ def _medidas_originais(linha):
             "qt":str(Decimal(str(linha.qt_und or 0)).normalize())}
 
 
+def _proteger_custeio(db, versao_id, item_id, led_id):
+    """Manter o móvel, a opção e as respetivas linhas estáveis até ao fim da transação."""
+    from app.models import (OrcamentoItem, OrcamentoItemCusteioLinha, OrcamentoItemCusteioLinhaOperacao,
+                            OrcamentoItemValuesetLinha, OrcamentoItemValuesetLinhaOperacao)
+    from app.services.orcamento_passos_dados_service import MODALIDADE_CUSTEIO_STANDARD
+
+    ids = [item_id]
+    if led_id:
+        led = db.get(OrcamentoItem, led_id, with_for_update=True)
+        if (not led or led_id == item_id or led.orcamento_versao_id != versao_id
+                or led.preco_manual or led.modalidade_custeio != MODALIDADE_CUSTEIO_STANDARD):
+            raise ValueError("A opção LED mudou ou está indisponível. Reabra e compare o artigo.")
+        ids.append(led_id)
+    for linha, operacao, fk in (
+        (OrcamentoItemCusteioLinha, OrcamentoItemCusteioLinhaOperacao, "linha_id"),
+        (OrcamentoItemValuesetLinha, OrcamentoItemValuesetLinhaOperacao, "orcamento_item_valueset_linha_id"),
+    ):
+        pais = db.scalars(select(linha.id).where(linha.orcamento_item_id.in_(ids))
+                          .order_by(linha.id).with_for_update()).all()
+        if pais:
+            db.scalars(select(operacao.id).where(getattr(operacao, fk).in_(pais))
+                       .order_by(operacao.id).with_for_update()).all()
+
+
 def estado_custeio(editor, item_id, led_id=None):
     """Fingerprint independent of item/line IDs, including manual exclusions and local options."""
     from app.repositories.orcamento_item_valueset_linha_repository import OrcamentoItemValuesetLinhaRepository
@@ -103,6 +127,12 @@ def estado_custeio(editor, item_id, led_id=None):
         ops_vs = operacoes(OrcamentoItemValuesetLinhaOperacao, "orcamento_item_valueset_linha_id", vs)
         if ops or ops_vs:
             res.extend([ops, ops_vs])
+        # Um bloqueio manual pode não alterar o total. Sem marcas, conservar a assinatura antiga.
+        manuais = [(i, marcas, valores(l, ("fator_serie",)))
+                   for i, l in enumerate(linhas)
+                   if (marcas := _protecoes_linha(l)) or l.fator_serie is not None]
+        if manuais:
+            res.append({"manuais": manuais})
         return res
 
     dados = [resumo(item_id), resumo(led_id) if led_id else None]
@@ -231,11 +261,15 @@ class ConfiguradorService:
                 raise ValueError("Desenho sem ligação segura ou revisão diferente. Reabra o artigo.")
             if _identidades_desenho(antigo.get("desenho")) != _identidades_desenho(config.get("desenho")):
                 raise ValueError("A composição do desenho mudou. Compare numa nova versão.")
+            if confirmar is not None:
+                _proteger_custeio(db, versao_id, item_id, antigo.get("_item_led"))
             motor.chaves = {int(i): k for i,k in antigo["_origens"].items()}
             contagem = Counter(motor.chaves.values())
             linhas = db.scalars(select(Linha).where(Linha.orcamento_item_id == item_id,
                 Linha.ativo.is_(True)).order_by(Linha.id).with_for_update()).all()
             estado = estado_custeio(motor,item_id,antigo.get("_item_led"))
+            if confirmar is not None and confirmar.get("estado") != estado:
+                raise ValueError("O custeio mudou. Volte a comparar.")
             antes = str(item.preco_unitario)
             propostas, historico, divergencias, protegidas = [], [], [], []
             for l in linhas:
@@ -384,6 +418,8 @@ class ConfiguradorService:
             if revisao != antigo.get("_revisao") or config.get("item_base") != item_id:
                 raise ValueError("Artigo ou revisão diferente. Reabra o desenho.")
             led = antigo.get("_item_led")
+            if confirmar is not None:
+                _proteger_custeio(db, versao_id, item_id, antigo.get("_item_led"))
             estado = estado_custeio(motor, item_id, led)
             if confirmar is not None and confirmar.get("estado") != estado:
                 raise ValueError("O custeio mudou. Volte a comparar.")
@@ -494,9 +530,6 @@ class ConfiguradorService:
                 if original.preco_manual or original.modalidade_custeio != MODALIDADE_CUSTEIO_STANDARD:
                     raise ValueError("Este item não admite custeio 3D standard.")
                 dados.update(codigo=original.codigo, nome=original.item)
-                if gravar:
-                    editor = _Edicao(session, versao_id)
-                    estado = estado_custeio(editor, item_id)
                 if not valueset_simples_do_item(session, item_id):
                     from app.services.orcamento_item_valueset_linha_service import OrcamentoItemValuesetLinhaService
                     OrcamentoItemValuesetLinhaService(session).criar_a_partir_do_orcamento(item_id)
@@ -560,15 +593,17 @@ class ConfiguradorService:
                     OrcamentoItemConfiguracao.orcamento_item_id == item_id
                 ).with_for_update())
                 if linha is None:
+                    _proteger_custeio(session, versao_id, item_id, None)
+                    estado = estado_custeio(editor, item_id)
                     atual = editor.ler(item_id)
                     token = "pedido-" + str(atual["marca"])
                     if revisao != token:
                         raise ValueError("O item mudou ou perdeu o desenho. Reabra o orçamento.")
                     if forcar and revisao is not None and config.get("_confirmado") != estado:
-                        raise ValueError("O custeio mudou. Volte a comparar antes de substituir.")
-                    if atual["linhas"] and not forcar:
+                        raise ValueError("O custeio mudou. Volte a comparar.")
+                    if atual["linhas"]:
                         raise ItemAlteradoNoCusteio(
-                            "Este item já tem custeio. Substituir as linhas existentes pelo desenho 3D?", estado
+                            "Este item já tem custeio. As linhas existentes foram mantidas.", estado
                         )
                     anterior = {"_revisao": token}
                 else:
@@ -577,26 +612,19 @@ class ConfiguradorService:
                     raise ValueError("O desenho foi atualizado noutro posto. Reabra e compare o rascunho.")
                 marca = anterior.get(_MARCA)
             id_led = anterior.get("_item_led")
-            if id_led:
-                from app.models import OrcamentoItem
-                associado = session.get(OrcamentoItem, id_led, with_for_update=True)
-                if associado and associado.orcamento_versao_id != versao_id:
-                    raise ValueError("A opção LED pertence a outra versão.")
-                if associado is None:
-                    id_led = None
             if id_led and not led:
                 raise ValueError("Já existe uma opção LED separada. Reveja o item antes de mudar de modalidade.")
             if linha is not None:
-                if id_led:
-                    estado = estado_custeio(editor, item_id, id_led)
+                _proteger_custeio(session, versao_id, item_id, id_led)
+                estado = estado_custeio(editor, item_id, id_led)
                 if forcar and revisao is not None and config.get("_confirmado") != estado:
-                    raise ValueError("O custeio mudou. Volte a comparar antes de substituir.")
-                if not forcar and (anterior.get("_preservar") or anterior.get("_estado") != estado or
-                                   marca != editor.ler(item_id)["marca"] or
-                                   (id_led and editor.ler(id_led)["marca"] != anterior.get("_marca_led"))):
+                    raise ValueError("O custeio mudou. Volte a comparar.")
+                if (anterior.get("_preservar") or anterior.get("_estado") != estado or
+                        marca != editor.ler(item_id)["marca"] or
+                        (id_led and editor.ler(id_led)["marca"] != anterior.get("_marca_led"))):
                     raise ItemAlteradoNoCusteio(
                         "Custeio protegido. O item foi alterado no custeio ou é de uma versão anterior "
-                        "sem conferência completa. Substituir elimina as edições manuais do móvel e da opção LED.",
+                        "sem conferência completa. Mantiveram-se o móvel e a opção LED.",
                         estado,
                     )
             montado = motor.montar(dados, {})
@@ -638,7 +666,7 @@ class ConfiguradorService:
             linha.config_json = json.dumps({**info, _MARCA: marca, "_revisao": nova},
                                            ensure_ascii=False, separators=(",", ":"))
             from app.services.orcamento_historico_service import OrcamentoHistoricoService
-            acao = "Substituição autorizada" if forcar else "Atualização" if item_id else "Criação"
+            acao = "Atualização" if item_id else "Criação"
             OrcamentoHistoricoService(session).registar(versao_id, "custeio_3d",
                 f"3D · {acao} · {montado.item_id} · {config.get('nome', '')} · "
                 f"{preco_antes if preco_antes is not None else 'novo'} → {montado.preco_unitario} €/un.")

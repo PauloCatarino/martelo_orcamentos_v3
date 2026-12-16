@@ -316,7 +316,7 @@ class PedidosPassos:
     def _cfg_atualizar(self, dados: dict) -> dict:
         config = dados["config"]
         if dados.get("forcar") and (not dados.get("revisao") or not config.get("_confirmado")):
-            raise ValueError("Compare o custeio antes de autorizar a substituição.")
+            raise ValueError("Custeio protegido. Reabra e compare o artigo.")
         try:
             montado = self.configurador.atualizar(
                 self.versao_id, int(dados["item_id"]), config, forcar=bool(dados.get("forcar")),

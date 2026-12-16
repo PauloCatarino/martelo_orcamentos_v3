@@ -237,11 +237,9 @@ def test_atualizar_avisa_se_o_item_foi_mexido_no_custeio(base) -> None:  # noqa:
         servico.atualizar(base.versao, criado.item_id, _config(base.peca))
     assert (Decimal("9") in [l[3] for l in _linhas_do_item(base, criado.item_id)])  # nada foi substituído
 
-    forcado = servico.atualizar(base.versao, criado.item_id, _config(base.peca), forcar=True)
-    assert forcado.preco_unitario == criado.preco_unitario
-    assert Decimal("9") not in [l[3] for l in _linhas_do_item(base, criado.item_id)]
-    # depois de forçar, o item volta a estar «como o configurador o deixou»
-    servico.atualizar(base.versao, criado.item_id, _config(base.peca))
+    with pytest.raises(ItemAlteradoNoCusteio):
+        servico.atualizar(base.versao, criado.item_id, _config(base.peca), forcar=True)
+    assert Decimal("9") in [l[3] for l in _linhas_do_item(base, criado.item_id)]
 
 
 def test_pagina_3d_atualiza_e_devolve_o_aviso(base, monkeypatch, tmp_path) -> None:  # noqa: F811

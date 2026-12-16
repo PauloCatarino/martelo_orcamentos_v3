@@ -421,7 +421,9 @@ def test_protecao_manual_apos_copia_e_confirmacao_desatualizada(base, monkeypatc
     with pytest.raises(ValueError, match="mudou"):
         ponte.responder("cfg_atualizar", dados)
     cfg["_confirmado"] = ponte.responder("cfg_atualizar", {**dados,"forcar":False})["estado"]
-    assert ponte.responder("cfg_atualizar", dados)["revisao"] != a.revisao
+    assert ponte.responder("cfg_atualizar", dados)["alterado"]
+    with Session(base.engine) as db:
+        assert db.scalar(select(Linha.id).where(Linha.orcamento_item_id == a.item_id, Linha.excluir_mp.is_(True)))
 
 
 def test_editar_descricao_atualiza_opcao_sem_mudar_referencia(monkeypatch):
@@ -575,3 +577,67 @@ def test_estado_bloqueia_3d_mesmo_apos_abrir(base, monkeypatch, tmp_path, estado
             gravar()
     assert s.ler(a.item_id, com_marca=True) == antes
     assert len(ponte.responder("cfg_inicio", {})["itens"]) == 1
+
+@pytest.mark.parametrize("alvo", ["móvel", "LED", "manual LED", "marca LED", "bloqueio", "enviada"])
+@pytest.mark.parametrize("modo", ["seletiva", "completa", "preços"])
+def test_conflito_entre_previa_e_confirmacao_preserva_conjunto(base, alvo, modo):
+    from app.models import DefPeca, OrcamentoVersao, OrcamentoValuesetLinha, OrcamentoItemCusteioLinha as Linha
+
+    servico = ConfiguradorService(base.engine)
+    cfg = _config(base.peca, desenho={"name": "Teste"}, led_separado={
+        "nome": "LED teste", "codigo": "LED1", "H": 2500, "L": 1000, "P": 600,
+        "estrutura": [{"u": "c1", "ref": "FER1", "qt": 2}]})
+    if modo == "preços":
+        with Session(base.engine) as db:
+            vs = db.scalar(select(OrcamentoValuesetLinha))
+            vs.coresp_orla_0_4 = "ORL1"
+            vs.preco_orla_0_4_m2 = 1
+            db.commit()
+    a = servico.criar(base.versao, cfg)
+    cfg["item_base"] = a.item_id
+    args = (base.versao, a.item_id, cfg, a.revisao)
+    if modo == "preços":
+        with Session(base.engine) as db:
+            db.get(DefPeca, base.peca).orla_c1 = 1
+            db.commit()
+        chave = servico.precos_linhas(*args, componentes=True)["linhas"][0]["chave"]
+        plano = servico.precos_linhas(*args, [chave], componentes=True)
+    else:
+        cfg["estrutura"][0]["comp"] = 1100
+        if modo == "seletiva":
+            _, plano, _ = servico.seletiva(*args)
+        else:
+            servico.simular(base.versao, cfg)
+
+    # Segundo posto, com uma ligação própria, enquanto a prévia continua aberta.
+    with Session(base.engine) as outro:
+        if alvo == "bloqueio":
+            outro.get(OrcamentoVersao, base.versao).is_locked = True
+        elif alvo == "enviada":
+            outro.get(OrcamentoVersao, base.versao).estado = "Enviado"
+        elif alvo == "manual LED":
+            outro.get(OrcamentoItem, a.led.item_id).preco_manual = True
+        else:
+            item = a.item_id if alvo == "móvel" else a.led.item_id
+            linha = outro.scalar(select(Linha).where(Linha.orcamento_item_id == item,
+                                                      Linha.ativo.is_(True)))
+            if alvo == "marca LED":
+                linha.override_manual = True
+            else:
+                linha.observacoes = "Revisto no segundo posto"
+        outro.commit()
+
+    def retrato():
+        with Session(base.engine) as db:
+            return [db.execute(select(t.__table__).order_by(t.id)).all()
+                    for t in (OrcamentoItem, Linha, OrcamentoItemConfiguracao)]
+
+    antes = retrato()
+    with pytest.raises(ValueError, match="bloqueada|mudou|alterado no custeio"):
+        if modo == "seletiva":
+            servico.seletiva(*args, confirmar=plano)
+        elif modo == "preços":
+            servico.precos_linhas(*args, [chave], plano, componentes=True)
+        else:
+            servico.atualizar(*args[:3], revisao=a.revisao)
+    assert retrato() == antes

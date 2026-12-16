@@ -1292,7 +1292,7 @@
     bCriar.title = m && m.martelo && m.martelo.item_id ? "Refaz as linhas de custeio SÓ deste item a partir do desenho (o item continua o mesmo; os outros artigos não mudam)" : m ? "Cria SÓ este artigo no orçamento, como item normal" : "Cria artigos novos e atualiza desenhos alterados sem proteção. Mantém os restantes custeios.";
     if(m && ITENS.find(i=>i.id===m.martelo?.item_id)?.protegido) {
       bCriar.textContent="Rever custeio protegido";
-      bCriar.title="Compara o gravado com a simulação. Só substitui após autorização individual.";
+      bCriar.title="Compara o gravado com a simulação e mantém as linhas manuais.";
     }
     if(bloqueio) {
       bCriar.disabled=bTodos.disabled=true;
@@ -1480,7 +1480,7 @@
     if(it.desenho && !bloqueio) botoes.append(botao("Escolher preços por linha",()=>escolherPrecos()),
       botao("Operações, ferragens e orlas",()=>escolherPrecos(true)));
     botoes.append(botao("Simulação completa",()=>comparar(false)));
-    if(it.desenho) botoes.append(botao("Pré-visualizar atualização seletiva",()=>comparar(true)));
+    if(it.desenho && !bloqueio) botoes.append(botao("Pré-visualizar atualização seletiva",()=>comparar(true)));
     await tarefa(()=>comparar(false));
   }
   async function compararGravado(id,r) {
@@ -1882,6 +1882,10 @@
   async function correr(criar, todos, selecao) {
     if(criar && bloqueio) {diz(bloqueio);return false;}
     const um = todos ? null : alvo();
+    if (criar && um && ITENS.find(i=>i.id===um.martelo?.item_id)?.protegido) {
+      await compararVersao();
+      return false;
+    }
     if (um && soDesenho(um) && !selecao) return diz(um.name + " é só desenho: não vai para o custeio.");
     const mods = (selecao || (um ? [um] : S.P.modules)).filter(x => !soDesenho(x));
     if (!window.MARTELO_CFG.pronto || bPreco.disabled) return;
@@ -1895,9 +1899,9 @@
           linha.ignorada=true;linha.nota="Não gravado";linhas.push(linha);continue;
         }
         const origem=ITENS.find(i=>i.id===m.martelo?.item_id);
-        if(criar && !um && origem?.protegido) {
+        if(criar && origem?.protegido) {
           linha.ignorada=true;
-          linha.nota="Custeio protegido · mantido "+eur(origem.preco)+". Para substituir, selecione apenas este artigo.";
+          linha.nota="Custeio protegido · mantido "+eur(origem.preco)+". Use «Comparar / versão» para rever.";
           linhas.push(linha); continue;
         }
         const c = configDe(m); linha.avisos = c.avisos;
@@ -1924,32 +1928,21 @@
             avisos.unshift("LED por unidade "+eur(anteriorLed.preco)+" → "+eur(sim.led.preco));
           if (m.martelo && Math.abs(m.martelo.preco - sim.preco) >= 0.005)
             avisos.unshift("Preço unitário " + eur(m.martelo.preco) + " → " + eur(sim.preco));
-          if(um && origem?.protegido) {
-            avisos.push(...await compararGravado(origem.id,sim));
-            if(origem.item_led && sim.led)
-              avisos.push(...(await compararGravado(origem.item_led,sim.led)).map(a=>"LED · "+a));
-          }
           if (avisos.length && !await confirma([m.name+" · rever antes de gravar",...new Set(avisos)],
-              origem?.protegido?"Continuar para confirmação":"Confirmar gravação")) {
+              "Confirmar gravação")) {
             linha.ignorada = true; linha.nota="Não gravado"; linha.avisos=avisos; linhas.push(linha); continue;
           }
         }
         if(criar && versaoDesenho!==assinatura(m)) throw Error("Desenho alterado durante a simulação. Volte a verificar.");
         if (criar && m.martelo && m.martelo.item_id) {
           diz(`A atualizar ${m.name}…`);
-          let r = await pede("cfg_atualizar", {item_id: m.martelo.item_id, revisao: m.martelo.revisao || "inicial", config: c.config});
+          const r = await pede("cfg_atualizar", {item_id: m.martelo.item_id, revisao: m.martelo.revisao || "inicial", config: c.config});
           if (r.alterado) {
             if(origem) origem.protegido="Custeio a preservar";
-            if (!um || !r.estado || !await confirma([m.name+" · custeio protegido", r.alterado,
-                "Gravado "+eur(m.martelo.preco)+" · Simulado "+eur(c.config._previsto.movel),
-                "Cancelar mantém o custeio. Pode duplicar a versão no Martelo para experimentar alterações."],
-                "Substituir custeio deste artigo")) {
-              linha.ignorada=true; linha.nota="Custeio protegido · mantidas as linhas existentes"; linhas.push(linha); continue;
-            }
-            if(versaoDesenho!==assinatura(m)) throw Error("Desenho alterado. Repita a verificação.");
-            c.config._confirmado=r.estado;
-            r = await pede("cfg_atualizar", {item_id: m.martelo.item_id, revisao: m.martelo.revisao || "inicial", config: c.config, forcar: true});
-            if(r.alterado) throw Error(r.alterado);
+            linha.ignorada=true;
+            linha.nota=r.alterado+" Use «Comparar / versão» para rever.";
+            tabsTxt="";
+            linhas.push(linha); continue;
           }
           registaLed(linha, r, c.config.qt, criar);
           linha.preco = r.preco; linha.n = r.linhas.length; linha.avisos = linha.avisos.concat(r.avisos || []);
