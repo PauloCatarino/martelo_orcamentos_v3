@@ -180,7 +180,7 @@
     const vs = {};
     for (const k of Object.keys(m.vs || {})) {
       if (!m.vs[k]) continue;
-      const ref = M.vsGet(S.P, m, k);
+      const ref = (VSMAP[k]?.[0]?.startsWith("MATERIAL_") ? M.vsGeral : M.vsGet)(S.P, m, k);
       if (!M.MP[ref]) throw Error("Referência inválida ou ligação circular em " + k);
       const chaves = (VSMAP[k] || []).filter(ch => ch in ORC_VS);
       if (!chaves.length && k === "rodape_pvc") continue;
@@ -2091,6 +2091,38 @@
     if (top !== selAntes) { selAntes = top; if (!artigoDe(ativo)) precoAtivo(); }
   }, 700);
 
+  // O desenho guarda as escolhas da última gravação. O Martelo pode entretanto
+  // ter alterado só uma linha do item, mesmo quando vsChaves já existia vazio.
+  function atualizarMateriaisItem(m,it) {
+    if(m.martelo.revisao!==it.revisao || (!it.desenho && m.pendente3d)) return;
+    const salvo=it.desenho || {};
+    const chaves=new Set([...Object.keys(it.vs||{}),...Object.keys(m.vsChaves||{})]);
+    // Nos modelos antigos uma escolha geral pode abranger várias linhas.
+    for(const [k,ref] of Object.entries(m.vs||{})) {
+      if(ref) for(const ch of VSMAP[k]||[]) if(it.vs_ops?.[ch]?.length) chaves.add(ch);
+    }
+    for(const ch of chaves) {
+      if(!ch.startsWith("MATERIAL_")) continue;
+      const simples=Object.keys(VSMAP).find(k=>VSMAP[k].includes(ch));
+      if(m.pendente3d && (m.vsChaves?.[ch]!==salvo.vsChaves?.[ch] ||
+          m.vs?.[simples]!==salvo.vs?.[simples] ||
+          JSON.stringify(m.vsLocal?.[ch])!==JSON.stringify(salvo.vsLocal?.[ch]) ||
+          JSON.stringify(m.vsGrupos?.[ch])!==JSON.stringify(salvo.vsGrupos?.[ch]))) continue;
+      // Quando o item volta ao padrão, a diferença desaparece de it.vs.
+      // Só limpar a escolha antiga se a linha ativa confirmar o regresso.
+      const ref=it.vs?.[ch] || it.vs_ops?.[ch]?.[0]?.ref;
+      if(!ref || !M.MP[ref]) continue;
+      const anterior=m.vsChaves?.[ch];
+      if(!anterior && simples && m.vs?.[simples]===ref && !it.vs_nomes?.[ch]) continue;
+      if(ref===anterior && !(it.protegido && it.vs_nomes?.[ch])) continue;
+      if(ref===ORC_VS[ch] && !it.vs?.[ch] && !m.vs?.[simples]) {
+        if(m.vsChaves) delete m.vsChaves[ch];
+      } else (m.vsChaves ||= {})[ch]=ref;
+      if(m.vsLocal) delete m.vsLocal[ch];
+      if(m.vsGrupos) delete m.vsGrupos[ch];
+    }
+  }
+
   async function iniciar() {
     try {
       const d = await pede("cfg_inicio");
@@ -2115,7 +2147,7 @@
       P.modules.forEach(m => { if (m.martelo && !ids.has(m.martelo.item_id)) delete m.martelo; });
       // itens do orçamento que têm desenho guardado e ainda não estão neste rascunho
       for (const it of ITENS) if (it.desenho && !P.modules.some(m => m.martelo && m.martelo.item_id === it.id)) {
-        const m = it.desenho; M.migrate({modules: [m]});
+        const m = M.clone(it.desenho); M.migrate({modules: [m]});
         if (P.modules.some(x=>x.id===m.id)) M.reid(m);
         m.martelo = {item_id: it.id, preco: it.preco, revisao: it.revisao};
         const fs = P.modules.map(M.foot); m.x = fs.length ? Math.max(...fs.map(g => g.x + g.w)) + 300 : 0; m.z = 0; m.rot = 0; m.elev = m.elev || 0;
@@ -2129,7 +2161,7 @@
         if (m.martelo.revisao !== it.revisao && it.desenho) {
           const recuperar = await confirma(m.name + ": a revisão do rascunho difere ou é desconhecida. Abrir o desenho gravado? Cancelar mantém o rascunho para consulta ou duplicação.", "Abrir gravado");
           if (recuperar) {
-            const novo = M.migrate({modules:[it.desenho]}).modules[0];
+            const novo = M.migrate({modules:[M.clone(it.desenho)]}).modules[0];
             P.modules[P.modules.indexOf(m)] = Object.assign(novo, {x:m.x,z:m.z,martelo:{item_id:it.id,preco:it.preco,revisao:it.revisao}});
             m=novo;
           } else m.martelo.revisao ||= "desconhecida";
@@ -2139,11 +2171,12 @@
           m.vsChaves = Object.fromEntries(Object.entries(it.vs || {}).filter(([ch]) =>
             !Object.keys(m.vs || {}).some(k => VSMAP[k]?.includes(ch))));
         }
+        atualizarMateriaisItem(m,it);
         // Uma edição feita no Martelo após gravar o desenho pode manter a mesma Ref LE.
         // Não restaurar a descrição antiga sobre essa edição nem perder um rascunho novo.
         if(it.protegido && it.desenho && !m.pendente3d && m.martelo.revisao===it.revisao) {
           for(const [ch,local] of Object.entries(it.vs_nomes||{})) {
-            if(!local.ref || !M.MP[local.ref]) continue;
+            if(ch.startsWith("MATERIAL_") || !local.ref || !M.MP[local.ref]) continue;
             if(m.vsChaves?.[ch]!==it.desenho.vsChaves?.[ch] ||
                JSON.stringify(m.vsLocal?.[ch])!==JSON.stringify(it.desenho.vsLocal?.[ch])) continue;
             (m.vsChaves ||= {})[ch]=local.ref;

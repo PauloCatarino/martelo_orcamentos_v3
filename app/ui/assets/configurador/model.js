@@ -435,7 +435,14 @@ const Model = (() => {
       return REGRAS.itens?.[m.martelo?.item_id]?.[chave] || REGRAS.vsm[chave];
     }
     const exata = (REGRAS.mapa[key] || []).find(c => m.vsChaves?.[c]);
-    if (exata && key !== "corpo") return m.vsChaves[exata];
+    // «corpo» usa a lateral como referência de espessura e dos remates sem portas.
+    // Uma escolha isolada para o teto ou fundo nunca define o caixote inteiro.
+    if (exata && (key !== "corpo" || exata==="MATERIAL_LATERAIS" || exata==="MATERIAL_CAIXOTE"))
+      return m.vsChaves[exata];
+    return vsGeral(p,m,key,n);
+  }
+  // Escolha comum ao grupo, sem aplicar a exceção de outra linha.
+  function vsGeral(p,m,key,n=0) {
     const v = (m.vs && m.vs[key]) || (p.vs && p.vs[key]) || CAT.valueset[key];
     return typeof v === "string" && v[0] === "=" && n < 4 ? vsGet(p, m, v.slice(1), n + 1) : v;
   }
@@ -464,9 +471,10 @@ const Model = (() => {
     if (chave) {
       if (m.vsChaves?.[chave]) return {ref: m.vsChaves[chave], chave};
       const simples = simplesDe(chave);
-      if (simples && ((m.vs && m.vs[simples]) || (p.vsa && p.vsa[simples]))) return {ref: vsGet(p, m, simples), chave}; // escolhido no artigo
+      if (simples && ((m.vs && m.vs[simples]) || (p.vsa && p.vsa[simples]))) return {ref: vsGeral(p,m,simples), chave};
       const ref = vsmGet(vsmI, chave); if (ref) return {ref, chave};
     }
+    if (key==="corpo" && tipoKey!=="lateral") return {ref:vsGeral(p,m,key), chave};
     return {ref: vsGet(p, m, key), chave};
   }
   // Ferragem por defeito de uma linha do ValueSet -> {ref, regra}
@@ -1400,5 +1408,5 @@ const Model = (() => {
 
   return {SISTEMAS_CORRER,opcoesLavandaria,nomeLocal, CAT, T, MP, PROD, FRONT, temPortas, uid, clone, clamp, leaf, item, inst, itemH, artigo, caixa, cols, TEMPLATES, BOARDS, boardsAll, mpByTipo, decor, esp, isBoard,
     newProject, walk, eachMod, findMod, findNode, findItem, findInst, splitLeaf, divide, redivide, parseDiv, divExpr, mergeAt, joinGroup, collectItems, putSub, takeSub,
-    layout, flat, cost, check, fitWall, repack, parseCommand, reid, migrate, addInst, vsGet, matFor, foot, inRow, defaults, pesAlt, REGRAS, matPadrao, ferrPadrao, hasFronts, corBranca, ticTac, ePuxadorTicTac, ePuxadorJ, puxadorJ, puxadorJGaveta};
+    layout, flat, cost, check, fitWall, repack, parseCommand, reid, migrate, addInst, vsGet, vsGeral, matFor, foot, inRow, defaults, pesAlt, REGRAS, matPadrao, ferrPadrao, hasFronts, corBranca, ticTac, ePuxadorTicTac, ePuxadorJ, puxadorJ, puxadorJGaveta};
 })();

@@ -5856,3 +5856,16 @@ Usar apenas duas sessões de ensaio A e B numa instalação isolada com dados fi
 6. Para testar preços, usar um exemplo com uma diferença de preço simulada na referência fictícia. Em «Comparar / versão» abrir «Escolher preços por linha», aceitar uma proposta e pré-visualizar. Repetir o passo 3 antes de confirmar. O preço proposto não deve ser aplicado.
 7. Noutro ensaio, bloquear em B a versão de teste antes da confirmação em A. Espera-se recusa. Reabrir «Configurar 3D» e confirmar «Versão bloqueada», sem atualização de todos nem aplicação de preços ou medidas. «Simulação completa» deve continuar disponível. Repetir numa versão fictícia marcada como enviada, sem efetuar qualquer envio.
 8. Como controlo, repetir os passos 1 e 2 sem edição em B. Confirmar apenas a medida proposta e verificar que o LED fica igual.
+
+
+## 3D 12.14r — ValueSet do item no desenho e na simulação (16-12-2026)
+
+Usar apenas um orçamento fictício novo em ambiente isolado, com placas de ensaio PLC1 branca e PLC2 carvalho, ambas de 19 mm.
+
+1. Em Orçamentos, definir no ValueSet do orçamento a prioridade 1 das laterais, tetos e fundos em PLC1 e das portas em PLC2.
+2. Em «Configurar 3D», criar dois artigos A e B com 2200 × 600 × 600 mm (altura × largura × profundidade) e uma porta de abrir. Em A, escolher explicitamente PLC1 na lateral direita. Deixar a esquerda em mat_default. Criar os dois itens e fechar o configurador.
+3. Em Itens, selecionar A e abrir «ValueSet do Item». Escolher PLC2 para MATERIAL_LATERAIS e PLC1 para MATERIAL_PORTAS na prioridade 1. Guardar as escolhas do item. Manter B e o orçamento como estavam.
+4. Reabrir «Configurar 3D», escolher A e consultar o ValueSet do artigo. Esperam-se laterais PLC2 e portas PLC1. No desenho, a lateral esquerda fica em carvalho, a direita mantém a escolha manual branca e a porta fica branca. Teto e fundo continuam brancos.
+5. Escolher B. Ambas as laterais devem estar brancas e a porta em carvalho. Voltar a A e usar «Comparar / versão» e «Simulação completa». Conferir as referências propostas sem aplicar alterações. Fechar a comparação com «Manter custeio e fechar».
+6. Confirmar no Martelo que a simulação não alterou os itens nem o ValueSet do orçamento. No «ValueSet do Item» de A, voltar a colocar as laterais em PLC1. Reabrir o desenho. A lateral esquerda volta ao branco e a porta continua branca.
+7. Num rascunho de A, escolher PLC2 para as portas e usar «Gravar dados e 3D» sem atualizar o item. Reabrir. A escolha pendente deve continuar no rascunho e o item gravado deve manter as portas em PLC1.

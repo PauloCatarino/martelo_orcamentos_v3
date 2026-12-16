@@ -40,13 +40,25 @@ window.onerror=(msg,url,line,col,error)=>console.log(msg+" "+line+" "+error?.sta
       maquinas:[{codigo:"CNC",nome:"CNC",custo_hora:60},{codigo:"CNC_5_EIXOS",nome:"CNC 5 eixos",custo_hora:60}],pecas:{},
       itens:[{id:13,nome:"RP_01",H:2477,L:1000,P:440,qt:2,editavel:true,vs:{MATERIAL_PORTAS:"PLC1"},
         revisao:"pedido-1",preco:405.07,protegido:"Custeio alterado"},{id:14,nome:"RP_02",editavel:true,preco:0}],biblioteca:[]}:{preco:100,custo:50,linhas:[]};
+      if(acao==="cfg_inicio") {
+        const desenho=Model.artigo({estrutura:Model.caixa({portas:1}),vsChaves:{}});
+        desenho.estrutura[1].mat="PLC1";
+        ok.itens.push({id:91,nome:"Teste de materiais",revisao:"r1",editavel:true,
+          protegido:"ValueSet alterado",desenho,vs:{MATERIAL_LATERAIS:"PLC2",MATERIAL_PORTAS:"PLC1"}});
+        const igual=Model.artigo({estrutura:Model.caixa({portas:1}),vsChaves:{MATERIAL_LATERAIS:"PLC2"}});
+        ok.itens.push({id:92,nome:"Teste de herança",revisao:"r1",editavel:true,desenho:igual,
+          vs:{},vs_ops:{MATERIAL_LATERAIS:[{p:1,ref:"PLC1"}]}});
+        ok.chaves={};
+        for(const [tipo,ch] of Object.entries({lateral:"MATERIAL_LATERAIS",portas:"MATERIAL_PORTAS",teto:"MATERIAL_TETOS"}))
+          for(const v of Model.T[tipo].vm) ok.chaves[v.cod]=ch;
+      }
       setTimeout(()=>responder(id,JSON.stringify({ok})),0);
     }}}});
 }
 </script>""")
 # Apenas no ensaio, permitir passar do pedido sem desenho ao artigo já associado.
 script_teste = (pasta / "martelo.js").read_text(encoding="utf-8").replace(
-    "ITENS = d.itens || [];", "ITENS = d.itens || []; window.itensTeste=ITENS;"
+    "ITENS = d.itens || [];", "ITENS = d.itens || []; window.itensTeste=ITENS;window.sincronizarTeste=atualizarMateriaisItem;"
     "window.bloqueioTeste=valor=>{bloqueio=valor;tabsTxt='';bCriar.disabled=bTodos.disabled=false;desenhaTabs();};")
 html = html.replace('<script src="martelo.js"></script>', "<script>" + script_teste + "</script>")
 html = html.replace('<script src="model.js">', """<script>
@@ -61,7 +73,46 @@ ensaio = """
 (()=>{try {
  const s=window.SIM, c=window.MARTELO_CFG;
  if(!c?.pronto)return "Falha no arranque " + [typeof s,typeof c,document.body.innerText.slice(-350),document.querySelector("#mt-est")?.textContent];
- const vinculado=s.P.modules[0];
+ const vinculado=s.P.modules.find(m=>m.martelo?.item_id===13);
+ {
+   const a=s.P.modules.find(m=>m.martelo?.item_id===91), b=s.P.modules.find(m=>m.martelo?.item_id===92);
+   const material=(m,o)=>Model.layout(s.P,m).parts.find(p=>p.inst===o.id && p.cut)?.mat;
+   const proposta=c.configDe(a).config;
+   if(material(a,a.estrutura[0])!=="PLC2" || material(a,a.estrutura[1])!=="PLC1" ||
+      material(a,a.estrutura.find(o=>o.tipo==="portas"))!=="PLC1" ||
+      material(a,a.estrutura[2])!=="PLC1" || Model.vsGet(s.P,a,"corpo")!=="PLC2")
+     throw Error("materiais do item, do teto e da peça manual "+JSON.stringify(Model.layout(s.P,a).parts.map(p=>[p.inst,p.mat])));
+   if(proposta.vs.MATERIAL_LATERAIS?.ref!=="PLC2" || proposta.vs.MATERIAL_PORTAS?.ref!=="PLC1" ||
+      proposta.herdar.includes("MATERIAL_LATERAIS") || proposta.base_vs.MATERIAL_LATERAIS!=="PLC1")
+     throw Error("simulação não respeita o item");
+   if(material(b,b.estrutura[0])!=="PLC1" || material(b,b.estrutura.find(o=>o.tipo==="portas"))!=="PLC2" ||
+      !c.configDe(b).config.herdar.includes("MATERIAL_LATERAIS"))
+     throw Error("regresso ao padrão ou mistura entre artigos");
+   if(window.itensTeste.find(x=>x.id===91).desenho.vsChaves.MATERIAL_LATERAIS) throw Error("desenho original alterado");
+   c.editor(a);
+   const escolha=nome=>document.querySelector('dialog[open] select[aria-label="MATERIAL '+nome+'"]');
+   if(escolha("LATERAIS").value!=="PLC2" || escolha("PORTAS").value!=="PLC1")
+     throw Error("seletores do artigo não seguem o desenho");
+   escolha("LATERAIS").closest("dialog").close();
+   const rascunho=Model.clone(a);
+   rascunho.pendente3d=true;
+   rascunho.vsChaves={MATERIAL_LATERAIS:"PLC1"};
+   window.sincronizarTeste(rascunho,window.itensTeste.find(x=>x.id===91));
+   if(rascunho.vsChaves.MATERIAL_LATERAIS!=="PLC1" || rascunho.vsChaves.MATERIAL_PORTAS!=="PLC1")
+     throw Error("escolha pendente apagada ou porta desatualizada");
+   const sub=Model.artigo({estrutura:Model.caixa({portas:1})});
+   const composto=Model.artigo({root:Model.cols(2),vsChaves:{...a.vsChaves}});
+   composto.root.kids[0].sub=sub;
+   const internas=Model.layout(s.P,composto).subs[0].L.parts;
+   if(!internas.some(p=>p.inst===sub.estrutura[0].id && p.mat==="PLC2") ||
+      !internas.some(p=>p.inst===sub.estrutura[2].id && p.mat==="PLC1"))
+     throw Error("materiais em módulo de zona");
+   s.P.modules=[vinculado];
+   window.itensTeste.splice(-2);
+   Model.REGRAS.chaves={};
+   s.render();
+ }
+
  if(!vinculado || vinculado.h!==2477 || vinculado.d!==440 || vinculado.qty!==2 ||
    vinculado.vsChaves.MATERIAL_PORTAS!=="PLC1" || vinculado.martelo.item_id!==13 ||
    s.sel?.mod!==vinculado.id || c.configDe(vinculado).config.item_base!==13)

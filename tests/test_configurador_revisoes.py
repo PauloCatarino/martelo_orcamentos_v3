@@ -641,3 +641,33 @@ def test_conflito_entre_previa_e_confirmacao_preserva_conjunto(base, alvo, modo)
         else:
             servico.atualizar(*args[:3], revisao=a.revisao)
     assert retrato() == antes
+
+
+def test_simular_material_atual_do_item_sem_alterar_desenho_nem_orcamento(base, monkeypatch, tmp_path):
+    from app.services.orcamento_passos_service import _Edicao
+
+    servico = ConfiguradorService(base.engine)
+    ponte = _pedidos(base, monkeypatch, tmp_path)
+    cfg = _config(base.peca, desenho={"name": "Teste", "vsChaves": {}})
+    a = servico.criar(base.versao, cfg)
+    b = servico.criar(base.versao, dict(cfg, codigo="R2", nome="R2"))
+    chave = "MATERIAL_LATERAIS"
+    with Session(base.engine) as db:
+        _Edicao(db, base.versao)._material_do_item(a.item_id, chave, {"ref": "PLC2"})
+        db.commit()
+
+    inicio = ponte.responder("cfg_inicio", {})
+    itens = {i["id"]: i for i in inicio["itens"]}
+    assert itens[a.item_id]["vs"][chave] == "PLC2"
+    assert itens[a.item_id]["protegido"]
+    assert inicio["vs"][chave] == "PLC1" and chave not in itens[b.item_id]["vs"]
+    for item, esperado in ((a, "PLC2"), (b, "PLC1")):
+        vs = {k: {"ref": ref} for k, ref in itens[item.item_id]["vs"].items()}
+        proposta = dict(cfg, item_base=item.item_id, vs=vs, base_vs=inicio["vs"],
+                        herdar=[k for k in inicio["vs"] if k not in vs])
+        sim = ponte.responder("cfg_simular", {"config": proposta})
+        assert {l["ref"] for l in sim["linhas"] if l["tipo"] == "PECA"} == {esperado}
+    depois = ponte.responder("cfg_inicio", {})
+    assert depois["vs"] == inicio["vs"]
+    assert depois["itens"] == inicio["itens"]
+    assert servico.ler(a.item_id)["desenho"]["vsChaves"] == {}
