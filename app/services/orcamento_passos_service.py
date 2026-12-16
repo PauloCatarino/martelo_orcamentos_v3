@@ -226,38 +226,43 @@ class OrcamentoPassosService:
             with ligacao.begin():
                 with _sessao(ligacao) as session:
                     bloqueio_3d(session, orcamento_versao_id, escrita=True)
-                    servico = OrcamentoValuesetLinhaService(session)
-                    if base is not None:
-                        from app.services.orcamento_passos_dados_service import valueset_simples
-                        atual = valueset_simples(session, orcamento_versao_id)
-                        if any(atual.get(k) != base.get(k) for k in escolhas):
-                            raise ValueError("O ValueSet mudou noutro posto. Reabra antes de gravar.")
-                    for chave, escolha in escolhas.items():
-                        if chave == "FERRAGEM_UNIOES" and escolha.get("parafuso"):
-                            # Acrescentar apenas a opção em falta, sem promover P2 a padrão.
-                            ref = escolha["parafuso"]
-                            linhas = [l for l in servico.listar_linhas_da_versao(orcamento_versao_id)
-                                      if l.ativo and normalize_valueset_key(l.chave) == chave]
-                            if (not any(l.prioridade == 1 and l.ref_le == escolha.get("ref") for l in linhas)
-                                    or any(l.prioridade == 2 or l.ref_le == ref for l in linhas)):
-                                raise ValueError("Reveja as prioridades das uniões. A opção já existe ou a P1 mudou.")
-                            mp = _materia_por_ref(session, ref)
-                            if not mp.ativo or not ref.upper().startswith("FER") or not mp.preco_liquido:
-                                raise ValueError("Escolha uma ferragem ativa com preço líquido para a prioridade 2.")
-                            servico.criar_linha(CriarOrcamentoValuesetLinhaData(
-                                orcamento_versao_id=orcamento_versao_id,
-                                **_campos_materia_prima(session, chave, mp, 2)))
-                            continue
-                        _escolher_material(
-                            session,
-                            servico,
-                            servico.listar_linhas_da_versao(orcamento_versao_id),
-                            chave,
-                            escolha,
-                            lambda campos: CriarOrcamentoValuesetLinhaData(
-                                orcamento_versao_id=orcamento_versao_id, **campos
-                            ),
-                        )
+                    self.aplicar_escolhas_vs(session, orcamento_versao_id, escolhas, base)
+
+    @staticmethod
+    def aplicar_escolhas_vs(session, orcamento_versao_id, escolhas, base):
+        """Usar as mesmas regras na prévia reversível e na gravação do ValueSet."""
+        servico = OrcamentoValuesetLinhaService(session)
+        if base is not None:
+            from app.services.orcamento_passos_dados_service import valueset_simples
+            atual = valueset_simples(session, orcamento_versao_id)
+            if any(atual.get(k) != base.get(k) for k in escolhas):
+                raise ValueError("O ValueSet mudou noutro posto. Reabra antes de gravar.")
+        for chave, escolha in escolhas.items():
+            if chave == "FERRAGEM_UNIOES" and escolha.get("parafuso"):
+                # Acrescentar apenas a opção em falta, sem promover P2 a padrão.
+                ref = escolha["parafuso"]
+                linhas = [l for l in servico.listar_linhas_da_versao(orcamento_versao_id)
+                          if l.ativo and normalize_valueset_key(l.chave) == chave]
+                if (not any(l.prioridade == 1 and l.ref_le == escolha.get("ref") for l in linhas)
+                        or any(l.prioridade == 2 or l.ref_le == ref for l in linhas)):
+                    raise ValueError("Reveja as prioridades das uniões. A opção já existe ou a P1 mudou.")
+                mp = _materia_por_ref(session, ref)
+                if not mp.ativo or not ref.upper().startswith("FER") or not mp.preco_liquido:
+                    raise ValueError("Escolha uma ferragem ativa com preço líquido para a prioridade 2.")
+                servico.criar_linha(CriarOrcamentoValuesetLinhaData(
+                    orcamento_versao_id=orcamento_versao_id,
+                    **_campos_materia_prima(session, chave, mp, 2)))
+                continue
+            _escolher_material(
+                session,
+                servico,
+                servico.listar_linhas_da_versao(orcamento_versao_id),
+                chave,
+                escolha,
+                lambda campos: CriarOrcamentoValuesetLinhaData(
+                    orcamento_versao_id=orcamento_versao_id, **campos
+                ),
+            )
 
     def _em_transacao(
         self, versao_id: int, artigo: dict, vs_orcamento: dict, *, gravar: bool, executar=None

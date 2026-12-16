@@ -45,6 +45,7 @@ def test_repor_heranca(base):
 def test_escolher_orcamento(base, monkeypatch, tmp_path):
     p = _pedidos(base, monkeypatch, tmp_path)
     pedido = {"base":{"MATERIAL_LATERAIS":"PLC1"}, "escolhas":{"MATERIAL_LATERAIS":{"ref":"PLC2"}}}
+    pedido["token"] = p.responder("cfg_impacto_valueset", pedido)["token"]
     assert p.responder("cfg_valueset", pedido)["vs"]["MATERIAL_LATERAIS"] == "PLC2"
     with pytest.raises(ValueError, match="noutro posto"):
         p.responder("cfg_valueset", pedido)
@@ -258,8 +259,10 @@ def test_modelo_3d_le_primeira_ativa_sem_gravar(base, monkeypatch, tmp_path):
         assert len(operacoes) == 1 and operacoes[0].tempo_por_unidade_minutos == 0.5
     assert pedidos.responder("cfg_inicio", {})["vs"] == antes
     for _ in range(2):
-        resposta = pedidos.responder("cfg_valueset", {"escolhas":{chave:{"ref":"PLC2","grupo":grupo}},
-            "base": pedidos.responder("cfg_inicio", {})["vs"]})
+        pedido = {"escolhas": {chave: {"ref": "PLC2", "grupo": grupo}},
+                  "base": pedidos.responder("cfg_inicio", {})["vs"]}
+        pedido["token"] = pedidos.responder("cfg_impacto_valueset", pedido)["token"]
+        resposta = pedidos.responder("cfg_valueset", pedido)
         assert {(l["p"], l["ref"]) for l in resposta["vs_prioridades"][chave]} >= {(2,"PLC2"),(3,"PLC1")}
     with pytest.raises(ValueError, match="indisponível"):
         pedidos.responder("cfg_modelo_vs", {"id":-1})
@@ -351,7 +354,9 @@ def test_edicao_local_isolada(base,monkeypatch,tmp_path):
         assert db.scalar(select(DefMateriaPrima.preco_liquido).where(DefMateriaPrima.ref_le=="PLC2"))==Decimal("12")
     assert p.responder("cfg_inicio",{})["vs"]["MATERIAL_LATERAIS"]=="PLC1"
     alteracao = {"ref":"PLC1", "local":{"ref_le":"PLC1","preco_liquido":"17","preco_tabela":"17"}}
-    p.responder("cfg_valueset",{"base":{"MATERIAL_LATERAIS":"PLC1"},"escolhas":{"MATERIAL_LATERAIS":alteracao}})
+    pedido = {"base": {"MATERIAL_LATERAIS": "PLC1"}, "escolhas": {"MATERIAL_LATERAIS": alteracao}}
+    pedido["token"] = p.responder("cfg_impacto_valueset", pedido)["token"]
+    p.responder("cfg_valueset", pedido)
     herdar = _config(base.peca,item_base=criado.item_id,herdar=["MATERIAL_LATERAIS"])
     sim = s.simular(base.versao,herdar)
     assert any(l["ref"]=="PLC1" and l["preco"]==17 for l in sim.linhas)
@@ -671,3 +676,147 @@ def test_simular_material_atual_do_item_sem_alterar_desenho_nem_orcamento(base, 
     assert depois["vs"] == inicio["vs"]
     assert depois["itens"] == inicio["itens"]
     assert servico.ler(a.item_id)["desenho"]["vsChaves"] == {}
+
+def test_impacto_valueset_orcamento_completo(base, monkeypatch, tmp_path):
+    from app.models import (OrcamentoItemCusteioLinha, OrcamentoItemValuesetLinha,
+                            OrcamentoValuesetLinha, OrcamentoVersao)
+    from test_orcamento_passos import _artigo
+    p = _pedidos(base, monkeypatch, tmp_path)
+    s = p.configurador
+    ch = "MATERIAL_LATERAIS"
+    cfg = _config(base.peca, desenho={"name": "Artigo"}, qt=3, herdar=[ch])
+    a = s.criar(base.versao, dict(cfg, led_separado={
+        "nome": "LED teste", "codigo": "LED1", "H": 2500, "L": 1000, "P": 600,
+        "estrutura": [{"u": "c1", "ref": "FER1", "qt": 2}]}))
+    b = s.criar(base.versao, dict(cfg, nome="B", codigo="B", herdar=[], vs={ch: {"ref": "PLC1"}}))
+    c = s.criar(base.versao, dict(cfg, nome="C", codigo="C"))
+    d = p.servico.criar(base.versao, dict(_artigo(base), codigo="D"))
+    with Session(base.engine) as db:
+        db.scalar(select(OrcamentoItemCusteioLinha).filter_by(orcamento_item_id=c.item_id)).observacoes = "Manual"
+        db.commit()
+
+    def retrato(incluir_vs=True):
+        tabelas = [OrcamentoItem, OrcamentoItemConfiguracao, OrcamentoItemCusteioLinha,
+                   OrcamentoItemValuesetLinha, OrcamentoVersao]
+        if incluir_vs:
+            tabelas.append(OrcamentoValuesetLinha)
+        with Session(base.engine) as db:
+            return [db.execute(select(t.__table__).order_by(t.id)).all() for t in tabelas]
+
+    pedido = {"base": {ch: "PLC1"}, "escolhas": {ch: {"ref": "PLC2"}}}
+    inicial = retrato()
+    with pytest.raises(ValueError, match="Simule"):
+        p.responder("cfg_valueset", pedido)
+    previa = p.responder("cfg_impacto_valueset", pedido)
+    assert retrato() == inicial
+    linhas = {l["id"]: l for l in previa["linhas"]}
+    assert len(linhas) == len(previa["linhas"]) == 5
+    assert "próprias" in linhas[b.item_id]["motivo"]
+    assert "protegido" in linhas[c.item_id]["motivo"]
+    assert "Sem desenho" in linhas[d.item_id]["motivo"]
+    led = linhas[a.led.item_id]["valores"]
+    assert led[0] == led[1] and led[2] == led[3]
+    assert any("PLC1 → PLC2" in r for r in linhas[a.item_id]["referencias"])
+    movel = linhas[a.item_id]["valores"]
+    assert movel[0] == pytest.approx(float(a.custo_produzido * 3), abs=0.0051)
+    assert movel[1] != movel[0] and movel[2] != movel[3]
+    assert previa["totais"] == pytest.approx([x+y for x, y in zip(led, movel)])
+    pedido["token"] = previa["token"]
+    with pytest.raises(ValueError, match="mudaram"):
+        p.responder("cfg_valueset", dict(pedido, escolhas={ch: {"ref": "PLC1"}}))
+    with Session(base.engine) as db:
+        db.scalar(select(OrcamentoItemCusteioLinha).filter_by(orcamento_item_id=c.item_id)).observacoes = "Outra edição"
+        db.commit()
+    with pytest.raises(ValueError, match="mudaram"):
+        p.responder("cfg_valueset", pedido)
+    antes = retrato(False)
+    pedido["token"] = p.responder("cfg_impacto_valueset", pedido)["token"]
+    assert p.responder("cfg_valueset", pedido)["vs"][ch] == "PLC2"
+    assert retrato(False) == antes
+
+
+@pytest.mark.parametrize("estado", ["Enviado", "bloqueado", "anterior", "reservado"])
+def test_impacto_valueset_recusa_versoes_fora_de_trabalho(base, monkeypatch, tmp_path, estado):
+    from app.models import OrcamentoVersao
+    p = _pedidos(base, monkeypatch, tmp_path)
+    with Session(base.engine) as db:
+        v = db.get(OrcamentoVersao, base.versao)
+        if estado == "anterior":
+            OrcamentoRepository(db).duplicar_versao_profunda(base.versao)
+        elif estado == "bloqueado":
+            v.is_locked = True
+        elif estado == "reservado":
+            v.codigo_versao = "261239_01"
+        else:
+            v.estado = estado
+        db.commit()
+    with pytest.raises(ValueError, match="bloqueada|anterior|reservado"):
+        p.responder("cfg_impacto_valueset", {"base": {"MATERIAL_LATERAIS": "PLC1"},
+                    "escolhas": {"MATERIAL_LATERAIS": {"ref": "PLC2"}}})
+
+def test_impacto_prioridade_secundaria_sem_mudar_p1(base, monkeypatch, tmp_path):
+    from app.models import OrcamentoValuesetLinha
+    p = _pedidos(base, monkeypatch, tmp_path)
+    chave = "FERRAGEM_UNIOES"
+    with Session(base.engine) as db:
+        db.add(OrcamentoValuesetLinha(orcamento_versao_id=base.versao, chave=chave,
+            codigo_opcao="CAV", nome_opcao="Cavilha", prioridade=1, ordem=1,
+            padrao=True, ref_le="FER145", ativo=True))
+        db.commit()
+    pedido = {"base": {chave: "FER145"}, "escolhas": {chave: {"ref": "FER145", "parafuso": "FER1"}}}
+    previa = p.responder("cfg_impacto_valueset", pedido)
+    assert previa["linhas"] == []
+    assert previa["alteracoes"] == [{"chave": chave, "antes": "P1 FER145", "depois": "P1 FER145 / P2 FER1", "local": False}]
+    with Session(base.engine) as db:
+        assert not db.scalar(select(OrcamentoValuesetLinha).filter_by(chave=chave, prioridade=2))
+    resposta = p.responder("cfg_valueset", dict(pedido, token=previa["token"]))
+    assert resposta["vs"][chave] == "FER145"
+    assert resposta["vs_prioridades"][chave][1]["ref"] == "FER1"
+
+def test_impacto_edicao_local_mesma_referencia_e_conflito_p2(base, monkeypatch, tmp_path):
+    from app.models import OrcamentoValuesetLinha
+    p = _pedidos(base, monkeypatch, tmp_path)
+    chave = "MATERIAL_LATERAIS"
+    p.configurador.criar(base.versao, _config(base.peca, desenho={"name": "Teste"}, herdar=[chave]))
+    with Session(base.engine) as db:
+        linha = db.scalar(select(OrcamentoValuesetLinha).filter_by(chave=chave))
+        novo = str(linha.preco_liquido * 2)
+    pedido = {"base": {chave: "PLC1"}, "escolhas": {chave: {"ref": "PLC1", "local": {
+        "ref_le": "PLC1", "preco_tabela": novo, "preco_liquido": novo}}}}
+    previa = p.responder("cfg_impacto_valueset", pedido)
+    assert previa["alteracoes"][0]["local"] is True
+    assert previa["totais"][1] > previa["totais"][0]
+    assert previa["linhas"][0]["referencias"] == []
+    with Session(base.engine) as db:
+        db.add(OrcamentoValuesetLinha(orcamento_versao_id=base.versao, chave=chave,
+            codigo_opcao="OUTRA", nome_opcao="Outra", prioridade=2, ordem=2,
+            padrao=False, ref_le="PLC2", ativo=True))
+        db.commit()
+    with pytest.raises(ValueError, match="mudaram"):
+        p.responder("cfg_valueset", dict(pedido, token=previa["token"]))
+    with Session(base.engine) as db:
+        linha = db.scalar(select(OrcamentoValuesetLinha).filter_by(chave=chave, prioridade=1))
+        assert str(linha.preco_liquido) != novo
+
+
+def test_impacto_falha_parcial_nao_conta_como_zero(base, monkeypatch, tmp_path):
+    p = _pedidos(base, monkeypatch, tmp_path)
+    chave = "MATERIAL_LATERAIS"
+    cfg = _config(base.peca, desenho={"name": "Teste"}, herdar=[chave])
+    primeiro = p.configurador.criar(base.versao, cfg)
+    segundo = p.configurador.criar(base.versao, dict(cfg, codigo="R2", nome="R2"))
+    original = p.configurador._montar
+
+    def falhar(versao, config, **kwargs):
+        if kwargs["item_id"] == primeiro.item_id and config["base_vs"][chave] == "PLC2":
+            raise ValueError("Referência indisponível")
+        return original(versao, config, **kwargs)
+
+    monkeypatch.setattr(p.configurador, "_montar", falhar)
+    pedido = {"base": {chave: "PLC1"}, "escolhas": {chave: {"ref": "PLC2"}}}
+    previa = p.responder("cfg_impacto_valueset", pedido)
+    linhas = {l["id"]: l for l in previa["linhas"]}
+    assert "Referência indisponível" in linhas[primeiro.item_id]["motivo"]
+    assert "valores" not in linhas[primeiro.item_id]
+    assert previa["totais"] == linhas[segundo.item_id]["valores"]
+    assert p.responder("cfg_inicio", {})["vs"][chave] == "PLC1"

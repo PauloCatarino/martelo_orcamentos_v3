@@ -210,6 +210,52 @@
       ORLA:"ORLAS",ACABAMENTO:"ACABAMENTOS",ACESSORIO:"ACESSORIOS"})[ch.split("_")[0]] || "OUTROS";
   }
 
+  const mudouNoImpacto=l=>l.valores && (l.referencias?.length || l.valores[0]!==l.valores[1] || l.valores[2]!==l.valores[3]);
+  function reverImpacto(plano) {
+    return new Promise(resolve=>{
+      const dlg=h("dialog",{"aria-label":"Impacto no orçamento",style:"width:min(1120px,94vw);max-height:88vh;overflow:auto;border:0;border-radius:12px;padding:22px"});
+      const diferenca=(a,b)=>{const d=Math.round((b-a)*100)/100;return (d>0?"+":"")+eur(d);};
+      const calculadas=plano.linhas.filter(l=>l.valores);
+      const fora=plano.linhas.filter(l=>!l.valores);
+      const linhas=calculadas.filter(mudouNoImpacto);
+      const [ca,cb,pa,pb]=plano.totais;
+      const terminar=aceite=>{dlg.close();dlg.remove();resolve(aceite);};
+      const voltar=h("button",{class:"btn",title:"Voltar às escolhas sem gravar",onclick:()=>terminar(false)},"Voltar sem gravar");
+      const gravar=h("button",{class:"btn primary",title:"Altera apenas os padrões da versão. Os itens ficam intactos.",onclick:()=>terminar(true)},"Confirmar e gravar ValueSet");
+      dlg.append(h("h3",{},"Impacto no orçamento · "+CODIGO),
+        h("p",{},"Comparação dos desenhos gravados com os padrões atuais e propostos. Quantidades incluídas. Os rascunhos locais ficam de fora."),
+        h("div",{style:"display:flex;gap:24px;flex-wrap:wrap;padding:12px 0"},
+          h("b",{},calculadas.length+" de "+plano.linhas.length+" itens simulados · "+linhas.length+" com diferença"),
+          !!calculadas.length && h("b",{},"Variação de custo "+diferenca(ca,cb)),
+          !!calculadas.length && h("b",{},"Variação de preço "+diferenca(pa,pb))));
+      const lista=h("details",{open:true},h("summary",{},"Prioridades a alterar"));
+      for(const c of plano.alteracoes) lista.append(h("div",{},c.chave.replaceAll("_"," ")+" · "+c.antes+" → "+c.depois+(c.local?" · edição local":"")));
+      dlg.append(lista);
+      if(calculadas.length) {
+        const tabela=h("table",{class:"mt-t",style:"width:100%;margin:12px 0;font-variant-numeric:tabular-nums"},
+          h("tr",{},...["Item","Qt.","Custo atual","Proposto","Dif. custo","Preço atual","Proposto","Dif. preço"].map(t=>h("th",{},t))));
+        function linha(nome,qt,[a,b,c,d],total=false) {
+          tabela.append(h("tr",{},...[nome,qt,eur(a),eur(b),diferenca(a,b),eur(c),eur(d),diferenca(c,d)].map((t,i)=>
+            h(total?"th":"td",{style:"text-align:"+(i?"right;white-space:nowrap":"left")},t))));
+        }
+        for(const l of [...linhas,...calculadas.filter(l=>!mudouNoImpacto(l))]) {
+          linha(l.nome+(l.led?" · LED":""),l.qt,l.valores);
+          if(l.referencias?.length) tabela.append(h("tr",{},h("td",{colspan:8},l.referencias.join(" · "))));
+          if(l.avisos?.length) tabela.append(h("tr",{},h("td",{colspan:8},"A rever · "+l.avisos.join(" · "))));
+        }
+        linha("Total simulado","",plano.totais,true);
+        dlg.append(h("div",{style:"overflow:auto;max-height:38vh"},tabela));
+      }
+      if(fora.length) dlg.append(h("details",{open:true},h("summary",{},"Fora dos totais · "+fora.length),
+        ...fora.map(l=>h("div",{},l.nome+" × "+l.qt+" · "+l.motivo))));
+      if(!calculadas.length) dlg.append(h("p",{},"Sem itens para calcular. Não há estimativa de custo ou preço."));
+      dlg.append(h("p",{},"A confirmação grava só o ValueSet do orçamento. Os custeios e preços dos itens mantêm-se até uma atualização individual ou em lote."),
+        h("div",{class:"row",style:"justify-content:flex-end;gap:8px"},voltar,gravar));
+      dlg.oncancel=e=>{e.preventDefault();terminar(false);};
+      document.body.append(dlg);dlg.showModal();voltar.focus();
+    });
+  }
+
   function editor(m) {
     let copiado=null, parafuso="";
     const unioes="FERRAGEM_UNIOES";
@@ -236,9 +282,10 @@
     function linhas() {
       resumo.textContent="";
       const mudancas=alteradas();
-      aplicar.textContent=(artigo?"Aplicar ao artigo e simular":"Gravar ValueSet do orçamento")+" ("+mudancas.length+")";
+      impacto.style.display=artigo?"":"none";
+      aplicar.textContent=(artigo?"Aplicar ao artigo e simular":"Rever impacto no orçamento")+" ("+mudancas.length+")";
       aplicar.disabled=!mudancas.length || !!(bloqueio && !artigo);
-      aplicar.title=artigo?"Altera o rascunho deste artigo e simula o preço.":bloqueio || "Grava os padrões do orçamento e assinala os artigos para revisão.";
+      aplicar.title=artigo?"Altera o rascunho deste artigo e simula o preço.":bloqueio || "Compara os itens da versão antes de confirmar a alteração dos padrões.";
       const chaves=[...new Set([...Object.keys(base),...Object.keys(inicial),...Object.keys(copia),...Object.keys(grupos)])].sort();
       tabs.replaceChildren(...Object.entries({"":"Todos",...categorias,edit:"Editadas"}).map(([k,n])=>{
         const qtd=k==="edit"?mudancas.length:chaves.filter(ch=>!k||categoria(ch)===k).length;
@@ -372,39 +419,24 @@
     const resumo=h("div",{role:"status",style:"white-space:pre-line;max-height:105px;overflow:auto"});
     impacto.onclick=async()=>{
       if(ocupado) return;
-      if(parafuso){resumo.textContent="Simule os parafusos após gravar a prioridade 2 no orçamento.";return;}
-      const artigos=(artigo?[m]:S.P.modules).filter(a=>!soDesenho(a));
-      if(!artigos.length) {resumo.textContent="Abra um artigo para comparar.";return;}
+      if(!artigo || !m || soDesenho(m)) return;
       ocupado=true;dlg.inert=true;resumo.textContent="A comparar…";
       try {
-        const antes=artigos.map(a=>configDe(a).config);
-        const anteriores=artigos.map(a=>[a.vsChaves,a.vsLocal,a.vsGrupos]);
-        const depois=[];
+        const antes=configDe(m).config;
+        const anteriores=[m.vsChaves,m.vsLocal,m.vsGrupos];
+        let depois;
         try {
-          artigos.forEach(a=>{
-            if(artigo) {a.vsChaves={...copia};a.vsLocal={...locais};a.vsGrupos={...grupos};return;}
-            a.vsChaves={...a.vsChaves};a.vsLocal={...a.vsLocal};a.vsGrupos={...a.vsGrupos};
-            for(const ch of alteradas()) {
-              if(a.vsChaves[ch] || Object.keys(a.vs||{}).some(k=>a.vs[k] && VSMAP[k]?.includes(ch))) continue;
-              if(grupos[ch]) a.vsGrupos[ch]=grupos[ch];
-              if(copia[ch]) a.vsChaves[ch]=copia[ch];
-              if(locais[ch]) a.vsLocal[ch]=locais[ch];
-            }
-          });
+          m.vsChaves={...copia};m.vsLocal={...locais};m.vsGrupos={...grupos};
           S.render();
-          artigos.forEach(a=>depois.push(configDe(a).config));
+          depois=configDe(m).config;
         } finally {
-          artigos.forEach((a,i)=>{[a.vsChaves,a.vsLocal,a.vsGrupos]=anteriores[i];});
+          [m.vsChaves,m.vsLocal,m.vsGrupos]=anteriores;
           S.render();
         }
-        let total=0;const valores=[];
-        for(const [i,a] of artigos.entries()) {
-          const x=await pede("cfg_simular",{config:antes[i]});
-          const y=await pede("cfg_simular",{config:depois[i]});
-          const dif=(y.preco-x.preco)*(a.qty||1);total+=dif;
-          valores.push(a.name+" · "+eur(x.preco)+" → "+eur(y.preco)+"/un · "+eur(dif));
-        }
-        resumo.textContent="Estimativa nos desenhos, sem opções LED separadas · "+eur(total)+"\n"+valores.join("\n");
+        const x=await pede("cfg_simular",{config:antes});
+        const y=await pede("cfg_simular",{config:depois});
+        const dif=(y.preco-x.preco)*(m.qty||1);
+        resumo.textContent="Estimativa sem opção LED separada · "+m.name+" · "+eur(x.preco)+" → "+eur(y.preco)+"/un · "+eur(dif);
       } catch(e) {resumo.textContent="Comparação indisponível · "+e.message;}
       finally {dlg.inert=false;ocupado=false;}
     };
@@ -419,13 +451,21 @@
       ocupado=true;dlg.inert=true;
       try {
         if(parafuso) escolhas[unioes]={ref:base[unioes],parafuso};
-        const d=await pede("cfg_valueset",{escolhas,base});
+        info.textContent="A comparar os itens gravados…";
+        const plano=await pede("cfg_impacto_valueset",{escolhas,base});
+        info.textContent="";
+        if(!dlg.open || !await reverImpacto(plano) || !dlg.open) return;
+        const d=await pede("cfg_valueset",{escolhas,base,token:plano.token});
         ++pN; ORC_VS=d.vs; M.REGRAS.vsm=d.vs; M.REGRAS.ops=d.vs_ops; M.REGRAS.prioridades=d.vs_prioridades;
         for (const [k,chaves] of Object.entries(VSMAP)) {
           const ch=chaves.find(c=>M.MP[ORC_VS[c]]);
           if (ch) S.P.vs[k]=ORC_VS_SIM[k]=ORC_VS[ch];
         }
-        S.P.modules.forEach(x=>{delete x.martelo_preco;x.pendente3d=true;});
+        const afetados=new Set(plano.linhas.filter(mudouNoImpacto).map(l=>l.artigo));
+        S.P.modules.forEach(x=>{
+          delete x.martelo_preco;
+          if(afetados.has(x.martelo?.item_id)) x.pendente3d=true;
+        });
         S.limpaHistorico(); S.render(); guardaJa(); precoAtivo(); dlg.close();
         diz("ValueSet gravado. Simule e atualize os artigos para confirmar os novos preços.");
       } catch(e) {info.textContent=e.message;} finally {ocupado=false;dlg.inert=false;}

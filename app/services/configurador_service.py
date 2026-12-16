@@ -506,7 +506,7 @@ class ConfiguradorService:
                                          gravar=confirmar is not None, executar=executar)
 
     def _montar(self, versao_id, config, *, gravar, item_id=None, forcar=False,
-                revisao=None, vs=None, amostra=None):
+                revisao=None, vs=None, amostra=None, ensaio=None):
         from app.services.orcamento_passos_dados_service import valueset_simples, valueset_simples_do_item
 
         artigo = artigo_de_configuracao(config)
@@ -673,6 +673,10 @@ class ConfiguradorService:
             session.commit()  # liberta o savepoint, a transação exterior confirma tudo
             return replace(montado, revisao=nova)
 
+        if ensaio is not None:
+            if gravar or not item_id:
+                raise ValueError("A prévia do orçamento só admite simular itens existentes.")
+            return executar(_Refazer(ensaio, versao_id))
         return self.passos._em_transacao(versao_id, artigo, {}, gravar=gravar, executar=executar)
 
     # ---- desenho ---------------------------------------------------------

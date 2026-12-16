@@ -5869,3 +5869,17 @@ Usar apenas um orçamento fictício novo em ambiente isolado, com placas de ensa
 5. Escolher B. Ambas as laterais devem estar brancas e a porta em carvalho. Voltar a A e usar «Comparar / versão» e «Simulação completa». Conferir as referências propostas sem aplicar alterações. Fechar a comparação com «Manter custeio e fechar».
 6. Confirmar no Martelo que a simulação não alterou os itens nem o ValueSet do orçamento. No «ValueSet do Item» de A, voltar a colocar as laterais em PLC1. Reabrir o desenho. A lateral esquerda volta ao branco e a porta continua branca.
 7. Num rascunho de A, escolher PLC2 para as portas e usar «Gravar dados e 3D» sem atualizar o item. Reabrir. A escolha pendente deve continuar no rascunho e o item gravado deve manter as portas em PLC1.
+
+
+## 3D 12.14s — Rever o impacto de prioridades no orçamento (16-12-2026)
+
+Usar um orçamento fictício novo em ambiente isolado. Usar duas placas de ensaio com custos diferentes, PLC1 e PLC2, de 19 mm.
+
+1. Em Orçamentos, definir PLC1 como prioridade 1 das laterais. Em «Configurar 3D», criar A, B e C com 2200 × 600 × 600 mm, uma porta de abrir e laterais em mat_default. Em A definir quantidade 3 e, em «Iluminação», uma calha vertical com item LED separado. Em B escolher explicitamente PLC1 na linha das laterais do artigo. Gravar os itens.
+2. Em Itens › Custeio de C, escrever «Teste manual» numa observação e gravar. Criar ainda D à mão sem desenho. Registar o estado dos cinco itens, incluindo o LED.
+3. Reabrir «Configurar 3D» › «ValueSet». No seletor de destino escolher «Orçamento». Em «Materiais», mudar MATERIAL_LATERAIS de PLC1 para PLC2. Selecionar «Rever impacto no orçamento».
+4. Conferir a ordem das referências antes e depois, o artigo A com quantidade 3 e a opção LED uma única vez. Os custos e preços da linha já incluem a quantidade. B deve manter a escolha do artigo, C deve aparecer protegido e D sem desenho. Conferir os motivos em «Fora dos totais». Os totais são a soma dos itens simulados.
+5. Escolher «Voltar sem gravar». As escolhas devem continuar no editor. Fechar sem aplicar e voltar a abrir. A prioridade original e os cinco custeios devem manter-se.
+6. Repetir a alteração. Com a prévia aberta, editar a observação de C numa segunda sessão fictícia e gravar. Tentar «Confirmar e gravar ValueSet» na primeira. A aplicação deve ser recusada. Fechar e reabrir para obter a situação atual.
+7. Repetir sem edições concorrentes e confirmar. O padrão do orçamento passa a PLC2. Antes de qualquer atualização dos artigos, confirmar em Itens que os custeios, os preços, a observação de C e o LED continuam como estavam. Ao fechar, manter apenas o rascunho.
+8. Numa versão de ensaio nova com uniões P1 e sem P2, escolher em «ValueSet» › «Orçamento» › «Ferragens» uma referência de parafusos ativa em «Parafusos P2». Rever o impacto. A prévia deve manter P1 e mostrar a nova P2. Cancelar. Reabrir e confirmar que a P2 continua por definir.

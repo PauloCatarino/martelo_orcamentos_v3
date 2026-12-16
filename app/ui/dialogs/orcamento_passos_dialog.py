@@ -97,6 +97,7 @@ class PedidosPassos:
             "cfg_remover_pedido": self._remover_pedido,
             "cfg_textura": self._cfg_textura,
             "cfg_modelo_vs": self._cfg_modelo_vs,
+            "cfg_impacto_valueset": self._cfg_impacto_valueset,
             "cfg_valueset": self._cfg_valueset,
             "cfg_simular": self._cfg_simular,
             "cfg_criar": self._cfg_criar,
@@ -197,8 +198,16 @@ class PedidosPassos:
         with SessionLocal() as session:
             return dados_passos.referencias_modelo_3d(session, self.user_id, dados["id"])
 
+    def _cfg_impacto_valueset(self, dados: dict) -> dict:
+        from app.services.configurador_impacto_service import impacto_valueset
+        return impacto_valueset(self.configurador, self.versao_id, dados["escolhas"], dados["base"])
+
     def _cfg_valueset(self, dados: dict) -> dict:
-        self.servico.gravar_valueset_orcamento(self.versao_id, dados["escolhas"], dados["base"])
+        from app.services.configurador_impacto_service import impacto_valueset
+        if not dados.get("token"):
+            raise ValueError("Simule o impacto no orçamento antes de gravar o ValueSet.")
+        impacto_valueset(self.configurador, self.versao_id, dados["escolhas"], dados["base"],
+                         confirmar=dados["token"])
         with SessionLocal() as session:
             return {"vs": dados_passos.valueset_simples(session, self.versao_id),
                     "vs_ops": dados_passos.opcoes_valueset(session, self.versao_id),

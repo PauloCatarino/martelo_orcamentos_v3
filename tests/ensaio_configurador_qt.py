@@ -35,6 +35,9 @@ window.onerror=(msg,url,line,col,error)=>console.log(msg+" "+line+" "+error?.sta
       const linhasPreco=["A","B"].map(chave=>({chave,nome:"Placa "+chave,qt:"2",unidade:"M2",medidas:["400","500"],anterior:"4",novo:"5",impacto:chave==="A"?"2.50":"-1"}));
       const ok=acao==="cfg_prever_precos"?{linhas:linhasPreco,protegidas:["FER1 · quantidade manual"],antes:"405.07",depois:"406.25"}:
         acao==="cfg_aplicar_precos"?{preco:406.25,revisao:"r2"}:acao==="cfg_transferir"?window.transferencia:acao==="item"?{item:{preco:405.07},linhas:[]}:acao==="cfg_escolher_vs"?{codigo:"Exemplo",grupos:{MATERIAL_PORTAS:[{p:1,ref:"PLC1",nome:"Branco"},{p:2,ref:"PLC2",nome:"Nogueira H1307"}],FERRAGEM_DOBRADICA:[{p:1,ref:"FER0038"}]},refs:{MATERIAL_PORTAS:"PLC1",FERRAGEM_DOBRADICA:"FER0038"}}:
+        acao==="cfg_impacto_valueset"?{token:"previsao",totais:[10,12,15,18],
+          alteracoes:[{chave:"MATERIAL_PORTAS",antes:"P1 PLC2",depois:"P1 PLC1 / P2 PLC2"}],
+          linhas:[{id:13,artigo:13,nome:"Artigo teste",qt:2,valores:[10,12,15,18]},{id:14,nome:"Manual",qt:1,motivo:"Custeio protegido"}]}:
         acao==="cfg_valueset"?{vs:{MATERIAL_PORTAS:"PLC1",MATERIAL_LATERAIS:"PLC1"},vs_ops:{}}:
         acao==="cfg_textura"?window.amostraReal:acao==="cfg_inicio"?{codigo:"Teste",versao:1,vs:{MATERIAL_LATERAIS:"PLC1",MATERIAL_PORTAS:"PLC2"},
       maquinas:[{codigo:"CNC",nome:"CNC",custo_hora:60},{codigo:"CNC_5_EIXOS",nome:"CNC 5 eixos",custo_hora:60}],pecas:{},
@@ -808,7 +811,21 @@ ensaio = """
    verificar(s.layouts[0].L.parts.some(p=>p.inst===m.estrutura[0].id&&p.mat==="PLC1"),"seguir portas");
    c.editor(null);botao("Materiais").click();botao("Importar modelo").click();await espera();
    verificar(!window.gravadoVS,"orçamento gravado sem aplicar");
-   botao("Gravar ValueSet").click();await espera();
+   botao("Rever impacto no orçamento").click();await espera();
+   const esperarBotao=async nome=>{
+     for(let i=0;i<20 && !botao(nome);i++) await espera();
+     verificar(botao(nome),"botão em falta "+nome+" · "+[...document.querySelectorAll("dialog[open]")].map(d=>d.textContent.slice(0,200)));
+     return botao(nome);
+   };
+   const quadroVS=(await esperarBotao("Voltar sem gravar")).closest("dialog");
+   verificar(!window.gravadoVS && ["P2 PLC2","1 de 2 itens simulados","Custeio protegido","Dif. custo","Total simulado"].every(t=>quadroVS.textContent.includes(t)),"prévia do orçamento");
+   botao("Voltar sem gravar").click();await espera();
+   verificar(!window.gravadoVS,"cancelar gravou o orçamento");
+   botao("Rever impacto no orçamento").click();await espera();
+   (await esperarBotao("Confirmar e gravar ValueSet")).click();
+   for(let i=0;i<20 && !window.gravadoVS;i++) await espera();
+   await espera();
+   verificar(window.gravadoVS?.token==="previsao","confirmação da prévia");
    verificar(Object.keys(window.gravadoVS.escolhas).length===1 && window.gravadoVS.escolhas.MATERIAL_PORTAS.ref==="PLC1" &&
       window.gravadoVS.escolhas.MATERIAL_PORTAS.grupo[1].p===2 && window.gravadoVS.base.MATERIAL_PORTAS==="PLC2","destino orçamento "+JSON.stringify(window.gravadoVS));
    document.querySelector("#helpdlg")?.close();
@@ -970,7 +987,7 @@ with TemporaryDirectory() as tmp:
         })()""",lambda v:page.load(url) if v else app.exit(4)))
     pagina_pedido.loadFinished.connect(validar_pedido)
     pagina_pedido.setHtml(entrada,QUrl.fromLocalFile(str(passos/"passos.html")))
-    QTimer.singleShot(35000, lambda: app.exit(2))
+    QTimer.singleShot(75000, lambda: app.exit(2))
     codigo = app.exec()
     del pagina_pedido
     del page
