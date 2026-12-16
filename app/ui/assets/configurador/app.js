@@ -505,9 +505,89 @@
   }
   // peças de estrutura dentro de uma zona: a zona passa a ser um bloco com as suas próprias peças
   const ZSLOTS = new Set(["lateral", "teto", "fundo", "costas", "rodape", "guarnicao", "portas", "portas_correr", "gavetas_ext"]);
+  const remates=["rodape","rodape_pvc","rodateto"];
+  const faces={C:["teto","Topo"],B:["fundo","Fundo"],E:["lateral","Esq."],D:["lateral","Dir."],F:["portas","Frente"],T:["costas","Trás"]};
+  function blocoZona(host,f) {
+    if(host) return host;
+    const b=Model.artigo({name:"Zona com peças"});
+    Model.putSub(f.node,b);
+    return b;
+  }
+  function cuboPecas(host,f) {
+    const wrap=h("div",{}), escolha=h("div",{class:"row wrap"});
+    const existente=k=>host?.estrutura.find(o=>o.tipo===faces[k][0] && (o.tipo!=="lateral" || o.p.lado===k) && !o.cego);
+    const selecionar=k=>{
+      const [tipo,nome]=faces[k], atual=existente(k);
+      const abrir=(m,o)=>{sel={type:"peca",mod:m.id,inst:o.id};};
+      if(tipo==="portas" && host?.estrutura.some(o=>o.tipo==="portas_correr"))
+        return toast("A frente já está ocupada.");
+      if(atual) { abrir(host,atual); render(); return; }
+      const botoes=[tipo,...(COMO[tipo]||[])].map(t=>[COMO_N[t]||T[t].n,()=>{
+        change(()=>{
+          const m=blocoZona(host,f);
+          const op=tipo==="lateral"?{lado:k}:tipo==="portas"?{n:1}:{};
+          const r=Model.addInst(m,tipo,op);
+          if(!r.inst) return toast(r.erro);
+          if(t!==tipo) {r.inst.como=t; delete r.inst.vm; delete r.inst.orla;}
+          abrir(m,r.inst);
+        });
+      },tipo===t?"primary":""]);
+      escolher(nome+" · escolher tipo de peça",botoes);
+    };
+    const cubo=(topo,esq,dir,invertido)=>{
+      const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+      svg.setAttribute("viewBox","0 0 124 116");
+      svg.style.cssText="width:48%;max-width:160px";
+      for(const [k,pontos,x,y] of [[topo,"62,3 120,24 62,45 4,24",62,28],[esq,"4,24 62,45 62,112 4,91",33,72],[dir,"62,45 120,24 120,91 62,112",91,72]]) {
+        const g=document.createElementNS(svg.namespaceURI,"g"), pol=document.createElementNS(svg.namespaceURI,"polygon"), texto=document.createElementNS(svg.namespaceURI,"text");
+        const ativo=existente(k);
+        g.setAttribute("role","button");g.setAttribute("tabindex","0");g.style.cursor="pointer";
+        g.setAttribute("aria-label","Face "+faces[k][1]+(ativo?" · "+T[ativo.como||ativo.tipo].n:" · vazia"));
+        pol.setAttribute("points",pontos);pol.setAttribute("fill",ativo?"#eac2aa":"#f8f2eb");pol.setAttribute("stroke","#986949");
+        texto.setAttribute("x",x);texto.setAttribute("y",invertido?122-y:y);
+        texto.setAttribute("text-anchor","middle");texto.setAttribute("font-size","12");texto.setAttribute("fill","#522d20");
+        if(invertido) pol.setAttribute("transform","translate(0 116) scale(1 -1)");
+        texto.textContent=faces[k][1];
+        g.append(pol,texto);svg.append(g);
+        g.onclick=()=>selecionar(k);
+        g.onkeydown=e=>{if(["Enter"," "].includes(e.key)){e.preventDefault();selecionar(k);}};
+      }
+      return svg;
+    };
+    escolha.append(cubo("C","F","D",false),cubo("B","E","T",true));
+    wrap.append(escolha,h("small",{class:"muted"},"Escolha uma face. As faces preenchidas abrem a peça existente."));
+    return wrap;
+  }
+  function linhaRemate(host,f,tipo) {
+    const linha=h("div",{style:"padding:6px 0"},h("b",{},T[tipo].n));
+    const grid=h("div",{style:"display:grid;grid-template-columns:1fr 1fr;gap:4px"});
+    for(const [pos,nome] of Object.entries(T.rodape.params.pos.op)) {
+      const o=host?.estrutura.find(i=>i.tipo===tipo && (i.p.pos||"F")===pos);
+      const cb=h("input",{type:"checkbox",checked:!!o,"aria-label":T[tipo].n+" · "+nome,onchange:()=>change(()=>{
+        const m=blocoZona(host,f);
+        if(o) {
+          m.estrutura=m.estrutura.filter(i=>i!==o);
+          if(sel?.inst===o.id) sel={type:"module",mod:m.id};
+        } else {
+          const r=Model.addInst(m,tipo,{pos});
+          if(r.erro) return toast(r.erro);
+          if(!host) sel={type:"module",mod:m.id};
+        }
+      })});
+      grid.append(h("div",{class:"row"},cb,btn(nome,()=>{
+        if(!o) return cb.click();
+        sel={type:"peca",mod:host.id,inst:o.id};render();
+      },o?"":"ghost")));
+    }
+    linha.append(grid);
+    return linha;
+  }
+
   function zoneSlots(m, f) {
     const host = isSub(m) && !f.parent ? m : null, wrap = h("div", {class: "slots"});
-    for (const [tipo, par, nome] of SLOTS.filter(x => ZSLOTS.has(x[0]))) {
+    wrap.append(cuboPecas(host,f));
+    for(const tipo of remates) wrap.append(linhaRemate(host,f,tipo));
+    for (const [tipo, par, nome] of SLOTS.filter(x => ZSLOTS.has(x[0]) && !remates.includes(x[0]))) {
       const t = T[tipo], o = host && host.estrutura.find(i => i.tipo === tipo && (!par || Object.entries(par).every(([k, v]) => i.p[k] === v)));
       const open = () => { sel = {type: "peca", mod: host.id, inst: o.id}; render(); };
       const cb = h("input", {type: "checkbox", checked: o ? true : null, "aria-label": nome, onchange: () => {
@@ -830,6 +910,7 @@
   function insertModule(m, x) {
     change(() => {
       Model.reid(m); Model.migrate({modules: [m]}); m.z = 0; m.rot = 0;
+      if(m.adaptarVao==null && !m.libId) Model.adaptarModelo(P,m,true);
       if(window.MARTELO_CFG?.proximoNome && /^(?:RP[_ ]|ROUPEIRO|CANTO CEGO)/i.test(m.name))
         m.name=window.MARTELO_CFG.proximoNome();
       if (m.elev > 0) { m.x = x != null ? Math.max(0, Math.round(x / 10) * 10) : 0; P.modules.push(m); }
@@ -848,16 +929,24 @@
   // módulo da biblioteca dentro de uma zona: toma as medidas da zona (e volta a tomá-las quando ela muda)
   function insertInZone(sub, lf, escolha) {
     const porta=sub.estrutura.find(o=>o.tipo==="portas" && !o.como && !o.cego);
-    if(!escolha && lf.w<600 && !sub.canto && +porta?.p.n===2) {
-      const copia=clone(sub);
+    if(!escolha && lf.w<600 && Model.podeAdaptar(sub) && +porta?.p.n===2) {
       return escolher("Esta zona tem "+(+lf.w.toFixed(2))+" mm de largura. Pretende mudar de duas portas para uma? O interior mantém-se.",[
-        ["Uma porta",()=>insertInZone(copia,lf,1),"primary"],
-        ["Manter duas portas",()=>insertInZone(copia,lf,2),"ghost"]
+        ["Uma porta",()=>insertInZone(sub,lf,1),"primary"],
+        ["Manter duas portas",()=>insertInZone(sub,lf,2),"ghost"]
       ]);
     }
-    if(escolha===1) { porta.p.n=1; porta.p.dist="iguais"; }
+    sub=clone(sub);
+    if(escolha===1) {
+      const folha=sub.estrutura.find(o=>o.id===porta.id);
+      folha.p.n=1; folha.p.dist="iguais";
+    }
     const host = modOf(lf.mod), f = host && Model.findNode(host, lf.id); if (!f) return;
-    change(() => { Model.reid(sub); Model.migrate({modules: [sub]}); Model.putSub(f.node, sub); sel = {type: "module", mod: sub.id}; });
+    change(() => {
+      Model.reid(sub); Model.migrate({modules:[sub]});
+      if(sub.adaptarVao==null || (sub.adaptarVao && escolha))
+        Model.adaptarModelo(P,sub,true,escolha===2);
+      Model.putSub(f.node,sub); sel={type:"module",mod:sub.id};
+    });
     toast(`${sub.name} inserido na zona (${mm(lf.h)} × ${mm(lf.w)} mm)`);
   }
   // artigo que já está no ambiente → para dentro de uma zona de outro artigo (fica com as medidas da zona)
@@ -1435,8 +1524,8 @@
   }
   // janela «Peças do artigo»: liga/desliga cada peça da estrutura e escolhe a variante de orla
   // tipos de peça que cada posição aceita em vez do normal (o «Tipo de peça» do imos)
-  const COMO = {lateral: ["portas", "costas"], costas: ["lateral", "portas"], portas: ["lateral", "costas"], teto: ["lateral", "costas"], fundo: ["lateral", "costas"]};
-  const COMO_N = {lateral: "Lateral", costas: "Costas", portas: "Porta"};
+  const COMO = {lateral: ["portas", "costas"], costas: ["lateral", "portas"], portas: ["lateral", "costas"], teto: ["lateral", "costas","prateleira"], fundo: ["lateral", "costas","prateleira"]};
+  const COMO_N = {prateleira:"Prateleira",lateral: "Lateral", costas: "Costas", portas: "Porta"};
   const SLOTS = [["lateral", {lado: "E"}, "Lateral esquerda"], ["lateral", {lado: "D"}, "Lateral direita"], ["teto", null, "Teto"], ["fundo", null, "Fundo"], ["costas", null, "Costas"],
     ["lateral_acab", {lado: "E"}, "Lateral de acabamento esq."], ["lateral_acab", {lado: "D"}, "Lateral de acabamento dir."],
     ["rodape", null, "Rodapé (placa)"], ["rodape_pvc", null, "Rodapé PVC"], ["pes", null, "Pés"], ["rodateto", null, "Rodateto"], ["remate_v", {lado: "E"}, "Remate vertical esq."], ["remate_v", {lado: "D"}, "Remate vertical dir."],
@@ -1483,7 +1572,9 @@
   }
   function slotsTable(m) {
     const wrap = h("div", {class: "slots"});
+    wrap.append(cuboPecas(m));
     for (const [tipo, par, nome] of SLOTS) {
+      if(remates.includes(tipo)) {wrap.append(linhaRemate(m,null,tipo));continue;}
       const t = T[tipo], o = m.estrutura.find(i => i.tipo === tipo && (!par || Object.entries(par).every(([k, v]) => i.p[k] === v)));
       const cb = h("input", {type: "checkbox", checked: o ? true : null, "aria-label": nome, onchange: () => {
         if (o) change(() => { m.estrutura = m.estrutura.filter(i => i !== o); });
@@ -1666,6 +1757,17 @@
       box.append(h("h4", {}, `Peças do artigo (${m.estrutura.length})`));
       if (!m.estrutura.length) box.append(h("p", {class: "muted"}, "Volume vazio. Ligue as peças uma a uma ou comece com a caixa completa:"),
         h("div", {class: "row"}, btn("Caixa completa", () => change(() => { m.estrutura = Model.caixa({}); })), btn("Caixa sem rodapé", () => change(() => { m.estrutura = Model.caixa({rod: 0}); }), "ghost")));
+      if(Model.podeAdaptar(m)) {
+        box.append(field("Adaptar o módulo ao vão",seg(m.adaptarVao?"S":"N",{S:"Automático",N:"Manual"},
+          v=>Model.adaptarModelo(P,m,v==="S")),
+          "Ajusta as portas iguais à largura e as posições interiores à altura. Uma edição manual fixa essa medida."));
+        if(m.adaptarVao) {
+          const porta=m.estrutura.find(o=>o.folhasAuto);
+          if(porta) box.append(h("small",{},"Portas de abrir · "+porta.p.n+" · até 610 mm por folha"));
+          for(const lf of L.leaves) if(lf.node.passoPrat)
+            box.append(h("small",{},"Prateleiras · "+lf.node.items.length+" · intervalo de referência "+mm(lf.node.passoPrat)+" mm"));
+        }
+      }
       box.append(slotsTable(m));
       const slotTypes = new Set(SLOTS.map(x => x[0]));
       m.estrutura.filter(o => !slotTypes.has(o.tipo)).forEach(o => {
@@ -1853,7 +1955,7 @@
       if(!paineisGavetas.has(o)) paineisGavetas.set(o,{});
       const abertos=paineisGavetas.get(o);
       const escolhida=Number(/:f(\d+)$/.exec(sel.key||"")?.[1]??0);
-      for (let i=0;i<n;i++) {
+      for (let i=n-1;i>=0;i--) {
         const grid=h("div",{class:"grid2"});
         const f=frentes.find(p=>p.gav===i);
         const ajuste=(k,label)=>field(label,num(o.gadj?.[i]?.[k]??0,v=>{
@@ -1927,6 +2029,7 @@
         field(info.dir === "v" ? "Zona à direita" : info.dir === "h" ? "Zona de cima" : "Zona de trás", num(info.sizes[sel.index + 1], v => setKidSize(m, node, sel.index + 1, v)))));
       box.append(h("div", {class: "row"}, btn("Zonas iguais", () => change(() => { node.sizes = node.sizes.map(() => null); node.ratio = node.sizes.map(() => 1); }), "ghost"), btn("Tornar virtual (sem peça)", () => change(() => { node.virt = true; sel = {type: "module", mod: m.id}; }), "ghost")));
     }
+    if(remates.includes(tipo)) box.append(linhaRemate(m,null,tipo),h("small",{},"Selecione várias faces. Clique no nome de uma face para editar só essa peça."));
     if (tipo==="gavetas_ext" || tipo==="gaveta_int") editorGavetas(box,o,m,L);
     // parâmetros do catálogo
     const pars = Object.entries(o.cego ? {} : t.params || {}).filter(([k])=>!o.canto || !["lado","rodar"].includes(k));
@@ -1938,6 +2041,7 @@
       box.append(h("h4", {}, "Parâmetros"));
       const g = h("div", {class: "grid2"});
       pars.forEach(([k, d]) => {
+        if(remates.includes(tipo) && k==="pos") return;
         if(interiorAdapt && k==="alt") return;
         if(tipo==="gavetas_ext" && o.distribGav && ["alt","fl","fv"].includes(k)) return;
         if (tipo==="gavetas_ext" && k==="alt" && o.alturas) return;
@@ -2011,7 +2115,12 @@
         h("p", {class: "muted"}, "Fresado na aresta de cima de cada frente, ao comprido (com comprimento, fica centrado). Muda o desenho e a descrição do item; o preço é o mesmo."));
     }
     // medidas e fórmulas
-    if (main && main.cut) box.append(h("h4", {}, "Medida de corte"), h("p", {}, h("b", {}, `${mm(main.cut.L)} × ${mm(main.cut.W)} × ${main.cut.T} mm`), parts.filter(p => p.cut && p.role !== "drawerbox").length > 1 ? ` (${parts.filter(p => p.cut && p.role !== "drawerbox").length} peças)` : ""),
+    if(tipo==="gavetas_ext") {
+      box.append(h("h4",{},"Medidas de corte das frentes"));
+      for(const p of L.parts.filter(p=>p.inst===o.id && p.role==="front" && p.cut).sort((a,b)=>b.gav-a.gav))
+        box.append(h("p",{},"Gaveta "+(p.gav+1)+" · "+mm(p.cut.L)+" × "+mm(p.cut.W)+" × "+p.cut.T+" mm"));
+    }
+    else if (main && main.cut) box.append(h("h4", {}, "Medida de corte"), h("p", {}, h("b", {}, `${mm(main.cut.L)} × ${mm(main.cut.W)} × ${main.cut.T} mm`), parts.filter(p => p.cut && p.role !== "drawerbox").length > 1 ? ` (${parts.filter(p => p.cut && p.role !== "drawerbox").length} peças)` : ""),
       h("div", {class: "formula"}, `COMP = ${t.medidas.COMP} · LARG = ${t.medidas.LARG || "—"}`));
     else if (main) box.append(h("div", {class: "formula"}, `COMP = ${t.medidas.COMP} → ${mm(main.w)} mm`));
     // variante de orla (como na biblioteca de peças do Martelo: Lateral [2000], [2222]…)
@@ -2147,9 +2256,9 @@
         h("small", {}, a.ref + (mp && mp.preco ? ` · ${mp.preco.toFixed(2)} € cada` : " · sem preço nas Matérias-Primas"))));
       const ctl = h("div", {class: "row wrap"});
       if (n > 1) {
-        const ops = {0: "todas as gavetas"}; for (let k = 1; k <= n; k++) ops[k] = k === 1 ? "1.ª de cima" : k === n ? `${k}.ª (a de baixo)` : `${k}.ª a contar de cima`;
-        const sg = h("select", {"aria-label": "Em que gaveta", title: "Em que gaveta do bloco entra"}, ...Object.entries(ops).map(([k, v]) => h("option", {value: k, selected: +k === (+a.gav || 0) ? true : null}, v)));
-        sg.addEventListener("change", () => change(() => { a.gav = +sg.value; })); ctl.append(sg);
+        const ops = {0: "todas as gavetas"}; for (let k = 1; k <= n; k++) ops[k] = k===1?"1 · em baixo":k===n?k+" · em cima":k+" · a contar de baixo";
+        const sg = h("select", {"aria-label": "Em que gaveta", title: "Em que gaveta do bloco entra"}, ...Object.entries(ops).map(([k, v]) => h("option", {value: k, selected: +k === (+a.gav>0?n+1-a.gav:0) ? true : null}, v)));
+        sg.addEventListener("change", () => change(() => { a.gav = +sg.value?n+1-Number(sg.value):0; })); ctl.append(sg);
       }
       const des = {"": "desenho automático", grelha: "grelha (quadrículas)", talheres: "porta-talheres", tabuleiro: "tabuleiro simples"};
       const sd = h("select", {"aria-label": "Desenho no 3D", title: "Como aparece desenhado no 3D"}, ...Object.entries(des).map(([k, v]) => h("option", {value: k, selected: k === (a.forma || "") ? true : null}, v)));
@@ -2159,8 +2268,8 @@
       qi.style.maxWidth = "70px"; ctl.append(sd, qi);
       box.append(linha, ctl);
     });
-    box.append(h("div", {class: "row wrap"}, btn("🔍 Juntar acessório das Matérias-Primas…", () => searchMP("", r => change(() => o.acess.push({id: Model.uid("a"), ref: r, q: 1, gav: n > 1 ? 1 : 0}))))),
-      h("p", {class: "muted"}, "Ex.: grelha de veludo, porta-talheres. Entra no custeio com o preço da Matéria-Prima" + (n > 1 ? "; num bloco de gavetas escolhe-se em qual entra (por defeito, a 1.ª de cima)" : "") + ". Abra a gaveta no 3D para o ver."));
+    box.append(h("div", {class: "row wrap"}, btn("🔍 Juntar acessório das Matérias-Primas…", () => searchMP("", r => change(() => o.acess.push({id: Model.uid("a"), ref: r, q: 1, gav: n > 1 ? n : 0}))))),
+      h("p", {class: "muted"}, "Ex.: grelha de veludo, porta-talheres. Entra no custeio com o preço da Matéria-Prima" + (n > 1 ? "; num bloco de gavetas escolhe-se em qual entra (por defeito, a 1.ª de baixo)" : "") + ". Abra a gaveta no 3D para o ver."));
   }
   // «Situação de união» (como no imos): juntar ferragens a esta peça (pés no fundo, fechadura na porta…)
   function prioridadesDaPeca(m,ch) {

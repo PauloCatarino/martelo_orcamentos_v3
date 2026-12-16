@@ -501,6 +501,20 @@ class _Montagem:
             dados["comp"] = "LM" if peca.get("mod") else "L"
         if any(dados.get(campo) not in (None, "") for campo in ("qt", "comp", "larg")):
             self._medidas(principal, dados)
+        # O perfil da composição pode trazer L/LM da biblioteca. Uma lateral
+        # tem o comprimento do corte, não a largura de todo o móvel.
+        if (principal.codigo == "RODAPE_PVC/ALUM+GRAMPAS" and dados.get("comp")
+                and principal.tipo_linha == "PECA_COMPOSTA"):
+            perfis = [
+                l for l in novas if l.linha_pai_id == principal.id
+                and (l.unidade or "").strip().upper().startswith("ML")
+                and (l.chave_valueset == "FERRAGEM_RODAPE_PVC_ALUM"
+                     or l.codigo == "RODAPE_PVC/ALUM")
+            ]
+            if len(perfis) == 1:
+                self._medidas(perfis[0], {"comp": dados["comp"]})
+            else:
+                self.avisos.append("Confirme o comprimento do perfil de rodapé na composição com grampas.")
 
     def _operacao(self, item_id: int, operacao: dict) -> None:
         """One manual-operation line (labour, assembly, CNC) from the 3D configurator.

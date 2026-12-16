@@ -820,3 +820,28 @@ def test_impacto_falha_parcial_nao_conta_como_zero(base, monkeypatch, tmp_path):
     assert "valores" not in linhas[primeiro.item_id]
     assert previa["totais"] == linhas[segundo.item_id]["valores"]
     assert p.responder("cfg_inicio", {})["vs"][chave] == "PLC1"
+
+
+def test_comprimento_perfil_rodape_na_composicao_sem_alterar_grampas():
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from app.services.orcamento_passos_service import _Montagem
+
+    motor = Mock()
+    motor.avisos = []
+    motor.custeio.adicionar_pecas_da_biblioteca.return_value.avisos = []
+    pai = SimpleNamespace(id=1, codigo="RODAPE_PVC/ALUM+GRAMPAS", tipo_linha="PECA_COMPOSTA",
+                          linha_pai_id=None, unidade="UN")
+    perfil = SimpleNamespace(id=2, codigo="RODAPE_PVC/ALUM", unidade="ML",
+                             linha_pai_id=1, chave_valueset="FERRAGEM_RODAPE_PVC_ALUM")
+    grampas = SimpleNamespace(id=3, codigo="GRAMPAS", unidade="UND", linha_pai_id=1)
+    motor._numerar.return_value = [pai, perfil, grampas]
+    dados = {"peca_id": 41, "u": "c1", "comp": 576, "qt": 1}
+    _Montagem._peca(motor, 1, dados)
+    assert motor._medidas.call_count == 2
+    motor._medidas.assert_called_with(perfil, {"comp": 576})
+    motor._medidas.reset_mock()
+    motor._numerar.return_value = [pai, perfil, grampas, perfil]
+    _Montagem._peca(motor, 1, dados)
+    motor._medidas.assert_called_once_with(pai, dados)
+    assert any("perfil" in aviso for aviso in motor.avisos)

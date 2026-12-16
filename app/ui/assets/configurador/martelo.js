@@ -119,9 +119,10 @@
     const nVar = parts.filter(p => p.kind === "varao").length; if (nVar) linhas.push(`${nVar} Var${nVar > 1 ? "ões" : "ão"}`);
     if (parts.some(p => p.tipo === "led")) linhas.push((m.luz || sistemaLed(m, parts)?.op)?.separado ? "LED opcional em item separado" : "Fita LED");
     refs(x => x.grupo === "pe" || (x.tipo_mp === "PES" && x.un)).forEach(r => linhas.push("Pés " + MPd(r)));
-    pecas("rodape").slice(0, 1).forEach(o => linhas.push("Rodapé H" + o.p.alt));
-    pecas("rodape_pvc").slice(0, 1).forEach(o => linhas.push("Rodapé PVC/Alumínio H" + o.p.alt));
-    pecas("rodateto").slice(0, 1).forEach(o => linhas.push("Rodateto H" + o.p.alt));
+    for(const [tipo,nome] of [["rodape","Rodapé"],["rodape_pvc","Rodapé PVC/Alumínio"],["rodateto","Rodateto"]]) {
+      const lista=pecas(tipo);
+      for(const o of lista) linhas.push(nome+" H"+o.p.alt+(lista.length>1 || (o.p.pos||"F")!=="F"?" · "+T.rodape.params.pos.op[o.p.pos||"F"]:""));
+    }
     const la = pecas("lateral_acab").length; if (la) linhas.push(la > 1 ? "Laterais Acabamento" : "Lateral Acabamento");
     // (só os remates de parede: os enchimentos de 35 mm do bloco de gavetas são outra variante da mesma peça e não contam aqui)
     const rv = pecas("remate_v").filter(o => !o.canto && !/ENCHIMENTO|GUARNICAO/i.test(o.vm || "")).length; if (rv) linhas.push(rv > 1 ? "Remates Verticais (Parede)" : "Remate Vertical (Parede)");
@@ -794,7 +795,7 @@
       for (const a of o.acess || []) if (a.ref) solta(lista, a.ref, {...extra, qt: (+a.q > 0 ? +a.q : 1) * (+a.gav > 0 ? 1 : vezes)});
       for (const u of o.un || []) if (u.ref && !u.k) solta(lista, u.ref, {...extra, qt: (+u.q > 0 ? +u.q : 1) * vezes});
     };
-    const gavetas=[],orlasPrevistas=[];
+    const gavetas=[],orlasPrevistas=[],perfisPrevistos=[];
     const junta = (lista, cod, extra = {}) => {
       const pid=cod && id(cod);
       if(!pid) return;
@@ -932,7 +933,14 @@
         } else if (o.tipo === "rodape_pvc") {
           const p = layout.parts.find(x => x.inst === o.id && x.w);
           const tr = {...(extra.trocas || {})}; if (!tr.FERRAGEM_RODAPE_PVC_ALUM && art.vs && art.vs.rodape_pvc) tr.FERRAGEM_RODAPE_PVC_ALUM = art.vs.rodape_pvc;
-          if (p) junta(lista, IDS["RODAPE_PVC/ALUM+GRAMPAS"] != null ? "RODAPE_PVC/ALUM+GRAMPAS" : "RODAPE_PVC/ALUM", {...extra, qt: 1, comp: IDS["RODAPE_PVC/ALUM+GRAMPAS"] != null ? undefined : Math.round(p.w), trocas: Object.keys(tr).length ? tr : undefined});
+          if(p) {
+            const codPerfil=IDS["RODAPE_PVC/ALUM+GRAMPAS"]!=null?"RODAPE_PVC/ALUM+GRAMPAS":"RODAPE_PVC/ALUM";
+            const comp=Math.round(p.comprimento??p.w);
+            const ref=p.hw?.find(x=>x.grupo==="rodape_pvc")?.ref;
+            if(ref && o.ferr?.rodape_pvc?.ref) tr.FERRAGEM_RODAPE_PVC_ALUM=ref;
+            const u=junta(lista,codPerfil,{...extra,qt:1,comp,trocas:Object.keys(tr).length?tr:undefined});
+            if(u) perfisPrevistos.push({u,comp,nome:p.name});
+          }
         } else if (o.tipo === "recorte_pilar" || o.tipo === "recorte_viga") {
           // recorte de pilar / viga = módulo «RECORTE…» da Biblioteca de Módulos (2 peças em «L» + operação de CNC);
           // a operação conta as peças que o pilar ou a viga atravessam (as que aparecem recortadas no 3D)
@@ -1147,7 +1155,7 @@
         grupo:h.tipo_mp==="SUPORTE PRATELEIRA"?"suporte":h.uniao==="pes"?"pe":h.grupo,
         q:h.q
       })),
-      gavetas, orlasPrevistas, avisos: [...new Set(avisos)], resumo: linhas,
+      gavetas, orlasPrevistas, perfisPrevistos, avisos: [...new Set(avisos)], resumo: linhas,
     };
   }
 
@@ -1768,6 +1776,16 @@
       }
       if(!porOrigem.has(l.u)) porOrigem.set(l.u,[]);
       porOrigem.get(l.u).push(l);
+    }
+    for(const perfil of c.perfisPrevistos||[]) {
+      const ml=(porOrigem.get(perfil.u)||[]).filter(l=>/^ML/i.test(l.un||"") && l.tipo!=="PECA_COMPOSTA");
+      if(ml.length!==1 || !(ml[0].c>0) || ml[0].qt==null)
+        avisos.push(perfil.nome+" · confirme no custeio o perfil de "+perfil.comp+" mm.");
+      else {
+        const real=ml[0].c*ml[0].qt;
+        if(Math.abs(real-perfil.comp)>.5)
+          avisos.push(perfil.nome+" · desenho "+perfil.comp+" mm / custeio "+real+" mm.");
+      }
     }
     for(const alvo of c.orlasPrevistas||[]) {
       const placas=(porOrigem.get(alvo.u)||[]).filter(l=>l.tipo==="PECA");
