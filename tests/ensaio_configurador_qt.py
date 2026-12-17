@@ -207,6 +207,20 @@ ensaio = """
  Model.MP.FER0031={d:"CABO DISTRIBUIDOR Y PROLINE",un:"UND"};
  verificar(c.medirLed(m,s.layouts[0].L.parts,m.luz).pares===1,"par de calhas verticais");
  verificar(c.configDe(m).config.led_separado.estrutura.filter(x=>x.ref==="FER0031"&&x.qt===1).length===1,"cabo Y por defeito num desenho antigo");
+ const abrirResumo=nome=>{
+   const botao=[...document.querySelectorAll("#inspector button")].find(b=>b.textContent===nome);
+   verificar(botao,"acesso a "+nome);botao.click();
+   const dlg=document.querySelector('dialog[open][aria-label="'+nome+'"]');
+   verificar(dlg,"abertura de "+nome);return dlg;
+ };
+ const opAntes=JSON.stringify(m.luz), led55=abrirResumo("Ficha LED");
+ verificar(["Item LED separado","FER0031","S41","transformador · 2 un.","reserva de 20%"].every(x=>led55.textContent.includes(x)),"resumo LED do plano");
+ led55.close();verificar(JSON.stringify(m.luz)===opAntes,"consultar LED sem alterar escolhas");
+ m.luz.separado=false;m.luz.sensor="INEXISTENTE";
+ const erro55=abrirResumo("Ficha LED");verificar(erro55.textContent.includes("escolha sensor"),"referência inválida no resumo");erro55.close();
+ m.luz.sensor="SEN";
+ const incluido55=abrirResumo("Ficha LED");verificar(incluido55.textContent.includes("Incluído no móvel"),"LED incluído");incluido55.close();
+ m.luz.separado=true;
  m.luz.caboY="";
  verificar(!c.configDe(m).config.led_separado.estrutura.some(x=>x.ref==="FER0031"),"sem cabo Y por escolha");
  delete m.luz.caboY; m.root.items[0].p.lado="E"; s.render();
@@ -904,6 +918,7 @@ ensaio = """
        const armario=Model.artigo({w:550,h:2500,d:600,estrutura:Model.caixa({portas:1}),root:Model.leaf([est])});
        if(auto) Model.adaptarModelo(s.P,armario,true);
        s.P.modules=[armario];s.sel={type:"module",mod:armario.id};s.render();
+       verificar(!document.querySelector("#inspector").textContent.includes("false"),"painel sem valor booleano");
        const portasRapidas=()=>s.layouts[0].L.parts.filter(p=>p.role==="door");
        larguraRapida(1000);
        verificar(portasRapidas().length===1 && document.querySelector("#askdlg").open,"pergunta antes de dividir");
@@ -943,12 +958,14 @@ ensaio = """
        mostrarFrente(n);escolherFrente("Aplicar frente");
      };
      const quantFrente=()=>c.configDe(arm).config.estrutura.filter(l=>[931,932,933].includes(l.peca_id)).reduce((n,l)=>n+Number(l.qt),0);
+     verificar(!document.querySelector("#inspector").textContent.includes("false"),"duas portas sem texto false");
      const inicial=c.configDe(arm).config.interior;
      verificar(quantFrente()===4,"duas portas e duas gavetas no custeio");
      const antesFrente=JSON.stringify(arm);
      mostrarFrente(0);escolherFrente("Cancelar");
      verificar(JSON.stringify(arm)===antesFrente,"prévia não altera o artigo");
      aplicarFrente(0);
+     verificar(![...document.querySelectorAll("#inspector button")].some(b=>b.textContent==="Ficha de gavetas"),"frentes inativas fora da ficha");
      const aberto=c.configDe(arm).config;
      verificar(quantFrente()===0 && aberto.interior.profundidade>inicial.profundidade && aberto.interior.altura>inicial.altura,"aberto sem custo das frentes e com mais espaço");
      verificar(arm.root.items[0]===estante && estante.y===420 && !s.layouts[0].L.parts.some(p=>p.inst===gx.id||p.inst===porta.id),"preserva interior e retira ferragens");
@@ -1075,6 +1092,12 @@ ensaio = """
    if(!Array.from(selector.options).some(opt=>opt.value===refGuia)) selector.add(new Option("Teste",refGuia));
    alterar(selector,refGuia);
    verificar(c.configDe(gav).config.estrutura.some(p=>p.peca_id===802 && p.trocas?.FERRAGEM_CORREDICA===refGuia),"corrediça local para custeio");
+   const grav55=JSON.stringify(gav), resumo55=abrirResumo("Ficha de gavetas"), fichas55=resumo55.querySelectorAll("details");
+   verificar(fichas55.length===3 && fichas55[0].textContent.includes("Gaveta 1 · Lateral metálica") &&
+     fichas55[1].textContent.includes(refGuia) && fichas55[1].textContent.includes("orlas"),"gavetas e referências efetivas");
+   verificar(fichas55[0].textContent.includes("Folga até à seguinte") && fichas55[1].textContent.includes("Caixa desenhada"),"folga e profundidade na ficha");
+   fichas55[1].querySelector("button").click();
+   verificar(s.sel.key.endsWith(":f1") && JSON.stringify(gav)===grav55,"editar segunda gaveta sem alterar o artigo");
    const novo=JSON.parse(JSON.stringify(gav));
    verificar(Model.layout(s.P,novo).parts.filter(p=>p.role==="front").every(f=>perto(f.h,ff()[0].h)),"reabrir distribuição");
    clique("Voltar às medidas manuais");verificar(!ext.distribGav && ext.p.alt===190,"repor manual");
@@ -1101,6 +1124,9 @@ ensaio = """
    const caixasRapidas=c.configDe(gav).config.pecas;
    verificar(fi().length===4 && perto(fi()[0].h,fi()[3].h),"quatro frentes interiores iguais");
    verificar(caixasRapidas.filter(p=>p.peca_id===801).length===3 && caixasRapidas.filter(p=>p.peca_id===802).length===1,"quatro caixas, uma com puxador local no custeio");
+   const internas55=abrirResumo("Ficha de gavetas");
+   verificar(internas55.querySelectorAll("details").length===4 && internas55.textContent.includes("Interior · Gaveta 4"),"ficha interior por zona");
+   internas55.close();
    alterar(quantidadeInterior(),2);escolherQuantidade("Aplicar");
    verificar(fi().length===2 && gav.root.items.includes(int),"preserva a gaveta inferior");
    c.ids({});

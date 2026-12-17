@@ -5973,3 +5973,13 @@ Ensaio com um orçamento fictício novo numa instalação de ensaio. Não aplica
 5. Noutro módulo, criar dois vãos com uma divisória, fixando um em 400 mm. Inserir um bloco com prateleira nesse vão. Retirar a frente exterior, aumentar a profundidade 50 mm e repor as portas. A divisória deve acompanhar os 50 mm e o vão fixo deve manter 400 mm.
 6. Experimentar uma combinação sem altura para as portas. Confirmar que a prévia explica o conflito e não altera o desenho. Usar Desfazer após uma troca válida.
 7. Distinguir a opção de vista «Sem portas», que só oculta, da troca aplicada no módulo, que altera as peças da simulação. Conferir também as frentes dos blocos interiores, que são independentes.
+
+## 3D 12.15b — Ponto 5.5, fichas de gavetas e LED (17-12-2026)
+
+1. Num projeto fictício de ensaio, selecionar um artigo simples com duas portas e uma gaveta exterior. Em Opções rápidas confirmar que desapareceu o texto «false». Abrir «Ficha de gavetas» e fechar. Confirmar que o desenho e as escolhas se mantêm.
+2. Criar três gavetas exteriores. Escolher lateral metálica para a inferior, uma corrediça das Matérias-Primas e um puxador na segunda. Ajustar uma aresta. Conferir na ficha a numeração a partir de baixo, a folga final entre frentes, os cortes, as orlas, os materiais e as referências das ferragens.
+3. Na segunda gaveta, clicar em «Editar gaveta 2». Alterar a corrediça e voltar a abrir a ficha. Comparar a profundidade da caixa, o comprimento da referência quando disponível e o que aparece na simulação de custeio. Repetir com uma referência que não caiba e verificar os avisos.
+4. Num bloco interior, adaptar quatro gavetas à zona. Confirmar que a ficha do artigo inclui as quatro. Desativar as frentes exteriores com «Frente do módulo». As exteriores guardadas ficam fora da ficha. As interiores mantêm-se.
+5. Inserir calhas LED verticais em ambas as laterais de uma zona com portas e teto. Configurar S41 e um transformador válido. Abrir «Ficha LED». Conferir comprimentos, sensores, consumo, reserva de potência e referências. Comparar o cabo Y por par e os cabos por transformador e calha com a simulação.
+6. Clicar em «Editar sistema LED». Alternar entre item separado e incluído no móvel. Confirmar o destino e que o material só entra uma vez. Desativar o cabo Y e confirmar a sua ausência. Num ensaio com referência inválida verificar a mensagem na ficha.
+7. Comparar por unidade de artigo. Abrir e fechar as fichas não deve aplicar alterações ao orçamento. Não usar dados nem orçamentos reais.

@@ -120,6 +120,10 @@ const Model = (() => {
     return {filas,folgas,intercalada};
   }
 
+  // Fichas de caixa. As peças e orlas continuam a vir do catálogo e da variante aplicada.
+  const FICHAS_GAVETA={
+    N:{minAlt:70}, F:{minAlt:70}, M:{minAlt:70,metal:true}, C:{minAlt:35}
+  };
   function gavetaLocal(o,i) {
     const caixa=o.caixas?.[i], local=o.opcoesGaveta?.[i];
     if(!caixa && !local) return o;
@@ -973,7 +977,9 @@ const Model = (() => {
       const esquerda = f && Math.max(x, f.x + 13);
       const direita = f && Math.min(x + ctx.LM - 26, f.x + f.w - 13);
       // Gaveta de correr (só frente + fundo): cabe em frentes baixas.
-      const correr = (ctx.CAIXA_C ?? (o.p && o.p.caixa === "C" ? 1 : 0)) === 1, minAlt = correr ? 35 : 70;
+      const codigo=Object.keys(FICHAS_GAVETA).find(k=>ctx["CAIXA_"+k]===1)||o.p?.caixa||"N";
+      const ficha=FICHAS_GAVETA[codigo]||FICHAS_GAVETA.N, minAlt=ficha.minAlt;
+      if(f) f.sistemaGaveta={codigo,nome:T[tipoKey].params.caixa.op[codigo],livre:Math.max(0,f.z-(ctx.trasCaixa??Z0+zi0))};
       if (!f || direita - esquerda < 60 || f.h < minAlt || ctx.PM <= 70) {
         problemasGavetas.push("Sem espaço para a caixa de " + (f?.name || "gaveta") + ". Reveja as medidas e folgas.");
         return;
@@ -985,7 +991,7 @@ const Model = (() => {
       const superior=Math.min(f.y+f.h,ctx.limiteCaixa??Infinity,Y0+yT);
       const alt=superior-inferior;
       y=inferior+(tipoKey==="gavetas_ext"?20:15);
-      const livre=zFace-(ctx.trasCaixa??Z0+zi0);
+      const livre=f.sistemaGaveta.livre;
       if(alt<minAlt || livre<100) {
         problemasGavetas.push("Sem espaço útil para a caixa de "+f.name+".");
         return;
@@ -993,7 +999,7 @@ const Model = (() => {
       ctx.PM=Math.min(ctx.PM,livre+70);
       const comp = CAT.componentes[T[tipoKey].componentes] || [];
       const c = {...S, ...params(o), ...ctx, ALT: alt, PAI_COMP: frenteW, PAI_LARG: alt};
-      const metal = c.CAIXA_M === 1, ladoE = metal ? 13 : esp(matCaixa(o, "gaveta"));
+      const metal = !!ficha.metal, ladoE = metal ? 13 : esp(matCaixa(o, "gaveta"));
       // Regra do Paulo (14-12-2026): por defeito a corrediça é de 500 mm; quando não cabe, vai a maior que couber
       // (450, 400…). A caixa da gaveta tem, em profundidade, o comprimento da corrediça aplicada. Se as
       // matérias-primas não tiverem essa medida na mesma família, vai para custeio a mais próxima, com aviso.
@@ -1016,6 +1022,8 @@ const Model = (() => {
       }
       const LMc = ev("LM", c, "gaveta"), inner = LMc - 26;
       const depth = Math.max(100, ev((comp.find(k => /Lateral/.test(k.n)) || {}).COMP || "PM - 70", c, "gaveta") || 0), z = zFace - depth;
+      f.sistemaGaveta.profundidade=depth;
+      f.sistemaGaveta.guia=guia && compCorr(guia.ref);
       const extra = (key, name, bx, mov) => parts.push({key: o.id + ":" + key + (slide || ""), name, role: "drawerbox", kind: "rail", mod: m.id, inst: o.id, slide: mov ? slide : undefined, sel,
         x: bx.x, y: bx.y, z: bx.z, w: bx.w, h: bx.h, d: bx.d, hw: []});
       const varianteCaixa=REGRAS.variante?.(o,tipoKey)?.cod;

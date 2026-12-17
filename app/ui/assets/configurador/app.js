@@ -1824,7 +1824,26 @@
     }
     const unica=porta && L.parts.filter(p=>p.inst===porta.id && p.role==="door").length===1;
     return [h("h4",{},"Opções rápidas"),...painelFrente(m,L),grid,
-      unica?field("Lado das dobradiças",seg(porta.p.dob,T.portas.params.dob.op,v=>porta.p.dob=v)):false,acoes];
+      ...(unica?[field("Lado das dobradiças",seg(porta.p.dob,T.portas.params.dob.op,v=>porta.p.dob=v))]:[]),acoes];
+  }
+
+  function botoesFichas(box,m,tipo){
+    if(!window.MARTELO_CFG?.abrirFicha) return;
+    const top=Model.findMod(P,m.id).top;
+    const fl=layouts.filter(l=>l.top===top);
+    const botoes=[];
+    const editar=f=>{
+      if(f.tipo==="gavetas_ext"){
+        const o=Model.findInst(modOf(f.mod),f.inst);
+        paineisGavetas.set(o,{[f.gav]:true}); ui.gavTodas=false;
+      }
+      sel={...f.sel,key:f.key}; render(); $("#inspector").scrollTop=0;
+    };
+    if(tipo!=="led" && fl.some(l=>l.L.problemasGavetas.length || l.L.parts.some(p=>p.slide && ["gavetas_ext","gaveta_int"].includes(p.tipo))))
+      botoes.push(btn("Ficha de gavetas",()=>MARTELO_CFG.abrirFicha(top,"gavetas",editar)));
+    if((!tipo || tipo==="led") && fl.some(l=>l.L.parts.some(p=>p.tipo==="led" && p.kind!=="none" && p.w>0 && p.h>0)))
+      botoes.push(btn("Ficha LED",()=>MARTELO_CFG.abrirFicha(top,"led")));
+    if(botoes.length) box.append(h("div",{class:"row wrap"},botoes));
   }
 
   function renderInspector() {
@@ -1904,13 +1923,14 @@
             field("Reserva superior (mm)",num(m.canto.topo,v=>m.canto.topo=Math.max(0,v)))),
           h("p",{class:"muted"},"A porta e o remate cobrem os pés e a reserva superior. Ao inserir rodateto, vale a altura da peça."));
       }
-      if(sub) box.append(...opcoesRapidas(m,L));
+      if(sub) {box.append(...opcoesRapidas(m,L));botoesFichas(box,m);}
       if (sub) box.append(h("p", {class: "note"}, `Está dentro de uma zona de «${host.m.name}»: a altura e a largura são as da zona (mudam com ela); a profundidade pode ser só deste módulo.`),
         h("div", {class: "row wrap"}, btn("Ir para a zona", () => { sel = {type: "leaf", mod: m.id, leaf: (biggestLeaf(m) || {}).id}; if (!sel.leaf) sel = {type: "module", mod: host.m.id}; render(); }, "ghost"), btn("Pôr solto no ambiente", () => extractSub(m), "ghost"), btn("Gravar na biblioteca", () => saveToLib(m)), btn("Tirar da zona", removeSel, "danger")));
       else {
         box.append(h("div", {class: "grid3"}, field("Altura A", num(m.h, v => m.h = clamp(v, 150, 3400))), field("Largura L", num(m.w, v => setWidth(m, v))), field("Profund. P", num(m.d, v => m.d = clamp(v, 150, 1200)))));
         box.append(h("div", {class: "grid3"}, field("Quantidade", num(m.qty, v => m.qty = Math.max(1, Math.round(v)))), field("Elevação", num(m.elev, v => m.elev = clamp(v, 0, 2500)), "suspensos")));
         box.append(...opcoesRapidas(m,L));
+        botoesFichas(box,m);
         // Mover o artigo sem arrastar: posição escrita, passos de 10 e 100 mm e encosto em L a outro artigo.
         const passo = (dx, dz) => btn((dx || dz) > 0 ? "+" + (dx || dz) : String(dx || dz), () => change(() => { m.x = Math.max(0, Math.round(m.x + dx)); m.z = Math.max(0, Math.round((m.z || 0) + dz)); }), "ghost");
         box.append(h("h4", {}, "Mover no chão"),
@@ -2191,6 +2211,7 @@
     const {o, tipo} = tg, t = T[tipo], parts = partsOf(sel), main = parts.find(p => p.cut && p.key === sel.key && !p.batente) || parts.find(p => p.cut && !p.batente) || parts[0];
     const tv = tipo==="sapateira"?T.prateleira:(o.como && T[o.como]) || t; // tipo que manda na variante, no material e nas ferragens
     box.append(h("div", {class: "insp-head"}, h("span", {class: "ico big", html: ICONS[tipo] || ""}), h("div", {}, h("h3", {}, t.n + (sel.type === "peca" && o.p.lado ? ` ${t.params.lado.op[o.p.lado].toLowerCase()}` : sel.type === "peca" && tipo === "guarnicao" ? ` ${({E: "esquerda", D: "direita", C: "de cima", B: "de baixo"})[o.p.pos] || ""}` : "")), h("small", {}, tipo==="led" && noMartelo() ? "Selecione a posição da calha nesta zona. Os acessórios são calculados para o artigo." : t.ajuda || ""))));
+    if(["led","gavetas_ext","gaveta_int"].includes(tipo)) botoesFichas(box,m,tipo);
     if (tipo === "led" && window.MARTELO_CFG?.opcoesLed) {
       const artigo = Model.findMod(P, m.id).top;
       box.append(h("h4", {}, "Iluminação do artigo"),

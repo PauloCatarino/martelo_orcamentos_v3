@@ -842,3 +842,11 @@ puxador de embutir, carros de baixo com referência própria). Por ver no ecrã 
 - As caixas de seleção e a opção «Sem» guardam as frentes compatíveis. Uma quantidade diferente permite repor a anterior ou substituí-la. Eliminar uma peça explicitamente continua a ser uma operação distinta. Duplicar gera identificadores novos. Biblioteca e transferência tratam os preços dos aros guardados como os ativos.
 - Sem migração de desenhos anteriores. Não é uma biblioteca de versões de frentes. Os blocos especiais e os sistemas de correr ficam fora desta funcionalidade. Não se alterou o processo de confirmação do custeio.
 - 197 testes e ensaio Qt passaram em ambiente isolado com dados fictícios. Guião em docs/17. Falta a validação visual no posto e a gravação e reabertura pela interface do Martelo num ambiente de ensaio.
+
+## 3D 12.15b — Ponto 5.5, fichas de sistema (17-12-2026)
+
+- No Martelo, os botões das fichas aparecem no módulo ou na peça correspondente. A consulta reúne o artigo principal e os seus blocos por unidade, sem gravar, criar linhas ou aplicar alterações ao orçamento. A edição abre os editores existentes.
+- FICHAS_GAVETA reúne alturas mínimas de caixa e a opção de laterais metálicas. Os cortes, orlas e ferragens provêm das peças ativas do desenho. A ficha mostra grupos interiores e exteriores, folga resultante entre frentes, profundidade útil, profundidade da caixa, comprimento conhecido da guia, substituições e avisos. Gaveta 1 em baixo. A seleção de referências continua nas Matérias-Primas.
+- FICHAS_LED reúne comandos, referências predefinidas e a regra de grupos de porta do S41. A ficha usa medirLed e a mesma montagem de planoLed que a simulação. Indica o destino, comprimentos, quantidades, potência, reserva, transformadores, sensores, cabos e avisos. Uma montagem automática incompleta mantém a regra anterior da calha no móvel.
+- Corrigido o literal «false» que aparecia nas opções rápidas quando não havia uma única porta. Sem mudanças nas portas de correr ou em processos de fabrico.
+- 197 testes e ensaio Qt passaram com dados fictícios. Guião em docs/17. Falta a conferência visual e das referências no posto de ensaio. A ficha descreve o desenho atual, sem leitura do custeio manual gravado.

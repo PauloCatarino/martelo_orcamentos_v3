@@ -526,7 +526,7 @@
     const comprimentos = barras.map(p => Math.round(Math.max(p.w,p.h)));
     const metros = comprimentos.reduce((a,b)=>a+b,0)/1000;
     const fios = barras.reduce((s,p)=>s+Math.max(0,m.h+(m.elev||0)-p.y-(p.h>p.w?p.h:0)),0)*1.2/1000;
-    const sensores = op.tipo==="sem" ? 0 : +op.quantidade || (["S15","S3"].includes(op.tipo) ? 1 : Math.max(1,grupos.length));
+    const sensores = op.tipo==="sem" ? 0 : +op.quantidade || (FICHAS_LED[op.tipo]?.ref && !FICHAS_LED[op.tipo].porPorta ? 1 : Math.max(1,grupos.length));
     const watts = metros * (+op.wm || 12) + sensores*(+op.ws||0);
     // calhas verticais aos pares na mesma zona (lateral esquerda e direita): cada par leva um cabo distribuidor Y
     const verticais = {};
@@ -541,7 +541,13 @@
       return {ref,n,w,total:n*w};
     }).filter(x=>x.w>0).sort((a,b)=>a.n-b.n || a.total-b.total)[0];
   }
-  const SENSORES_LED = {S41:"FER0038",S15:"FER0122",S3:"FER0121"};
+  const FICHAS_LED={
+    S41:{nome:"S41 · movimento PIR",ref:"FER0038",porPorta:true,limite:60},
+    S15:{nome:"S15 · toque",ref:"FER0122"},
+    S3:{nome:"S3 · toque",ref:"FER0121"},
+    sem:{nome:"Sem sensor"}
+  };
+  const SENSORES_LED=Object.fromEntries(Object.entries(FICHAS_LED).filter(([,f])=>f.ref).map(([k,f])=>[k,f.ref]));
   // cabo distribuidor Y: por defeito o FER0031, se existir nas matérias-primas e for à unidade
   const caboYPadrao = () => /^(UN|PC|PÇ|UD)/i.test(M.MP.FER0031?.un || "") ? "FER0031" : "";
   // o sistema LED de um artigo: o que está gravado (m.luz) por cima dos valores por defeito
@@ -561,7 +567,7 @@
   // calha desenhada, vale o sistema por defeito em ITEM LED SEPARADO: a calha não entra também no custeio do móvel.
   // Se o sistema por defeito não se conseguir montar (falta uma referência ou a máquina), devolve null e a calha
   // fica no móvel como antes, com aviso.
-  function sistemaLed(m, partes) {
+  function sistemaLed(m, partes, componentes) {
     const temLed = partes.some(p => p.tipo === "led" && p.kind !== "none" && p.w > 0 && p.h > 0);
     if (!m.luz && !temLed) return null;
     const op = m.luz ? {...m.luz} : {...ledPadrao(m, partes), autoTrafo: true};
@@ -571,9 +577,9 @@
       const candidato=sugestaoLed(oferta,medirLed(m,partes,op).necessario);
       if (candidato) { op.trafo=candidato.ref; op.nTrafo=candidato.n; }
     }
-    if (m.luz) return {op, plano: planoLed(m, partes, op)};
-    try { const plano = planoLed(m, partes, op); return plano ? {op, plano, padrao: true} : null; }
-    catch (e) { return null; }
+    if (m.luz) return {op, plano: planoLed(m, partes, op, componentes)};
+    try { const plano = planoLed(m, partes, op, componentes); return plano ? {op, plano, padrao: true} : null; }
+    catch (e) { if(componentes) return {op,erro:e.message}; return null; }
   }
   function opcoesLed(m) {
     if (!m) return diz("Selecione primeiro o artigo.");
@@ -594,7 +600,7 @@
       const falta=v.sensores && (op.ws==null || op.ws==="");
       resumo.textContent=v.comprimentos.length+" calha(s) · "+v.metros.toFixed(2)+" m · "+v.sensores+" sensor(es) · "+v.watts.toFixed(1)+" W · com reserva de 20%: "+v.necessario.toFixed(1)+" W · fio até ao topo (+20%): "+v.fios.toFixed(2)+" m.";
       if (v.sensores && +op.ws===3) resumo.textContent+=" Consumo estimado de 3 W por sensor.";
-      if (op.tipo==="S41" && v.watts>60) resumo.textContent+=" S41 · confirme a distribuição por circuito.";
+      if (v.watts>FICHAS_LED[op.tipo]?.limite) resumo.textContent+=" S41 · confirme a distribuição por circuito.";
       if (op.tipo==="S41" && (v.grupos.length!==v.sensores || v.grupos.some(g=>!g.apoio)))
         resumo.textContent+=" Confirme a posição dos sensores sem porta ou teto correspondente.";
       if (falta) resumo.textContent+=" Potência parcial. Introduza o consumo próprio por sensor.";
@@ -631,7 +637,7 @@
     campo("Preço","modo",[["sim","Item LED separado"],["nao","Incluído no móvel"]]);
     campo("Calha integrada · 24 V / 3000 K","calha",lista(/VERSALINE|CALHA|FITA/i,"calha"));
     campo("Potência da calha (W/m)","wm");
-    const comando=campo("Comando","tipo",[["S41","S41 · movimento PIR"],["S15","S15 · toque"],["S3","S3 · toque"],...(op.tipo==="S40"?[["S40","S40 · anterior"]]:[]),["sem","Sem sensor"]]);
+    const comando=campo("Comando","tipo",[...Object.keys(SENSORES_LED).map(k=>[k,FICHAS_LED[k].nome]),...(op.tipo==="S40"?[["S40","S40 · anterior"]]:[]),["sem","Sem sensor"]]);
     const quantidade=campo("Grupos de portas / sensores","quantidade",null,"Auto · pares ou 1 toque");
     const sensor=campo("Referência sensor","sensor",lista(/PIR|SENSOR|TOUCH|TOQUE/i,"sensor"));
     const consumo=campo("Consumo estimado por sensor (W)","ws",null,"Confirmar na ficha");
@@ -660,7 +666,7 @@
       h("button",{class:"btn",onclick:()=>dlg.close()},"Cancelar")));
     atualizar(); dlg.onclose=()=>dlg.remove(); document.body.append(dlg); dlg.showModal();
   }
-  function planoLed(m,partes,op) {
+  function planoLed(m,partes,op,componentes) {
     const v=medirLed(m,partes,op);
     if (!v.comprimentos.length) return null;
     const estrutura=[], operacoes=[];
@@ -669,6 +675,7 @@
       const mp=M.MP[ref];
       if (!mp) throw Error("LED · escolha "+n);
       if (comp ? !/^ML/i.test(mp.un) : !/^(UN|PC|PÇ|UD)/i.test(mp.un)) throw Error(n+" · confirme a unidade "+(comp?"ML":"UN"));
+      componentes?.push({nome:n,ref,qt,comp});
       estrutura.push({u:"led"+estrutura.length,ref,qt,comp});
     }
     if (!(+op.wm>0) || (v.sensores && (!Number.isInteger(v.sensores) || v.sensores<1 || op.ws==null || op.ws==="" || !(+op.ws>=0)))) throw Error("Confirme o consumo da calha e dos sensores e a quantidade inteira.");
@@ -1137,7 +1144,7 @@
     if (sisLed?.padrao) avisos.push("LED · sistema por defeito em item LED separado (calha, sensor, transformador e cabos). A calha não entra no custeio do móvel. Confirme em «Configurar sistema LED»");
     if (luz && !ledOp.separado) { estrutura.push(...luz.estrutura); operacoes.push(...luz.operacoes); }
     if (luz) {
-      if (ledOp.tipo==="S41" && medirLed(m,partes,ledOp).watts>60)
+      if (medirLed(m,partes,ledOp).watts>FICHAS_LED[ledOp.tipo]?.limite)
         avisos.push("S41 · verifique a carga por circuito com a ficha de 60 W");
       const d = M.MP[ledOp.trafo].d, w = d.match(/(\d+)\s*W\b/i);
       if (!/24\s*V/i.test(d) || !w || potenciaLed(d)*(ledOp.nTrafo || 1) < medirLed(m,partes,ledOp).necessario)
@@ -1233,7 +1240,100 @@
       if (await guardaJa()) diz("Importados "+novos.length+" modelo(s).");
     } catch(e) { diz("Importação ou exportação: "+e.message); }
   }
-  window.MARTELO_CFG = {compararLinhas, conferirGavetas, transferir, proximoNome, gruposLed, sugestaoLed, candidatosIA, medirLed, planoLed, opcoesLed, editor, textura, custos: () => correr(false), configDe, descricaoAuto, descricaoMista, ligaRegras, fotos, pronto: false, ids: mapa => { IDS = mapa; }, vs: mapa => { ORC_VS = mapa || {}; }, mods: lista => { MODS = lista || []; }, maquinas: lista => { if (lista) MAQ = lista; return MAQ; }};
+  // Dados efetivos da simulação, sem gravar no artigo nem repetir a montagem.
+  function abrirFicha(top,tipo,editarGaveta) {
+    const led=tipo==="led", fl=S.layouts.filter(l=>l.top===top), partes=fl.flatMap(l=>l.L.parts);
+    const titulo=led?"Ficha LED":"Ficha de gavetas";
+    const dlg=h("dialog",{"aria-label":titulo,style:"width:min(740px,94vw);max-height:88vh;overflow:auto;border:0;border-radius:12px;padding:20px;overflow-wrap:anywhere"});
+    const botao=(txt,fn)=>h("button",{class:"btn small",onclick:()=>{dlg.close();fn?.();}},txt);
+    const medida=n=>Number(n.toFixed(2)).toLocaleString("pt-PT");
+    const ref=r=>r?(r+" · "+(M.MP[r]?.d||"referência em falta")):"Sem referência";
+    const aviso=t=>h("p",{class:"note",style:"color:#962a1a"},t);
+    const linha=(a,b)=>h("div",{style:"display:grid;grid-template-columns:32% 1fr;gap:8px;padding:7px 0;border-bottom:1px solid #ecdfd5"},h("b",{},a),h("span",{},b));
+    dlg.append(h("div",{class:"row",style:"justify-content:space-between"},h("h3",{},titulo+" · "+top.name),botao("Fechar")),
+      h("p",{},"Por unidade de artigo · desenho atual"));
+    if(led){
+      const componentes=[];
+      let sistema, erro;
+      try {sistema=sistemaLed(top,partes,componentes);}
+      catch(e){erro=e.message;}
+      const op=sistema?.op||ledPadrao(top,partes), v=medirLed(top,partes,op);
+      const ficha=FICHAS_LED[op.tipo];
+      dlg.append(linha("Custeio",sistema?.plano?(op.separado?"Item LED separado":"Incluído no móvel")+(sistema.padrao?" · automático":""):erro?"Rever configuração":"Só calha no móvel"),
+        linha("Calhas",v.comprimentos.join(" + ")+" mm · "+medida(v.metros)+" m"),
+        linha("Comando",(ficha?.nome||op.tipo)+" · "+v.sensores+" sensor(es)"),
+        linha("Consumo",op.wm+" W/m"+(v.sensores?" · "+(op.ws??"—")+" W por sensor":"")),
+        linha("Potência",medida(v.watts)+" W · "+medida(v.necessario)+" W com reserva de 20%"),
+        linha("Fio até ao topo",medida(v.fios)+" m com reserva de 20%"));
+      if(erro || !sistema?.plano) dlg.append(aviso(erro||sistema?.erro||"Sistema automático incompleto. Confirme as referências e a configuração de custeio."));
+      else {
+        const trafo=M.MP[op.trafo], total=potenciaLed(trafo.d)*(op.nTrafo||1);
+        dlg.append(linha("Transformadores",medida(total)+" W disponíveis"),h("h4",{},"Componentes da simulação"));
+        for(const x of componentes) dlg.append(linha(x.nome+" · "+(x.comp?x.comp+" mm":x.qt+" un."),ref(x.ref)));
+        if(total<v.necessario || !/24\s*V/i.test(trafo.d)) dlg.append(aviso("Confirme a tensão e a potência do transformador."));
+        if(v.sensores && !M.MP[op.sensor]?.d?.toUpperCase().includes(op.tipo)) dlg.append(aviso("Confirme o modelo do sensor."));
+      }
+      if(ficha?.porPorta && (v.grupos.length!==v.sensores || v.grupos.some(g=>!g.apoio))) dlg.append(aviso("Confirme a posição do S41 nas portas e nos tetos."));
+      if(v.watts>ficha?.limite) dlg.append(aviso("S41 · confirme a distribuição por circuito."));
+      dlg.append(h("p",{},botao("Editar sistema LED",()=>opcoesLed(top))));
+    } else {
+      const corte=p=>[p.cut.L,p.cut.W,p.cut.T].map(medida).join(" × ")+" mm · "+(p.mat||"sem material")+" · orlas "+String(p.cut.o||"0000").padStart(4,"0");
+      for(const {m,L} of fl){
+        const frentes=L.parts.filter(f=>f.slide && (f.tipo==="gaveta_int" || f.tipo==="gavetas_ext") && f.cut);
+        if(!frentes.length && !L.problemasGavetas.length) continue;
+        dlg.append(h("h4",{},m.name+" · "+frentes.length+" gaveta(s)"));
+        for(const msg of new Set([...L.problemasGavetas,...L.notasGavetas])) dlg.append(aviso(msg));
+        const grupos=new Map();
+        for(const f of frentes){
+          const k=f.tipo==="gaveta_int"?f.leaf:f.inst;
+          if(!grupos.has(k)) grupos.set(k,[]);
+          grupos.get(k).push(f);
+        }
+        let zona=0;
+        for(const grupo of grupos.values()){
+          zona++;
+          grupo.sort((a,b)=>a.tipo==="gavetas_ext"?a.gav-b.gav:a.y-b.y);
+          grupo.forEach((f,i)=>{
+            const interior=f.tipo==="gaveta_int", info=f.sistemaGaveta;
+            const titulo=(interior?"Interior":"Exterior")+(grupos.size>1?" · grupo "+zona:"")+" · Gaveta "+(interior?i+1:f.gav+1);
+            const painel=h("details",{open:i===0,style:"margin:10px 0;padding:12px;background:#faf6f0;border-radius:8px"},
+              h("summary",{style:"cursor:pointer;font-weight:600"},titulo+" · "+(info?.nome||"Rever caixa")+" · "+medida(f.h)+" mm"));
+            painel.append(linha("Frente",corte(f)));
+            const acima=grupo[i+1];
+            if(acima){
+              const folga=acima.y-(f.y+f.h);
+              painel.append(linha("Folga até à seguinte",medida(folga)+" mm"+(folga<-.01?" · sobreposição":"")));
+            }
+            const caixa=L.parts.filter(p=>p.role==="drawerbox" && p.slide===f.slide);
+            const cortes=new Map();
+            for(const p of caixa.filter(p=>p.cut)){
+              const chave=p.name+" · "+corte(p);
+              cortes.set(chave,(cortes.get(chave)||0)+1);
+            }
+            for(const [texto,q] of cortes) painel.append(linha(q+" × peça",texto));
+            if(info){
+              painel.append(linha("Profundidade útil",medida(info.livre)+" mm"));
+              if(info.profundidade) painel.append(linha("Caixa desenhada",medida(info.profundidade)+" mm de profundidade"));
+              if(info.guia) painel.append(linha("Comprimento da corrediça",medida(info.guia)+" mm"));
+              if(f.profCorr && info.guia && Math.abs(f.profCorr-info.guia)>.01)
+                painel.append(aviso("O comprimento da referência aplicada difere do previsto para a caixa. Confirme a corrediça."));
+            }
+            const ferragens=[...f.hw,...caixa.flatMap(p=>p.hw||[])];
+            for(const x of ferragens) painel.append(linha(x.n+" × "+x.q,ref(x.ref)+(x.ajustada?" · ajustada ao vão":"")));
+            if(!ferragens.some(x=>x.grupo==="puxador")) painel.append(linha("Puxador","Sem puxador"));
+            if(!ferragens.some(x=>x.grupo==="corredica")) painel.append(aviso("Sem corrediça na simulação. Confirme a escolha da ferragem."));
+            painel.append(h("p",{},botao("Editar gaveta "+(interior?i+1:f.gav+1),()=>editarGaveta(f))));
+            dlg.append(painel);
+          });
+        }
+      }
+    }
+    dlg.addEventListener("keydown",e=>e.stopPropagation());
+    dlg.onclose=()=>dlg.remove();
+    document.body.append(dlg); dlg.showModal();
+  }
+
+  window.MARTELO_CFG = {abrirFicha, compararLinhas, conferirGavetas, transferir, proximoNome, gruposLed, sugestaoLed, candidatosIA, medirLed, planoLed, opcoesLed, editor, textura, custos: () => correr(false), configDe, descricaoAuto, descricaoMista, ligaRegras, fotos, pronto: false, ids: mapa => { IDS = mapa; }, vs: mapa => { ORC_VS = mapa || {}; }, mods: lista => { MODS = lista || []; }, maquinas: lista => { if (lista) MAQ = lista; return MAQ; }};
   if (!(window.qt && window.QWebChannel)) return; // fora do Martelo (HTML aberto à mão): só fica a tradução, para testes
 
   // ---------- ecrã ----------
