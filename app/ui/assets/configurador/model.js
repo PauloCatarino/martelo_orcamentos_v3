@@ -1000,8 +1000,7 @@ const Model = (() => {
       const comp = CAT.componentes[T[tipoKey].componentes] || [];
       const c = {...S, ...params(o), ...ctx, ALT: alt, PAI_COMP: frenteW, PAI_LARG: alt};
       const metal = !!ficha.metal, ladoE = metal ? 13 : esp(matCaixa(o, "gaveta"));
-      // Na caixa de madeira a medida aplicada acompanha a referência efetiva.
-      // A escolha guardada mantém-se para quando o vão voltar a crescer.
+      // A profundidade física e a referência de orçamento podem diferir.
       const guia=(f.hw || []).find(h => h.grupo === "corredica" && h.ref);
       if(guia && compCorr(guia.ref)>livre-10 && metal)
         problemasGavetas.push(f.name+" · a corrediça excede a profundidade útil. Reveja a referência e os recuos.");
@@ -1009,19 +1008,20 @@ const Model = (() => {
       if (corr) {
         const util = livre - 10, pedida = [500, 450, 400, 350, 300, 250].find(v => v <= util) || 0;
         const atual = compCorr(corr.ref), manual = !!(o.ferr && o.ferr.corredica && o.ferr.corredica.ref);
-        let prof = manual && atual && atual <= util ? atual : pedida;
-        if (atual && atual !== prof) {
-          const fam = famCorr(corr.ref);
-          const nova = Object.keys(MP).filter(r => compCorr(r)>0 && compCorr(r)<=util && famCorr(r)===fam)
-            .sort((a,b)=>Math.abs(compCorr(a)-pedida)-Math.abs(compCorr(b)-pedida) || compCorr(a)-compCorr(b))[0];
-          if (!nova) {
-            problemasGavetas.push(f.name+" · nenhuma corrediça desta família cabe no vão. Reveja a referência antes de orçamentar.");
-          } else {
-            prof=compCorr(nova);
-            if (prof !== pedida) notasGavetas.push(f.name+": a corrediça de "+pedida+" mm não existe nesta família. Caixa e corrediça de "+prof+" mm ("+nova+").");
-            else if (manual) notasGavetas.push(f.name+": a corrediça escolhida ("+atual+" mm) não cabe. Passou para a de "+prof+" mm ("+nova+").");
-            if (nova !== corr.ref) { corr.ref = nova; corr.ajustada = true; }
-          }
+        const prof = manual && atual && atual <= util ? atual : pedida;
+        if (prof && atual && atual !== prof) {
+          const fam=famCorr(corr.ref);
+          const refs=Object.keys(MP).filter(r=>compCorr(r)>0 && famCorr(r)===fam)
+            .sort((a,b)=>compCorr(a)-compCorr(b));
+          const nova=refs.find(r=>compCorr(r)>=prof) || refs.at(-1);
+          if(compCorr(nova)!==prof) {
+            corr.estimativa=true;
+            notasGavetas.push(f.name+" · caixa de "+prof+" mm. Só para custeio, "+nova+" de "+compCorr(nova)+" mm"+
+              (compCorr(nova)<prof?" (sem medida superior na família).":"."));
+          } else if(manual) notasGavetas.push(f.name+" · a corrediça escolhida não cabe. Passou para "+prof+" mm ("+nova+").");
+          if(nova!==corr.ref) {corr.ref=nova;corr.ajustada=true;}
+        } else if(!prof && atual) {
+          problemasGavetas.push(f.name+" · sem profundidade para uma corrediça standard. Reveja o vão.");
         }
         if (prof) { c.PM = prof + 70; f.profCorr = prof; }
       }
@@ -1526,7 +1526,7 @@ const Model = (() => {
       }
       for(const pt of L.parts) {
         const guia=pt.hw?.find(x=>x.grupo==="corredica");
-        const comprimento=+MP[guia?.ref]?.comp;
+        const comprimento=guia?.estimativa ? 0 : +MP[guia?.ref]?.comp;
         if(comprimento>0 && pt.ctx?.PM>0 && comprimento>pt.ctx.PM)
           W("aviso",nome+" · corrediça "+guia.ref+" de "+comprimento+" mm para profundidade de "+Math.round(pt.ctx.PM)+" mm. Confirme a referência e a folga.",pt.sel||sm);
       }
@@ -1681,7 +1681,27 @@ const Model = (() => {
         t.qt++;
         totais.set(chave,t);
       }
-      grupos.push({artigos:membros.map(a=>a.m),cortes,totais:[...totais.values()],avisos:[...avisos]});
+      // Alternativas para filas direitas. Mantêm os extremos exteriores e
+      // cobrem apenas intervalos interiores entre peças da mesma secção.
+      const alternativas=[];
+      if(membros.every(a=>!a.especial && a.r===primeiro.r && perto(a.y,primeiro.y) &&
+          perto(a.Y,primeiro.Y) && perto(a.m.d,primeiro.m.d) &&
+          perto(a.r%2?a.x:a.z,primeiro.r%2?primeiro.x:primeiro.z))){
+        const fila=membros.slice().sort((a,b)=>a.r%2?a.z-b.z:a.x-b.x);
+        const emLinha=fila.every((a,k)=>!k || perto(a.r%2?a.z:a.x,a.r%2?fila[k-1].Z:fila[k-1].X));
+        if(emLinha) for(const base of cortes){
+          if(!base.ref || base.rodado || !(base.tipo==="tampo" || ["F","T"].includes(base.pos)) ||
+              base.tipo==="remate_v" || !base.artigos.includes(fila[0].m)) continue;
+          const lista=cortes.filter(c=>c.chave===base.chave && perto(c.linha,base.linha) && perto(c.y,base.y) &&
+            perto(c.larg,base.larg) && perto(c.esp,base.esp) && perto(c.altura,base.altura));
+          if(lista.length<2 || !lista.every((c,k)=>!k || c.i>=lista[k-1].f-eps)) continue;
+          const artigos=lista.flatMap(c=>c.artigos);
+          if(artigos.length!==fila.length || artigos.some((m,k)=>m!==fila[k].m)) continue;
+          const comp=lista.at(-1).f-base.i, extra=comp-lista.reduce((n,c)=>n+c.comp,0);
+          if(extra>eps) alternativas.push({...base,comp,extra,artigos});
+        }
+      }
+      grupos.push({artigos:membros.map(a=>a.m),cortes,alternativas,totais:[...totais.values()],avisos:[...avisos]});
     }
     return {grupos,juntas};
   }

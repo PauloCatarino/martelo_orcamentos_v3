@@ -252,7 +252,7 @@
     view.build(P, layouts, {
       sel, selKeys: partKeysFor(sel), hoverKeys: partKeysFor(hover && hover.sel), hoverLeaf: hover && hover.leaf,
       edgePart: edgePart(), edgeAdj: t && t.adj, edgeCor: coresArestas(t), hideFronts: ui.hideFronts, wire: ui.wire, hideWall: ui.hideWall, isolate: ui.isolate, hide: isHidden,
-      juntas:encostos.juntas, openSlides, labels: [...(ui.cotas ? cotas() : []), ...(ui.zonas ? zonasNum() : [])], dimLines: ui.cotas ? dimLines() : null, ...extra,
+      juntas:encostos.juntas, openSlides, labels: [...(ui.cotas ? cotas() : []), ...(mostrarZonas() ? zonasNum() : [])], dimLines: ui.cotas ? dimLines() : null, ...extra,
     });
   }
   const isHidden = p => ui.hidden.has(p.key) || ui.hideCat.has(catOf(p));
@@ -263,6 +263,7 @@
   // Zonas do artigo: 1, 2, 3… (vertical: da esquerda para a direita; horizontal: de baixo para cima; profundidade: da frente).
   // Subzonas: «subzona/zona» (1/1, 2/1, 3/1); mais fundo, «1/2/1». Um módulo metido numa zona continua a conta dela.
   // Não mexe em peças, regras nem ferragens: são só etiquetas por cima do 3D.
+  const mostrarZonas=()=>ui.view==="plan"?!!ui.zonasPlanta:ui.zonas;
   function zonasNum() {
     const out = [];
     const rec = (m, node, path) => {
@@ -284,9 +285,25 @@
     const floor = P.modules.filter(Model.inRow);
     const fr = ui.view === "front", yW = fr ? -110 : 0;
     for (const m of P.modules) out.push({mod: m.id, p: [m.x + m.w / 2, m.elev < 1 ? yW : m.elev - 60, m.d + 170], text: mm(m.w), value: m.w, cls: "w", edit: v => change(() => setWidth(m, v))});
+    if(ui.view==="plan") for(const m of P.modules) {
+      const frente=["↓","→","↑","←"][((m.rot||0)/90%4+4)%4]||"";
+      out.push({mod:m.id,p:[m.x+m.w/2,m.elev+m.h,m.d/2],text:m.name+" · "+mm(m.w)+" × "+mm(m.d)+" "+frente,cls:"dep"});
+    }
     if (floor.length) {
       const x0 = Math.min(...floor.map(m => m.x)), x1 = Math.max(...floor.map(m => m.x + m.w)), d = Math.max(...floor.map(m => m.d));
-      out.push({p: [(x0 + x1) / 2, fr ? -280 : 0, d + 420], text: `Total ${mm(x1 - x0)}` + (P.wall.show ? ` · parede ${mm(P.wall.len)}` : ""), cls: "total" + (P.wall.show && Math.abs(x1 - x0 - P.wall.len) > 1 ? " bad" : "")});
+      let resumo="Total "+mm(x1-x0);
+      if(ui.view==="plan" && !ui.isolate){
+        let fim=x0, livre=0;
+        for(const m of floor.slice().sort((a,b)=>a.x-b.x)){
+          if(m.x>fim){
+            livre+=m.x-fim;
+            out.push({p:[(fim+m.x)/2,0,d+80],text:"Livre "+mm(m.x-fim),cls:"dep"});
+          }
+          fim=Math.max(fim,m.x+m.w);
+        }
+        resumo="Fila "+mm(x1-x0)+" · ocupado "+mm(x1-x0-livre)+" · livre "+mm(livre);
+      }
+      out.push({p: [(x0 + x1) / 2, fr ? -280 : 0, d + 420], text: resumo + (P.wall.show ? ` · parede ${mm(P.wall.len)}` : ""), cls: "total" + (P.wall.show && Math.abs(x1 - x0 - P.wall.len) > 1 ? " bad" : "")});
     }
     const m = (sm && modOf(topId(sm.id))) || P.modules[0];
     if (m) {
@@ -1229,7 +1246,10 @@
       const semAc = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
       const busca = h("input", {type: "search", value: ui.libQ || "", placeholder: "Procurar na biblioteca…", title: "Várias palavras por qualquer ordem, separadas por espaço ou por %: nome, código, grupo, medidas ou notas do modelo (ex.: rp 2 portas%gvt · nicho tv)", "aria-label": "Procurar na biblioteca", style: "width:100%;margin:0 0 8px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit"});
       const zonaLib = h("div", {});
-      body.append(busca, zonaLib);
+      const usados=new Map();
+      Model.eachMod(P,m=>{if(m.libId) usados.set(m.libId,(usados.get(m.libId)||0)+1);});
+      const filtro=h("input",{type:"checkbox",checked:!!ui.libUsados,onchange:()=>{ui.libUsados=filtro.checked;desenhaLib();}});
+      body.append(busca,h("label",{class:"row"},filtro,"Só modelos usados no projeto"),zonaLib);
       const desenhaLib = () => {
         zonaLib.innerHTML = "";
         const toks = semAc(ui.libQ).split(/[\s%]+/).filter(Boolean), serve = (...txt) => { const t = semAc(txt.join(" ")); return toks.every(k => t.includes(k)); };
@@ -1239,6 +1259,10 @@
         for (const k of ["recorte_pilar", "recorte_viga"]) if (T[k] && serve(T[k].n, "recortes pilar viga")) (groups["Recortes (pilar / viga)"] = groups["Recortes (pilar / viga)"] || []).push({n: T[k].n, peca: k});
         for (const g of GRUPOS_LIB) if (!toks.length) groups[g] = groups[g] || [];
         for (const L of lib) if (!L.oculto && serve(L.n, L.code, L.cat, dims3(L.m), L.nota)) (groups[L.cat] = groups[L.cat] || []).push({n: L.n, code: L.code, make: () => Object.assign(clone(L.m), {libId: L.id}), m: L.m, id: L.id, L});
+        if(ui.libUsados) for(const cat of Object.keys(groups)){
+          groups[cat]=groups[cat].filter(t=>t.id && usados.has(t.id));
+          if(!groups[cat].length) delete groups[cat];
+        }
         let total = 0;
         for (const [cat, list] of Object.entries(groups)) {
           if (!list.length && !GRUPOS_LIB.includes(cat)) continue;
@@ -1293,6 +1317,19 @@
                 ]);
               },"ghost"));
             }
+            if(t.L){
+              if(usados.has(t.id)) c.append(h("small",{},"No projeto × "+usados.get(t.id)));
+              c.append(btn("Criar variante",ev=>{
+                ev.stopPropagation();
+                ask("Nome da nova variante",t.n+" (variante)",nome=>{
+                  nome=nome.trim();
+                  if(!nome || lib.some(x=>semAc(x.n)===semAc(nome))) return toast("Escolha um nome novo.");
+                  const code="MOD-"+String(1+Math.max(0,...lib.map(x=>+String(x.code||"").replace(/\D/g,"")||0))).padStart(3,"0");
+                  lib.push({id:Model.uid("L"),code,n:nome,cat:t.L.cat,nota:t.L.nota,m:copiaParaLib(t.m,nome),date:new Date().toLocaleDateString("pt-PT")});
+                  ui.libUsados=false;ui.libQ=nome;save();renderLeft();toast("Variante criada. Use o lápis para a editar.");
+                });
+              },"ghost"));
+            }
             if (t.L && cfg?.transferir) c.append(btn("Exportar cópia",ev=>{
               ev.stopPropagation(); cfg.transferir("modelo_exportar",t.L);
             },"ghost"));
@@ -1301,7 +1338,7 @@
           alvoDeGrupo(grid);
           zonaLib.append(grid);
         }
-        if (toks.length && !total) zonaLib.append(h("p", {class: "muted"}, "Nada na biblioteca com essas palavras."));
+        if ((toks.length || ui.libUsados) && !total) zonaLib.append(h("p", {class: "muted"}, "Nada na biblioteca com essas palavras."));
       };
       busca.addEventListener("input", () => { ui.libQ = busca.value; desenhaLib(); });
       desenhaLib();
@@ -1881,7 +1918,10 @@
       if(comuns.length) painel.append(h("h4",{},"Peças contínuas"),...comuns.map(mostrar));
       const separadas=pecas.filter(c=>c.artigos.length===1);
       if(separadas.length) painel.append(h("details",{},h("summary",{},"Troços separados ("+separadas.length+")"),...separadas.map(mostrar)));
-      if(pecas.length && !comuns.length) painel.append(h("small",{},"Sem peças compatíveis para unir."));
+      if(g.alternativas.length) painel.append(h("details",{},h("summary",{},"Alternativa contínua entre os extremos"),
+        h("p",{},"Conserva os recuos exteriores. Verificar laterais, juntas e comprimento de fornecimento. Fora dos totais."),
+        ...g.alternativas.map(c=>h("div",{},mostrar(c),h("small",{},"Inclui "+medida(c.extra)+" mm nas juntas internas.")))));
+      if(pecas.length && !comuns.length && !g.alternativas.length) painel.append(h("small",{},"Sem peças compatíveis para unir."));
       if(g.totais.length) painel.append(h("details",{},h("summary",{},"Totais da proposta por referência"),
         ...g.totais.map(t=>h("p",{},nomes[t.tipo]+" · "+(t.ref||"sem referência")+
           (t.area?"":" · "+medida(t.larg)+" mm")+(t.espessura?" · esp. "+medida(t.espessura)+" mm":"")+
@@ -1891,6 +1931,34 @@
     }
   }
 
+  const editavelEmGrupo=m=>Model.frenteSeparavel(m) && !m.retorno;
+  function editarConjunto(){
+    const lista=P.modules.filter(editavelEmGrupo);
+    const dlg=h("dialog",{"aria-label":"Editar módulos",style:"width:min(540px,94vw);max-height:85vh;overflow:auto;padding:20px;border:0;border-radius:12px"});
+    const campos=[["h","Altura",150,3400],["d","Profundidade",150,1200],["elev","Elevação",0,2500]];
+    const entradas=campos.map(([,nome,min,max])=>h("input",{type:"number",min,max,placeholder:"Manter","aria-label":nome}));
+    const caixas=lista.map(m=>h("input",{type:"checkbox","aria-label":m.name}));
+    const previa=h("div",{class:"note"}), aplicar=h('button',{class:'btn small primary'},'Aplicar ao desenho');
+    function ler(){
+      const valores=entradas.map(el=>el.value===""?null:el.valueAsNumber);
+      const alvos=lista.filter((m,i)=>caixas[i].checked);
+      aplicar.disabled=alvos.length<2 || valores.every(v=>v===null) || entradas.some(el=>!el.validity.valid);
+      previa.replaceChildren(h("b",{},alvos.length+" selecionados · altura / profundidade / elevação (mm)"),
+        ...alvos.map(m=>h("div",{},m.name+" · "+campos.map(([k])=>m[k]).join(" / ")+" → "+campos.map(([k],i)=>valores[i]??m[k]).join(" / "))));
+      return {valores,alvos};
+    }
+    aplicar.addEventListener("click",()=>{
+      const {valores,alvos}=ler();
+      if(aplicar.disabled) return;
+      dlg.close();
+      change(()=>{for(const m of alvos) campos.forEach(([k],i)=>{if(valores[i]!==null)m[k]=valores[i];});});
+    });
+    dlg.append(h("h3",{},"Editar módulos"),h("p",{},"Escolha pelo menos dois módulos. Campos vazios mantêm a medida atual. Ctrl+Z desfaz o conjunto."),
+      ...lista.map((m,i)=>h("label",{class:"row"},caixas[i],m.name+" · "+dims3(m))),
+      h("div",{class:"grid3"},...campos.map(([,nome],i)=>field(nome,entradas[i]))),previa,
+      h("div",{class:"row"},btn("Cancelar",()=>dlg.close()),aplicar));
+    dlg.addEventListener("input",ler);dlg.onclose=()=>dlg.remove();document.body.append(dlg);ler();dlg.showModal();
+  }
   function renderInspector() {
     const box = $("#inspector"); box.innerHTML = "";
     const m = selMod();
@@ -1900,6 +1968,8 @@
 
     if (!sel) {
       box.append(h("h3", {}, "Projeto"));
+      if(P.modules.filter(editavelEmGrupo).length>=2)
+        box.append(btn("Editar vários módulos",editarConjunto));
       box.append(field("Título", txt(P.title, v => P.title = v)), field("Cliente / obra", txt(P.client, v => P.client = v)));
       box.append(h("div", {class: "grid3"}, field("Parede (mm)", num(P.wall.len, v => P.wall.len = v)), field("Pé-direito", num(P.wall.h, v => P.wall.h = v)),
         field("Mostrar", selectBox(P.wall.show ? "1" : "", {"1": "Sim", "": "Não"}, v => P.wall.show = !!v))));
@@ -2249,7 +2319,7 @@
     }
     for (const msg of L.problemasGavetas) box.append(h("p",{style:"color:#ab3021"},msg));
     for (const msg of L.notasGavetas || []) box.append(h("p",{class:"muted"},msg));
-    { const fp=frentes.find(x=>x.profCorr); if (fp) box.append(h("p",{class:"muted"},"Caixa da gaveta com "+fp.profCorr+" mm de profundidade, igual à corrediça aplicada (por defeito 500 mm; se não couber, a maior que couber).")); }
+    { const profs=[...new Set(frentes.map(x=>x.profCorr).filter(Boolean))]; if(profs.length) box.append(h("p",{class:"muted"},"Profundidade das caixas · "+profs.join(" / ")+" mm. Consulte a ficha para ver as referências de custeio.")); }
   }
 
   // Inspetor de uma peça (da estrutura, do vão ou divisão)
@@ -2752,7 +2822,7 @@
   function renderTop() {
     document.querySelectorAll("[data-view]").forEach(b => b.classList.toggle("on", b.dataset.view === ui.view));
     document.querySelectorAll("[data-doors]").forEach(b => b.classList.toggle("on", b.dataset.doors === ui.doorMode));
-    $("#t-cotas").classList.toggle("on", ui.cotas); $("#t-zonas").classList.toggle("on", ui.zonas); $("#t-snap").classList.toggle("on", ui.snap); $("#t-fronts").classList.toggle("on", ui.hideFronts);
+    $("#t-cotas").classList.toggle("on", ui.cotas); $("#t-zonas").classList.toggle("on", mostrarZonas()); $("#t-snap").classList.toggle("on", ui.snap); $("#t-fronts").classList.toggle("on", ui.hideFronts);
     document.querySelectorAll("[data-pick]").forEach(b => b.classList.toggle("on", b.dataset.pick === ui.pick));
     $("#t-wire").classList.toggle("on", ui.wire); $("#t-iso").classList.toggle("on", !!ui.isolate); $("#t-ver").classList.toggle("on", !!anyHidden());
     $("#t-undo").disabled = !hist.length; $("#t-redo").disabled = !redo.length;
@@ -2777,7 +2847,7 @@
   const PICKN = {auto: "automático: artigo, depois bloco, depois peça", artigo: "o clique escolhe o artigo (outra vez: o bloco)", zona: "o clique escolhe a zona (outra vez: a que está atrás)", peca: "o clique escolhe logo a peça"};
   document.querySelectorAll("[data-pick]").forEach(b => b.onclick = () => { ui.pick = b.dataset.pick; renderTop(); toast("Escolher: " + PICKN[ui.pick]); });
   $("#t-cotas").onclick = () => { ui.cotas = !ui.cotas; render(); };
-  $("#t-zonas").onclick = () => { ui.zonas = !ui.zonas; render(); };
+  $("#t-zonas").onclick = () => { if(ui.view==="plan") ui.zonasPlanta=!ui.zonasPlanta; else ui.zonas = !ui.zonas; render(); };
   $("#t-snap").onclick = () => { ui.snap = !ui.snap; renderTop(); toast(ui.snap ? "Grelha de 32 mm ligada" : "Grelha desligada (posições ao mm)"); };
   $("#t-undo").onclick = undo; $("#t-redo").onclick = redoIt;
   $("#t-fronts").onclick = () => { ui.hideFronts = !ui.hideFronts; render(); toast(ui.hideFronts ? "Frentes de gaveta escondidas: vê-se a caixa da gaveta" : "Frentes de gaveta à vista"); };

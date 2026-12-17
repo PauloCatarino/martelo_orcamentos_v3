@@ -439,22 +439,32 @@ ensaio = """
      // Profundidade da caixa = corrediça aplicada: 500 por defeito, a maior que couber, e a mais próxima das matérias-primas.
      const MPs=window.MATERIAS_PRIMAS;
      Object.assign(MPs,{ZC500:{d:"CORRED. ENSAIO (500MM) SOFT",tipo:"CORREDICAS",un:"UND",preco:1},ZC400:{d:"CORRED. ENSAIO (400MM) SOFT",tipo:"CORREDICAS",un:"UND",preco:1}});
-     const mede=(prof)=>{ const m=Model.TEMPLATES.lavMaq.make(); m.d=prof; let cxb=null; Model.walk(m.root,nd=>{ if(nd.sub && !nd.sub.lavandaria) cxb=nd.sub; });
-       cxb.estrutura.find(o=>o.tipo==="gavetas_ext").ferr.corredica={ref:"ZC500"};
+     const mede=(prof,auto=false)=>{ const m=Model.TEMPLATES.lavMaq.make(); m.d=prof; let cxb=null; Model.walk(m.root,nd=>{ if(nd.sub && !nd.sub.lavandaria) cxb=nd.sub; });
+       if(auto) cxb.vs={...cxb.vs,corredica:"ZC400"};
+       else cxb.estrutura.find(o=>o.tipo==="gavetas_ext").ferr.corredica={ref:"ZC500"};
        s.P.modules=[m];s.sel={type:"module",mod:m.id};s.render();
        const L=s.layouts.find(l=>l.m===cxb).L, ps=L.parts;
        return {m,L,lat:ps.find(p=>p.name==="Lateral gaveta"),fd:ps.find(p=>p.name==="Fundo gaveta de correr"),fr:ps.filter(p=>p.role==="front")}; };
      let r=mede(600);
      verificar(r.lat.cut.L===500 && r.fd.cut.W===500 && r.fd.cx==="fundo_gaveta" && r.fr.every(f=>f.hw.find(x=>x.grupo==="corredica").ref==="ZC500") && !r.L.notasGavetas.length,"caixa de 500 com a corrediça de 500 "+r.lat.cut.L+" "+r.fd.cut.W+" "+r.fd.cx);
-     r=mede(520); // cabe a de 450, que não existe nesta família: vai a de 400 para custeio, com aviso; a caixa acompanha a de 400
-     verificar(r.lat.cut.L===400 && r.fd.cut.W===400 && r.fr.every(f=>f.profCorr===400 && f.sistemaGaveta.profundidade===400) && r.fr.every(f=>f.hw.find(x=>x.grupo==="corredica").ref==="ZC400") && r.L.notasGavetas.some(t=>/450 mm não existe/.test(t) && /400 mm/.test(t)),"corrediça mais próxima "+JSON.stringify(r.L.notasGavetas));
+     r=mede(520);
+     verificar(r.lat.cut.L===450 && r.fd.cut.W===450 && r.fr.every(f=>f.profCorr===450 && f.sistemaGaveta.profundidade===450 && f.hw.some(x=>x.estimativa && x.ref==="ZC500")) && r.L.notasGavetas.some(t=>t.includes("Só para custeio")),"caixa 450 com referência superior de 500");
      const linhas=c.configDe(r.m).config.pecas;
-     verificar(linhas.find(x=>x.peca_id===717).trocas.FERRAGEM_CORREDICA==="ZC400" && linhas.find(x=>x.peca_id===714).trocas.FERRAGEM_CORREDICA==="ZC400" && linhas.find(x=>x.peca_id===716).larg===400 && linhas.find(x=>x.peca_id===714).esp===400,"corrediça aplicada segue para o custeio "+JSON.stringify(linhas.filter(x=>[714,716,717].includes(x.peca_id))));
+     verificar([714,717].every(id=>linhas.find(x=>x.peca_id===id).trocas.FERRAGEM_CORREDICA==="ZC500") && linhas.find(x=>x.peca_id===716).larg===450 && linhas.find(x=>x.peca_id===714).esp===450,"medida real e referência estimada no custeio");
      r=mede(470); // cabe a de 400, que existe
      verificar(r.lat.cut.L===400 && r.fr.every(f=>f.hw.find(x=>x.grupo==="corredica").ref==="ZC400") && r.L.notasGavetas.every(t=>!/não existe/.test(t)),"corrediça de 400 "+r.lat.cut.L+JSON.stringify(r.L.notasGavetas));
      r=mede(390);
-     verificar(r.L.problemasGavetas.some(t=>t.includes("nenhuma corrediça")),"nenhuma guia da família cabe");
-     delete MPs.ZC500; delete MPs.ZC400;
+     verificar(r.fr.every(f=>f.profCorr<400 && f.hw.some(x=>x.estimativa && x.ref==="ZC400")),"menor referência superior");
+     MPs.ZC500.d="CORRED. ENSAIO (400MM) SOFT";
+     r=mede(600);
+     verificar(r.fr.every(f=>f.profCorr===400),"medida manual que cabe tem prioridade");
+     const vsmAnterior=Model.REGRAS.vsm;
+     Model.REGRAS.vsm={...vsmAnterior,FERRAGEM_CORREDICA:"ZC400"};
+     delete MPs.ZC500;
+     r=mede(600,true);
+     Model.REGRAS.vsm=vsmAnterior;
+     verificar(r.fr.every(f=>f.profCorr===500 && f.hw.some(h=>h.estimativa && h.ref==="ZC400")),"sem superior usa inferior apenas no custeio "+JSON.stringify(r.fr.map(f=>[f.profCorr,f.hw.map(x=>x.ref)])));
+     delete MPs.ZC400;
    }
    {
      // Lavandaria em L: dois artigos a direito (um por parede), com os módulos dentro de zonas.
@@ -1040,6 +1050,10 @@ ensaio = """
      verificar(medidas("remate_v",...laterais)==="140","remates verticais juntos");
      laterais.forEach(m=>m.estrutura[0].p.rodar="S");
      verificar(medidas("remate_v",...laterais)==="70,70","remates rodados separados");
+     const perfis=Model.flat({...s.P,modules:[a,b]});
+     for(const l of perfis) for(const p of l.L.parts) if(p.tipo==="rodape_pvc"){p.x+=19;p.w-=38;}
+     const alt=Model.encostosPlanta(perfis).grupos[0].alternativas;
+     verificar(alt.some(p=>p.tipo==="rodape_pvc" && p.comp===1562 && p.extra===38),"alternativa contínua conserva os dois recuos exteriores");
      const somaU=planta(a,b,l,d).grupos[0].totais.find(t=>t.tipo==="rodape_pvc");
      verificar(somaU.qt===3 && Math.abs(somaU.valor-2)<1e-6,"total PVC líquido em U por referência");
      c.ids({"RODAPE_PVC/ALUM+GRAMPAS":801,RODATETO_2200:802});
@@ -1051,7 +1065,37 @@ ensaio = """
      verificar(painel()?.textContent.includes("1600 × 100") && s.view.dims.children.some(x=>x.name==="Encosto"),"planta com junta e medida comum");
      verificar(custos()===original,"consulta não altera custeio dos artigos");
      b.x+=50;s.render();verificar(!painel() && !s.view.dims.children.some(x=>x.name==="Encosto"),"afastar desfaz proposta");
+     verificar(s.view.labels.some(l=>l.text.includes("Livre 50")) && !document.querySelector("#t-zonas").classList.contains("on"),"intervalo em planta e zonas ocultas");
      document.querySelector('[data-view="orbit"]').click();
+     const abrirLote=()=>[...document.querySelectorAll("#inspector button")].find(b=>b.textContent==="Editar vários módulos").click();
+     abrirLote();
+     const lote=document.querySelector('dialog[open][aria-label="Editar módulos"]');
+     lote.querySelectorAll('input[type="checkbox"]').forEach(x=>x.click());
+     const altura=lote.querySelector('input[type="number"]');altura.value=910;altura.dispatchEvent(new Event("input",{bubbles:true}));
+     verificar(lote.textContent.includes("910") && a.h===850,"prévia sem alteração");
+     lote.querySelector("button.primary").click();
+     verificar(a.h===910 && b.h===910 && b.d===600,"alteração conjunta só da altura");
+     const parte=s.layouts[0].L.parts.find(p=>p.cut && p.mat);
+     c.abrirConferencia(a,{linhas:[{tipo:"PECA",ref:parte.mat,qt:9},{tipo:"FERRAGEM",ref:"TESTE_EXTRA",qt:1,un:"UN"}]});
+     const tab=document.querySelector('dialog[open][aria-label="Conferir peças"]');
+     verificar(tab.textContent.includes("Quantidade diferente") && tab.textContent.includes("Só na simulação"),"conferência com extras");
+     tab.querySelector("details button").click();
+     verificar(s.sel?.mod===a.id,"seleção da peça");
+     const perfil=s.layouts[0].L.parts.find(p=>p.tipo==="rodape_pvc");
+     const refPerfil=perfil.hw.find(x=>x.grupo==="rodape_pvc").ref;
+     c.abrirConferencia(a,{linhas:[{tipo:"PECA",ref:parte.mat,qt:1,c:100,l:9999},{tipo:"FERRAGEM",ref:refPerfil,qt:1,un:"ML",c:800}]});
+     const medidasTab=document.querySelector('dialog[open][aria-label="Conferir peças"]');
+     verificar(medidasTab.textContent.includes("Medidas diferentes") && medidasTab.textContent.includes("Comprimento igual"),"diferença de corte e perfil em metros "+medidasTab.textContent);
+     medidasTab.close();
+     const anterior=s.ui.left, nLib=s.lib.length;
+     s.ui.left="lib";s.ui.libQ="";s.render();
+     const variante=[...document.querySelectorAll(".libcard button")].find(x=>x.textContent==="Criar variante");
+     variante.click();document.querySelector("#askdlg input").value="Variante de teste";
+     document.querySelector("#askdlg button.primary").click();
+     verificar(s.lib.length===nLib+1 && s.lib.at(-1).n==="Variante de teste" && s.P.modules.length===2,"variante independente");
+     a.libId=s.lib.at(-1).id;s.ui.libUsados=true;s.render();
+     verificar(document.querySelector(".libcard")?.textContent.includes("No projeto × 1"),"filtro por utilização");
+     s.ui.libUsados=false;s.ui.libQ="";s.ui.left=anterior;s.sel=null;
      c.ids({});
    }
    {

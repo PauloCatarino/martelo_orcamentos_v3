@@ -865,3 +865,13 @@ puxador de embutir, carros de baixo com referência própria). Por ver no ecrã 
 - Caixas sem lateral metálica seguem a corrediça de comprimento conhecido que cabe no vão, com a folga existente de 10 mm. Quando falta a medida prevista, a alternativa mais próxima da mesma família tem de caber. A referência guardada mantém-se. Sem alternativa compatível, a ficha assinala erro e as medidas ficam por validar. A advertência por si só não impede a simulação.
 - Em Planta, a forma especial continua identificada no grupo. O volume envolvente dessa forma deixa de descontar rodapés e rodatetos vizinhos. Os contactos entre módulos normais conservam os descontos. A proposta mantém o custeio por artigo.
 - 197 testes e ensaio Qt com dados fictícios passaram. Guião em docs/17. Falta a validação visual no posto.
+
+## 3D 12.15e — Corrediças de orçamento e pontos 6.3 a 6.7 (17-12-2026)
+
+- A regra de corrediças substitui a de 12.15d. A caixa sem lateral metálica segue o espaço útil, com 10 mm de reserva e 500 mm por defeito. Respeita comprimentos manuais conhecidos que caibam. Na mesma família prefere a medida exata, depois a menor superior, por fim a maior inferior. A ficha distingue a estimativa de custeio da profundidade física.
+- 6.3. Planta com nome, medidas, direção da frente, zonas opcionais e intervalos na fila principal junto à parede. A ocupação usa a união dos intervalos em X.
+- 6.4. Em filas direitas alinhadas e compatíveis, apresenta uma alternativa contínua para rodapés, rodatetos e tampos de acabamento já desenhados. Mantém recuos exteriores. Confirmar interferências e limites de fornecimento. Não soma nem reparte custos. Remates verticais e cantos mantêm as regras anteriores.
+- 6.5. «Conferir peças» consulta a simulação por artigo, incluindo LED simulado. Agrupa referências por placas e ferragens, compara quantidades, cortes ao milímetro sem distinguir orientação e perfis PVC em metros. Permite selecionar peças com ligação ao desenho. Unidades sem conversão segura exigem conferência. Não lê intervenções manuais gravadas.
+- 6.6. Filtro por modelos guardados usados no projeto, contagem por ocorrência e criação de variante independente.
+- 6.7. Edição conjunta de altura, profundidade e elevação dos artigos principais elegíveis. Prévia, campos facultativos e uma ação de desfazer. Exclui geometrias e sistemas especiais segundo as regras das frentes separáveis.
+- 197 testes e ensaio Qt isolado passaram. Guião em docs/17. Falta validação visual no posto.

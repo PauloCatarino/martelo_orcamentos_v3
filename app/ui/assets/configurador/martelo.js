@@ -1316,10 +1316,10 @@
               if(info.profundidade) painel.append(linha("Caixa desenhada",medida(info.profundidade)+" mm de profundidade"));
               if(info.guia) painel.append(linha("Comprimento da corrediça",medida(info.guia)+" mm"));
               if(f.profCorr && info.guia && Math.abs(f.profCorr-info.guia)>.01)
-                painel.append(aviso("O comprimento da referência aplicada difere do previsto para a caixa. Confirme a corrediça."));
+                painel.append(aviso("Referência apenas para custeio. A profundidade da caixa segue o vão."));
             }
             const ferragens=[...f.hw,...caixa.flatMap(p=>p.hw||[])];
-            for(const x of ferragens) painel.append(linha(x.n+" × "+x.q,ref(x.ref)+(x.ajustada?" · ajustada ao vão":"")));
+            for(const x of ferragens) painel.append(linha(x.n+" × "+x.q,ref(x.ref)+(x.estimativa?" · só custeio":x.ajustada?" · ajustada ao vão":"")));
             if(!ferragens.some(x=>x.grupo==="puxador")) painel.append(linha("Puxador","Sem puxador"));
             if(!ferragens.some(x=>x.grupo==="corredica")) painel.append(aviso("Sem corrediça na simulação. Confirme a escolha da ferragem."));
             painel.append(h("p",{},botao("Editar gaveta "+(interior?i+1:f.gav+1),()=>editarGaveta(f))));
@@ -1333,7 +1333,7 @@
     document.body.append(dlg); dlg.showModal();
   }
 
-  window.MARTELO_CFG = {abrirFicha, compararLinhas, conferirGavetas, transferir, proximoNome, gruposLed, sugestaoLed, candidatosIA, medirLed, planoLed, opcoesLed, editor, textura, custos: () => correr(false), configDe, descricaoAuto, descricaoMista, ligaRegras, fotos, pronto: false, ids: mapa => { IDS = mapa; }, vs: mapa => { ORC_VS = mapa || {}; }, mods: lista => { MODS = lista || []; }, maquinas: lista => { if (lista) MAQ = lista; return MAQ; }};
+  window.MARTELO_CFG = {abrirConferencia,abrirFicha, compararLinhas, conferirGavetas, transferir, proximoNome, gruposLed, sugestaoLed, candidatosIA, medirLed, planoLed, opcoesLed, editor, textura, custos: () => correr(false), configDe, descricaoAuto, descricaoMista, ligaRegras, fotos, pronto: false, ids: mapa => { IDS = mapa; }, vs: mapa => { ORC_VS = mapa || {}; }, mods: lista => { MODS = lista || []; }, maquinas: lista => { if (lista) MAQ = lista; return MAQ; }};
   if (!(window.qt && window.QWebChannel)) return; // fora do Martelo (HTML aberto à mão): só fica a tradução, para testes
 
   // ---------- ecrã ----------
@@ -2292,8 +2292,64 @@
   const elDet = h("div", {id: "mt-det"});
   document.querySelector(".price #cost-btn").before(elDet, elPreco);
   // detalhe do preço do item: custo, margem e de onde vem o custo (tudo do custeio do Martelo)
+  function compararCortes(itens,linhas){
+    if(linhas.some(l=>!(l.c>0 && l.l>0))) return "Conferir medidas";
+    const saldo=new Map();
+    function contar(c,l,q){
+      const k=[Math.round(c),Math.round(l)].sort((a,b)=>a-b).join("×");
+      saldo.set(k,(saldo.get(k)||0)+q);
+    }
+    for(const {p} of itens) contar(p.cut.L,p.cut.W,1);
+    for(const l of linhas) contar(l.c,l.l,-Number(l.total_unidades??l.qt));
+    return [...saldo.values()].some(n=>n!==0)?"Medidas diferentes":"Medidas iguais";
+  }
+  function abrirConferencia(m,r){
+    const grupos=new Map(), partes=S.layouts.filter(l=>l.top===m || l.m===m).flatMap(l=>l.L.parts);
+    const led=m.luz || sistemaLed(m,partes);
+    function grupo(ref,peca){
+      const k=JSON.stringify([ref||"",peca]);
+      if(!grupos.has(k)) grupos.set(k,{ref,peca,itens:[],linhas:[]});
+      return grupos.get(k);
+    }
+    for(const p of partes){
+      if(p.cut) grupo(p.mat,true).itens.push({p,n:p.name,q:1});
+      if(p.tipo==="led" && led) continue;
+      for(const f of p.hw||[]) if(f.q>0) grupo(f.ref,false).itens.push({p,n:f.n||f.grupo,q:+f.q,perfil:f.grupo==="rodape_pvc"});
+    }
+    for(const l of [...r.linhas,...(r.led?.linhas||[])])
+      if(["PECA","FERRAGEM","ACESSORIO"].includes(l.tipo)) grupo(l.ref,l.tipo==="PECA").linhas.push(l);
+    const dlg=h("dialog",{"aria-label":"Conferir peças",style:"width:min(900px,95vw);max-height:86vh;overflow:auto;padding:20px;border:0;border-radius:12px"});
+    const tabela=h("table",{style:"width:100%;text-align:left;border-spacing:10px 8px"},
+      h("thead",{},h("tr",{},...["Referência / peças","3D","Simulação","Conferência"].map(n=>h("th",{},n)))));
+    const corpo=h("tbody",{});tabela.append(corpo);
+    const fmt=v=>v.toLocaleString("pt-PT",{maximumFractionDigits:3});
+    for(const {ref,peca,itens,linhas} of grupos.values()){
+      const perfil=itens.length>0 && itens.every(x=>x.perfil && x.p.comprimento>0);
+      const q=itens.reduce((s,x)=>s+(perfil?x.p.comprimento/1000:x.q),0);
+      const un=perfil?linhas.every(l=>/^ML/i.test(l.un) && l.c>0 && l.qt!=null):
+        peca || linhas.every(l=>/^(UND|UN|PC|PÇ|UD)$/i.test(l.un));
+      const real=linhas.reduce((s,l)=>s+(perfil?l.c*l.qt/1000:Number(l.total_unidades??l.qt)),0);
+      const estado=!ref?"Sem referência":!itens.length?"Só na simulação":!linhas.length?"Só no desenho":
+        !un || !Number.isFinite(real)?"Conferir unidade":Math.abs(real-q)>(perfil ? .0005 : .001)?(perfil?"Comprimento diferente":"Quantidade diferente"):
+        peca?compararCortes(itens,linhas):perfil?"Comprimento igual":"Quantidade igual";
+      const valor=v=>fmt(v)+(perfil?" m":"");
+      const lista=h("details",{},h("summary",{},(ref||"Sem referência")+" · "+(peca?"Placa":"Ferragem / acessório")+" · "+(M.MP[ref]?.d||itens[0]?.n||"")));
+      for(const {p,n,q} of itens){
+        const texto=(n||p.name||"Peça")+" × "+fmt(q)+(p.cut?" · "+fmt(+p.cut.L)+" × "+fmt(+p.cut.W)+" mm":"");
+        lista.append(p.sel?h("button",{class:"btn small",onclick:()=>{dlg.close();S.sel=p.sel;S.render();}},texto):h("div",{},texto));
+      }
+      for(const l of linhas) lista.append(h("div",{},"Simulação · "+(l.total_unidades??l.qt??"—")+" "+(peca?"pç":l.un||"")+
+        (l.c>0?" · "+fmt(+l.c)+(l.l>0?" × "+fmt(+l.l):"")+" mm":"")));
+      corpo.append(h("tr",{},h("td",{},lista),h("td",{},itens.length?valor(q):"—"),
+        h("td",{},linhas.length && un && Number.isFinite(real)?valor(real):"—"),h("td",{style:["Quantidade igual","Medidas iguais","Comprimento igual"].includes(estado)?"":"color:#962a1a"},estado)));
+    }
+    dlg.append(h("button",{class:"btn small",onclick:()=>dlg.close()},"Fechar"),h("h3",{},m.name+" · Conferir peças"),
+      h("p",{},"Quantidades por referência e unidade de artigo. Abra uma linha para selecionar a peça no desenho. Inclui LED simulado. As linhas manuais gravadas ficam fora desta vista."),tabela);
+    dlg.onclose=()=>dlg.remove();document.body.append(dlg);dlg.showModal();
+  }
   function poeDetalhe(m, r) {
     elDet.innerHTML = ""; if (!r) return;
+    elDet.append(h("button",{class:"btn small",style:"flex-shrink:0",onclick:()=>abrirConferencia(m,r)},"Conferir peças"));
     const soma = tipos => r.linhas.filter(l => tipos.includes(l.tipo)).reduce((s, l) => s + (l.custo || 0), 0);
     const pecas = soma(["PECA"]), ferr = soma(["FERRAGEM", "ACESSORIO"]), outros = Math.max(0, (r.custo || 0) - pecas - ferr), marg = (r.preco || 0) - (r.custo || 0);
     const q = m.qty || 1, cel = (rot, val, tit) => h("div", {title: tit || ""}, h("small", {}, rot), h("b", {}, val));
