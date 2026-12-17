@@ -1562,6 +1562,122 @@ const Model = (() => {
     else if (p.wall.show && p.wall.len - end > 5 && end > 0) W("info", `Sobram ${Math.round(p.wall.len - end)} mm na parede`, null, {label: "Ajustar à parede", act: "fit"});
     return out;
   }
+  // Encostos em planta. A tolerância só absorve arredondamentos das medidas em mm.
+  function encostosPlanta(fl) {
+    const eps=.01, perto=(a,b)=>Math.abs(a-b)<=eps;
+    const posicoes=["F","D","T","E"];
+    const volumes=[];
+    for(const {m,L,top} of fl) {
+      if(m!==top || m.objeto || m.maquina || m.retorno || (m.rot||0)%90) continue;
+      let excluir=false;
+      eachMod({modules:[m]},a=>{if(a.estrutura.some(o=>o.tipo==="portas_correr")) excluir=true;});
+      if(excluir) continue;
+      const r=(((m.rot||0)/90)%4+4)%4, x=m.x,z=m.z||0,y=m.elev||0;
+      const w=r%2?m.d:m.w, d=r%2?m.w:m.d;
+      volumes.push({m,L,r,x,z,y,X:x+w,Z:z+d,Y:y+m.h,vizinhos:[]});
+    }
+    const juntas=[];
+    function ligar(a,b,face,i,f) {
+      if(f-i<=eps || Math.min(a.Y,b.Y)-Math.max(a.y,b.y)<=eps) return;
+      const eixo=face==="D"?"x":"z",valor=eixo==="x"?a.X:a.Z;
+      juntas.push({altura:Math.max(a.Y,b.Y),eixo,valor,i,f});
+      a.vizinhos.push({outro:b,face,i,f});
+      b.vizinhos.push({outro:a,face:eixo==="x"?"E":"T",i,f});
+    }
+    volumes.forEach((a,k)=>{
+      for(const b of volumes.slice(k+1)){
+        const x=Math.max(a.x,b.x), X=Math.min(a.X,b.X), z=Math.max(a.z,b.z), Z=Math.min(a.Z,b.Z);
+        if(perto(a.X,b.x)) ligar(a,b,"D",z,Z);
+        if(perto(b.X,a.x)) ligar(b,a,"D",z,Z);
+        if(perto(a.Z,b.z)) ligar(a,b,"F",x,X);
+        if(perto(b.Z,a.z)) ligar(b,a,"F",x,X);
+      }
+    });
+    const vistos=new Set(), grupos=[];
+    for(const primeiro of volumes){
+      if(vistos.has(primeiro) || !primeiro.vizinhos.length) continue;
+      const membros=[primeiro], avisos=new Set(), segmentos=[];
+      vistos.add(primeiro);
+      for(const a of membros) for(const {outro} of a.vizinhos)
+        if(!vistos.has(outro)){vistos.add(outro);membros.push(outro);}
+      for(const a of membros){
+        const {m,L,r}=a;
+        if(+m.qty>1) avisos.add("Medidas para uma unidade desenhada de cada artigo.");
+        const especial=m.canto || m.tampoJF || m.lavandaria || m.mmod || m.estrutura.some(o=>o.tipo.startsWith("recorte"));
+        if(especial) {avisos.add(m.name+" · forma especial, conferir em separado."); continue;}
+        // Superfície sobre os volumes, sem balanço. Nunca converte tetos entre laterais em tampos.
+        const transversal=r%2;
+        segmentos.push({tipo:"superficie",ref:"",m,i:transversal?a.z:a.x,f:transversal?a.Z:a.X,
+          linha:transversal?a.x:a.z,y:a.Y,larg:m.d,chave:["superficie",r]});
+        for(const p of L.parts){
+          const o=m.estrutura.find(v=>v.id===p.inst);
+          if(!o || o.como || p.h<=0 || p.d<=0 || p.w<=0) continue;
+          const tampo=o.vm?.startsWith("TAMPO_") && p.cut && p.eixos==="xzy";
+          const vertical=o.tipo==="remate_v";
+          if(!tampo && !vertical && !remates.includes(o.tipo)) continue;
+          const tipo=tampo?"tampo":o.tipo, pvc=tipo==="rodape_pvc";
+          if(!pvc && !p.cut) continue;
+          const ref=pvc?p.hw?.find(h=>h.grupo==="rodape_pvc")?.ref:p.mat;
+          const pos=vertical||tampo?"F":o.p.pos||"F", face=posicoes[(posicoes.indexOf(pos)+r)%4];
+          const dx=p.x-m.x,dz=p.z;
+          const x=a.x+[dx,dz,m.w-dx-p.w,m.d-dz-p.d][r];
+          const z=a.z+[dz,m.w-dx-p.w,m.d-dz-p.d,dx][r];
+          const X=x+(transversal?p.d:p.w), Z=z+(transversal?p.w:p.d);
+          const eixo=face==="F"||face==="T";
+          const i=eixo?x:z,f=eixo?X:Z,linha=eixo?z:x,esp=eixo?Z-z:X-x;
+          let trechos=[[i,f]];
+          if(!vertical && !tampo) for(const v of a.vizinhos){
+            if(v.face!==face || v.outro.y>p.y+eps || v.outro.Y<p.y+p.h-eps) continue;
+            const novos=[];
+            for(const [ini,fim] of trechos){
+              if(v.f<=ini+eps || v.i>=fim-eps) {novos.push([ini,fim]);continue;}
+              if(v.i>ini+eps) novos.push([ini,v.i]);
+              if(v.f<fim-eps) novos.push([v.f,fim]);
+              avisos.add("Troços entre módulos descontados na proposta. Confirmar os encontros.");
+            }
+            trechos=novos;
+          }
+          const larg=pvc?p.h:vertical?p.cut.L:p.cut.W;
+          const chave=[tipo,face,ref||m.id,o.vm||"",p.cut?.o,p.cut?.T,o.p.deitado,o.p.rodar,m.lacagem||""];
+          if(!ref) avisos.add(m.name+" · falta referência, sem união automática.");
+          const rodado=vertical && o.p.rodar==="S";
+          if(rodado){
+            chave.push(m.id);
+            avisos.add("Remates rodados a 90° medidos em separado.");
+          }
+          for(const [ini,fim] of trechos)
+            segmentos.push({tipo,ref,m,i:ini,f:fim,linha,y:p.y,larg,esp,altura:p.h,chave,
+              pos:vertical?o.p.lado:tampo?null:pos,espessura:p.cut?.T,rodado,largRodado:rodado?p.cut.W:null});
+        }
+      }
+      const cortes=[];
+      for(const s of segmentos.sort((a,b)=>a.i-b.i)){
+        const chave=JSON.stringify(s.chave);
+        const anterior=cortes.find(c=>c.chave===chave && perto(c.f,s.i) && perto(c.linha,s.linha) &&
+          perto(c.y,s.y) && perto(c.larg,s.larg) && perto(c.esp||0,s.esp||0) && perto(c.altura||0,s.altura||0) &&
+          c.ultimo.vizinhos.some(v=>v.outro.m===s.m));
+        const ultimo=membros.find(a=>a.m===s.m);
+        if(anterior){
+          anterior.f=s.f;anterior.ultimo=ultimo;anterior.artigos.push(s.m);
+        } else cortes.push({...s,chave,ultimo,artigos:[s.m]});
+      }
+      const totais=new Map();
+      for(const c of cortes){
+        delete c.ultimo;
+        c.comp=c.rodado?c.largRodado:c.f-c.i;
+        if(c.tipo==="superficie") continue;
+        const area=c.tipo==="tampo" || c.tipo==="remate_v";
+        const chave=JSON.stringify([c.tipo,c.ref,c.espessura,area?null:c.larg]);
+        const t=totais.get(chave)||{tipo:c.tipo,ref:c.ref,area,espessura:c.espessura,larg:c.larg,valor:0,qt:0};
+        t.valor+=area?c.comp*c.larg/1e6:c.comp/1000;
+        t.qt++;
+        totais.set(chave,t);
+      }
+      grupos.push({artigos:membros.map(a=>a.m),cortes,totais:[...totais.values()],avisos:[...avisos]});
+    }
+    return {grupos,juntas};
+  }
+
   function fitWall(p) {
     const floor = p.modules.filter(inRow).sort((a, b) => a.x - b.x), sum = floor.reduce((s, m) => s + m.w, 0); if (!sum) return;
     let x = 0; floor.forEach((m, i) => { m.w = i === floor.length - 1 ? p.wall.len - x : Math.round(m.w * p.wall.len / sum); m.x = x; x += m.w; });
@@ -1676,5 +1792,5 @@ const Model = (() => {
 
   return {SISTEMAS_CORRER,opcoesLavandaria,nomeLocal, CAT, T, MP, PROD, FRONT, temPortas, uid, clone, clamp, leaf, item, inst, itemH, artigo, caixa, cols, TEMPLATES, BOARDS, boardsAll, mpByTipo, decor, esp, isBoard,
     newProject, walk, eachMod, findMod, findNode, findItem, findInst, splitLeaf, divide, redivide, parseDiv, planoGavetas, gavetaLocal, interioresDistribuidos, divExpr, mergeAt, joinGroup, collectItems, putSub, takeSub,
-    frenteSeparavel, modoFrente, guardadas, trocarFrente, preverFrente, podeAdaptar, adaptarModelo, layout, flat, cost, check, fitWall, repack, parseCommand, reid, migrate, addInst, vsGet, vsGeral, matFor, foot, inRow, defaults, pesAlt, REGRAS, matPadrao, ferrPadrao, hasFronts, corBranca, ticTac, ePuxadorTicTac, ePuxadorJ, puxadorJ, puxadorJGaveta};
+    encostosPlanta, frenteSeparavel, modoFrente, guardadas, trocarFrente, preverFrente, podeAdaptar, adaptarModelo, layout, flat, cost, check, fitWall, repack, parseCommand, reid, migrate, addInst, vsGet, vsGeral, matFor, foot, inRow, defaults, pesAlt, REGRAS, matPadrao, ferrPadrao, hasFronts, corBranca, ticTac, ePuxadorTicTac, ePuxadorJ, puxadorJ, puxadorJGaveta};
 })();

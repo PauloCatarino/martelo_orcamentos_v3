@@ -6004,3 +6004,13 @@ Guião de teste (Martelo a correr pelo VS Code, ou depois de sair versão):
 5. Carregar em **Criar**. Esperado: aparece o processo `26.1447_04_01_BLUE_BAU` em estado Desenho; a linha de estado diz se a pasta já existia («foi usada tal como está») ou se foi criada. Carregar em «Abrir» ao lado da «Pasta da obra»: os ficheiros que lá estavam continuam iguais.
 6. No Streamlit («Caderno de Encargos»), 2026 / 1447 / Modelo 04 / Versão 01: continua uma só linha, com o mesmo plano de corte.
 7. Voltar a **Novo Modelo/Versão** e escolher 04 / 01. Esperado: agora está bloqueado (já existe no Martelo).
+
+## 3D 12.15c — Encostos e peças comuns em Planta (17-12-2026)
+
+1. Num projeto fictício, criar dois módulos de 800 mm de largura, 600 mm de profundidade e 850 mm de altura, ambos ao nível do chão. Inserir em cada um um rodapé frontal PVC de 100 mm com a mesma referência e um rodateto de 60 mm. Conferir os comprimentos individuais na simulação.
+2. Premir 3 para Planta. Alinhar os módulos lado a lado, à mesma profundidade. Procurar o traço verde na junta e a proposta no painel do projeto ou do artigo. Confirmar um perfil de 1600 mm, um rodateto contínuo e 1600 × 600 mm de superfície de referência (0,96 m²).
+3. Abrir «Totais da proposta por referência». Confirmar 1,6 m de perfil. Voltar à simulação e verificar dois perfis de 800 mm, um em cada artigo. A proposta não acrescenta linhas nem transfere custos.
+4. Afastar 1 mm, sobrepor ou colocar o segundo sobre o primeiro. A junta desaparece. Voltar a encostar e mudar só a altura do perfil ou o material do rodateto. Conferir os troços separados.
+5. Ensaiar rodapé em placa à frente dos pés e depois entre laterais. Só se unem os cortes que se tocam. Testar dois remates verticais de frente de 70 mm na junta. Confirmar 140 mm de largura se forem compatíveis. Rodados 90°, permanecem duas peças de 70 mm.
+6. Formar um L com um retorno de 800 × 600 mm à esquerda, rodado 90°, à frente dos dois artigos. Formar um U com outro retorno à direita, rodado 270°. No U, sem folgas nem recuos, conferir três troços frontais de PVC de 800, 400 e 800 mm, total de 2 m. Confirmar fisicamente os encontros antes de usar as medidas.
+7. Testar dois grupos separados, selecionar um artigo e voltar ao projeto. Mudar para 3D e voltar a Planta. Validar visualmente o painel no posto sem abrir orçamentos reais.

@@ -850,3 +850,11 @@ puxador de embutir, carros de baixo com referência própria). Por ver no ecrã 
 - FICHAS_LED reúne comandos, referências predefinidas e a regra de grupos de porta do S41. A ficha usa medirLed e a mesma montagem de planoLed que a simulação. Indica o destino, comprimentos, quantidades, potência, reserva, transformadores, sensores, cabos e avisos. Uma montagem automática incompleta mantém a regra anterior da calha no móvel.
 - Corrigido o literal «false» que aparecia nas opções rápidas quando não havia uma única porta. Sem mudanças nas portas de correr ou em processos de fabrico.
 - 197 testes e ensaio Qt passaram com dados fictícios. Guião em docs/17. Falta a conferência visual e das referências no posto de ensaio. A ficha descreve o desenho atual, sem leitura do custeio manual gravado.
+
+## 3D 12.15c — Ponto 5.6, encostos automáticos em Planta (17-12-2026)
+
+- A vista Planta usa as posições atuais dos artigos principais, sem menu de composição nem grupos gravados. Encostos por aresta com altura comum, tolerância numérica de 0,01 mm. Rotações em quartos de volta. Contacto apenas num vértice, artigos em pisos distintos e volumes sobrepostos não formam junta. A linha verde acompanha o arrasto e o painel atualiza ao largar.
+- O painel do projeto mostra os grupos. O painel do artigo mostra o respetivo grupo. A análise usa uma unidade de cada artigo desenhado. Sem alterações nos desenhos, no custeio dos itens ou em intervenções manuais.
+- Medem-se os troços visíveis dos rodapés e rodatetos após descontar zonas tapadas em toda a altura da peça. Unem-se segmentos contíguos alinhados de referência, variante, orlas e secção compatíveis. Remates verticais frontais podem unir-se pela largura. Os rodados são peças separadas. A área sobre os volumes, sem balanço, é uma referência independente dos cortes existentes de tampo de acabamento. Os tetos estruturais mantêm-se individuais.
+- Totais indicativos por referência em metros ou m². Não se escolhe o artigo que pagaria uma peça partilhada. Não se unificam as linhas na simulação. Confirmar limites de fornecimento, recuos e juntas de canto. Formas especiais ficam assinaladas para conferência. Máquinas, objetos e módulos com portas de correr ficam fora.
+- 197 testes e ensaio Qt passaram em ambiente isolado com dados fictícios. Guião em docs/17. Falta a validação visual no posto.

@@ -996,6 +996,57 @@ ensaio = """
      c.ids({});
    }
    {
+     const montar=(x,z=0,rot=0,w=800)=>Model.artigo({name:"Bloco "+x+" "+z,w,d:600,h:850,x,z,rot,estrutura:[
+       Model.inst("rodape_pvc",{pos:"F",alt:100}),Model.inst("rodateto",{pos:"F",alt:60})]});
+     const a=montar(0),b=montar(800),t=montar(1600);
+     const planta=(...modules)=>Model.encostosPlanta(Model.flat({...s.P,modules}));
+     const conjunto=(...modules)=>planta(...modules).grupos[0].cortes;
+     const medidas=(tipo,...modules)=>conjunto(...modules).filter(c=>c.tipo===tipo).map(c=>c.comp).sort((a,b)=>a-b).join();
+     verificar(medidas("rodape_pvc",b,a)==="1600" && medidas("rodateto",t,a,b)==="2400","junta rodapés e remates da fila");
+     verificar(medidas("superficie",t,a,b)==="2400","tampo da fila");
+     b.x=801;verificar(!planta(a,b).grupos.length,"folga de 1 mm");
+     b.x=799;verificar(!planta(a,b).grupos.length,"não une volumes sobrepostos");
+     b.x=800;b.z=600;verificar(!planta(a,b).grupos.length,"só vértice");
+     b.z=0;b.elev=850;verificar(!planta(a,b).grupos.length,"outro piso");
+     b.elev=0;b.d=500;verificar(medidas("superficie",a,b)==="800,800" && medidas("rodape_pvc",a,b)==="800,800","frentes desalinhadas");
+     b.d=600;b.estrutura[0].p.alt=80;
+     verificar(medidas("rodape_pvc",a,b)==="800,800","alturas diferentes");
+     b.estrutura[0].p.alt=100;b.estrutura[1].mat="PLC2";a.estrutura[1].mat="PLC1";
+     verificar(medidas("rodateto",a,b)==="800,800","materiais diferentes");
+     const l=montar(0,600,90),d=montar(1000,600,270);
+     verificar(planta(a,b,l,d).juntas.length===3 && medidas("superficie",a,b,l,d)==="800,800,1600","U em três retângulos sem sobrepor");
+     verificar(medidas("rodape_pvc",a,b,l)==="800,1000","L desconta frente coberta");
+     verificar(medidas("rodape_pvc",a,b,l,d)==="400,800,800","U desconta ambos os cantos");
+     verificar(medidas("rodape_pvc",l,montar(0,1400,90))==="1600","fila rodada");
+     const placa=[montar(0),montar(800)];
+     for(const m of placa) m.estrutura=[Model.inst("rodape",{alt:100,frente_pes:"S"})];
+     verificar(medidas("rodape",...placa)==="1600","rodapé comum em placa");
+     const par=[montar(0),montar(800)];
+     for(const [i,m] of par.entries()){
+       Model.addInst(m,"rodape_pvc",{pos:i?"E":"D"});
+       const teto=Model.inst("teto");teto.vm="TAMPO_ACABAMENTO_2222";m.estrutura.push(teto);
+     }
+     verificar(medidas("rodape_pvc",...par)==="1600" && medidas("tampo",...par)==="1600","ignora perfis internos e calcula tampo de acabamento");
+     const laterais=[montar(0),montar(800)];
+     laterais.forEach((m,i)=>m.estrutura=[Model.inst("remate_v",{lado:i?"E":"D",lr:70,rodar:"N"})]);
+     verificar(medidas("remate_v",...laterais)==="140","remates verticais juntos");
+     laterais.forEach(m=>m.estrutura[0].p.rodar="S");
+     verificar(medidas("remate_v",...laterais)==="70,70","remates rodados separados");
+     const somaU=planta(a,b,l,d).grupos[0].totais.find(t=>t.tipo==="rodape_pvc");
+     verificar(somaU.qt===3 && Math.abs(somaU.valor-2)<1e-6,"total PVC líquido em U por referência");
+     c.ids({"RODAPE_PVC/ALUM+GRAMPAS":801,RODATETO_2200:802});
+     s.P.modules=[a,b];s.sel=null;s.ui.isolate=null;s.render();
+     const custos=()=>JSON.stringify([a,b].map(m=>c.configDe(m).config.estrutura));
+     const original=custos();
+     document.querySelector('[data-view="plan"]').click();
+     const painel=()=>document.querySelector("#inspector [data-encostos]");
+     verificar(painel()?.textContent.includes("1600 × 100") && s.view.dims.children.some(x=>x.name==="Encosto"),"planta com junta e medida comum");
+     verificar(custos()===original,"consulta não altera custeio dos artigos");
+     b.x+=50;s.render();verificar(!painel() && !s.view.dims.children.some(x=>x.name==="Encosto"),"afastar desfaz proposta");
+     document.querySelector('[data-view="orbit"]').click();
+     c.ids({});
+   }
+   {
      const artigo=Model.artigo({w:1000,h:2200,d:600});
      const mostrar=()=>{s.P.modules=[artigo];s.sel={type:"module",mod:artigo.id};s.render();};
      mostrar();

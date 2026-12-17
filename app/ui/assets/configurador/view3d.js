@@ -562,6 +562,16 @@ class View3D {
       boxLines(G, g.x, g.y, g.z, g.w, g.h, g.d, g.ok ? 0x2e8b57 : 0xc0392b);
     }
     // linhas de cota no chão (larguras) e altura
+    for(const j of ui.juntas||[]){
+      const largura=j.eixo==="x"?8:j.f-j.i, prof=j.eixo==="x"?j.f-j.i:8;
+      const mat=new THREE.MeshBasicMaterial({color:0x00846d,depthTest:false,depthWrite:false});
+      mat._tmp=true;
+      const marca=new THREE.Mesh(new THREE.BoxGeometry(largura*S,S,prof*S),mat);
+      const centro=(j.i+j.f)/2;
+      marca.name="Encosto"; marca.renderOrder=12;
+      marca.position.set((j.eixo==="x"?j.valor:centro)*S,j.altura*S,(j.eixo==="x"?centro:j.valor)*S);
+      this.dims.add(marca);
+    }
     if (ui.dimLines) {
       const mat = new THREE.LineBasicMaterial({color: 0x8a6d55});
       for (const l of ui.dimLines) {

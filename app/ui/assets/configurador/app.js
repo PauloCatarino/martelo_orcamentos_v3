@@ -170,8 +170,10 @@
   // ---------- Vista ----------
   const view = new View3D($("#viewport"));
   let layouts = [], costNow = null, warns = [];
+  let encostos={grupos:[],juntas:[]};
   function compute() {
     layouts = Model.flat(P); // artigos do projeto + os que estão dentro de zonas
+    encostos=ui.view==='plan' && !ui.isolate?Model.encostosPlanta(layouts):{grupos:[],juntas:[]};
     costNow = Model.cost(P, layouts);
     const seen = new Map(); warns = [];
     for (const w of Model.check(P, layouts)) { const k = w.level + w.text; if (seen.has(k)) seen.get(k).n++; else { const c = {...w, n: 1}; seen.set(k, c); warns.push(c); } }
@@ -250,7 +252,7 @@
     view.build(P, layouts, {
       sel, selKeys: partKeysFor(sel), hoverKeys: partKeysFor(hover && hover.sel), hoverLeaf: hover && hover.leaf,
       edgePart: edgePart(), edgeAdj: t && t.adj, edgeCor: coresArestas(t), hideFronts: ui.hideFronts, wire: ui.wire, hideWall: ui.hideWall, isolate: ui.isolate, hide: isHidden,
-      openSlides, labels: [...(ui.cotas ? cotas() : []), ...(ui.zonas ? zonasNum() : [])], dimLines: ui.cotas ? dimLines() : null, ...extra,
+      juntas:encostos.juntas, openSlides, labels: [...(ui.cotas ? cotas() : []), ...(ui.zonas ? zonasNum() : [])], dimLines: ui.cotas ? dimLines() : null, ...extra,
     });
   }
   const isHidden = p => ui.hidden.has(p.key) || ui.hideCat.has(catOf(p));
@@ -1846,11 +1848,52 @@
     if(botoes.length) box.append(h("div",{class:"row wrap"},botoes));
   }
 
+  function painelEncostos(box,m){
+    if(ui.view!=="plan" || ui.isolate) return;
+    const top=m && Model.findMod(P,m.id)?.top;
+    const nomes={rodape:"Rodapé de placa",rodape_pvc:"Rodapé PVC/alumínio",rodateto:"Rodateto",remate_v:"Remate vertical",tampo:"Tampo de acabamento"};
+    const medida=n=>Number(n.toFixed(2)).toLocaleString("pt-PT");
+    const dimensoes=c=>{
+      const dims=c.tipo==="remate_v"?[c.larg,c.comp]:[c.comp,c.larg];
+      if(c.espessura) dims.push(c.espessura);
+      return dims.map(medida).join(" × ")+" mm";
+    };
+    for(const g of encostos.grupos){
+      if(top && !g.artigos.includes(top)) continue;
+      const painel=h("div",{class:"note",style:"overflow-wrap:anywhere","data-encostos":g.artigos.length},
+        h("b",{},"Encostados · "+g.artigos.map(a=>a.name).join(" + ")),
+        h("p",{},"Proposta em planta · custeio por artigo sem alteração"));
+      const superficie=g.cortes.filter(c=>c.tipo==="superficie");
+      if(superficie.length){
+        const area=superficie.reduce((s,c)=>s+c.comp*c.larg,0)/1e6;
+        painel.append(h("b",{},"Tampo sobre os módulos · "+area.toLocaleString("pt-PT",{maximumFractionDigits:4})+" m²"),
+          h("div",{},superficie.map(c=>dimensoes(c)).join(" + ")),
+          h("small",{},"Área de referência sem balanço. Não somar aos tampos existentes."));
+      }
+      const pecas=g.cortes.filter(c=>c.tipo!=="superficie");
+      const comuns=pecas.filter(c=>c.artigos.length>1);
+      const mostrar=c=>h("div",{style:"margin:6px 0"},h("b",{},nomes[c.tipo]+" · "+dimensoes(c)),
+        h("div",{},c.artigos.map(a=>a.name).join(" + ")+" · "+(c.ref||"sem referência")+
+          (c.pos?" · "+T.rodape.params.pos.op[c.pos]:"")+(c.rodado?" · 90°":"")));
+      if(comuns.length) painel.append(h("h4",{},"Peças contínuas"),...comuns.map(mostrar));
+      const separadas=pecas.filter(c=>c.artigos.length===1);
+      if(separadas.length) painel.append(h("details",{},h("summary",{},"Troços separados ("+separadas.length+")"),...separadas.map(mostrar)));
+      if(pecas.length && !comuns.length) painel.append(h("small",{},"Sem peças compatíveis para unir."));
+      if(g.totais.length) painel.append(h("details",{},h("summary",{},"Totais da proposta por referência"),
+        ...g.totais.map(t=>h("p",{},nomes[t.tipo]+" · "+(t.ref||"sem referência")+
+          (t.area?"":" · "+medida(t.larg)+" mm")+(t.espessura?" · esp. "+medida(t.espessura)+" mm":"")+
+          " · "+t.qt+" pç · "+t.valor.toLocaleString("pt-PT",{maximumFractionDigits:5})+(t.area?" m²":" m")))));
+      for(const aviso of g.avisos) painel.append(h("p",{},aviso));
+      box.append(painel);
+    }
+  }
+
   function renderInspector() {
     const box = $("#inspector"); box.innerHTML = "";
     const m = selMod();
     const tg = target(sel);
     box.append(caminho(tg));
+    if(!sel || sel.type==="module") painelEncostos(box,m);
 
     if (!sel) {
       box.append(h("h3", {}, "Projeto"));
