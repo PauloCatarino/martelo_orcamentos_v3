@@ -446,12 +446,14 @@ ensaio = """
        return {m,L,lat:ps.find(p=>p.name==="Lateral gaveta"),fd:ps.find(p=>p.name==="Fundo gaveta de correr"),fr:ps.filter(p=>p.role==="front")}; };
      let r=mede(600);
      verificar(r.lat.cut.L===500 && r.fd.cut.W===500 && r.fd.cx==="fundo_gaveta" && r.fr.every(f=>f.hw.find(x=>x.grupo==="corredica").ref==="ZC500") && !r.L.notasGavetas.length,"caixa de 500 com a corrediça de 500 "+r.lat.cut.L+" "+r.fd.cut.W+" "+r.fd.cx);
-     r=mede(520); // cabe a de 450, que não existe nesta família: vai a de 400 para custeio, com aviso; a caixa fica a 450
-     verificar(r.lat.cut.L===450 && r.fd.cut.W===450 && r.fr.every(f=>f.hw.find(x=>x.grupo==="corredica").ref==="ZC400") && r.L.notasGavetas.some(t=>/450 mm não existe/.test(t) && /400 mm/.test(t)),"corrediça mais próxima "+JSON.stringify(r.L.notasGavetas));
+     r=mede(520); // cabe a de 450, que não existe nesta família: vai a de 400 para custeio, com aviso; a caixa acompanha a de 400
+     verificar(r.lat.cut.L===400 && r.fd.cut.W===400 && r.fr.every(f=>f.profCorr===400 && f.sistemaGaveta.profundidade===400) && r.fr.every(f=>f.hw.find(x=>x.grupo==="corredica").ref==="ZC400") && r.L.notasGavetas.some(t=>/450 mm não existe/.test(t) && /400 mm/.test(t)),"corrediça mais próxima "+JSON.stringify(r.L.notasGavetas));
      const linhas=c.configDe(r.m).config.pecas;
-     verificar(linhas.find(x=>x.peca_id===717).trocas.FERRAGEM_CORREDICA==="ZC400" && linhas.find(x=>x.peca_id===714).trocas.FERRAGEM_CORREDICA==="ZC400" && linhas.find(x=>x.peca_id===716).larg===450 && linhas.find(x=>x.peca_id===714).esp===450,"corrediça aplicada segue para o custeio "+JSON.stringify(linhas.filter(x=>[714,716,717].includes(x.peca_id))));
+     verificar(linhas.find(x=>x.peca_id===717).trocas.FERRAGEM_CORREDICA==="ZC400" && linhas.find(x=>x.peca_id===714).trocas.FERRAGEM_CORREDICA==="ZC400" && linhas.find(x=>x.peca_id===716).larg===400 && linhas.find(x=>x.peca_id===714).esp===400,"corrediça aplicada segue para o custeio "+JSON.stringify(linhas.filter(x=>[714,716,717].includes(x.peca_id))));
      r=mede(470); // cabe a de 400, que existe
      verificar(r.lat.cut.L===400 && r.fr.every(f=>f.hw.find(x=>x.grupo==="corredica").ref==="ZC400") && r.L.notasGavetas.every(t=>!/não existe/.test(t)),"corrediça de 400 "+r.lat.cut.L+JSON.stringify(r.L.notasGavetas));
+     r=mede(390);
+     verificar(r.L.problemasGavetas.some(t=>t.includes("nenhuma corrediça")),"nenhuma guia da família cabe");
      delete MPs.ZC500; delete MPs.ZC400;
    }
    {
@@ -1018,6 +1020,12 @@ ensaio = """
      verificar(medidas("rodape_pvc",a,b,l)==="800,1000","L desconta frente coberta");
      verificar(medidas("rodape_pvc",a,b,l,d)==="400,800,800","U desconta ambos os cantos");
      verificar(medidas("rodape_pvc",l,montar(0,1400,90))==="1600","fila rodada");
+     const especial=montar(0,600,90);
+     especial.estrutura.push({id:"recorte_teste",tipo:"recorte_teste"});
+     const flEspecial=Model.flat({...s.P,modules:[a,b]}).concat({m:especial,top:especial,L:{parts:[]}});
+     const proposta=Model.encostosPlanta(flEspecial).grupos[0];
+     verificar(proposta.avisos.some(x=>x.includes("forma especial")) && proposta.cortes.some(x=>x.tipo==="rodape_pvc" && x.comp===1600)
+       && proposta.cortes.some(x=>x.tipo==="rodateto" && x.comp===800),"recorte conserva os perfis vizinhos");
      const placa=[montar(0),montar(800)];
      for(const m of placa) m.estrutura=[Model.inst("rodape",{alt:100,frente_pes:"S"})];
      verificar(medidas("rodape",...placa)==="1600","rodapé comum em placa");
@@ -1118,6 +1126,16 @@ ensaio = """
    verificar(posAcess().value==="3","acessório antigo mantém-se em cima");
    alterar(posAcess(),"1");
    verificar(ext.acess[0].gav===3 && s.layouts[0].L.parts.some(p=>p.kind==="acess" && p.slide.endsWith(":gx0")),"acessório 1 na gaveta de baixo");
+   {
+     const passo=i=>document.querySelectorAll("#inspector .stepper button")[i].click();
+     const inferior=()=>s.layouts[0].L.parts.some(p=>p.kind==="acess" && p.slide.endsWith(":gx0"));
+     passo(0);
+     verificar(ext.p.n===2 && inferior() && c.configDe(gav).config.estrutura.filter(x=>x.ref==="FER0005" && x.qt===1).length===1,"acessório inferior mantém desenho e custeio");
+     passo(1);
+     verificar(ext.p.n===3 && inferior() && posAcess().value==="1","acessório mantém posição ao aumentar");
+     alterar(posAcess(),"3");passo(0);
+     verificar(ext.p.n===3 && ext.acess[0].gav===1,"protege a gaveta com acessório ao retirar");
+   }
    ext.acess=[];s.render();
    clique("Adaptar ao vão");
    const ff=()=>s.layouts[0].L.parts.filter(p=>p.role==="front").sort((a,b)=>a.y-b.y);

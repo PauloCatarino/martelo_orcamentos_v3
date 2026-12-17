@@ -1000,23 +1000,28 @@ const Model = (() => {
       const comp = CAT.componentes[T[tipoKey].componentes] || [];
       const c = {...S, ...params(o), ...ctx, ALT: alt, PAI_COMP: frenteW, PAI_LARG: alt};
       const metal = !!ficha.metal, ladoE = metal ? 13 : esp(matCaixa(o, "gaveta"));
-      // Regra do Paulo (14-12-2026): por defeito a corrediça é de 500 mm; quando não cabe, vai a maior que couber
-      // (450, 400…). A caixa da gaveta tem, em profundidade, o comprimento da corrediça aplicada. Se as
-      // matérias-primas não tiverem essa medida na mesma família, vai para custeio a mais próxima, com aviso.
+      // Na caixa de madeira a medida aplicada acompanha a referência efetiva.
+      // A escolha guardada mantém-se para quando o vão voltar a crescer.
       const guia=(f.hw || []).find(h => h.grupo === "corredica" && h.ref);
-      if(guia && compCorr(guia.ref)>livre-10 && (metal || livre<260))
+      if(guia && compCorr(guia.ref)>livre-10 && metal)
         problemasGavetas.push(f.name+" · a corrediça excede a profundidade útil. Reveja a referência e os recuos.");
       const corr = !metal && guia;
       if (corr) {
         const util = livre - 10, pedida = [500, 450, 400, 350, 300, 250].find(v => v <= util) || 0;
         const atual = compCorr(corr.ref), manual = !!(o.ferr && o.ferr.corredica && o.ferr.corredica.ref);
         let prof = manual && atual && atual <= util ? atual : pedida;
-        if (pedida && atual && atual !== pedida && !(manual && atual <= util)) {
-          const fam = famCorr(corr.ref), irmas = Object.keys(MP).filter(r => compCorr(r) && famCorr(r) === fam);
-          const nova = irmas.find(r => compCorr(r) === pedida) || irmas.slice().sort((a, b) => Math.abs(compCorr(a) - pedida) - Math.abs(compCorr(b) - pedida) || compCorr(a) - compCorr(b))[0] || corr.ref;
-          if (compCorr(nova) !== pedida) notasGavetas.push(f.name + ": a corrediça de " + pedida + " mm não existe nas matérias-primas (" + (fam || corr.ref) + "). Vai para custeio a de " + compCorr(nova) + " mm (" + nova + ").");
-          else if (manual) notasGavetas.push(f.name + ": a corrediça escolhida (" + atual + " mm) não cabe. Passou para a de " + pedida + " mm (" + nova + ").");
-          if (nova !== corr.ref) { corr.ref = nova; corr.ajustada = true; }
+        if (atual && atual !== prof) {
+          const fam = famCorr(corr.ref);
+          const nova = Object.keys(MP).filter(r => compCorr(r)>0 && compCorr(r)<=util && famCorr(r)===fam)
+            .sort((a,b)=>Math.abs(compCorr(a)-pedida)-Math.abs(compCorr(b)-pedida) || compCorr(a)-compCorr(b))[0];
+          if (!nova) {
+            problemasGavetas.push(f.name+" · nenhuma corrediça desta família cabe no vão. Reveja a referência antes de orçamentar.");
+          } else {
+            prof=compCorr(nova);
+            if (prof !== pedida) notasGavetas.push(f.name+": a corrediça de "+pedida+" mm não existe nesta família. Caixa e corrediça de "+prof+" mm ("+nova+").");
+            else if (manual) notasGavetas.push(f.name+": a corrediça escolhida ("+atual+" mm) não cabe. Passou para a de "+prof+" mm ("+nova+").");
+            if (nova !== corr.ref) { corr.ref = nova; corr.ajustada = true; }
+          }
         }
         if (prof) { c.PM = prof + 70; f.profCorr = prof; }
       }
@@ -1574,7 +1579,8 @@ const Model = (() => {
       if(excluir) continue;
       const r=(((m.rot||0)/90)%4+4)%4, x=m.x,z=m.z||0,y=m.elev||0;
       const w=r%2?m.d:m.w, d=r%2?m.w:m.d;
-      volumes.push({m,L,r,x,z,y,X:x+w,Z:z+d,Y:y+m.h,vizinhos:[]});
+      const especial=m.canto || m.tampoJF || m.lavandaria || m.mmod || m.estrutura.some(o=>o.tipo.startsWith("recorte"));
+      volumes.push({m,L,r,especial,x,z,y,X:x+w,Z:z+d,Y:y+m.h,vizinhos:[]});
     }
     const juntas=[];
     function ligar(a,b,face,i,f) {
@@ -1603,8 +1609,10 @@ const Model = (() => {
       for(const a of membros){
         const {m,L,r}=a;
         if(+m.qty>1) avisos.add("Medidas para uma unidade desenhada de cada artigo.");
-        const especial=m.canto || m.tampoJF || m.lavandaria || m.mmod || m.estrutura.some(o=>o.tipo.startsWith("recorte"));
-        if(especial) {avisos.add(m.name+" · forma especial, conferir em separado."); continue;}
+        if(a.especial) {
+          avisos.add(m.name+" · forma especial, conferir em separado. Sem desconto automático nas peças vizinhas.");
+          continue;
+        }
         // Superfície sobre os volumes, sem balanço. Nunca converte tetos entre laterais em tampos.
         const transversal=r%2;
         segmentos.push({tipo:"superficie",ref:"",m,i:transversal?a.z:a.x,f:transversal?a.Z:a.X,
@@ -1627,7 +1635,7 @@ const Model = (() => {
           const i=eixo?x:z,f=eixo?X:Z,linha=eixo?z:x,esp=eixo?Z-z:X-x;
           let trechos=[[i,f]];
           if(!vertical && !tampo) for(const v of a.vizinhos){
-            if(v.face!==face || v.outro.y>p.y+eps || v.outro.Y<p.y+p.h-eps) continue;
+            if(v.outro.especial || v.face!==face || v.outro.y>p.y+eps || v.outro.Y<p.y+p.h-eps) continue;
             const novos=[];
             for(const [ini,fim] of trechos){
               if(v.f<=ini+eps || v.i>=fim-eps) {novos.push([ini,fim]);continue;}

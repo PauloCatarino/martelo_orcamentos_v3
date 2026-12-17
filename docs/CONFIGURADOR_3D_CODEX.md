@@ -858,3 +858,10 @@ puxador de embutir, carros de baixo com referência própria). Por ver no ecrã 
 - Medem-se os troços visíveis dos rodapés e rodatetos após descontar zonas tapadas em toda a altura da peça. Unem-se segmentos contíguos alinhados de referência, variante, orlas e secção compatíveis. Remates verticais frontais podem unir-se pela largura. Os rodados são peças separadas. A área sobre os volumes, sem balanço, é uma referência independente dos cortes existentes de tampo de acabamento. Os tetos estruturais mantêm-se individuais.
 - Totais indicativos por referência em metros ou m². Não se escolhe o artigo que pagaria uma peça partilhada. Não se unificam as linhas na simulação. Confirmar limites de fornecimento, recuos e juntas de canto. Formas especiais ficam assinaladas para conferência. Máquinas, objetos e módulos com portas de correr ficam fora.
 - 197 testes e ensaio Qt passaram em ambiente isolado com dados fictícios. Guião em docs/17. Falta a validação visual no posto.
+
+## 3D 12.15d — Correções 6.1 e 6.2 (17-12-2026)
+
+- Na edição de gavetas exteriores e nas opções rápidas, a mudança de quantidade preserva os acessórios pela posição a contar de baixo. Impede retirar uma gaveta com acessório específico até o utilizador o mudar. Mantém o formato antigo dos dados.
+- Caixas sem lateral metálica seguem a corrediça de comprimento conhecido que cabe no vão, com a folga existente de 10 mm. Quando falta a medida prevista, a alternativa mais próxima da mesma família tem de caber. A referência guardada mantém-se. Sem alternativa compatível, a ficha assinala erro e as medidas ficam por validar. A advertência por si só não impede a simulação.
+- Em Planta, a forma especial continua identificada no grupo. O volume envolvente dessa forma deixa de descontar rodapés e rodatetos vizinhos. Os contactos entre módulos normais conservam os descontos. A proposta mantém o custeio por artigo.
+- 197 testes e ensaio Qt com dados fictícios passaram. Guião em docs/17. Falta a validação visual no posto.

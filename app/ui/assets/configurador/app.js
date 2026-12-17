@@ -1684,6 +1684,10 @@
     seguinte();
   }
 
+  // Acessórios antigos contam do topo. A numeração visível começa em baixo.
+  function perdeAcessorio(o,n){
+    return (o.acess||[]).some(a=>+a.gav>0 && +o.p.n+1-Number(a.gav)>n);
+  }
   function ajustarGavetas(o,n){
     const antigo=+o.p.n;
     for(const a of o.acess||[]) if(+a.gav>0) a.gav=+a.gav+n-antigo;
@@ -1769,9 +1773,8 @@
           return toast("Reserve altura para as portas antes de as inserir.");
         if(!portas && !o?.distribGav && alturaBloco(o,n)+(porta?1:0)>L.alturaGavetas)
           return toast("Sem altura disponível. Ajuste as alturas das gavetas ou reserve uma zona.");
-        if(!portas && o && (o.acess||[]).some(a=>+a.gav>0 && antigoIndice(a)>n))
+        if(!portas && o && perdeAcessorio(o,n))
           return toast("Mude primeiro os acessórios das gavetas que pretende retirar.");
-        function antigoIndice(a){return atual+1-Number(a.gav);}
         if(!o) return novaFrente();
         const aplicar=()=>change(()=>{
           if(portas) {delete o.folhasAuto;o.p.n=n;o.p.dist="iguais";}
@@ -2308,10 +2311,10 @@
         else if (d.txt) g.append(h("div", {}, field(d.n, txt(o.p[k], v => { o.p[k] = v.trim() || d.def; }), d.ajuda),
           d.atalhos ? h("div", {class: "chips"}, ...d.atalhos.map(x => h("button", {class: "chip" + (o.p[k] === x ? " on" : ""), onclick: () => change(() => { o.p[k] = x; })}, x))) : null));
         else if (d.min != null && d.max != null && d.max - d.min <= 10) g.append(field(d.n, stepper(+o.p[k], v => {
-          o.p[k] = v;
-          if(tipo==="gavetas_ext" && k==="n" && o.distribGav) o.distribGav.expr=Array(v).fill("1").join(":");
-          if (tipo==="gavetas_ext" && k==="n") for (const map of [o.alturas,o.gadj,o.caixas,o.opcoesGaveta])
-            for (const i of Object.keys(map||{})) if (+i>=v) delete map[i];
+          if (tipo==="gavetas_ext" && k==="n") {
+            if(perdeAcessorio(o,v)) return toast("Mude primeiro os acessórios das gavetas que pretende retirar.");
+            ajustarGavetas(o,v);
+          } else o.p[k] = v;
         }, d.min, d.max)));
         else g.append(field(d.n + " (mm)", num(+o.p[k], v => o.p[k] = v, {step: d.def % 1 ? 0.5 : 1})));
       });

@@ -6014,3 +6014,11 @@ Guião de teste (Martelo a correr pelo VS Code, ou depois de sair versão):
 5. Ensaiar rodapé em placa à frente dos pés e depois entre laterais. Só se unem os cortes que se tocam. Testar dois remates verticais de frente de 70 mm na junta. Confirmar 140 mm de largura se forem compatíveis. Rodados 90°, permanecem duas peças de 70 mm.
 6. Formar um L com um retorno de 800 × 600 mm à esquerda, rodado 90°, à frente dos dois artigos. Formar um U com outro retorno à direita, rodado 270°. No U, sem folgas nem recuos, conferir três troços frontais de PVC de 800, 400 e 800 mm, total de 2 m. Confirmar fisicamente os encontros antes de usar as medidas.
 7. Testar dois grupos separados, selecionar um artigo e voltar ao projeto. Mudar para 3D e voltar a Planta. Validar visualmente o painel no posto sem abrir orçamentos reais.
+
+## 3D 12.15d — Gavetas e encontros com formas especiais (17-12-2026)
+
+1. Num projeto de ensaio fictício, criar um bloco com três gavetas exteriores. Adicionar um acessório apenas à gaveta 1, em baixo. Conferir uma unidade na simulação.
+2. Em «Editar gavetas», usar o botão de menos para passar a duas gavetas e o de mais para voltar a três. Confirmar o acessório em baixo e uma unidade em ambos os casos. Repetir nas opções rápidas.
+3. Passar o acessório para a gaveta 3. Tentar reduzir para duas. Confirmar o aviso e a manutenção das três gavetas até mudar o acessório.
+4. Num catálogo fictício com corrediças da mesma família de 500 e 400 mm, escolher 500 mm numa caixa em madeira. Reduzir a profundidade até caberem 450 mm e não 500 mm. Conferir 400 mm na ficha, nas peças da caixa e na simulação. Aumentar novamente e confirmar a escolha inicial de 500 mm. Se nem 400 mm couberem, confirmar o erro e rever a referência antes de usar a simulação.
+5. Em Planta, alinhar dois artigos de 800 × 600 mm com rodapés frontais iguais. Encostar um retorno normal de 600 mm de profundidade em L. Verificar o desconto dos 600 mm na frente da fila. Repetir com um retorno com recorte. A fila deve conservar os 1600 mm e mostrar o aviso de forma especial. Conferir também o rodateto e manter o custeio por artigo.
