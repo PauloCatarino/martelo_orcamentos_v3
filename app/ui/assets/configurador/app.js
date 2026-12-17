@@ -110,8 +110,8 @@
     pick: "auto", wire: false, hideWall: false, isolate: null, hidden: new Set(), hideCat: new Set(), shelfSplit: true, pickZone: null,
     div: {dir: "v", expr: "1:1", tipo: "fixa"}, cfgChips: false, modalFn: null};
   function load(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
-  const CHIPS0 = ["prateleira", "prateleira_fixa", "divisoria", "gaveta_int", "varao", "led", "sapateira", "cesto", "calceiro"];
-  let zoneChips = load(KEY + "-chips") || CHIPS0;
+  const CHIPS0 = ["prateleira", "prateleira_fixa", "divisoria", "gaveta_int", "varao", "led", "sapateira", "varao_extraivel", "calceiro"];
+  let zoneChips = [...new Set((load(KEY + "-chips") || CHIPS0).map(k=>k==="cesto"?"varao_extraivel":k))];
   function save() { try { localStorage.setItem(KEY + "-chips", JSON.stringify(zoneChips)); localStorage.setItem(KEY + "-proj", JSON.stringify(P)); if (!window.qt) localStorage.setItem(KEY + "-lib", JSON.stringify(lib)); localStorage.setItem(KEY + "-var" + versaoVar, JSON.stringify(variants)); } catch (e) {} if (window.SIM_ON_SAVE) window.SIM_ON_SAVE(); }
   function snap() { hist.push(JSON.stringify(P)); if (hist.length > 120) hist.shift(); redo = []; }
   function change(fn) {
@@ -396,6 +396,7 @@
   }
   function bestY(tipo, lf) {
     const H = probeH(tipo), items = [...lf.node.items].sort((a, b) => a.y - b.y);
+    if (tipo === "varao_extraivel") return Math.max(0,lf.h-H);
     if (tipo === "led") return Math.max(0, lf.h - H - 2);
     if (tipo === "varao") { const top = items.filter(i => i.tipo === "prateleira").map(i => i.y).filter(y => y > 900).sort((a, b) => a - b)[0]; return (top || lf.h) - 70; }
     if (tipo === "gaveta_int") { let y = 0; for (const it of items) if (it.y < y + H + 4 && it.y + Model.itemH(it) > y) y = it.y + Model.itemH(it) + 4; return y; }
@@ -408,6 +409,10 @@
   function leafById(id) { for (const {L} of layouts) { const l = L.leaves.find(x => x.id === id); if (l) return l; } return null; }
   function addItem(tipo, leafId, y, pExtra) {
     const lf = leafById(leafId); if (!lf) return;
+    if(tipo==="varao_extraivel" && pExtra?.ref && (!MP[pExtra.ref] || MP[pExtra.ref].fam==="PLACAS"))
+      return toast("Escolha uma ferragem para o varão extraível.");
+    if(tipo==="varao_extraivel" && !pExtra?.ref)
+      return searchMP("",ref=>addItem(tipo,leafId,y,{ref}),true,"varao");
     // divisória, prateleira fixa e painel dividem sempre a zona; a prateleira amovível também (pode desligar-se no painel da zona)
     if (tipo === "divisoria" || tipo === "prateleira_fixa" || tipo === "divisao_p" || (tipo === "prateleira" && ui.shelfSplit)) return splitAt(lf, tipo, y);
     const f = fits(tipo, lf); if (!f.ok) return toast(`${tName(tipo)} não cabe: ${f.why}`);
@@ -420,6 +425,12 @@
       sel = {type: "item", mod: lf.mod, leaf: lf.id, item: it.id};
     });
   }
+  function inserirPeca(m,tipo,par){
+    const r=Model.addInst(m,tipo,par);
+    if(r.inst && ["costas","lateral","fundo","teto"].includes(tipo))
+      aplicarOrlasInset(m,tipo==="costas"?null:r.inst);
+    return r;
+  }
   function addStruct(m, tipo) {
     if (!m) return toast("Escolha primeiro um artigo (clique no móvel) ou arraste a peça para cima dele");
     const t = T[tipo], par = {};
@@ -431,7 +442,7 @@
     let r;
     // rodapé num volume cujos módulos já têm pés: entra «à frente dos pés», a tapar todos os módulos
     if (tipo === "rodape" || tipo === "rodape_pvc") { let comPes = false; Model.walk(m.root, x => { if (x.sub && (x.sub.estrutura || []).some(i => i.tipo === "pes")) comPes = true; }); if (comPes) par.frente_pes = "S"; }
-    change(() => { r = Model.addInst(m, tipo, par); if (r.inst) sel = {type: "peca", mod: m.id, inst: r.inst.id}; });
+    change(() => { r = inserirPeca(m, tipo, par); if (r.inst) sel = {type: "peca", mod: m.id, inst: r.inst.id}; });
     toast(r.erro ? r.erro : `${tName(tipo)} inserido em ${m.name}`);
   }
   function splitAt(lf, tipo, pos) {
@@ -547,7 +558,7 @@
         change(()=>{
           const m=blocoZona(host,f);
           const op=tipo==="lateral"?{lado:k}:tipo==="portas"?{n:1}:{};
-          const r=Model.addInst(m,tipo,op);
+          const r=inserirPeca(m,tipo,op);
           if(!r.inst) return toast(r.erro);
           if(t!==tipo) {r.inst.como=t; delete r.inst.vm; delete r.inst.orla;}
           abrir(m,r.inst);
@@ -590,7 +601,7 @@
           m.estrutura=m.estrutura.filter(i=>i!==o);
           if(sel?.inst===o.id) sel={type:"module",mod:m.id};
         } else {
-          const r=Model.addInst(m,tipo,{pos});
+          const r=inserirPeca(m,tipo,{pos});
           if(r.erro) return toast(r.erro);
           if(!host) sel={type:"module",mod:m.id};
         }
@@ -618,7 +629,7 @@
           let b = host;
           if (!b) { b = Model.artigo({name: "Zona com peças", w: 600, h: 600, d: 500}); Model.putSub(f.node, b); sel = {type: "leaf", mod: b.id, leaf: b.root.id}; }
           // numa zona, a guarnição nasce com a largura da zona (0 = a do artigo); pode mudar-se no painel ou nas arestas
-          r = Model.addInst(b, tipo, tipo === "guarnicao" ? {...par, lg: 0} : par || {});
+          r = inserirPeca(b, tipo, tipo === "guarnicao" ? {...par, lg: 0} : par || {});
         });
         if (r && r.erro) toast(r.erro);
       }});
@@ -681,6 +692,7 @@
     if (porCima(e)) return;
     const pk = view.pick(e.clientX, e.clientY);
     if (pk && pk.handle && pk.handle.handle === "edge") return editEdge(pk.handle.axis, pk.handle.end);
+    if(ui.pick==="auto" && pk?.percurso?.length) return;
     const lf = view.pickLeaf(e.clientX, e.clientY);
     if (lf) { sel = {type: "leaf", mod: lf.leaf.mod, leaf: lf.leaf.id}; render(); }
   });
@@ -713,6 +725,25 @@
     const ov = (a0, a1, b0, b1) => Math.min(a1, b1) - Math.max(a0, b0);
     return (pk.leaves || []).filter(l => l === f || (topId(l.mod) === topId(f.mod) && Math.abs(l.z - f.z) > 1 && ov(l.x, l.x + l.w, f.x, f.x + f.w) > 0.5 * Math.min(l.w, f.w) && ov(l.y, l.y + l.h, f.y, f.y + f.h) > 0.5 * Math.min(l.h, f.h)));
   }
+  // Percorre uma vez cada zona e peça intersectada, só no artigo sob o cursor.
+  function avancarSelecao(pk){
+    const mid=pk.part?.mod || pk.leaf?.mod;
+    if(!mid || !sel || topId(sel.mod)!==topId(mid) || !pk.percurso?.length) return false;
+    const top=topId(mid), opcoes=[{type:"module",mod:top}], vistos=new Set([top]);
+    const incluir=(k,x)=>{if(!vistos.has(k)){vistos.add(k);opcoes.push(x);}};
+    for(const {part:p,leaf:l} of pk.percurso){
+      const mod=p?.mod||l?.mod;
+      if(!mod || topId(mod)!==top) continue;
+      incluir(mod,{type:"module",mod});
+      if(l) incluir("z"+l.id,{type:"leaf",mod,leaf:l.id});
+      if(p?.sel && ["peca","item","sep"].includes(p.sel.type))
+        incluir("p"+p.key,{...p.sel,key:p.key});
+    }
+    const i=opcoes.findIndex(x=>x.type===sel.type && x.mod===sel.mod &&
+      (x.type==="module" || (x.type==="leaf"?x.leaf===sel.leaf:x.key===sel.key)));
+    if(i<0 || opcoes.length<2) return false;
+    sel=opcoes[(i+1)%opcoes.length];render();return true;
+  }
   function clickAt(pk, e) {
     if (ui.pickZone) { // a escolher a zona de destino de um artigo que já está no ambiente
       const mv = modOf(ui.pickZone), hit = e && view.pickLeaf(e.clientX, e.clientY); ui.pickZone = null;
@@ -721,6 +752,7 @@
     }
     if (!pk) { sel = null; render(); return; }
     if (pk.handle) return;
+    if(ui.pick==="auto" && avancarSelecao(pk)) return;
     // «Escolher»: ir direto ao artigo, à zona ou à peça, sem ter de clicar várias vezes
     if (ui.pick === "zona") {
       const ring = pk.leaves && pk.leaves.length ? pk.leaves : pk.leaf ? [pk.leaf] : [];
@@ -931,6 +963,7 @@
   }
   function insertModule(m, x) {
     change(() => {
+      if(!m.libId && !m.martelo) aplicarOrlasInset(m);
       Model.reid(m); Model.migrate({modules: [m]}); m.z = 0; m.rot = 0;
       if(m.adaptarVao==null && !m.libId) Model.adaptarModelo(P,m,true);
       if(window.MARTELO_CFG?.proximoNome && /^(?:RP[_ ]|ROUPEIRO|CANTO CEGO)/i.test(m.name))
@@ -964,6 +997,7 @@
     }
     const host = modOf(lf.mod), f = host && Model.findNode(host, lf.id); if (!f) return;
     change(() => {
+      if(!sub.libId && !sub.martelo) aplicarOrlasInset(sub);
       Model.reid(sub); Model.migrate({modules:[sub]});
       if(sub.adaptarVao==null || (sub.adaptarVao && escolha))
         Model.adaptarModelo(P,sub,true,escolha===2);
@@ -1220,6 +1254,7 @@
     const body = $("#left-body"); body.innerHTML = "";
     if (ui.left === "proj") {
       body.append(h("div", {class: "sec-title"}, "Artigos do projeto", h("span", {class: "count"}, P.modules.length)));
+      if(P.modules.filter(editavelEmGrupo).length>=2) body.append(btn("Editar vários módulos",editarConjunto));
       [...P.modules].sort((a, b) => a.elev - b.elev || a.x - b.x).forEach(m => {
         const on = sel && sel.mod === m.id;
         body.append(h("div", {class: "mcard" + (on ? " on" : ""), onclick: () => { sel = {type: "module", mod: m.id}; render(); }},
@@ -1519,10 +1554,11 @@
       h("button", {class: "btn small ghost", onclick: () => askDlg.close()}, "Cancelar"), h("button", {class: "btn small primary", onclick: ok}, inp ? "OK" : "Sim"))));
     askDlg.showModal(); if (inp) { inp.focus(); inp.select(); }
   }
-  function searchMP(tipoMp, pick, semPlacas) {
+  function searchMP(tipoMp, pick, semPlacas, pesquisa="") {
     mpDlg.innerHTML = "";
     const norm = semAcento;
     const inp = h("input", {type: "search", placeholder: semPlacas ? "ex.: pe nivelador · dobradica%35 · FER0105 · puxador" : "ex.: carvalho 19 · branco mdf · FER0105 · puxador", "aria-label": "Procurar nas Matérias-Primas"});
+    inp.value=pesquisa;
     const allCb = h("input", {type: "checkbox"}), res = h("div", {class: "mpres"}), info = h("small", {class: "muted"});
     const run = () => {
       const toks = termos(inp.value);
@@ -1585,6 +1621,25 @@
     for (const k of new Set(t.vm.flatMap(x => x.un || []))) if (has(k) && !(v.un || []).includes(k)) return false;
     return true;
   }
+  function orlasInset(m){
+    if(!m || !Model.podeAdaptar(m) || !m.estrutura.some(o=>o.tipo==="costas" && !o.como && o.p.tipo==="inset")) return [];
+    const alvos={teto:"TETO_2100",lateral:"LATERAL_2111",fundo:"FUNDO_2200"};
+    const ajustes=[];
+    for(const o of m.estrutura){
+      const t=T[o.tipo];
+      if(!alvos[o.tipo] || o.como || o.cego || o.canto) continue;
+      const atual=t.vm.find(v=>v.cod===o.vm);
+      const orla=String(o.orla||atual?.orla||t.orla);
+      if(orla[1]!=="0" || (o.vm && !/^(TETO|LATERAL|FUNDO)(_|\[)20/.test(o.vm))) continue;
+      const pes=o.tipo==="fundo" && (/\+PES/.test(o.vm||"") || o.un?.some(u=>u.k==="pes"));
+      const v=t.vm.find(x=>x.cod===alvos[o.tipo]+(pes?"+PES":""));
+      if(v) ajustes.push({o,v});
+    }
+    return ajustes;
+  }
+  function aplicarOrlasInset(m,apenas=null){
+    for(const {o,v} of orlasInset(m)) if(!apenas || o===apenas) vmApply(o,T[o.tipo],v);
+  }
   function vmApply(o, t, v) {
     o.vm = v.cod;
     if (v.orla === String(t.orla)) delete o.orla; else o.orla = v.orla;
@@ -1602,7 +1657,10 @@
       const opts = {};
       if (i < 0) opts[""] = `(à medida) [${String(o.orla || t.orla || "0000")}]`;
       t.vm.forEach((v, k) => { opts["v" + k] = v.n + (v.un || v.on && v.on.length || (v.set || {}).varao === "S" ? " (composta)" : ""); });
-      const sv = selectBox(i < 0 ? "" : "v" + i, opts, x => { if (x) vmApply(o, t, t.vm[+x.slice(1)]); });
+      const sv = selectBox(i < 0 ? "" : "v" + i, opts, x => { if (x) {
+        vmApply(o,t,t.vm[+x.slice(1)]);
+        if(t===T.costas && o.p.tipo==="inset") Model.eachMod(P,m=>{if(m.estrutura.includes(o)) aplicarOrlasInset(m);});
+      } });
       sv.title = "As mesmas variantes da Biblioteca de peças do Martelo. Orlas [C1 C2 L1 L2]: 0 = sem orla, 1 = 0,4 mm, 2 = 1,0 mm"; sv.setAttribute("aria-label", "Variante da peça");
       return sv;
     }
@@ -1620,7 +1678,7 @@
       const t = T[tipo], o = m.estrutura.find(i => i.tipo === tipo && (!par || Object.entries(par).every(([k, v]) => i.p[k] === v)));
       const cb = h("input", {type: "checkbox", checked: o ? true : null, "aria-label": nome, onchange: () => {
         if (o) change(()=>retirarPeca(m,o));
-        else if(!reporFrente(m,tipo)) { let r; change(() => { r = Model.addInst(m, tipo, par || {}); }); if (r.erro) toast(r.erro); }
+        else if(!reporFrente(m,tipo)) { let r; change(() => { r = inserirPeca(m, tipo, par || {}); }); if (r.erro) toast(r.erro); }
       }});
       const tx = (o && o.como && T[o.como]) || t;
       const extra = !o ? h("span", {}) : tx.vm || tx.variantes ? orlaSelect(o, tx) : h("small", {class: "muted"}, o.tipo === "pes" ? `${Model.pesAlt(P, m, o)} mm` : o.p.alt != null ? `${o.p.alt} mm` : "");
@@ -1797,7 +1855,7 @@
             const plano=Model.preverFrente(P,m,Model.modoFrente(m)|(portas?1:2),{tipo,n});
             if(plano.erro) return toast(plano.erro);
           }
-          change(()=>Model.addInst(m,tipo,{n}));
+          change(()=>inserirPeca(m,tipo,{n}));
         };
         const anterior=!o && Model.guardadas(m).find(r=>r.peca.tipo===tipo)?.peca;
         if(anterior && Model.frenteSeparavel(m)){
@@ -1964,6 +2022,14 @@
     const m = selMod();
     const tg = target(sel);
     box.append(caminho(tg));
+    if(m){
+      const top=Model.findMod(P,m.id)?.top;
+      if(top && !top.objeto && window.MARTELO_CFG?.conferirSelecionado)
+        box.append(btn("Conferir peças",()=>window.MARTELO_CFG.conferirSelecionado(top),"ghost","Comparar o desenho com a simulação de "+top.name));
+      const ajustes=orlasInset(m);
+      if(ajustes.length) box.append(btn("Aplicar orlas da costa inset ("+ajustes.length+")",
+        ()=>change(()=>aplicarOrlasInset(m)),"ghost",ajustes.map(x=>x.v.n).join(" · ")));
+    }
     if(!sel || sel.type==="module") painelEncostos(box,m);
 
     if (!sel) {
@@ -2103,7 +2169,8 @@
       box.append(h("div", {class: "chips"}, ...["painel", "recorte_pilar", "recorte_viga"].map(k => h("button", {class: "chip", title: T[k].ajuda, onclick: () => addStruct(m, k)}, "+ " + T[k].n))));
       box.append(h("h4", {}, "Interior"));
       const big = biggestLeaf(m);
-      if (big) box.append(h("div", {class: "chips"}, ...zoneChips.filter(k => T[k]).slice(0, 6).map(k => h("button", {class: "chip", title: "Na zona maior deste artigo: " + (T[k].ajuda || ""), onclick: () => addItem(k, big.id)}, "+ " + T[k].n)),
+      if (big) box.append(h("div", {class: "chips"},
+        zoneChips.includes("varao_extraivel") && h("button",{class:"chip",onclick:()=>addItem("varao_extraivel",big.id)},"+ Varão extraível"), ...zoneChips.filter(k => T[k] && k!=="varao_extraivel").slice(0, 6).map(k => h("button", {class: "chip", title: "Na zona maior deste artigo: " + (T[k].ajuda || ""), onclick: () => addItem(k, big.id)}, "+ " + T[k].n)),
         h("button", {class: "chip", title: CORRER_AJUDA, onclick: () => addItem("gaveta_int", big.id, null, {caixa: "C", alt: 70})}, "+ Gaveta de correr"),
         h("button", {class: "chip", title: "Escolhe a zona maior deste artigo, para a dividir ou lhe pôr peças", onclick: () => { sel = {type: "leaf", mod: m.id, leaf: big.id}; render(); }}, "Abrir a zona ›")));
       box.append(h("div", {class: "row"}, h("span", {class: "muted"}, "Dividir em colunas:"), ...[1, 2, 3, 4].map(n => btn(String(n), () => change(() => {
@@ -2177,7 +2244,7 @@
       its.forEach(it => box.append(h("div", {class: "irow", onclick: () => { sel = {type: "item", mod: m.id, leaf: lf.id, item: it.id}; render(); }},
         h("span", {class: "ico", html: ICONS[it.tipo] || ""}), h("b", {}, tName(it.tipo)), h("small", {}, `a ${mm(it.y)} mm`),
         h("button", {class: "x", onclick: ev => { ev.stopPropagation(); change(() => { lf.node.items = lf.node.items.filter(i => i !== it); }); }}, "×"))));
-      const inner = Object.entries(T).filter(([, t]) => t.cat === "interior");
+      const inner = Object.entries(T).filter(([k,t]) => k!=="cesto" && t.cat === "interior");
       if (ui.cfgChips) box.append(h("div", {class: "cfgbox"}, h("p", {class: "muted"}, "Peças que aparecem como botão quando uma zona está escolhida:"),
         ...inner.map(([k, t]) => h("label", {class: "inc"}, h("input", {type: "checkbox", checked: zoneChips.includes(k) ? true : null, onchange: ev => { zoneChips = ev.target.checked ? [...zoneChips, k] : zoneChips.filter(x => x !== k); save(); renderInspector(); }}), t.n))));
       box.append(h("label", {class: "inc"}, h("input", {type: "checkbox", checked: ui.shelfSplit ? true : null, onchange: ev => { ui.shelfSplit = ev.target.checked; }}), "A prateleira amovível também divide a zona em duas (como a fixa e a divisória)"));
@@ -2327,6 +2394,10 @@
     const {o, tipo} = tg, t = T[tipo], parts = partsOf(sel), main = parts.find(p => p.cut && p.key === sel.key && !p.batente) || parts.find(p => p.cut && !p.batente) || parts[0];
     const tv = tipo==="sapateira"?T.prateleira:(o.como && T[o.como]) || t; // tipo que manda na variante, no material e nas ferragens
     box.append(h("div", {class: "insp-head"}, h("span", {class: "ico big", html: ICONS[tipo] || ""}), h("div", {}, h("h3", {}, t.n + (sel.type === "peca" && o.p.lado ? ` ${t.params.lado.op[o.p.lado].toLowerCase()}` : sel.type === "peca" && tipo === "guarnicao" ? ` ${({E: "esquerda", D: "direita", C: "de cima", B: "de baixo"})[o.p.pos] || ""}` : "")), h("small", {}, tipo==="led" && noMartelo() ? "Selecione a posição da calha nesta zona. Os acessórios são calculados para o artigo." : t.ajuda || ""))));
+    if(tipo==="varao_extraivel"){
+      box.append(h("p",{},o.p.ref+" · "+(MP[o.p.ref]?.d||"Referência em falta")),
+        btn("Alterar varão extraível",()=>searchMP("",ref=>change(()=>o.p.ref=ref),true,"varao")));
+    }
     if(["led","gavetas_ext","gaveta_int"].includes(tipo)) botoesFichas(box,m,tipo);
     if (tipo === "led" && window.MARTELO_CFG?.opcoesLed) {
       const artigo = Model.findMod(P, m.id).top;
@@ -2376,6 +2447,12 @@
         }
         if (tg.sep && k === "desl") return; // (só o fundo do caixote sobe ou desce; um fundo que divide zonas não)
         if (d.op) g.append(field(d.n, seg(o.p[k], d.op, v => { if (k === t.unico_por && sel.type === "peca" && m.estrutura.some(i => i !== o && i.tipo === tipo && i.p[k] === v)) return toast("Já existe uma peça igual nessa posição"); o.p[k] = v;
+          if(tipo==="costas" && k==="tipo"){
+            const alvo=t.vm.find(x=>x.set?.tipo===v && x.orla===String(o.orla||t.orla) && vmMatch(o,t,x));
+            if(alvo) o.vm=alvo.cod;
+            else delete o.vm;
+            if(v==="inset") aplicarOrlasInset(m);
+          }
           if(k==="caixa" && ["gaveta_int","gavetas_ext"].includes(tipo)) delete o.vm;
         })));
         else if (d.txt) g.append(h("div", {}, field(d.n, txt(o.p[k], v => { o.p[k] = v.trim() || d.def; }), d.ajuda),

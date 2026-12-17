@@ -6031,3 +6031,13 @@ Guião de teste (Martelo a correr pelo VS Code, ou depois de sair versão):
 4. Selecionar um artigo, aguardar a simulação e abrir «Conferir peças». Expandir uma referência e clicar na peça. Comparar quantidades, cortes das placas e comprimento do rodapé PVC com as linhas da simulação. Rever à parte linhas sem unidade comparável e componentes do LED.
 5. Na Biblioteca, escolher um modelo guardado. Criar uma variante com nome diferente, abrir pelo lápis e inserir no projeto. Ativar «Só modelos usados no projeto». Confirmar a contagem e verificar que o modelo original manteve as medidas.
 6. No painel Projeto, abrir «Editar vários módulos». Marcar dois de três artigos simples. Indicar apenas a altura e verificar a prévia. Cancelar e confirmar que nada mudou. Repetir e aplicar. Conferir o terceiro artigo, as profundidades e a elevação. Usar Ctrl+Z uma vez e confirmar a reposição dos dois.
+
+## 3D 12.15f — Costa inset, seleção e atalhos (17-12-2026)
+
+1. Num projeto fictício confirmar a revisão no cabeçalho. Inserir uma caixa simples com costa inset e verificar os segundos dígitos das orlas nas variantes e no desenho.
+2. Escolher uma costa Onset e voltar a Inset. Conferir teto 2100, laterais 2111 e fundo 2200. Repetir com fundo 2000 + pés e confirmar 2200 + pés, sem acrescentar outro conjunto na simulação. Uma peça que já tem orla traseira deve conservar a variante.
+3. Numa cópia fictícia anterior com os avisos, selecionar o artigo e usar «Aplicar orlas da costa inset». Conferir o desaparecimento dos avisos das peças corrigidas. Desfazer com Ctrl+Z.
+4. Em Auto, selecionar o artigo e clicar repetidamente no mesmo vão até chegar à costa. Experimentar com uma prateleira e um bloco interior. Testar também os modos Artigo, Zona e Peça.
+5. Na zona, procurar «+ Varão extraível». Cancelar a pesquisa e confirmar que nada foi inserido. Repetir, selecionar uma ferragem unitária fictícia e conferir uma unidade no custeio e o sentido frente–trás. Verificar que o cesto saiu dos atalhos.
+6. Com uma peça selecionada, confirmar «Conferir peças» no topo do painel direito e comparar com o botão da barra inferior. Com dois artigos elegíveis, abrir «Editar vários módulos» à esquerda em Projeto. Cancelar sem aplicar.
+7. Na Biblioteca, criar uma variante de um modelo guardado. Abrir a cópia pelo lápis, alterar e atualizar apenas a variante. Conferir que o original está intacto.

@@ -1119,6 +1119,10 @@
           else if (tr) junta(pecas, v.cod, {zona: z, qt: 1, trocas: tr}); // ferragem escolhida (ou da regra): vai sozinha, com a troca
           else conta[v.cod] = (conta[v.cod] || 0) + 1;
         }
+        else if(it.tipo==="varao_extraivel"){
+          if(it.p.ref && M.MP[it.p.ref]) solta(pecas,it.p.ref,{zona:z,qt:1});
+          else avisos.push("Varão extraível sem referência válida. Reveja as Matérias-Primas.");
+        }
         else if (it.tipo === "varao") junta(pecas, "VARAO+SUPORTES", {zona: z, qt: 1, comp: "LM", trocas: trocasDe(it, m, partes)});
         else if (it.tipo === "gaveta_int" && it.p.caixa === "C") {
           const frente = partes.find(p=>p.inst===it.id && p.tipo==="gaveta_int" && p.cut);
@@ -1333,7 +1337,16 @@
     document.body.append(dlg); dlg.showModal();
   }
 
-  window.MARTELO_CFG = {abrirConferencia,abrirFicha, compararLinhas, conferirGavetas, transferir, proximoNome, gruposLed, sugestaoLed, candidatosIA, medirLed, planoLed, opcoesLed, editor, textura, custos: () => correr(false), configDe, descricaoAuto, descricaoMista, ligaRegras, fotos, pronto: false, ids: mapa => { IDS = mapa; }, vs: mapa => { ORC_VS = mapa || {}; }, mods: lista => { MODS = lista || []; }, maquinas: lista => { if (lista) MAQ = lista; return MAQ; }};
+  async function conferirSelecionado(m){
+    try{
+      const antes=JSON.stringify(configDe(m).config);
+      const r=await pede("cfg_simular",{config:JSON.parse(antes)});
+      if(!S.P.modules.includes(m) || JSON.stringify(configDe(m).config)!==antes)
+        return diz("O artigo mudou. Volte a conferir as peças.");
+      abrirConferencia(m,r);
+    }catch(e){diz("Não foi possível conferir as peças. "+e.message);}
+  }
+  window.MARTELO_CFG = {conferirSelecionado,abrirConferencia,abrirFicha, compararLinhas, conferirGavetas, transferir, proximoNome, gruposLed, sugestaoLed, candidatosIA, medirLed, planoLed, opcoesLed, editor, textura, custos: () => correr(false), configDe, descricaoAuto, descricaoMista, ligaRegras, fotos, pronto: false, ids: mapa => { IDS = mapa; }, vs: mapa => { ORC_VS = mapa || {}; }, mods: lista => { MODS = lista || []; }, maquinas: lista => { if (lista) MAQ = lista; return MAQ; }};
   if (!(window.qt && window.QWebChannel)) return; // fora do Martelo (HTML aberto à mão): só fica a tradução, para testes
 
   // ---------- ecrã ----------
@@ -1373,7 +1386,7 @@
   }},"Gravar dados e 3D");
   const row = h("div", {id: "mt-row"}, bVoltar, tabs, estado, gravar3d, h("button",{title:"Compare linhas e preços ou duplique a versão gravada. A cópia não inclui alterações só em rascunho.",onclick:compararVersao},"Comparar / versão"), h("button",{title:"Simula todos os artigos e assinala diferenças de custeio, referências e quantidades sem alterar o orçamento.",onclick:()=>correr(false,true)},"Verificar orçamento 3D"), bPreco, bCriar, bTodos);
   document.querySelector("header").after(row);
-  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.14p";
+  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.15f";
   const diz = t => { estado.textContent = t; estado.title = t; if (B) B.dizer(t); };
 
   const artigoDe = id => S.P.modules.find(m => m.id === id);

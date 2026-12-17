@@ -235,7 +235,15 @@ class View3D {
         let mesh;
         const W = p.w * S, H = p.h * S, D = p.d * S;
         let base;
-        if (p.kind === "varao") {
+        if(p.kind==="varao_extraivel"){
+          base=this.material("","rail");
+          mesh=new THREE.Mesh(new THREE.CylinderGeometry(.009,.009,D,16),base);
+          mesh.rotation.x=Math.PI/2;
+          mesh.position.set((p.x+12)*S,(p.y+9)*S,(p.z+p.d/2)*S);
+          const calha=new THREE.Mesh(new THREE.BoxGeometry(W,.022,D),base);
+          calha.position.copy(mesh.position);calha.position.y+=.020;
+          calha.userData={part:p};GM.add(calha);this.pickables.push(calha);
+        } else if (p.kind === "varao") {
           mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, W, 20), this.material("", "rail"));
           mesh.rotation.z = Math.PI / 2; mesh.position.set((p.x + p.w / 2) * S, (p.y + 15) * S, (p.z + 15) * S);
           base = mesh.material;
@@ -675,12 +683,14 @@ class View3D {
     const hits = this.ray.intersectObjects(this.pickables, false);
     const vols = this.ray.intersectObjects(this.volumes, false);
     const first = hits[0];
+    const percurso=[...hits.map(h=>({dist:h.distance,part:h.object.userData.part})),
+      ...vols.map(v=>({dist:v.distance,leaf:v.object.userData.vol}))].sort((a,b)=>a.dist-b.dist);
     const vol = vols[0], leaves = vols.map(v => v.object.userData.vol); // todas as zonas que o raio atravessa, da frente para trás
     if (first) {
       const p = first.object.userData.part;
       // atrás da peça, um vão vazio mais próximo? (ex.: clicou nas costas através do vão)
-      if (vol && vol.distance < first.distance && ["estrutura", "back", "carcass"].includes(p.role)) return {leaf: vol.object.userData.vol, point: vol.point, leaves};
-      return {part: p, point: first.point, leafHit: vol && vol.object.userData.vol, leaves};
+      if (vol && vol.distance < first.distance && ["estrutura", "back", "carcass"].includes(p.role)) return {leaf: vol.object.userData.vol, point: vol.point, leaves, percurso};
+      return {part: p, percurso, point: first.point, leafHit: vol && vol.object.userData.vol, leaves};
     }
     if (vol) return {leaf: vol.object.userData.vol, point: vol.point, leaves};
     return null;

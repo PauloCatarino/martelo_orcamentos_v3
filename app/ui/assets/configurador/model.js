@@ -13,6 +13,8 @@
 const Model = (() => {
   const CAT = window.CATALOGO_PECAS, T = CAT.tipos, MP = window.MATERIAS_PRIMAS, PROD = window.MARTELO_CATALOGO.production;
   const F = Formulas; // «const» global (não fica em window)
+  T.varao_extraivel={n:"Varão extraível",cat:"interior",forma:"barra",coloc:"vao",eixos:"xyz",h:40,
+    params:{},medidas:{},ferragens:[],ajuda:"Montagem ao centro, no sentido da profundidade. Escolha um conjunto nas Matérias-Primas."};
   const remates=["rodape","rodape_pvc","rodateto"];
   // O catálogo antigo só tinha o perfil frontal. As quatro faces são independentes.
   T.rodape_pvc.unico_por="pos";
@@ -1335,6 +1337,12 @@ const Model = (() => {
             intervalosGavetas.push(f);
           }
           caixaGaveta(it, "gaveta_int", {LM: r.w - 20, PM: r.d - 50,baseCaixa:Y0+y,limiteCaixa:Y0+r.y+r.h,trasCaixa:Z0+r.z+(d?.tras||0)}, X + r.x + 13, (f?.y ?? Y0 + y) + 15, f, sel, slide, !!f && f.hw.some(x => x.grupo === "corredica"));
+        } else if(it.tipo==="varao_extraivel"){
+          const ref=it.p.ref, comp=Number(MP[ref]?.comp);
+          const prof=Math.max(1,Math.min(comp>0?comp:r.d-20,r.d));
+          parts.push({key:it.id+":ext",inst:it.id,item:it.id,leaf:node.id,tipo:it.tipo,mod:m.id,sel,role:"item",kind:"varao_extraivel",
+            name:t.n,x:X+r.x+r.w/2-12,y:Y0+y,z:Z0+zF-prof,w:24,h:40,d:prof,
+            hw:[{grupo:it.tipo,n:t.n,ref,q:1,inst:it.id}]});
         } else if (it.tipo === "varao") piece(it, "varao", ctx, () => [r.x, y, r.z + r.d / 2 - 15], {...ex, part: {...ex.part, h: 30, d: 30}}) && fixBar(30, 30);
         else if (it.tipo === "led") {
           // profundidade pela regra do divisor (frente:trás): «1:1» a meio, «0:1» à frente, «1:0» atrás, «75mm:1» a 75 mm da frente

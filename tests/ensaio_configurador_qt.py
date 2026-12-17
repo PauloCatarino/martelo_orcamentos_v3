@@ -1008,6 +1008,41 @@ ensaio = """
      c.ids({});
    }
    {
+     c.ids({LATERAL_2111:881,TETO_2100:882,FUNDO_2200:883,"FUNDO_2200+PES":884,"COSTA_INS_0000+RASGO":885});
+     for(const pes of [true,false]){
+       const m=Model.artigo({estrutura:Model.caixa({rod:0})});
+       const [esq,dir,teto,fundo,costa]=m.estrutura;
+       fundo.vm=pes?"FUNDO[2000]+PES":"FUNDO_2000";
+       if(pes) fundo.un=[{id:"teste",k:"pes"}];
+       costa.p.tipo="inset";costa.vm="COSTA_INS_0000+RASGO";
+       s.P.modules=[m];s.sel={type:"peca",mod:m.id,inst:costa.id};s.render();
+       const botaoF=nome=>[...document.querySelectorAll("#inspector button")].find(x=>x.textContent.startsWith(nome));
+       verificar(botaoF("Conferir peças") && !teto.vm,"atalho no inspetor e desenho anterior preservado");
+       botaoF("Aplicar orlas").click();
+       verificar(esq.vm==="LATERAL_2111" && dir.vm===esq.vm && teto.vm==="TETO_2100" && fundo.vm===(pes?"FUNDO_2200+PES":"FUNDO_2200"),"orlas inset com e sem pés");
+       verificar(c.configDe(m).config.estrutura.some(x=>x.peca_id===(pes?884:883)),"variante do fundo no custeio");
+       const l=s.layouts[0].L, lf=l.leaves[0],tras=l.parts.find(p=>p.inst===costa.id);
+       s.ui.pick="auto";s.sel={type:"module",mod:m.id};
+       const pk={leaf:lf,leaves:[lf],percurso:[{leaf:lf},{part:tras},{part:tras}]};
+       s.clickAt(pk);verificar(s.sel.type==="leaf","entrar no volume");
+       verificar(!botaoF("+ Cesto extraível") && botaoF("+ Varão extraível"),"atalho do varão na zona");
+       s.clickAt(pk);verificar(s.sel.inst===costa.id,"selecionar costas através do volume");
+       s.clickAt(pk);verificar(s.sel.type==="module","voltar ao artigo");
+       Model.MP.VTESTE={d:"VARAO EXTRAIVEL",un:"UND",comp:350};
+       s.addItem("varao_extraivel",lf.id,null,{ref:"VTESTE"});
+       verificar(s.layouts[0].L.parts.some(p=>p.tipo==="varao_extraivel" && p.d===350) &&
+         c.configDe(m).config.pecas.filter(x=>x.ref==="VTESTE" && x.qt===1).length===1,"varão no sentido da profundidade com uma unidade no custeio");
+       delete Model.MP.VTESTE;
+       const novo=Model.artigo({estrutura:[Model.inst("costas",{tipo:"inset"})]});
+       s.P.modules=[novo];s.sel=null;s.render();
+       s.addStruct(novo,"teto");
+       verificar(novo.estrutura.find(x=>x.tipo==="teto")?.vm==="TETO_2100","teto novo recebe orla traseira");
+       s.P.modules=[m,novo];s.ui.left="proj";s.render();
+       verificar([...document.querySelectorAll("button")].filter(x=>x.textContent==="Editar vários módulos").length>=1,"edição de grupo com peça selecionada");
+     }
+     c.ids({});
+   }
+   {
      const montar=(x,z=0,rot=0,w=800)=>Model.artigo({name:"Bloco "+x+" "+z,w,d:600,h:850,x,z,rot,estrutura:[
        Model.inst("rodape_pvc",{pos:"F",alt:100}),Model.inst("rodateto",{pos:"F",alt:60})]});
      const a=montar(0),b=montar(800),t=montar(1600);

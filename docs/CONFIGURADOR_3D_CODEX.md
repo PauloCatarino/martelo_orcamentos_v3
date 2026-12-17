@@ -875,3 +875,10 @@ puxador de embutir, carros de baixo com referência própria). Por ver no ecrã 
 - 6.6. Filtro por modelos guardados usados no projeto, contagem por ocorrência e criação de variante independente.
 - 6.7. Edição conjunta de altura, profundidade e elevação dos artigos principais elegíveis. Prévia, campos facultativos e uma ação de desfazer. Exclui geometrias e sistemas especiais segundo as regras das frentes separáveis.
 - 197 testes e ensaio Qt isolado passaram. Guião em docs/17. Falta validação visual no posto.
+
+## 3D 12.15f — Costa inset e acesso às ferramentas (17-12-2026)
+
+- Corrigida a revisão apresentada no cabeçalho. Projeto à esquerda dá acesso à edição de grupo com dois ou mais módulos elegíveis. O inspetor permite pedir uma nova conferência do artigo principal e descarta a resposta se o desenho mudar.
+- Na escolha de costa inset e na inserção de peças normais compatíveis, teto 2100, laterais 2111 e fundo 2200 preservando a variante com pés. Não reescreve desenhos antigos ao abrir. O botão no inspetor permite corrigir as orlas em falta no módulo. Voltar a onset não remove orlas.
+- Auto percorre zonas e peças atingidas pelo raio do rato no mesmo artigo. Varão extraível é uma ferragem unitária escolhida nas Matérias-Primas, representada na profundidade. Sem comprimento conhecido usa o vão menos 20 mm para a representação. Mantém cestos existentes.
+- 209 testes de regressão, incluindo Produção, e ensaio Qt isolado passaram. Falta a conferência visual no posto, com o guião em docs/17.
