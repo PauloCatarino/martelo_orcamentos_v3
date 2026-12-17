@@ -1,6 +1,9 @@
 """Dialog for creating a new production process version."""
 
 from __future__ import annotations
+
+import re
+
 from app.ui import tema
 
 from PySide6.QtCore import Qt, QTimer
@@ -33,6 +36,7 @@ class NovaVersaoProcessoDialog(QDialog):
         versao_plano_sug_obra: str,
         existing_keys: set[tuple[str, str]] | None = None,
         streamlit_keys: set[tuple[str, str]] | None = None,
+        folder_keys: set[tuple[str, str]] | None = None,
         folder_root: str | None = None,
         folder_tree: dict[str, dict[str, list[str]]] | None = None,
         parent=None,
@@ -53,11 +57,21 @@ class NovaVersaoProcessoDialog(QDialog):
             (self._norm_two_digits(vv), self._norm_two_digits(pp))
             for vv, pp in (existing_keys or set())
         }
-        self._streamlit_keys = streamlit_keys or set()
-        self._existing_keys |= self._streamlit_keys
+        # ``existing_keys`` = o que bloqueia (já é processo no Martelo, ou pasta
+        # sem registo). O que só existe no Streamlit NÃO bloqueia: informa.
+        self._streamlit_keys = {
+            (self._norm_two_digits(vv), self._norm_two_digits(pp))
+            for vv, pp in (streamlit_keys or set())
+        }
+        self._folder_keys = {
+            (self._norm_two_digits(vv), self._norm_two_digits(pp))
+            for vv, pp in (folder_keys or set())
+        }
 
         intro = QLabel(
-            "Escolha o Modelo e a Versão para o novo processo."
+            "Escolha o Modelo e a Versão para o novo processo. "
+            "Também pode clicar na árvore em baixo: um Modelo/Versão que já existe "
+            "no Streamlit pode ser criado aqui no Martelo."
         )
         intro.setWordWrap(True)
 
@@ -125,6 +139,10 @@ class NovaVersaoProcessoDialog(QDialog):
 
         self.tree = QTreeWidget()
         self.tree.setHeaderHidden(True)
+        self.tree.setToolTip(
+            "Clique numa Versão para preencher os campos Modelo e Versão em cima."
+        )
+        self.tree.itemClicked.connect(self._on_tree_clicked)
         folder_layout.addWidget(self.tree, stretch=1)
         self._populate_tree(folder_tree or {})
         if self._streamlit_keys:
@@ -135,7 +153,11 @@ class NovaVersaoProcessoDialog(QDialog):
                 registos.addChild(item)
                 for m, versao in sorted(self._streamlit_keys):
                     if m == modelo:
-                        item.addChild(QTreeWidgetItem([f"Versão {versao}"]))
+                        filho = QTreeWidgetItem(
+                            [f"Versão {versao} — {self._situacao(m, versao)}"]
+                        )
+                        filho.setData(0, Qt.ItemDataRole.UserRole, (m, versao))
+                        item.addChild(filho)
             self.tree.expandAll()
 
         self.button_box = QDialogButtonBox(
@@ -188,8 +210,29 @@ class NovaVersaoProcessoDialog(QDialog):
                 obra_item = QTreeWidgetItem([versao_obra])
                 pai_item.addChild(obra_item)
                 for versao_plano in sorted(versoes_plano, key=str.casefold):
-                    obra_item.addChild(QTreeWidgetItem([versao_plano]))
+                    folha = QTreeWidgetItem([versao_plano])
+                    chave = self._chave_da_pasta(versao_plano)
+                    if chave:
+                        folha.setData(0, Qt.ItemDataRole.UserRole, chave)
+                    obra_item.addChild(folha)
         self.tree.expandAll()
+
+    @staticmethod
+    def _chave_da_pasta(nome: str) -> tuple[str, str] | None:
+        """(modelo, versão) a partir do nome da pasta, ex.: ``1447_04_01_BLUE_BAU``."""
+        match = re.match(r"^_?\d+[_\- ](\d{2})[_\- ](\d{2})(?:[_\- ]|$)", str(nome or ""))
+        return (match.group(1), match.group(2)) if match else None
+
+    def _situacao(self, vv: str, pp: str) -> str:
+        if (vv, pp) in self._existing_keys:
+            return "já está no Martelo"
+        pasta = "sim" if (vv, pp) in self._folder_keys else "não"
+        return f"falta criar no Martelo (pasta criada: {pasta})"
+
+    def _on_tree_clicked(self, item: QTreeWidgetItem, _column: int = 0) -> None:
+        chave = item.data(0, Qt.ItemDataRole.UserRole)
+        if chave:
+            self._apply(chave[0], chave[1])
 
     def _apply(self, versao_obra: str, versao_plano: str) -> None:
         self.ed_ver_obra.setText(self._norm_two_digits(versao_obra))
@@ -227,16 +270,25 @@ class NovaVersaoProcessoDialog(QDialog):
     def _refresh_status(self) -> None:
         vv, pp = self.values()
         duplicate = bool(vv and pp and (vv, pp) in self._existing_keys)
-        if (vv, pp) in self._streamlit_keys:
+        cor = tema.TEXTO_ERRO
+        if duplicate:
             self.warning_label.setText(
-                f"O Modelo {vv} / Versão {pp} já existe no Streamlit, mesmo que não tenha pasta."
+                f"O Modelo {vv} / Versão {pp} já existe no Martelo ou nas pastas do "
+                "servidor. Não se cria outro."
             )
-        elif duplicate:
+        elif (vv, pp) in self._streamlit_keys:
+            cor = tema.TEXTO_AVISO
+            if (vv, pp) in self._folder_keys:
+                pasta = "Pasta no servidor já criada: SIM — é usada tal como está."
+            else:
+                pasta = "Pasta no servidor já criada: NÃO — é criada agora."
             self.warning_label.setText(
-                f"A versão {vv}/{pp} já existe na BD ou nas pastas do servidor."
+                f"O Modelo {vv} / Versão {pp} já existe no Streamlit. Pode criá-lo no "
+                f"Martelo: fica ligado à mesma obra. {pasta}"
             )
         else:
             self.warning_label.clear()
+        self.warning_label.setStyleSheet(f"color: {cor}; font-weight: bold;")
         valid = self.ed_ver_obra.hasAcceptableInput() and self.ed_ver_plano.hasAcceptableInput()
         self.ok_button.setEnabled(valid and not duplicate)
 

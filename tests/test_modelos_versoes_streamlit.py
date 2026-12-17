@@ -28,11 +28,64 @@ def test_sugestoes_e_revalidacao_sem_pasta(session, monkeypatch, origem):
     assert preparado["sug_cutrite"] == ("01", "03")
     assert preparado["sug_obra"] == ("03", "01")
     assert preparado["streamlit_keys"] == keys
-    # A record created after opening the dialog must still block creation.
-    keys.add(("01", "03"))
-    monkeypatch.setattr(svc, "criar_pasta_versao", lambda *a: pytest.fail("Não criar pasta"))
-    with pytest.raises(ValueError, match="já existe no Streamlit"):
-        svc.criar_nova_versao(session, processo_id=origem.id, versao_obra="01", versao_plano="03")
+    # O que só existe no Streamlit não bloqueia; o que já é do Martelo, sim.
+    assert preparado["blocked_keys"] == {("01", "01")}
+
+
+def test_so_no_streamlit_sem_pasta_cria_processo_e_pasta(session, monkeypatch, origem, tmp_path):
+    monkeypatch.setattr(svc, "query_modelos_versoes", lambda *a, **k: {("04", "01")})
+    monkeypatch.setattr(svc, "encontrar_caminho_versao", lambda *a, **k: None)
+    destino = tmp_path / "1551_04_01_ARTIMOL"
+    monkeypatch.setattr(svc, "caminho_versao_para_criar", lambda *a, **k: destino)
+    monkeypatch.setattr(svc, "criar_atalho_orcamento", lambda *a, **k: None)
+    novo = svc.criar_nova_versao(session, processo_id=origem.id, versao_obra="04", versao_plano="01")
+    assert destino.is_dir()
+    assert novo.pasta_servidor == str(destino)
+    assert novo.ja_no_streamlit and not novo.pasta_ja_existia
+    assert novo.codigo_processo == "26.1551_04_01_ARTIMOL"
+    assert len(session.scalars(select(Producao)).all()) == 2
+
+
+def test_so_no_streamlit_com_pasta_usa_a_que_existe(session, monkeypatch, origem, tmp_path):
+    monkeypatch.setattr(svc, "query_modelos_versoes", lambda *a, **k: {("04", "01")})
+    pasta = tmp_path / "1551_04_01_26_ARTIMOL"  # nome posto pelo Streamlit
+    pasta.mkdir()
+    (pasta / "plano_corte.txt").write_text("não tocar", encoding="utf-8")
+    monkeypatch.setattr(
+        svc, "listar_pastas_enc_arvore",
+        lambda *a, **k: ("root", {"1551_ARTIMOL": {"1551_04": [pasta.name]}}),
+    )
+    monkeypatch.setattr(svc, "encontrar_caminho_versao", lambda *a, **k: pasta)
+    monkeypatch.setattr(svc, "caminho_versao_para_criar", lambda *a, **k: pytest.fail("Não calcular pasta nova"))
+    monkeypatch.setattr(svc, "criar_pasta_versao", lambda *a, **k: pytest.fail("Não criar pasta"))
+    monkeypatch.setattr(svc, "criar_atalho_orcamento", lambda *a, **k: None)
+    preparado = svc.preparar_nova_versao(session, processo_id=origem.id)
+    assert ("04", "01") in preparado["folder_keys"]
+    assert ("04", "01") not in preparado["blocked_keys"]
+    novo = svc.criar_nova_versao(session, processo_id=origem.id, versao_obra="04", versao_plano="01")
+    assert novo.pasta_servidor == str(pasta)
+    assert novo.pasta_ja_existia and novo.ja_no_streamlit
+    assert [f.name for f in pasta.iterdir()] == ["plano_corte.txt"]
+    assert (pasta / "plano_corte.txt").read_text(encoding="utf-8") == "não tocar"
+
+
+def test_ja_no_martelo_continua_bloqueado(session, monkeypatch, origem):
+    monkeypatch.setattr(svc, "query_modelos_versoes", lambda *a, **k: {("01", "01")})
+    monkeypatch.setattr(svc, "criar_pasta_versao", lambda *a, **k: pytest.fail("Não criar pasta"))
+    with pytest.raises(ValueError, match="Ja existe um processo"):
+        svc.criar_nova_versao(session, processo_id=origem.id, versao_obra="01", versao_plano="01")
+    assert len(session.scalars(select(Producao)).all()) == 1
+
+
+def test_pasta_sem_registo_continua_bloqueada(session, monkeypatch, origem):
+    monkeypatch.setattr(svc, "query_modelos_versoes", lambda *a, **k: set())
+    monkeypatch.setattr(
+        svc, "listar_pastas_enc_arvore",
+        lambda *a, **k: ("root", {"1551_ARTIMOL": {"1551_05": ["1551_05_01_ARTIMOL"]}}),
+    )
+    assert ("05", "01") in svc.preparar_nova_versao(session, processo_id=origem.id)["blocked_keys"]
+    with pytest.raises(ValueError, match="pastas do servidor"):
+        svc.criar_nova_versao(session, processo_id=origem.id, versao_obra="05", versao_plano="01")
     assert len(session.scalars(select(Producao)).all()) == 1
 
 
@@ -96,10 +149,30 @@ def test_aviso_streamlit_no_dialogo():
     dialog = NovaVersaoProcessoDialog(
         versao_obra_sug_cutrite="01", versao_plano_sug_cutrite="03",
         versao_obra_sug_obra="03", versao_plano_sug_obra="01",
-        existing_keys={("01", "02")}, streamlit_keys={("01", "02")})
+        existing_keys={("01", "01")},
+        streamlit_keys={("01", "01"), ("01", "02"), ("04", "01")},
+        folder_keys={("01", "01"), ("04", "01")})
+    # Só no Streamlit, sem pasta: informa e deixa criar.
     dialog._apply("01", "02")
-    assert "Streamlit" in dialog.warning_label.text()
-    assert not dialog.ok_button.isEnabled()
-    dialog._apply("01", "03")
+    assert "já existe no Streamlit" in dialog.warning_label.text()
+    assert "NÃO" in dialog.warning_label.text()
     assert dialog.ok_button.isEnabled()
+    # Só no Streamlit, com pasta: informa que a pasta já existe e deixa criar.
+    dialog._apply("04", "01")
+    assert "SIM" in dialog.warning_label.text()
+    assert dialog.ok_button.isEnabled()
+    # Já no Martelo: continua bloqueado.
+    dialog._apply("01", "01")
+    assert "já existe no Martelo" in dialog.warning_label.text()
+    assert not dialog.ok_button.isEnabled()
+    # Novo: sem aviso.
+    dialog._apply("01", "03")
+    assert dialog.warning_label.text() == ""
+    assert dialog.ok_button.isEnabled()
+    # Clicar na árvore preenche os campos.
+    registos = dialog.tree.topLevelItem(dialog.tree.topLevelItemCount() - 1)
+    folha = registos.child(registos.childCount() - 1).child(0)
+    assert "falta criar no Martelo (pasta criada: sim)" in folha.text(0)
+    dialog._on_tree_clicked(folha)
+    assert dialog.values() == ("04", "01")
     dialog.close()

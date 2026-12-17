@@ -25,6 +25,7 @@ from app.services.producao_pastas_service import (
     caminho_versao_de_processo,
     caminho_versao_para_criar,
     criar_pasta_versao,
+    encontrar_caminho_versao,
     verificar_acesso_pastas_servidor,
     eliminar_pasta_versao,
     listar_pastas_enc_arvore,
@@ -804,19 +805,26 @@ def preparar_nova_versao(
         num_enc_phc=processo.num_enc_phc,
         tipo_pasta=processo.tipo_pasta,
     )
-    existing_keys = listar_versoes_processo(
-        session,
-        ano=processo.ano,
-        num_enc_phc=processo.num_enc_phc,
+    martelo_keys = set(
+        listar_versoes_processo(
+            session,
+            ano=processo.ano,
+            num_enc_phc=processo.num_enc_phc,
+        )
     )
-    existing_keys |= _existing_keys_from_folder_tree(
+    folder_keys = _existing_keys_from_folder_tree(
         processo.num_enc_phc,
         folder_tree,
     )
     streamlit_keys = query_modelos_versoes(
         session, ano=processo.ano, num_enc_phc=processo.num_enc_phc,
     )
-    existing_keys |= streamlit_keys
+    # Tudo o que está ocupado (serve para as sugestões saltarem estes números).
+    existing_keys = martelo_keys | folder_keys | streamlit_keys
+    # O que NÃO se pode criar: o que já é processo no Martelo e as pastas
+    # «órfãs» (sem registo em lado nenhum). Um Modelo/Versão que só existe no
+    # Streamlit pode ser criado no Martelo, com ou sem pasta já feita.
+    blocked_keys = martelo_keys | (folder_keys - streamlit_keys)
 
     versao_obra_atual = _two_digit(processo.versao_obra)
     sug_cutrite = (
@@ -851,6 +859,9 @@ def preparar_nova_versao(
     return {
         "processo_atual": processo,
         "existing_keys": existing_keys,
+        "blocked_keys": blocked_keys,
+        "martelo_keys": martelo_keys,
+        "folder_keys": folder_keys,
         "streamlit_keys": streamlit_keys,
         "folder_root": folder_root,
         "folder_tree": folder_tree,
@@ -869,7 +880,13 @@ def criar_nova_versao(
     criar_pasta: bool = True,
     current_user_id: int | None = None,
 ) -> Producao:
-    """Create a new production process version, optionally creating its folder."""
+    """Create a new production process version, optionally creating its folder.
+
+    Um Modelo/Versão que já existe no Streamlit (obra começada lá) pode ser
+    criado no Martelo: fica ligado à mesma obra pela chave ano + encomenda +
+    modelo + versão, e nada é escrito no Streamlit. Se a pasta já existir no
+    servidor é usada tal como está (``novo.pasta_ja_existia`` fica a True).
+    """
     origem = session.get(Producao, processo_id)
     if origem is None:
         raise ValueError("Processo de producao nao encontrado.")
@@ -886,13 +903,11 @@ def criar_nova_versao(
     ):
         raise ValueError("Ja existe um processo com esta versao.")
 
-    if (ver_obra, ver_plano) in query_modelos_versoes(
+    # Se a consulta falhar levanta ValueError: sem saber o que há no Streamlit
+    # não se cria nada.
+    no_streamlit = (ver_obra, ver_plano) in query_modelos_versoes(
         session, ano=origem.ano, num_enc_phc=origem.num_enc_phc,
-    ):
-        raise ValueError(
-            f"O Modelo {ver_obra} / Versão {ver_plano} já existe no Streamlit, "
-            "mesmo que a pasta ainda não esteja criada. Não foi criado outro processo."
-        )
+    )
     if criar_pasta:
         # Sem acesso ao servidor a lista de pastas vem vazia e a verificação
         # abaixo deixava passar um Modelo/Versão que já tem pasta.
@@ -904,7 +919,9 @@ def criar_nova_versao(
     _, folder_tree = listar_pastas_enc_arvore(
         session, ano=origem.ano, num_enc_phc=origem.num_enc_phc, tipo_pasta=origem.tipo_pasta,
     )
-    if (ver_obra, ver_plano) in _existing_keys_from_folder_tree(origem.num_enc_phc, folder_tree):
+    if not no_streamlit and (ver_obra, ver_plano) in _existing_keys_from_folder_tree(
+        origem.num_enc_phc, folder_tree
+    ):
         raise ValueError("O Modelo/Versão já existe nas pastas do servidor.")
 
     codigo_processo = codigo_processo_com_cliente(
@@ -955,11 +972,9 @@ def criar_nova_versao(
         created_by_id=current_user_id,
     )
 
+    pasta_ja_existia = False
     if criar_pasta:
-        # Entra na árvore que já existe para esta encomenda (o nome do cliente
-        # nas pastas antigas nem sempre é o que está na base de dados).
-        caminho = caminho_versao_para_criar(
-            session,
+        dados_pasta = dict(
             ano=novo.ano,
             tipo_pasta=novo.tipo_pasta,
             num_enc_phc=novo.num_enc_phc,
@@ -969,13 +984,24 @@ def criar_nova_versao(
             nome_cliente=novo.nome_cliente,
             ref_cliente=novo.ref_cliente,
         )
-        criar_pasta_versao(caminho, exist_ok=False)
+        # Obra começada no Streamlit: a pasta pode já estar feita. Usa-se tal
+        # como está, sem a recriar nem tocar no que lá estiver.
+        caminho = encontrar_caminho_versao(session, **dados_pasta) if no_streamlit else None
+        if caminho is not None:
+            pasta_ja_existia = True
+        else:
+            # Entra na árvore que já existe para esta encomenda (o nome do cliente
+            # nas pastas antigas nem sempre é o que está na base de dados).
+            caminho = caminho_versao_para_criar(session, **dados_pasta)
+            criar_pasta_versao(caminho, exist_ok=False)
         novo.pasta_servidor = str(caminho)
         criar_atalho_orcamento(session, novo, caminho)
 
     session.add(novo)
     session.commit()
     session.refresh(novo)
+    novo.pasta_ja_existia = pasta_ja_existia
+    novo.ja_no_streamlit = no_streamlit
     return novo
 
 

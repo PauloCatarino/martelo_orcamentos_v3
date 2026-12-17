@@ -3904,8 +3904,9 @@ class ProducaoPage(QWidget):
             versao_plano_sug_cutrite=sug_cutrite[1],
             versao_obra_sug_obra=sug_obra[0],
             versao_plano_sug_obra=sug_obra[1],
-            existing_keys=preparado["existing_keys"],
+            existing_keys=preparado.get("blocked_keys", preparado["existing_keys"]),
             streamlit_keys=preparado.get("streamlit_keys", set()),
+            folder_keys=preparado.get("folder_keys", set()),
             folder_root=preparado["folder_root"],
             folder_tree=preparado["folder_tree"],
             parent=self,
@@ -3932,6 +3933,8 @@ class ProducaoPage(QWidget):
                 )
                 novo_id = novo.id
                 codigo = novo.codigo_processo
+                pasta_ja_existia = bool(getattr(novo, "pasta_ja_existia", False))
+                ja_no_streamlit = bool(getattr(novo, "ja_no_streamlit", False))
         except ValueError as error:
             QMessageBox.warning(self, "Novo Modelo/Versão", str(error))
             return
@@ -3943,7 +3946,12 @@ class ProducaoPage(QWidget):
             return
 
         self.carregar_processos(selecionar_id=novo_id)
-        self.status_label.setText(f"Versão {codigo} criada (+ pasta).")
+        if pasta_ja_existia:
+            pasta_txt = "a pasta já existia no servidor e foi usada tal como está"
+        else:
+            pasta_txt = "pasta criada no servidor"
+        origem_txt = " Já existia no Streamlit: ficou ligada à mesma obra." if ja_no_streamlit else ""
+        self.status_label.setText(f"Versão {codigo} criada ({pasta_txt}).{origem_txt}")
 
     def _processo_selecionado(self) -> Producao | None:
         """A obra que está no formulário (sem nenhuma, a da linha atual).

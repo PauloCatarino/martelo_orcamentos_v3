@@ -5983,3 +5983,24 @@ Ensaio com um orçamento fictício novo numa instalação de ensaio. Não aplica
 5. Inserir calhas LED verticais em ambas as laterais de uma zona com portas e teto. Configurar S41 e um transformador válido. Abrir «Ficha LED». Conferir comprimentos, sensores, consumo, reserva de potência e referências. Comparar o cabo Y por par e os cabos por transformador e calha com a simulação.
 6. Clicar em «Editar sistema LED». Alternar entre item separado e incluído no móvel. Confirmar o destino e que o material só entra uma vez. Desativar o cabo Y e confirmar a sua ausência. Num ensaio com referência inválida verificar a mensagem na ficha.
 7. Comparar por unidade de artigo. Abrir e fechar as fichas não deve aplicar alterações ao orçamento. Não usar dados nem orçamentos reais.
+
+## Produção — criar no Martelo um Modelo/Versão que começou no Streamlit (17-12-2026)
+
+Pedido do Paulo (obra 1447, Modelo 04 / Versão 01, utilizador Ruben): o «Novo Modelo/Versão» recusava um Modelo/Versão que já existisse no Streamlit. Passa a deixar criar.
+
+- O aviso «já existe no Streamlit» deixa de bloquear: informa, e diz se a pasta no servidor já está criada (SIM/NÃO).
+- Pasta já criada: é usada tal como está (não é recriada nem se mexe no que lá está). Pasta por criar: é criada como numa obra nova.
+- Clicar numa Versão da árvore preenche os campos Modelo e Versão. No grupo «Registos no Streamlit» cada Versão diz «já está no Martelo» ou «falta criar no Martelo (pasta criada: sim/não)».
+- Continua bloqueado: o que já é processo no Martelo e as pastas que existem sem registo em lado nenhum. Se a consulta ao Streamlit falhar, também não se cria nada.
+- Nada é escrito no Streamlit ao criar: o processo fica ligado à mesma obra pela chave ano + encomenda + modelo + versão. As sugestões («Sugestão Modelo/Versão») continuam a saltar os números ocupados no Streamlit.
+- Ficheiros: `app/services/producao_service.py`, `app/ui/dialogs/nova_versao_processo_dialog.py`, `app/ui/pages/producao_page.py`, `tests/test_modelos_versoes_streamlit.py`.
+
+Guião de teste (Martelo a correr pelo VS Code, ou depois de sair versão):
+
+1. Menu **Produção**. Pesquisar `1447` e selecionar um dos processos da BLUE BAU (por exemplo `26.1447_03_01_BLUE_BAU`).
+2. Carregar em **Novo Modelo/Versão**. Na árvore, abrir «Registos no Streamlit (com ou sem pasta)»: as Versões dos Modelos 01 a 03 que já são processos dizem «já está no Martelo»; a do Modelo 04 diz «falta criar no Martelo (pasta criada: sim)» (ou «não», se a pasta ainda não existir).
+3. Clicar em «Versão 01» do Modelo 04. Esperado: os campos passam a `04` e `01`; aparece a âmbar «O Modelo 04 / Versão 01 já existe no Streamlit. Pode criá-lo no Martelo…» com «Pasta no servidor já criada: SIM/NÃO»; o botão **Criar** fica ativo.
+4. Escrever `03` / `01` (já existe no Martelo). Esperado: aviso a vermelho e **Criar** desativado. Voltar a clicar no Modelo 04 / Versão 01.
+5. Carregar em **Criar**. Esperado: aparece o processo `26.1447_04_01_BLUE_BAU` em estado Desenho; a linha de estado diz se a pasta já existia («foi usada tal como está») ou se foi criada. Carregar em «Abrir» ao lado da «Pasta da obra»: os ficheiros que lá estavam continuam iguais.
+6. No Streamlit («Caderno de Encargos»), 2026 / 1447 / Modelo 04 / Versão 01: continua uma só linha, com o mesmo plano de corte.
+7. Voltar a **Novo Modelo/Versão** e escolher 04 / 01. Esperado: agora está bloqueado (já existe no Martelo).
