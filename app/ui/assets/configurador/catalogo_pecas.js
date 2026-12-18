@@ -1618,6 +1618,14 @@ window.CATALOGO_PECAS = {
             "S": "Sim"
           },
           "def": "N"
+        },
+        "led": {
+          "n": "LED por baixo",
+          "op": {
+            "N": "Não",
+            "S": "Sim"
+          },
+          "def": "N"
         }
       }
     },
@@ -1726,6 +1734,14 @@ window.CATALOGO_PECAS = {
       "params": {
         "varao": {
           "n": "Varão por baixo",
+          "op": {
+            "N": "Não",
+            "S": "Sim"
+          },
+          "def": "N"
+        },
+        "led": {
+          "n": "LED por baixo",
           "op": {
             "N": "Não",
             "S": "Sim"

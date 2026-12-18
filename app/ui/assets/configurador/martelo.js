@@ -524,6 +524,7 @@
     const barras = partes.filter(p => p.tipo === "led" && p.kind !== "none" && p.w > 0 && p.h > 0);
     const grupos = gruposLed(partes);
     const comprimentos = barras.map(p => Math.round(Math.max(p.w,p.h)));
+    const sob = barras.map(p => !!p.ledSob); // calhas por baixo de prateleiras («LED por baixo»)
     const metros = comprimentos.reduce((a,b)=>a+b,0)/1000;
     const fios = barras.reduce((s,p)=>s+Math.max(0,m.h+(m.elev||0)-p.y-(p.h>p.w?p.h:0)),0)*1.2/1000;
     const sensores = op.tipo==="sem" ? 0 : +op.quantidade || (FICHAS_LED[op.tipo]?.ref && !FICHAS_LED[op.tipo].porPorta ? 1 : Math.max(1,grupos.length));
@@ -532,7 +533,7 @@
     const verticais = {};
     for (const p of barras) if (p.h > p.w) { const k = p.sel?.leaf ?? ""; verticais[k] = (verticais[k] || 0) + 1; }
     const pares = Object.values(verticais).reduce((n, q) => n + Math.floor(q / 2), 0);
-    return {comprimentos,metros,fios,sensores,watts,necessario:watts*1.2,grupos,pares};
+    return {comprimentos,sob,metros,fios,sensores,watts,necessario:watts*1.2,grupos,pares};
   }
   const potenciaLed = d => Number((d||"").match(/(\d+(?:[.,]\d+)?)\s*W\b/i)?.[1]?.replace(",",".") || 0);
   function sugestaoLed(refs, necessario) {
@@ -679,7 +680,7 @@
       estrutura.push({u:"led"+estrutura.length,ref,qt,comp});
     }
     if (!(+op.wm>0) || (v.sensores && (!Number.isInteger(v.sensores) || v.sensores<1 || op.ws==null || op.ws==="" || !(+op.ws>=0)))) throw Error("Confirme o consumo da calha e dos sensores e a quantidade inteira.");
-    for (const mm of v.comprimentos) adiciona("calha","calha",1,mm);
+    v.comprimentos.forEach((mm,i) => adiciona("calha",v.sob?.[i]?"calha por baixo de prateleira":"calha",1,mm));
     adiciona("sensor","sensor",v.sensores);
     const nTrafo=Number(op.nTrafo ?? 1);
     if (!Number.isInteger(nTrafo) || nTrafo<1) throw Error("Confirme a quantidade de transformadores.");
@@ -720,7 +721,7 @@
             if (o.tipo==="gaveta_int") gavetas++;
             if (o.tipo==="prateleira") prateleiras++;
             if (o.tipo==="varao") varoes++;
-            if (o.tipo==="led") led=true;
+            if (o.tipo==="led" || o.p?.led==="S") led=true;
           }
         });
       }
@@ -1144,6 +1145,11 @@
     const {vs, herdar, base_vs} = materiaisDe(m);
     const r = L.rect, temInterior = r.w >= 1 && r.h >= 1 && r.d >= 1; // ex.: um gaveteiro não tem interior livre
     const arvore = temInterior ? no(m.root, L) : undefined;
+    // «LED por baixo» de prateleiras sem sistema LED possível: como na fita de zona, só a calha fica no móvel, com aviso
+    if (!sisLed) for (const p of partes.filter(p => p.ledSob && p.w > 0)) {
+      junta(estrutura, "CALHA_LED", {qt: 1, comp: Math.round(p.w) + 20});
+      avisos.push("Fita LED: só entrou a calha; transformador, cabos e sensor juntam-se no custeio (módulo «SISTEMA ILUMINACAO LED»)");
+    }
     const ledOp = sisLed?.op, luz = sisLed?.plano;
     if (sisLed?.padrao) avisos.push("LED · sistema por defeito em item LED separado (calha, sensor, transformador e cabos). A calha não entra no custeio do móvel. Confirme em «Configurar sistema LED»");
     if (luz && !ledOp.separado) { estrutura.push(...luz.estrutura); operacoes.push(...luz.operacoes); }
@@ -1386,7 +1392,7 @@
   }},"Gravar dados e 3D");
   const row = h("div", {id: "mt-row"}, bVoltar, tabs, estado, gravar3d, h("button",{title:"Compare linhas e preços ou duplique a versão gravada. A cópia não inclui alterações só em rascunho.",onclick:compararVersao},"Comparar / versão"), h("button",{title:"Simula todos os artigos e assinala diferenças de custeio, referências e quantidades sem alterar o orçamento.",onclick:()=>correr(false,true)},"Verificar orçamento 3D"), bPreco, bCriar, bTodos);
   document.querySelector("header").after(row);
-  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.15f";
+  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.15g";
   const diz = t => { estado.textContent = t; estado.title = t; if (B) B.dizer(t); };
 
   const artigoDe = id => S.P.modules.find(m => m.id === id);

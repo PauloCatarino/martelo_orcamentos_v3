@@ -6041,3 +6041,19 @@ Guião de teste (Martelo a correr pelo VS Code, ou depois de sair versão):
 5. Na zona, procurar «+ Varão extraível». Cancelar a pesquisa e confirmar que nada foi inserido. Repetir, selecionar uma ferragem unitária fictícia e conferir uma unidade no custeio e o sentido frente–trás. Verificar que o cesto saiu dos atalhos.
 6. Com uma peça selecionada, confirmar «Conferir peças» no topo do painel direito e comparar com o botão da barra inferior. Com dois artigos elegíveis, abrir «Editar vários módulos» à esquerda em Projeto. Cancelar sem aplicar.
 7. Na Biblioteca, criar uma variante de um modelo guardado. Abrir a cópia pelo lápis, alterar e atualizar apenas a variante. Conferir que o original está intacto.
+
+## 3D 12.15g — «LED por baixo» da prateleira (18-12-2026)
+
+Correr pelo VS Code (`python -m app.main`), num orçamento de testes (261226_02) ou num projeto fictício.
+
+1. Orçamentos › abrir o orçamento › «Configurar 3D». Confirmar no cabeçalho «3D 12.15g».
+2. Inserir um roupeiro de 1 porta e clicar numa prateleira amovível. No painel da direita, em Parâmetros, tem de aparecer «LED por baixo: Não | Sim» ao lado de «Varão por baixo», em «Não».
+3. Escolher «Sim». No 3D aparece a fita por baixo da prateleira, a toda a largura menos 10 mm de cada lado, a 50 mm da frente. No painel passam a existir «Ficha LED» e «Configurar sistema LED».
+4. Abrir «Ficha LED»: uma calha com o comprimento do vão menos 20 mm (num vão de 882 mm, 862 mm), descrita como «calha por baixo de prateleira», 1 transformador, cabos e sensor por artigo.
+5. Pôr também «Varão por baixo: Sim». Ficam os dois por baixo da mesma prateleira e a ficha LED continua com uma só calha.
+6. Dividir uma zona na horizontal com «Prateleira fixa», clicar nessa prateleira e ligar «LED por baixo». A ficha LED passa a ter duas calhas.
+7. Simular. O LED sai como «opção LED» em item separado (calhas ao metro, cabo por calha, transformador, sensor e rasgo CNC); no móvel não entra nenhuma calha. Em «Configurar sistema LED», mudar para «Incluído no móvel» e simular outra vez: as mesmas linhas passam para o móvel.
+8. «Gravar dados e 3D», fechar e voltar a abrir: as duas prateleiras continuam com «Sim» e a fita desenhada.
+9. Abrir um desenho anterior a esta revisão e clicar numa prateleira: «LED por baixo» está em «Não» e o preço não muda.
+10. Canto cego (Biblioteca): numa meia prateleira ligar «LED por baixo» e confirmar que a fita só acompanha a meia largura.
+11. Num item com uma linha do custeio mexida à mão, ligar o LED numa prateleira e «Atualizar no Martelo»: o Martelo avisa que o custeio foi alterado e não mexe nas linhas.

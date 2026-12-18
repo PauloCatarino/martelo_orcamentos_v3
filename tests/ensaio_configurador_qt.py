@@ -248,6 +248,66 @@ ensaio = """
    c.ids({});
  }
  delete Model.MP.FER0031;
+ // «LED por baixo» da prateleira (3D 12.15g): amovível, fixa, meia prateleira, com varão, reabertura e custeio.
+ {
+   const anterior=s.P.modules, fitas=a=>s.layouts.filter(l=>l.top===a).flatMap(l=>l.L.parts).filter(p=>p.ledSob);
+   const mostrar=a=>{s.P.modules=[a];s.sel={type:"module",mod:a.id};s.render();};
+   const calhas=a=>(c.configDe(a).config.led_separado?.estrutura||[]).filter(x=>x.ref==="FER0144");
+   verificar(["prateleira","prateleira_fixa"].every(k=>Model.T[k].params.led?.def==="N" && Model.T[k].params.led.n==="LED por baixo"),"parâmetro no catálogo");
+   const a=Model.artigo({estrutura:Model.caixa({portas:1}),h:2400,w:1000});
+   const amov=Model.item("prateleira",1500); a.root.items.push(amov); mostrar(a);
+   verificar(amov.p.led==="N" && !fitas(a).length && !c.configDe(a).config.led_separado,"prateleira nova sem LED");
+   delete amov.p.led; mostrar(a);
+   verificar(!fitas(a).length && !c.configDe(a).config.led_separado,"desenho antigo sem o campo abre sem LED");
+   s.sel={type:"item",mod:a.id,leaf:a.root.id,item:amov.id}; s.render();
+   const botoes=nome=>[...document.querySelectorAll("#inspector .fld")].find(f=>f.textContent.startsWith(nome));
+   verificar(botoes("LED por baixo")?.querySelector("button.on")?.textContent==="Não" && botoes("Varão por baixo"),"opção no painel ao lado do varão");
+   [...botoes("LED por baixo").querySelectorAll("button")].find(b=>b.textContent==="Sim").click();
+   verificar(amov.p.led==="S" && [...document.querySelectorAll("#inspector button")].some(b=>b.textContent==="Configurar sistema LED"),"ligar no painel");
+   const L1=s.layouts.find(l=>l.top===a).L, prat=L1.parts.find(p=>p.inst===amov.id && p.cut), [fita]=fitas(a);
+   verificar(fitas(a).length===1 && fita.tipo==="led" && fita.kind==="led" && fita.inst===amov.id && Math.abs(fita.y+fita.h-prat.y)<0.01 &&
+     Math.abs(fita.w-(L1.leaves[0].w-20))<0.01 && fita.x>prat.x && fita.x+fita.w<prat.x+prat.w &&
+     Math.abs(prat.z+prat.d-66-fita.z)<0.01,"fita na face de baixo, a acompanhar a largura "+JSON.stringify(fita));
+   verificar(s.view.pickables.some(o=>o.userData?.part?.ledSob),"fita desenhada no 3D");
+   const cfgA=c.configDe(a), plano=cfgA.config.led_separado;
+   verificar(calhas(a).length===1 && calhas(a)[0].comp===Math.round(fita.w) && plano.operacoes.some(o=>o.descricao.startsWith("Rasgo LED")) &&
+     plano.estrutura.some(x=>x.ref==="FER0142"&&x.qt===1) && cfgA.avisos.some(x=>x.includes("item LED separado")) &&
+     !cfgA.config.estrutura.some(x=>x.ref==="FER0144"),"custeio pelo sistema LED do artigo "+JSON.stringify(cfgA.avisos));
+   // com varão: as duas coisas por baixo da mesma prateleira, e a calha continua a contar uma só vez
+   amov.p.varao="S"; mostrar(a);
+   const juntos=s.layouts.find(l=>l.top===a).L.parts.filter(p=>p.inst===amov.id).map(p=>p.tipo).sort().join();
+   verificar(juntos==="led,led,prateleira,varao" && calhas(a).length===1,"LED + varão "+juntos);
+   // gravar e reabrir: a opção vai no desenho
+   const reaberto=Model.reid(Model.clone(c.configDe(a).config.desenho)); mostrar(reaberto);
+   verificar(reaberto.root.items[0].p.led==="S" && fitas(reaberto).length===1 && calhas(reaberto).length===1,"reabrir mantém o LED");
+   // prateleira fixa e prateleira amovível que dividem a zona
+   for(const pt of [undefined,"prateleira"]) {
+     const b=Model.artigo({estrutura:Model.caixa({portas:1}),h:2400,w:1000});
+     b.root={id:Model.uid("v"),dir:"h",pt,sizes:[1000,null],ratio:[1,1],adj:{},kids:[Model.leaf(),Model.leaf()],sx:{0:{p:{led:"S",varao:"S"}}}};
+     mostrar(b);
+     const div=s.layouts.find(l=>l.top===b).L.parts.find(p=>p.role==="fixshelf" && p.cut), [f]=fitas(b);
+     verificar(div?.tipo===(pt||"prateleira_fixa") && fitas(b).length===1 && Math.abs(f.y+f.h-div.y)<0.01 && f.sel.type==="sep" &&
+       calhas(b).length===1 && calhas(b)[0].comp===Math.round(f.w),"LED na prateleira "+(pt?"amovível":"fixa")+" que divide a zona");
+     b.root.sx[0].p.led="N"; mostrar(b);
+     verificar(!fitas(b).length && !c.configDe(b).config.led_separado,"desligar tira a calha");
+   }
+   // meia prateleira (canto cego): a calha acompanha a meia largura
+   const canto=Object.values(Model.TEMPLATES).map(t=>{try{return t.make();}catch(e){return null;}}).find(x=>x?.canto && x.root.items?.some(i=>i.parcial));
+   verificar(canto,"modelo de canto com meia prateleira");
+   const meia=canto.root.items.find(i=>i.parcial), inteira=canto.root.items.find(i=>i.tipo==="prateleira" && !i.parcial);
+   canto.estrutura.find(o=>o.tipo==="portas").ferr={}; // (o ValueSet fictício do ensaio não tem a dobradiça de canto)
+   meia.p.led="S"; inteira.p.led="S"; mostrar(canto);
+   const Lc=s.layouts.find(l=>l.top===canto).L, pm=Lc.parts.find(p=>p.inst===meia.id && p.cut), fm=fitas(canto).find(p=>p.inst===meia.id), fi=fitas(canto).find(p=>p.inst===inteira.id);
+   verificar(fm && fi && Math.abs(fm.w-(Lc.leaves[0].w/2-20))<0.01 && fm.x>=pm.x && fm.x+fm.w<=pm.x+pm.w && Math.abs(fi.w-(Lc.leaves[0].w-20))<0.01 &&
+     calhas(canto).map(x=>x.comp).sort().join()===[Math.round(fm.w),Math.round(fi.w)].sort().join(),"meia prateleira e inteira "+JSON.stringify([fm,pm]));
+   // sem sistema LED possível: como na fita de zona, só a calha fica no móvel, uma vez, com aviso
+   c.ids({CALHA_LED:701});
+   const ref=Model.MP.FER0144; delete Model.MP.FER0144; mostrar(a);
+   const sem=c.configDe(a);
+   verificar(!sem.config.led_separado && JSON.stringify(sem.config.estrutura).split("701").length===2 && sem.avisos.some(x=>x.includes("só entrou a calha")),"sem sistema possível "+JSON.stringify(sem.avisos));
+   Model.MP.FER0144=ref; c.ids({});
+   s.P.modules=anterior; s.sel={type:"module",mod:m.id}; s.render();
+ }
  m.luz.separado=false;
  verificar(c.configDe(m).config.estrutura.some(x=>x.ref==="TRA"),"incluído");
  s.lib=[{n:"Duas",cat:"Roupeiros",m:Model.artigo({estrutura:Model.caixa({portas:2})})},

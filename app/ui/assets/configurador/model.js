@@ -951,6 +951,19 @@ const Model = (() => {
       const pt = piece(o, "varao", {LM: r.w, PM: r.d, HM: r.h}, () => [r.x, yShelf - 70, r.z + r.d / 2 - 15], {key: o.id + ":vr", name: "Varão (por baixo)", role: "item", sel, instId: o.id, adj: null});
       if (pt) { pt.h = 30; pt.d = 30; }
     }
+    // «LED por baixo» da prateleira (amovível ou fixa): calha encostada à face de baixo, a acompanhar a largura.
+    // Segue a fita LED de zona: comprimento = largura do vão − 20 mm (meia prateleira = meio vão) e 50 mm da frente.
+    // É uma peça «led» como as outras: o sistema LED do artigo (martelo.js) conta-a pelas peças desenhadas.
+    function ledSob(o, r, sel, shelf, meia) {
+      if (!shelf || !o.p || o.p.led !== "S") return;
+      const lm = meia ? r.w / 2 : r.w, comp = lm - 20, c = {LM: lm, PM: r.d, HM: r.h, ORIENT_V: 0, ORIENT_H: 1};
+      const x = shelf.x - X + (shelf.w - comp) / 2, z = shelf.z - Z0 + shelf.d - clamp(50, 0, Math.max(0, shelf.d - 16)) - 16;
+      const pt = piece(o, "led", c, () => [x, shelf.y - Y0 - 8, z], {key: o.id + ":led", name: "Fita LED (por baixo)", role: "item", sel, instId: o.id, adj: null, part: {ledSob: true}});
+      if (!pt) return;
+      pt.h = 8; pt.d = 16;
+      const hw = ferragens(o, T.led, {...S, ...c}, "artigo"); // transformador, cabo e sensor: 1 por artigo, como na fita de zona
+      if (hw.length) parts.push({key: o.id + ":ledhw", tipo: "led", name: "Fita LED (ferragens)", role: "hw", kind: "none", mod: m.id, inst: o.id, hw, sel});
+    }
     function conjunto(o, tipoKey, ctx) { // ferragens «por conjunto» (1 vez por instância) e «por artigo»
       const t = T[tipoKey], c = {...S, ...ctx, ...params(o)};
       const hw = ferragens(o, t, c, "conjunto").concat(ferragens(o, t, c, "artigo"));
@@ -1276,9 +1289,9 @@ const Model = (() => {
             const so = {id: node.id + ":" + i, p: sx.p || {}, mat:sx.mat, adj, ferr: sx.ferr || {}, un: sx.un, vm: sx.vm, orla: sx.orla != null ? sx.orla : (node.orla || {})[i]};
             const at = pos;
             if (dir === "v") piece(so, "divisoria", {HM: r.h, PM: r.d}, () => [at, r.y, r.z], {role: "divider", sel, key: "dv" + node.id + i, adj});
-            else if (dir === "h" && node.pt === "prateleira") piece(so, "prateleira", {LM: r.w, PM: r.d}, s => [r.x + (r.w - s[0]) / 2, at, r.z], {role: "fixshelf", sel, key: "pa" + node.id + i, adj}) && varaoSob(so, r, at, sel);
+            else if (dir === "h" && node.pt === "prateleira") piece(so, "prateleira", {LM: r.w, PM: r.d}, s => [r.x + (r.w - s[0]) / 2, at, r.z], {role: "fixshelf", sel, key: "pa" + node.id + i, adj}) && (ledSob(so, r, sel, parts[parts.length - 1]), varaoSob(so, r, at, sel));
             else if (dir === "h" && (node.pt === "teto" || node.pt === "fundo")) piece(so, node.pt, {LM: r.w, PM: r.d}, () => [r.x, at, r.z], {role: "fixshelf", sel, key: "tf" + node.id + i, adj, name: T[node.pt].n + " (divisor)"});
-            else if (dir === "h") piece(so, "prateleira_fixa", {LM: r.w, PM: r.d + 2}, () => [r.x, at, r.z], {role: "fixshelf", sel, key: "pf" + node.id + i, adj}) && varaoSob(so, r, at, sel);
+            else if (dir === "h") piece(so, "prateleira_fixa", {LM: r.w, PM: r.d + 2}, () => [r.x, at, r.z], {role: "fixshelf", sel, key: "pf" + node.id + i, adj}) && (ledSob(so, r, sel, parts[parts.length - 1]), varaoSob(so, r, at, sel));
             else piece(so, "divisao_p", {LM: r.w, HM: r.h}, () => [r.x, r.y, zOf(at, sepT)], {role: "divider", sel, key: "dp" + node.id + i, adj});
           }
           pos += sepT;
@@ -1308,7 +1321,7 @@ const Model = (() => {
         const sel = {type: "item", mod: m.id, leaf: node.id, item: it.id}, y = r.y + it.y;
         const ex = {sel, role: "item", part: {item: it.id, leaf: node.id}};
         if (canto && it.tipo==="prateleira" && it.parcial) {
-          piece(it,it.tipo,{...ctx,LM:r.w/2},s=>[esq?r.x+1:r.x+r.w-1-s[0],y,r.z],ex);
+          ledSob(it, r, sel, piece(it,it.tipo,{...ctx,LM:r.w/2},s=>[esq?r.x+1:r.x+r.w-1-s[0],y,r.z],ex), true);
         }
         else if (it.tipo === "prateleira" || it.tipo === "sapateira") { if (piece(it, it.tipo, ctx, s => [r.x + (r.w - s[0]) / 2, y, r.z], ex)) { if (it.tipo === "sapateira") {
             const placa=parts[parts.length-1], frente=it.batente||{};
@@ -1322,7 +1335,7 @@ const Model = (() => {
               profundidadePrat:placa.d,h:altura,d:espessura,eixos:"xyz",mat,mi:{chave,def:padrao},hw:[],
               chaveTextura:undefined,cut:{L:placa.cut.L,W:altura,T:espessura,o:frente.orla||"2222"}});
             associarTextura(parts[parts.length-1],frente.mat?.startsWith("=@")?frente.mat.slice(2):chave);
-          } else varaoSob(it, r, y, sel); } }
+          } else { ledSob(it, r, sel, parts[parts.length - 1]); varaoSob(it, r, y, sel); } } }
         else if (it.tipo === "gaveta_int") {
           const slide = it.id;
           const d=node.distribGav;

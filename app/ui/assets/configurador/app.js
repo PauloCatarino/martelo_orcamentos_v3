@@ -2161,7 +2161,7 @@
       box.append(slotsTable(m));
       const slotTypes = new Set(SLOTS.map(x => x[0]));
       m.estrutura.filter(o => !slotTypes.has(o.tipo)).forEach(o => {
-        const t = T[o.tipo], sum = o.tipo === "painel" ? `${t.params.orient.op[o.p.orient].split(" ")[0]} · ${o.p.dim_c} × ${o.p.dim_l}` : Object.entries(t.params || {}).map(([k, d]) => d.op ? d.op[o.p[k]] : `${o.p[k]}`).join(" · ");
+        const t = T[o.tipo], sum = o.tipo === "painel" ? `${t.params.orient.op[o.p.orient].split(" ")[0]} · ${o.p.dim_c} × ${o.p.dim_l}` : Object.entries(t.params || {}).map(([k, d]) => d.op ? d.op[o.p[k] ?? d.def] : `${o.p[k]}`).join(" · ");
         box.append(h("div", {class: "inst", onclick: () => { sel = {type: "peca", mod: m.id, inst: o.id}; render(); }},
           h("span", {class: "ico", html: ICONS[o.tipo] || ""}), h("b", {}, t.n), h("small", {}, sum),
           h("button", {class: "x", title: "Tirar esta peça", onclick: ev => { ev.stopPropagation(); change(() => { m.estrutura = m.estrutura.filter(i => i !== o); }); }}, "×")));
@@ -2398,8 +2398,9 @@
       box.append(h("p",{},o.p.ref+" · "+(MP[o.p.ref]?.d||"Referência em falta")),
         btn("Alterar varão extraível",()=>searchMP("",ref=>change(()=>o.p.ref=ref),true,"varao")));
     }
-    if(["led","gavetas_ext","gaveta_int"].includes(tipo)) botoesFichas(box,m,tipo);
-    if (tipo === "led" && window.MARTELO_CFG?.opcoesLed) {
+    const ledSob = ["prateleira","prateleira_fixa"].includes(tipo) && o.p?.led === "S"; // prateleira com «LED por baixo»
+    if(["led","gavetas_ext","gaveta_int"].includes(tipo) || ledSob) botoesFichas(box,m,ledSob?"led":tipo);
+    if ((tipo === "led" || ledSob) && window.MARTELO_CFG?.opcoesLed) {
       const artigo = Model.findMod(P, m.id).top;
       box.append(h("h4", {}, "Iluminação do artigo"),
         h("p", {class:"muted",style:"overflow-wrap:anywhere"}, artigo.name + " · " + (artigo.luz?.tipo || "por configurar")),
@@ -2446,7 +2447,7 @@
           return;
         }
         if (tg.sep && k === "desl") return; // (só o fundo do caixote sobe ou desce; um fundo que divide zonas não)
-        if (d.op) g.append(field(d.n, seg(o.p[k], d.op, v => { if (k === t.unico_por && sel.type === "peca" && m.estrutura.some(i => i !== o && i.tipo === tipo && i.p[k] === v)) return toast("Já existe uma peça igual nessa posição"); o.p[k] = v;
+        if (d.op) g.append(field(d.n, seg(o.p[k] ?? d.def, d.op, v => { if (k === t.unico_por && sel.type === "peca" && m.estrutura.some(i => i !== o && i.tipo === tipo && i.p[k] === v)) return toast("Já existe uma peça igual nessa posição"); o.p[k] = v;
           if(tipo==="costas" && k==="tipo"){
             const alvo=t.vm.find(x=>x.set?.tipo===v && x.orla===String(o.orla||t.orla) && vmMatch(o,t,x));
             if(alvo) o.vm=alvo.cod;
