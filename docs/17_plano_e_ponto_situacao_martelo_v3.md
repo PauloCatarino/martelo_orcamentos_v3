@@ -6094,3 +6094,9 @@ Correr pelo VS Code (`python -m app.main`), num orçamento de testes (261226_02)
 4. Olhar de cima (planta) para o canto do «L»: a peça da frente vai até à face de fora da peça de lado e tapa-lhe a espessura; não fica quadrado aberto no canto.
 5. Mudar o pilar para o canto direito: o mesmo, em espelho.
 6. «Conferir peças»: «Recorte pilar (frente)» tem de largura a largura do pilar menos a lateral mais 19 mm (pilar de 250 com lateral de 19: 250).
+
+## 3D 12.15m — Recorte de viga: canto do «L» fechado (18-12-2026)
+
+1. «Configurar 3D» pelo VS Code; no cabeçalho «3D 12.15m». Num roupeiro, inserir «Recorte de viga» (altura 300, profundidade 300).
+2. Ver de lado: a peça da frente desce até à face de baixo da peça de baixo e tapa-lhe a espessura; não fica quadrado aberto no canto.
+3. «Conferir peças»: «Recorte viga (frente)» tem de largura a altura da viga menos o teto mais 19 mm (viga de 300 com teto de 19: 300).

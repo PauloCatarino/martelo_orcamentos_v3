@@ -938,3 +938,11 @@ Dois problemas vistos pelo Paulo no RP_06 do 261267_01.
 - **Canto do «L».** A peça da frente tinha `LX - ESP_LAT` e acabava na face da peça de lado: o canto ficava aberto (19 × 19). Passa a `LX - ESP_LAT + ESP` (`medidas2` do `recorte_pilar` no `catalogo_pecas.json`) e cobre a espessura da peça de lado, com o pilar à esquerda ou à direita (`model.js`: `D ? xi1 - s[0] : xi0`). A peça da frente fica 19 mm mais larga na lista de peças e no módulo «RECORTE» do custeio.
 - O recorte de viga tem a mesma construção (canto aberto) e não foi mexido: fica à espera de o Paulo dizer qual das peças cobre a outra.
 - Testes: ensaio Qt (4 pés antes e depois do pilar, o de trás fora do pilar; frente do «L» a cobrir a peça de lado, esquerda e direita). 182 testes da seleção do configurador e o ensaio Qt passaram. `BUILD` 20261218-3D12.15l.
+
+## 3D 12.15m — Recorte de viga: canto do «L» fechado (18-12-2026, Claude)
+
+Resposta do Paulo («Sim, igual ao pilar»): no recorte de viga a peça da frente desce e cobre a espessura da peça de baixo.
+
+- `medidas2` do `recorte_viga` no `catalogo_pecas.json`: `AY - ET` passa a `AY - ET + ESP`. Em `model.js` a peça da frente começa em `yTop - AY - s[2]` (a face de baixo da peça de baixo) e continua a acabar no teto.
+- A peça da frente fica 19 mm mais alta na lista de peças e no módulo «RECORTE» do custeio (viga de 300 com teto de 19: 281 passa a 300).
+- Testes: ensaio Qt (frente a começar na face de baixo da peça de baixo e a acabar no teto). 182 testes da seleção do configurador e o ensaio Qt passaram. `BUILD` 20261218-3D12.15m.

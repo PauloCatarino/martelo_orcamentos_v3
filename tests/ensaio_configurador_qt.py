@@ -398,6 +398,14 @@ ensaio = """
      verificar(Math.abs(Math.min(pb.x,pa.x)-pb.x)<0.01 && Math.abs(Math.max(pb.x+pb.w,pa.x+pa.w)-(pb.x+pb.w))<0.01 && pb.cut.W===250 && Math.abs(pa.z+pa.d-pb.z)<0.01,"frente do L cobre a espessura da peça de lado "+lado+" "+[pa.x,pa.w,pb.x,pb.w]);
      delete Model.MP.PE1;
    }
+   // 12.15m · recorte de viga: a frente cobre a espessura da peça de baixo
+   {
+     const a=Model.artigo({w:1000,h:2400,d:600,estrutura:Model.caixa({portas:0})});
+     a.estrutura.push(Model.inst("recorte_viga",{ay:300,pz:300}));
+     s.P.modules=[a]; s.sel={type:"module",mod:a.id}; s.render();
+     const L=s.layouts.find(l=>l.m===a).L, pa=L.parts.find(p=>p.name==="Recorte viga (fundo)"), pb=L.parts.find(p=>p.name==="Recorte viga (frente)"), teto=L.parts.find(p=>p.tipo==="teto");
+     verificar(Math.abs(pb.y-pa.y)<0.01 && Math.abs(pb.y+pb.h-teto.y)<0.01 && Math.abs(pa.z+pa.d-pb.z)<0.01 && pb.cut.W===pa.y+pa.h-pb.y+teto.y-(pa.y+pa.h),"frente da viga cobre a peça de baixo "+[pa.y,pa.h,pb.y,pb.h,teto.y]);
+   }
    s.P.modules=anterior; s.sel={type:"module",mod:m.id}; s.render();
  }
  m.luz.separado=false;

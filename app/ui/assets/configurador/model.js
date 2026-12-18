@@ -1176,7 +1176,8 @@ const Model = (() => {
       } else if (col === "recorte_viga") {
         const AY = +o.p.ay, PZ = +o.p.pz;
         piece(o, o.tipo, {}, s => [xi0, yTop - AY - s[1], zi0], {key: o.id + ":a", name: "Recorte viga (fundo)"});
-        piece(o, o.tipo, {}, () => [xi0, yTop - AY, PZ], {key: o.id + ":b", name: "Recorte viga (frente)", medidas: t.medidas2, eixos: "xyz", noHw: true});
+        // como no pilar: a peca da frente desce e cobre a espessura da peca de baixo (fecha o canto do «L»)
+        piece(o, o.tipo, {}, s => [xi0, yTop - AY - s[2], PZ], {key: o.id + ":b", name: "Recorte viga (frente)", medidas: t.medidas2, eixos: "xyz", noHw: true});
         vazio(o, "v", "Viga", bx0, yTop - AY, 0, bx1 - bx0, AY, PZ);
       } else if (col === "pes") {
         const base=parts.find(p=>p.inst===fundo?.id && p.cut);
