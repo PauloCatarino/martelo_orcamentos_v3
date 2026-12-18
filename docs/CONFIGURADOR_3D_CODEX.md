@@ -966,3 +966,12 @@ Resposta do Paulo («Sim, verifica»). Sonda no ensaio Qt, união a união e pe�
 - **Não sondado:** uniões em divisores (prateleira fixa, divisória, divisão de profundidade), que têm outro caminho (`divisores`, `trocasDe`).
 - **Limite da verificação:** a sonda vê a configuração que o ecrã envia ao Martelo, não o custeio calculado pelo serviço. A confirmação final é o «Simular» num artigo real com uma destas ferragens.
 - Testes: ensaio Qt (fechadura em 2 portas e nivelador oculto soltos; puxador da variante e S41 sem repetir). 182 testes da seleção do configurador e o ensaio Qt passaram. `BUILD` 20261218-3D12.15o.
+
+## 3D 12.15p — «Atualizar todos» não saltava artigos com custeio diferente (18-12-2026, Claude)
+
+Visto pelo Paulo no 261267_01: a simulação já contava os pés niveladores (12.15n), mas o preço gravado dos itens não mudava («Preço gravado X → simulado Y») e continuava o aviso «Pés por módulo · desenho 20 / custeio 16». Ele já tinha visto casos parecidos.
+
+- **Causa.** Em `correr` (`martelo.js`), o «Atualizar todos» saltava o artigo cujo desenho não mudou desde que foi aberto («Sem alterações no desenho · mantido»). Mas o preço pode mudar sem o desenho mudar: regras de tradução novas (como a 12.15n), ValueSet, preços das matérias-primas. Atualizar um artigo sozinho não tinha este salto.
+- **Correção.** Com o desenho igual, o lote faz primeiro a simulação e só mantém o artigo se o preço de hoje for o gravado (móvel e, havendo, o item LED; tolerância de meio cêntimo). Se for diferente, segue para a gravação normal, que mostra «Preço unitário X → Y» e pede confirmação. A simulação feita é reaproveitada (não se simula duas vezes). O custeio protegido continua a ser saltado antes disto.
+- **Aviso «Pés por módulo».** `conferirFerragens` só contava as linhas de pés das peças (`FERRAGEM_PE_NIVELADOR`, `PES`); os pés soltos enviados pelo desenho (união junta à mão) passam a contar, pelo tipo «PES» da matéria-prima. Só nos pés: dobradiças e suportes ficam como estavam.
+- Testes: ensaio Qt (lote com desenho igual e preço igual: mantido; preço diferente: segue para a gravação). 182 testes da seleção do configurador e o ensaio Qt passaram. `BUILD` 20261218-3D12.15p.

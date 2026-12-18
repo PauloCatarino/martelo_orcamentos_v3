@@ -62,7 +62,8 @@ window.onerror=(msg,url,line,col,error)=>console.log(msg+" "+line+" "+error?.sta
 # Apenas no ensaio, permitir passar do pedido sem desenho ao artigo já associado.
 script_teste = (pasta / "martelo.js").read_text(encoding="utf-8").replace(
     "ITENS = d.itens || [];", "ITENS = d.itens || []; window.itensTeste=ITENS;window.quadroTeste=quadroComparacao;window.sincronizarTeste=atualizarMateriaisItem;"
-    "window.bloqueioTeste=valor=>{bloqueio=valor;tabsTxt='';bCriar.disabled=bTodos.disabled=false;desenhaTabs();};")
+    "window.bloqueioTeste=valor=>{bloqueio=valor;tabsTxt='';bCriar.disabled=bTodos.disabled=false;desenhaTabs();};"
+    "window.baseTeste=(m,por)=>por===false?bases.delete(m.id):bases.set(m.id,assinatura(m));")
 html = html.replace('<script src="martelo.js"></script>', "<script>" + script_teste + "</script>")
 html = html.replace('<script src="model.js">', """<script>
 Object.assign(window.MATERIAS_PRIMAS,{
@@ -1530,6 +1531,22 @@ ensaio = """
    verificar(!window.gravouItem && document.querySelector("#modal-body").textContent.includes("Custeio protegido"),"lote protegido");
    verificar(document.querySelector("#modal-body").textContent.includes("Nenhum item atualizado"),"resumo protegido");
    document.querySelector("#helpdlg")?.close();
+   // 12.15p · «Atualizar todos»: desenho igual só se mantém se o custeio de hoje der o preço gravado
+   {
+     const it=window.itensTeste.find(i=>i.id===13), antes={...it}, pend=vinculado.pendente3d, lig={...vinculado.martelo};
+     const corpo=()=>document.querySelector("#modal-body").textContent;
+     it.protegido=""; it.desenho=it.desenho||{}; vinculado.martelo.revisao=it.revisao; delete vinculado.pendente3d; window.baseTeste(vinculado);
+     it.preco=100; document.querySelector("#modal-body").textContent=""; lote.disabled=false; lote.click(); for(let i=0;i<40 && !corpo();i++) await espera();
+     verificar(!window.gravouItem && corpo().includes("Sem alterações no desenho"),"desenho igual e preço igual: mantido "+corpo().slice(0,200));
+     document.querySelector("#helpdlg")?.close();
+     it.preco=90; document.querySelector("#modal-body").textContent=""; lote.disabled=false; lote.click(); for(let i=0;i<200 && !corpo() && !document.querySelector("dialog[open]:not(:has(#modal-body))");i++) await espera();
+     await espera();
+     const texto=[...document.querySelectorAll("dialog[open]")].map(d=>d.textContent).join(" ")+corpo();
+     verificar(!corpo().includes("Sem alterações no desenho") && /Reinicie o Martelo|Preço unitário|rever antes de gravar/.test(texto),"desenho igual e preço diferente: segue para a gravação "+texto.slice(0,300));
+     document.querySelectorAll("dialog[open]").forEach(d=>d.close());
+     for(const k of Object.keys(it)) if(!(k in antes)) delete it[k];
+     Object.assign(it,antes); Object.assign(vinculado.martelo,lig); if(pend) vinculado.pendente3d=pend; window.baseTeste(vinculado,false);
+   }
    Model.REGRAS.ops.FERRAGEM_DOBRADICA=[{p:3,ref:"FER0017"}];
    s.sel={type:"module",mod:vinculado.id};s.ui.left="lib";s.ui.libQ="canto cego";s.render();
    const cartao=document.querySelector('[aria-label="Canto cego direito"]');

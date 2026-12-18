@@ -6115,3 +6115,12 @@ Correr pelo VS Code (`python -m app.main`), num orçamento de testes (261226_02)
 3. Clicar numa lateral e juntar «Nivelador oculto (conj.)». Simular: 1 unidade na simulação.
 4. Num módulo com gavetas com puxador e num fundo «+PES», simular antes e depois: as quantidades de puxadores e de pés não mudam (não repetem).
 5. Com sensor S41 numa porta: continua a ser contado só pelo sistema LED.
+
+## 3D 12.15p — «Atualizar todos» com custeio diferente e desenho igual (18-12-2026)
+
+1. Fechar a janela «Configurar 3D» e voltar a abrir pelo VS Code; no cabeçalho «3D 12.15p». Abrir o 261267_01.
+2. «Simular» (todos): nos RP_02 a RP_05 já não aparece «Pés por módulo · desenho 20 / custeio 16»; continua «Preço gravado … → simulado …» enquanto não se atualizar.
+3. Sem mexer em nenhum desenho, clicar «Atualizar todos». Para cada um dos RP_02 a RP_05 aparece a confirmação com «Preço unitário X → Y» (o gravado e o de hoje). Confirmar.
+4. No fim, os quatro artigos aparecem como «atualizado»; o RP_06 e os que não mudaram de preço aparecem como «Sem alterações no desenho · mantido».
+5. No Martelo, Custeio do RP_02: há a linha FER0198 «PE NIVELADOR ILHARGA» com 4 unidades, e o preço do item é o novo.
+6. «Simular» outra vez: já não há «Preço gravado → simulado». «Atualizar todos» outra vez: todos «mantido».

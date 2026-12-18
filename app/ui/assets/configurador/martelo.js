@@ -1400,7 +1400,7 @@
   }},"Gravar dados e 3D");
   const row = h("div", {id: "mt-row"}, bVoltar, tabs, estado, gravar3d, h("button",{title:"Compare linhas e preços ou duplique a versão gravada. A cópia não inclui alterações só em rascunho.",onclick:compararVersao},"Comparar / versão"), h("button",{title:"Simula todos os artigos e assinala diferenças de custeio, referências e quantidades sem alterar o orçamento.",onclick:()=>correr(false,true)},"Verificar orçamento 3D"), bPreco, bCriar, bTodos);
   document.querySelector("header").after(row);
-  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.15o";
+  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.15p";
   const diz = t => { estado.textContent = t; estado.title = t; if (B) B.dizer(t); };
 
   const artigoDe = id => S.P.modules.find(m => m.id === id);
@@ -1863,14 +1863,16 @@
   function conferirFerragens(c,linhas) {
     if(!c.ferragensPrevistas) return [];
     const grupos=[
-      ["dobradica","Dobradiças","FERRAGEM_DOBRADICA",["DOBRADICA","DOBRADICAS"]],
-      ["suporte","Suportes de prateleira","FERRAGEM_SUPORTE_PRATELEIRA",["SUP_PRAT","SUPORTE_PRATELEIRA"]],
-      ["pe","Pés","FERRAGEM_PE_NIVELADOR",["PES","PE_NIVELADOR"]]
+      ["dobradica","Dobradiças","FERRAGEM_DOBRADICA",["DOBRADICA","DOBRADICAS"],null],
+      ["suporte","Suportes de prateleira","FERRAGEM_SUPORTE_PRATELEIRA",["SUP_PRAT","SUPORTE_PRATELEIRA"],null],
+      ["pe","Pés","FERRAGEM_PE_NIVELADOR",["PES","PE_NIVELADOR"],"PES"]
     ];
+    // pes soltos enviados pelo desenho (uniao junta a mao numa peca sem «+PES»): contam para os pes previstos
+    const soltas=new Set([...(c.config.estrutura||[]),...(c.config.pecas||[])].filter(a=>a.ref && a.u && !a.peca_id).map(a=>a.u));
     const avisos=[];
-    for(const [grupo,nome,chave,codigos] of grupos) {
+    for(const [grupo,nome,chave,codigos,tipoMp] of grupos) {
       const previsto=c.ferragensPrevistas.filter(h=>h.grupo===grupo).reduce((n,h)=>n+h.q,0);
-      const associadas=linhas.filter(l=>l.tipo!=="PECA_COMPOSTA" && (l.vs===chave || codigos.includes(l.cod)));
+      const associadas=linhas.filter(l=>l.tipo!=="PECA_COMPOSTA" && (l.vs===chave || codigos.includes(l.cod) || (tipoMp && soltas.has(l.u) && M.MP[l.ref]?.tipo===tipoMp)));
       if(associadas.some(l=>l.qt==null || !Number.isFinite(+l.qt))) {
         avisos.push(nome+" · quantidade por confirmar no custeio.");
         continue;
@@ -2186,16 +2188,24 @@
           linhas.push(linha); continue;
         }
         const c = configDe(m); linha.avisos = c.avisos;
+        // Desenho igual ao gravado: so se mantem se o custeio de hoje der o preco gravado. As regras, o ValueSet ou os
+        // precos podem ter mudado sem o desenho mudar; nesse caso segue para a gravacao normal, que mostra a diferenca e pede confirmacao.
+        let simFeita=null;
         if(criar && !um && origem?.desenho && !m.pendente3d && bases.get(m.id)===assinatura(m)) {
-          linha.ignorada=true;
-          linha.nota="Sem alterações no desenho · mantido "+eur(origem.preco);
-          linhas.push(linha); continue;
+          simFeita = await pede("cfg_simular", {config:c.config});
+          const ledGravado = ITENS.find(x=>x.id===origem.item_led);
+          const igual = Math.abs((+origem.preco||0)-simFeita.preco)<0.005 && (!simFeita.led || !ledGravado || Math.abs(ledGravado.preco-simFeita.led.preco)<0.005);
+          if(igual) {
+            linha.ignorada=true;
+            linha.nota="Sem alterações no desenho · mantido "+eur(origem.preco);
+            linhas.push(linha); continue;
+          }
         }
         const versaoDesenho=assinatura(m);
         if (criar && m.martelo?.item_id && ITENS.find(x=>x.id===m.martelo.item_id)?.revisao !== m.martelo.revisao)
           throw Error("Rascunho de outra revisão. Reabra o desenho gravado ou duplique para um artigo novo.");
         if (criar) {
-          const sim = await pede("cfg_simular", {config:c.config});
+          const sim = simFeita || await pede("cfg_simular", {config:c.config});
           c.config._previsto = {movel:sim.preco,led:sim.led?.preco};
           if(!sim.composicao || (sim.led && !sim.led.composicao))
             throw Error("Reinicie o Martelo para ativar a conferência do custeio.");
