@@ -6100,3 +6100,10 @@ Correr pelo VS Code (`python -m app.main`), num orçamento de testes (261226_02)
 1. «Configurar 3D» pelo VS Code; no cabeçalho «3D 12.15m». Num roupeiro, inserir «Recorte de viga» (altura 300, profundidade 300).
 2. Ver de lado: a peça da frente desce até à face de baixo da peça de baixo e tapa-lhe a espessura; não fica quadrado aberto no canto.
 3. «Conferir peças»: «Recorte viga (frente)» tem de largura a altura da viga menos o teto mais 19 mm (viga de 300 com teto de 19: 300).
+
+## 3D 12.15n — Pés juntos à mão fora do custeio e aviso do recorte (18-12-2026)
+
+1. «Configurar 3D» pelo VS Code; no cabeçalho «3D 12.15n». Abrir o 261267_01, separador RP_02.
+2. «Simular»: já não aparecem «Pés por módulo · desenho 20 / custeio 16» nem «Pés niveladores · FER0198 ausente do custeio».
+3. Na simulação, o módulo aberto «MOD_ABERTO_6_PRAT_AMOV» tem uma linha FER0198 «PE NIVELADOR ILHARGA» com 4 unidades; os outros módulos continuam com 4 pés FER0058 cada.
+4. Separador RP_06: o aviso «tem recorte de pilar/viga — as peças atravessadas aparecem recortadas no 3D…» já não aparece na lista de avisos.

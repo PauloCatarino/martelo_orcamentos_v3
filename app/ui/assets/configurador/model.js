@@ -1572,7 +1572,6 @@ const Model = (() => {
           if (has("portas") && !has("teto") && m.h > 1200) W("aviso", `${nome}: portas de abrir sem teto`, sm);
         }
       }
-      if (m.estrutura.some(i => /^recorte/.test(i.tipo))) W("info", `${nome}: tem recorte de pilar/viga — as peças atravessadas aparecem recortadas no 3D; a lista de peças mantém a medida inteira (mão de obra do recorte a confirmar)`, sm);
       for (const lf of L.leaves) {
         const its = [...interioresDistribuidos(lf.node,lf.h)].sort((a, b) => a.y - b.y);
         its.forEach((it, k) => {

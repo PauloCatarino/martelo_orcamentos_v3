@@ -900,6 +900,11 @@
           ? String(v?.orla||o.orla||"") : "";
         const extraO = {...extra0,orlaPrevista, trocas: trocasDe(o, art, layout.parts)}, extra = extraO;
         soltasDe(o, lista, extra0, Math.max(1, layout.parts.filter(p => p.inst === o.id && p.cut && p.role !== "drawerbox").length));
+        // pes juntos a mao numa peca cuja variante nao os traz (ex.: fundo «…ACABAMENTO» com pe nivelador): vao como ferragem solta
+        for (const u of o.un || []) if (u.k === "pes" && !(v?.un || []).includes("pes")) {
+          const hs = layout.parts.filter(p => p.inst === o.id).flatMap(p => p.hw || []).filter(x => x.un === u.id && x.q > 0);
+          if (hs.length && hs[0].ref) solta(lista, hs[0].ref, {...extra0, qt: hs.reduce((s, x) => s + x.q, 0)});
+        }
         if (o.como || o.cego || (o.tipo==="teto" && o.recuoTampo!=null)) { // «tipo de peça» trocado: vai a peça desse tipo, com as medidas do sítio onde está
           const grupos = {};
           layout.parts.filter(p => p.inst === o.id && p.cut).forEach(p => { const k = Math.round(p.cut.L) + "x" + Math.round(p.cut.W); (grupos[k] = grupos[k] || {c: Math.round(p.cut.L), l: Math.round(p.cut.W), q: 0}).q++; });
@@ -1392,7 +1397,7 @@
   }},"Gravar dados e 3D");
   const row = h("div", {id: "mt-row"}, bVoltar, tabs, estado, gravar3d, h("button",{title:"Compare linhas e preços ou duplique a versão gravada. A cópia não inclui alterações só em rascunho.",onclick:compararVersao},"Comparar / versão"), h("button",{title:"Simula todos os artigos e assinala diferenças de custeio, referências e quantidades sem alterar o orçamento.",onclick:()=>correr(false,true)},"Verificar orçamento 3D"), bPreco, bCriar, bTodos);
   document.querySelector("header").after(row);
-  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.15m";
+  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.15n";
   const diz = t => { estado.textContent = t; estado.title = t; if (B) B.dizer(t); };
 
   const artigoDe = id => S.P.modules.find(m => m.id === id);

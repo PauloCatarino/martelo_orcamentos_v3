@@ -946,3 +946,13 @@ Resposta do Paulo («Sim, igual ao pilar»): no recorte de viga a peça da frent
 - `medidas2` do `recorte_viga` no `catalogo_pecas.json`: `AY - ET` passa a `AY - ET + ESP`. Em `model.js` a peça da frente começa em `yTop - AY - s[2]` (a face de baixo da peça de baixo) e continua a acabar no teto.
 - A peça da frente fica 19 mm mais alta na lista de peças e no módulo «RECORTE» do custeio (viga de 300 com teto de 19: 281 passa a 300).
 - Testes: ensaio Qt (frente a começar na face de baixo da peça de baixo e a acabar no teto). 182 testes da seleção do configurador e o ensaio Qt passaram. `BUILD` 20261218-3D12.15m.
+
+## 3D 12.15n — Pés juntos à mão fora do custeio e aviso do recorte (18-12-2026, Claude)
+
+Vistos pelo Paulo no 261267_01 (RP_02: «Pés por módulo · desenho 20 / custeio 16» e «FER0198 ausente do custeio»).
+
+- **Causa dos pés em falta.** O módulo aberto «MOD_ABERTO_6_PRAT_AMOV» tem o fundo numa variante de acabamento (sem «+PES») e os pés FER0198 juntos à mão como união do catálogo (`un: [{k: "pes", ref}]`). Uma união do catálogo só ia para o custeio dentro da variante composta da peça; `soltasDe` só enviava uniões de referência livre (sem `k`). Com uma variante sem pés, ficavam no desenho e fora do custeio.
+- **Correção (`martelo.js`, `estruturaDe`).** União `pes` numa peça de estrutura cuja variante não tem `un: ["pes"]`: vai como ferragem solta, com a referência e a quantidade que o desenho calculou. Com a variante «+PES» nada muda (os pés continuam a ir na peça, sem repetir).
+- **Por ver:** as outras uniões do catálogo (fechadura, avento, pendurais, ligadores, nivelador oculto) seguem o mesmo caminho e podem ter a mesma falha quando a variante não as traz; e os pés em prateleira fixa / divisor. Não foram mexidas: confirmar caso a caso antes de generalizar, para não duplicar no custeio.
+- **Aviso tirado.** «tem recorte de pilar/viga — as peças atravessadas aparecem recortadas no 3D; a lista de peças mantém a medida inteira…» saiu de `check` em `model.js`: as peças horizontais mantêm a medida inteira no custeio e é isso que está certo (resposta do Paulo).
+- Testes: ensaio Qt (pés soltos com fundo de acabamento, sem repetir com «+PES», sem o aviso). 182 testes da seleção do configurador e o ensaio Qt passaram. `BUILD` 20261218-3D12.15n.
