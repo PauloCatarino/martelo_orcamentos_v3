@@ -804,9 +804,16 @@
     const fora = txt => avisos.push(txt + ": fora da biblioteca, falta orçamentar à mão");
     // matéria-prima solta (sem peça da biblioteca): acessórios de gaveta, uniões de referência livre, ferragens soltas
     const solta = (lista, ref, extra = {}) => { if (ref && extra.qt > 0) lista.push({u: "c" + (++n), ref, ...extra, qt: Math.round(extra.qt * 1000) / 1000}); };
-    const soltasDe = (o, lista, extra, vezes) => {
+    const soltasDe = (o, lista, extra, vezes, v) => {
       for (const a of o.acess || []) if (a.ref) solta(lista, a.ref, {...extra, qt: (+a.q > 0 ? +a.q : 1) * (+a.gav > 0 ? 1 : vezes)});
       for (const u of o.un || []) if (u.ref && !u.k) solta(lista, u.ref, {...extra, qt: (+u.q > 0 ? +u.q : 1) * vezes});
+      // unioes do catalogo (pes, fechadura, avento, pendurais, ligadores…) juntas a mao numa peca cuja variante nao as traz
+      // (ex.: fundo «…ACABAMENTO» com pe nivelador): vao como ferragem solta, com a referencia e a quantidade do desenho.
+      // O sensor S41 fica de fora: quem o conta e o sistema LED.
+      if (v !== undefined) for (const u of o.un || []) if (u.k && u.k !== "sensor_s41" && ![...(v?.un || []), ...(v?.on || [])].includes(u.k)) {
+        const hs = [L, ...((L.subs || []).map(x => x.L))].flatMap(l => l.parts).filter(p => p.inst === o.id).flatMap(p => p.hw || []).filter(x => x.un === u.id && x.q > 0);
+        if (hs.length && hs[0].ref) solta(lista, hs[0].ref, {...extra, qt: hs.reduce((s, x) => s + x.q, 0)});
+      }
     };
     const gavetas=[],orlasPrevistas=[],perfisPrevistos=[];
     const junta = (lista, cod, extra = {}) => {
@@ -899,12 +906,8 @@
         const orlaPrevista=layout.parts.some(p=>p.inst===o.id && p.cut) && !["gavetas_ext","gaveta_int"].includes(o.tipo)
           ? String(v?.orla||o.orla||"") : "";
         const extraO = {...extra0,orlaPrevista, trocas: trocasDe(o, art, layout.parts)}, extra = extraO;
-        soltasDe(o, lista, extra0, Math.max(1, layout.parts.filter(p => p.inst === o.id && p.cut && p.role !== "drawerbox").length));
-        // pes juntos a mao numa peca cuja variante nao os traz (ex.: fundo «…ACABAMENTO» com pe nivelador): vao como ferragem solta
-        for (const u of o.un || []) if (u.k === "pes" && !(v?.un || []).includes("pes")) {
-          const hs = layout.parts.filter(p => p.inst === o.id).flatMap(p => p.hw || []).filter(x => x.un === u.id && x.q > 0);
-          if (hs.length && hs[0].ref) solta(lista, hs[0].ref, {...extra0, qt: hs.reduce((s, x) => s + x.q, 0)});
-        }
+        soltasDe(o, lista, extra0, Math.max(1, layout.parts.filter(p => p.inst === o.id && p.cut && p.role !== "drawerbox").length), v || null);
+
         if (o.como || o.cego || (o.tipo==="teto" && o.recuoTampo!=null)) { // «tipo de peça» trocado: vai a peça desse tipo, com as medidas do sítio onde está
           const grupos = {};
           layout.parts.filter(p => p.inst === o.id && p.cut).forEach(p => { const k = Math.round(p.cut.L) + "x" + Math.round(p.cut.W); (grupos[k] = grupos[k] || {c: Math.round(p.cut.L), l: Math.round(p.cut.W), q: 0}).q++; });
@@ -1111,7 +1114,7 @@
       const conta = {}; let ng = 0;
       for (const it of folha.items || []) {
         const t = T[it.tipo];
-        soltasDe(it, pecas, {zona: z}, 1);
+        soltasDe(it, pecas, {zona: z}, 1, variante(it, it.tipo) || null);
         if (it.tipo === "gaveta_int") ng++;
         if (it.tipo === "prateleira" || it.tipo === "sapateira") {
           if(it.tipo==="sapateira") {
@@ -1397,7 +1400,7 @@
   }},"Gravar dados e 3D");
   const row = h("div", {id: "mt-row"}, bVoltar, tabs, estado, gravar3d, h("button",{title:"Compare linhas e preços ou duplique a versão gravada. A cópia não inclui alterações só em rascunho.",onclick:compararVersao},"Comparar / versão"), h("button",{title:"Simula todos os artigos e assinala diferenças de custeio, referências e quantidades sem alterar o orçamento.",onclick:()=>correr(false,true)},"Verificar orçamento 3D"), bPreco, bCriar, bTodos);
   document.querySelector("header").after(row);
-  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.15n";
+  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.15o";
   const diz = t => { estado.textContent = t; estado.title = t; if (B) B.dizer(t); };
 
   const artigoDe = id => S.P.modules.find(m => m.id === id);

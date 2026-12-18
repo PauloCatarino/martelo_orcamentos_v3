@@ -410,6 +410,15 @@ ensaio = """
      fundo.vm="FUNDO[2000]+PES";
      verificar(soltos().length===0,"com a variante +PES os pés vão na peça, sem repetir");
      verificar(!s.warns.some(w=>/recorte de pilar/.test(w.text)),"sem aviso do recorte");
+     // 12.15o · as outras uniões do catálogo juntas à mão também vão como ferragem solta; o S41 é do sistema LED
+     Model.MP.FX1={d:"Fechadura (ensaio)",tipo:"FECHADURAS",preco:1,un:"UN"};
+     const b=Model.artigo({w:1000,h:2400,d:600,estrutura:Model.caixa({portas:2})});
+     b.estrutura.find(o=>o.tipo==="portas").un=[{id:"ufe",k:"fechadura",ref:"FX1"},{id:"upu",k:"puxador",ref:"FX1"},{id:"us4",k:"sensor_s41",ref:"FX1"}];
+     b.estrutura.find(o=>o.tipo==="lateral").un=[{id:"uni",k:"nivelador_oculto",ref:"FX1"}];
+     s.P.modules=[b]; s.sel={type:"module",mod:b.id}; s.render();
+     const fx=c.configDe(b).config.estrutura.filter(x=>x.ref==="FX1").map(x=>x.qt).sort().join();
+     verificar(fx==="1,2","fechadura (2 portas) e nivelador oculto soltos; puxador da variante e S41 sem repetir "+fx);
+     delete Model.MP.FX1;
      delete Model.MP.PE1;
    }
    // 12.15m · recorte de viga: a frente cobre a espessura da peça de baixo

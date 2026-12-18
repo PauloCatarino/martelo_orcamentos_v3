@@ -956,3 +956,13 @@ Vistos pelo Paulo no 261267_01 (RP_02: «Pés por módulo · desenho 20 / custei
 - **Por ver:** as outras uniões do catálogo (fechadura, avento, pendurais, ligadores, nivelador oculto) seguem o mesmo caminho e podem ter a mesma falha quando a variante não as traz; e os pés em prateleira fixa / divisor. Não foram mexidas: confirmar caso a caso antes de generalizar, para não duplicar no custeio.
 - **Aviso tirado.** «tem recorte de pilar/viga — as peças atravessadas aparecem recortadas no 3D; a lista de peças mantém a medida inteira…» saiu de `check` em `model.js`: as peças horizontais mantêm a medida inteira no custeio e é isso que está certo (resposta do Paulo).
 - Testes: ensaio Qt (pés soltos com fundo de acabamento, sem repetir com «+PES», sem o aviso). 182 testes da seleção do configurador e o ensaio Qt passaram. `BUILD` 20261218-3D12.15n.
+
+## 3D 12.15o — As outras uniões do catálogo juntas à mão também vão para o custeio (18-12-2026, Claude)
+
+Resposta do Paulo («Sim, verifica»). Sonda no ensaio Qt, união a união e peça a peça (`unioes` do `catalogo_pecas.json`, cada `aplica`): com uma variante que não traz a união, **ficavam no desenho e fora da configuração de custeio** o nivelador oculto (lateral, costas), os pendurais (costas, lateral), a fechadura (portas, gavetas exteriores, gaveta interior, painel), o avento (portas, painel), os ligadores (lateral, teto, fundo, painel) e, no painel, dobradiças, puxador e suportes.
+
+- **Correção (`martelo.js`, `soltasDe`).** A regra da 12.15n passou a geral: união do catálogo (`u.k`) numa peça cuja variante não a traz (`un` ou `on` da variante) vai como ferragem solta, com a referência e a quantidade que o desenho calculou. Vale para as peças de estrutura e para as do interior de uma zona.
+- **Sem repetir:** se a variante já traz a união (fundo «+PES», costas «+PENDURAIS», gaveta «+PUXADOR», porta «+DOBRADICA+PUXADOR»), nada muda. O **sensor S41** fica de fora: quem o conta é o sistema LED.
+- **Não sondado:** uniões em divisores (prateleira fixa, divisória, divisão de profundidade), que têm outro caminho (`divisores`, `trocasDe`).
+- **Limite da verificação:** a sonda vê a configuração que o ecrã envia ao Martelo, não o custeio calculado pelo serviço. A confirmação final é o «Simular» num artigo real com uma destas ferragens.
+- Testes: ensaio Qt (fechadura em 2 portas e nivelador oculto soltos; puxador da variante e S41 sem repetir). 182 testes da seleção do configurador e o ensaio Qt passaram. `BUILD` 20261218-3D12.15o.

@@ -6107,3 +6107,11 @@ Correr pelo VS Code (`python -m app.main`), num orçamento de testes (261226_02)
 2. «Simular»: já não aparecem «Pés por módulo · desenho 20 / custeio 16» nem «Pés niveladores · FER0198 ausente do custeio».
 3. Na simulação, o módulo aberto «MOD_ABERTO_6_PRAT_AMOV» tem uma linha FER0198 «PE NIVELADOR ILHARGA» com 4 unidades; os outros módulos continuam com 4 pés FER0058 cada.
 4. Separador RP_06: o aviso «tem recorte de pilar/viga — as peças atravessadas aparecem recortadas no 3D…» já não aparece na lista de avisos.
+
+## 3D 12.15o — Fechadura, avento, pendurais e ligadores juntos à mão no custeio (18-12-2026)
+
+1. «Configurar 3D» pelo VS Code; no cabeçalho «3D 12.15o». Num roupeiro de 2 portas de ensaio (orçamento de testes 261226_02), clicar nas portas e, em uniões, juntar «Fechadura».
+2. «Simular»: há uma linha da fechadura com 2 unidades (uma por porta) e não aparece «… ausente do custeio».
+3. Clicar numa lateral e juntar «Nivelador oculto (conj.)». Simular: 1 unidade na simulação.
+4. Num módulo com gavetas com puxador e num fundo «+PES», simular antes e depois: as quantidades de puxadores e de pés não mudam (não repetem).
+5. Com sensor S41 numa porta: continua a ser contado só pelo sistema LED.
