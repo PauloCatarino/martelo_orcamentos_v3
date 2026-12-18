@@ -1170,7 +1170,8 @@ const Model = (() => {
       } else if (col === "recorte_pilar") {
         const LX = +o.p.lx, PZ = +o.p.pz, D = o.p.lado === "D";
         piece(o, o.tipo, {}, s => [D ? bx1 - LX - s[0] : bx0 + LX, yF, zi0], {key: o.id + ":a", name: "Recorte pilar (lateral)"});
-        piece(o, o.tipo, {}, () => [D ? bx1 - LX : xi0, yF, PZ], {key: o.id + ":b", name: "Recorte pilar (frente)", medidas: t.medidas2, eixos: "yxz", noHw: true});
+        // a peca da frente cobre a espessura da peca de lado (fecha o canto do «L»), seja o pilar a esquerda ou a direita
+        piece(o, o.tipo, {}, s => [D ? xi1 - s[0] : xi0, yF, PZ], {key: o.id + ":b", name: "Recorte pilar (frente)", medidas: t.medidas2, eixos: "yxz", noHw: true});
         vazio(o, "v", "Pilar", D ? bx1 - LX : bx0, 0, 0, LX, m.h, PZ);
       } else if (col === "recorte_viga") {
         const AY = +o.p.ay, PZ = +o.p.pz;

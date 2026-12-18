@@ -6085,3 +6085,12 @@ Correr pelo VS Code (`python -m app.main`), num orçamento de testes (261226_02)
 5. Escrever 50 em «Direita (+) / esquerda (−)»: o módulo anda 50 mm para a direita; os módulos vizinhos e a divisão «970mm:500mm:500mm:20mm:1» não mudam.
 6. Simular antes e depois de mover: as peças e o preço são os mesmos.
 7. «Repor a posição»: o módulo volta ao sítio e os dois campos ficam a 0. Gravar, fechar e reabrir com um deslocamento: mantém-se.
+
+## 3D 12.15l — Recorte de pilar: pés no 3D e canto do «L» (18-12-2026)
+
+1. «Configurar 3D» pelo VS Code; no cabeçalho «3D 12.15l». Abrir o RP_06 do 261267_01 e escolher o módulo com o recorte de pilar (pilar 250 × 250, à esquerda).
+2. Sem portas e sem rodapé à frente, vêem-se os pés por baixo do fundo. O pé de trás do lado do pilar aparece encostado ao pilar, do lado de dentro, e não dentro dele.
+3. Tirar o recorte de pilar e voltar a inseri-lo: os pés mantêm-se nos dois casos (antes desapareciam todos ao inserir).
+4. Olhar de cima (planta) para o canto do «L»: a peça da frente vai até à face de fora da peça de lado e tapa-lhe a espessura; não fica quadrado aberto no canto.
+5. Mudar o pilar para o canto direito: o mesmo, em espelho.
+6. «Conferir peças»: «Recorte pilar (frente)» tem de largura a largura do pilar menos a lateral mais 19 mm (pilar de 250 com lateral de 19: 250).

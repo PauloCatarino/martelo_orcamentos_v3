@@ -427,8 +427,11 @@ class View3D {
           }
         }
         // uniões juntas à mão (pés no fundo, fechadura, ligadores, pendurais…): ficam à vista no 3D
-        if (p.kind === "board" && !(p.holes && p.holes.length)) for (const u of (p.hw || []).filter(x => x.un)) {
+        if (p.kind === "board") for (const u of (p.hw || []).filter(x => x.un)) {
           const tp = u.tipo_mp || (Model.MP[u.ref] || {}).tipo || "", n = Math.max(1, Math.min(tp==="PES"?100:8, Math.round(u.q)));
+          // placa recortada por um pilar / viga: so os pes do fundo se desenham (os que caem no pilar passam para junto dele)
+          const furos = p.holes && p.holes.length ? p.holes : null;
+          if (furos && !(tp === "PES" && H <= W && H <= D)) continue;
           if (tp === "SUPORTE PRATELEIRA" && p.h<60) continue;
           if (tp === "PUXADOR" && (p.role === "door" || (p.slide && (p.role === "front" || p.tipo === "gaveta_int")))) continue; // já desenhado como puxador
           const thin = W <= H && W <= D ? "x" : H <= D ? "y" : "z";
@@ -436,7 +439,12 @@ class View3D {
             const gap = Math.max(0, p.y - m.elev) * S, half = Math.ceil(n / 2); if (gap < 0.005) continue;
             for (let i = 0; i < n; i++) {
               const k = i % half, c = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.017, gap, 16), this.material("", "dark"));
-              c.position.set(half > 1 ? -W / 2 + 0.05 + k * (W - 0.1) / (half - 1) : 0, -H / 2 - gap / 2, (i < half ? 1 : -1) * Math.max(0, D / 2 - 0.06)); c.castShadow = true; mesh.add(c);
+              let px = half > 1 ? -W / 2 + 0.05 + k * (W - 0.1) / (half - 1) : 0; const pz = (i < half ? 1 : -1) * Math.max(0, D / 2 - 0.06);
+              if (furos) { // pe dentro do pilar: encosta-se ao pilar, do lado de dentro do movel
+                const ax = p.x + p.w / 2 + px / S, az = p.z + p.d / 2 + pz / S, f = furos.find(v => ax > v.x - 20 && ax < v.x + v.w + 20 && az > v.z - 20 && az < v.z + v.d + 20);
+                if (f) px = ((f.x + f.w / 2 < p.x + p.w / 2 ? Math.min(f.x + f.w + 50, p.x + p.w - 30) : Math.max(f.x - 50, p.x + 30)) - p.x - p.w / 2) * S;
+              }
+              c.position.set(px, -H / 2 - gap / 2, pz); c.castShadow = true; mesh.add(c);
             }
             continue;
           }

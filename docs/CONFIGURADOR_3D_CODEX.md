@@ -929,3 +929,12 @@ Pedido do Paulo: como no «deslocar zona» do imos, mover o módulo escolhido (f
 - Só posição: a configuração de custeio fica igual (só muda o `desenho`). Sair da zona («Tirar da zona», «Pôr solto», copiar, gravar na biblioteca) apaga o deslocamento.
 - Por fazer, se o Paulo pedir: arrastar com o rato na planta; deslocar em altura; aviso quando o módulo entra noutro.
 - Testes: ensaio Qt (mover, medidas e vizinho iguais, custeio igual, repor). 182 testes da seleção do configurador e o ensaio Qt passaram. `BUILD` 20261218-3D12.15k.
+
+## 3D 12.15l — Recorte de pilar: pés no 3D e canto do «L» (18-12-2026, Claude)
+
+Dois problemas vistos pelo Paulo no RP_06 do 261267_01.
+
+- **Pés que desapareciam.** Num módulo com os pés como união do fundo («FUNDO+PES»), o recorte de pilar deixa o fundo «recortado» no desenho, e o `view3d.js` não desenhava uniões em placas recortadas. Agora os pés do fundo desenham-se sempre; o que cairia dentro do pilar passa para junto dele (50 mm para dentro do móvel). As outras uniões continuam a não se desenhar em placas recortadas. Era só desenho: o custeio já contava os pés (as ferragens ficam na peça, os «buracos» são só do 3D).
+- **Canto do «L».** A peça da frente tinha `LX - ESP_LAT` e acabava na face da peça de lado: o canto ficava aberto (19 × 19). Passa a `LX - ESP_LAT + ESP` (`medidas2` do `recorte_pilar` no `catalogo_pecas.json`) e cobre a espessura da peça de lado, com o pilar à esquerda ou à direita (`model.js`: `D ? xi1 - s[0] : xi0`). A peça da frente fica 19 mm mais larga na lista de peças e no módulo «RECORTE» do custeio.
+- O recorte de viga tem a mesma construção (canto aberto) e não foi mexido: fica à espera de o Paulo dizer qual das peças cobre a outra.
+- Testes: ensaio Qt (4 pés antes e depois do pilar, o de trás fora do pilar; frente do «L» a cobrir a peça de lado, esquerda e direita). 182 testes da seleção do configurador e o ensaio Qt passaram. `BUILD` 20261218-3D12.15l.

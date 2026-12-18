@@ -2409,7 +2409,7 @@ window.CATALOGO_PECAS = {
       },
       "medidas2": {
         "COMP": "HM",
-        "LARG": "LX - ESP_LAT"
+        "LARG": "LX - ESP_LAT + ESP"
       },
       "material": "corpo",
       "orla": "2000",

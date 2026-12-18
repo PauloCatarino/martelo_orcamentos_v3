@@ -380,6 +380,26 @@ ensaio = """
    verificar(!("mvx" in sub) && !("mvz" in sub) && sub.x===pos0[0] && sub.zin===pos0[1],"repor a posição");
    s.P.modules=anterior; s.sel={type:"module",mod:m.id}; s.render();
  }
+ // 12.15l · recorte de pilar: os pés do fundo continuam no 3D e a peça da frente do «L» cobre a espessura da de lado
+ {
+   const anterior=s.P.modules;
+   const pesNo3D=a=>{const f=s.view.pickables.find(o=>o.userData?.part?.tipo==="fundo" && o.userData.part.mod===a.id);
+     return f.children.filter(x=>x.geometry?.type==="CylinderGeometry" && Math.abs(x.geometry.parameters.radiusTop-0.02)<1e-6).map(x=>Math.round(x.position.x/s.view.S+f.userData.part.x+f.userData.part.w/2-a.x));};
+   for(const lado of ["E","D"]) {
+     const a=Model.artigo({w:1000,h:2400,d:600,estrutura:Model.caixa({portas:0})});
+     a.estrutura.find(o=>o.tipo==="fundo").un=[{id:"upe",k:"pes",ref:"PE1",q:4}];
+     Model.MP.PE1={d:"Pé (ensaio)",tipo:"PES",comp:100,preco:0};
+     s.P.modules=[a]; s.sel={type:"module",mod:a.id}; s.render();
+     const antes=pesNo3D(a);
+     verificar(antes.length===4,"pés da união do fundo no 3D "+antes);
+     a.estrutura.push(Model.inst("recorte_pilar",{lado,lx:250,pz:250})); s.render();
+     const L=s.layouts.find(l=>l.m===a).L, pa=L.parts.find(p=>p.name==="Recorte pilar (lateral)"), pb=L.parts.find(p=>p.name==="Recorte pilar (frente)"), depois=pesNo3D(a);
+     verificar(depois.length===4 && depois.filter(x=>lado==="E"?x<299:x>701).length===1,"pés continuam com pilar "+lado+", o de trás fora dele "+depois);
+     verificar(Math.abs(Math.min(pb.x,pa.x)-pb.x)<0.01 && Math.abs(Math.max(pb.x+pb.w,pa.x+pa.w)-(pb.x+pb.w))<0.01 && pb.cut.W===250 && Math.abs(pa.z+pa.d-pb.z)<0.01,"frente do L cobre a espessura da peça de lado "+lado+" "+[pa.x,pa.w,pb.x,pb.w]);
+     delete Model.MP.PE1;
+   }
+   s.P.modules=anterior; s.sel={type:"module",mod:m.id}; s.render();
+ }
  m.luz.separado=false;
  verificar(c.configDe(m).config.estrutura.some(x=>x.ref==="TRA"),"incluído");
  s.lib=[{n:"Duas",cat:"Roupeiros",m:Model.artigo({estrutura:Model.caixa({portas:2})})},
