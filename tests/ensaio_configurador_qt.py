@@ -352,6 +352,17 @@ ensaio = """
    const zona=c.configDe(fora).config.zonas_extra?.find(z=>z.id==="b"+sub.id);
    verificar(zona?.comp===H0-200,"custeio com a altura nova "+JSON.stringify(zona));
    escreve(H0-300); verificar(sub.h===H0-300 && fora.root.kids[0]===g,"mudar a altura outra vez muda a mesma divisão");
+   // 12.15j · escolher onde fica o módulo encurtado
+   const encostado=()=>[...document.querySelectorAll("#inspector .fld")].find(f=>f.textContent.startsWith("Encostado"));
+   const baseSub=()=>Math.min(...s.layouts.filter(l=>l.m===sub).flatMap(l=>l.L.parts).filter(p=>p.cut).map(p=>p.y));
+   const y0=baseSub();
+   verificar(encostado()?.querySelector("button.on")?.textContent==="Em baixo","encostado em baixo por defeito");
+   [...encostado().querySelectorAll("button")].find(b=>b.textContent==="Em cima").click(); s.render();
+   verificar(g.kids[1].sub===sub && !g.kids[0].sub && sub.h===H0-300 && Math.abs(baseSub()-y0-300)<0.5 && encostado().querySelector("button.on").textContent==="Em cima","módulo encostado em cima "+[baseSub(),y0]);
+   escreve(H0-250); verificar(sub.h===H0-250 && g.kids[1].sub===sub,"mudar a altura com o módulo em cima");
+   [...encostado().querySelectorAll("button")].find(b=>b.textContent==="Em baixo").click(); s.render();
+   verificar(g.kids[0].sub===sub && sub.h===H0-250 && Math.abs(baseSub()-y0)<0.5,"voltar a encostar em baixo");
+   [...encostado().querySelectorAll("button")].find(b=>b.textContent==="Em cima").click(); s.render();
    escreve(H0); verificar(fora.root.kids[0].sub===sub && sub.h===H0,"voltar à altura toda junta as zonas");
    escreve(H0+100); verificar(fora.root.kids[0].sub===sub && sub.h===H0,"não passa da altura do artigo");
    s.P.modules=anterior; s.sel={type:"module",mod:m.id}; s.render();

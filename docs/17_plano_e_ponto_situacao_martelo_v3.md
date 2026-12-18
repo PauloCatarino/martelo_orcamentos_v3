@@ -6074,3 +6074,4 @@ Correr pelo VS Code (`python -m app.main`), num orçamento de testes (261226_02)
 3. O módulo fica com 2400, encostado em baixo, e por cima aparece uma zona vazia de 200 mm. As outras colunas não mudam. Simular: o módulo entra com 2400.
 4. Escrever 2300: a zona vazia passa a 300 mm. Escrever outra vez 2600: as zonas voltam a ser uma só.
 5. Escrever 2700: aparece o aviso de que o máximo é a altura do artigo, e nada muda.
+6. (12.15j) Encurtar outra vez para 2400. Aparece «Encostado: Em baixo | Em cima», em «Em baixo». Clicar «Em cima»: o módulo sobe e a zona vazia de 200 mm passa para baixo. Mudar a altura para 2300 com o módulo em cima e voltar a «Em baixo». Escrever 2600: as zonas juntam-se.
