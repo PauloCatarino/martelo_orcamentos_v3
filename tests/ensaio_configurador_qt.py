@@ -365,6 +365,19 @@ ensaio = """
    [...encostado().querySelectorAll("button")].find(b=>b.textContent==="Em cima").click(); s.render();
    escreve(H0); verificar(fora.root.kids[0].sub===sub && sub.h===H0,"voltar à altura toda junta as zonas");
    escreve(H0+100); verificar(fora.root.kids[0].sub===sub && sub.h===H0,"não passa da altura do artigo");
+   // 12.15k · mover o módulo dentro da zona sem mudar medidas
+   const campoM=r=>[...document.querySelectorAll("#inspector .fld")].find(f=>f.textContent.startsWith(r))?.querySelector("input");
+   const move=(r,v)=>{const i=campoM(r);i.value=v;i.dispatchEvent(new Event("change"));s.render();};
+   const pos0=[sub.x,sub.zin,sub.w,sub.h,sub.d], semDesenho=()=>JSON.stringify({...c.configDe(fora).config,desenho:null}), pecas0=semDesenho(), xViz=vizinho.x;
+   const zPecas=()=>Math.min(...s.layouts.filter(l=>l.m===sub).flatMap(l=>l.L.parts).filter(p=>p.cut).map(p=>p.z));
+   const zP0=zPecas();
+   verificar(campoM("Frente (+)") && campoM("Direita (+)"),"campos de mover o módulo");
+   move("Frente (+)",-120); move("Direita (+)",35);
+   verificar(sub.mvz===-120 && sub.mvx===35 && sub.zin===pos0[1]-120 && sub.x===pos0[0]+35 && Math.abs(zPecas()-zP0+120)<0.5,"módulo movido "+[sub.x,sub.zin,zPecas(),zP0]);
+   verificar(sub.w===pos0[2] && sub.h===pos0[3] && sub.d===pos0[4] && vizinho.x===xViz,"mover não muda medidas nem o vizinho");
+   verificar(semDesenho()===pecas0 && c.configDe(fora).config.desenho.root.kids[0].sub.mvz===-120,"mover não muda o custeio e fica no desenho");
+   [...document.querySelectorAll("#inspector button")].find(b=>b.textContent==="Repor a posição").click(); s.render();
+   verificar(!("mvx" in sub) && !("mvz" in sub) && sub.x===pos0[0] && sub.zin===pos0[1],"repor a posição");
    s.P.modules=anterior; s.sel={type:"module",mod:m.id}; s.render();
  }
  m.luz.separado=false;

@@ -1028,7 +1028,7 @@
   function extractSub(m) {
     const f = Model.findMod(P, m.id); if (!f || !f.host) return;
     change(() => {
-      delete f.host.node.sub; delete m.dentro; delete m.zin;
+      delete f.host.node.sub; delete m.dentro; delete m.zin; delete m.mvx; delete m.mvz;
       if (m.orig) { Object.assign(m, m.orig); delete m.orig; } // volta às medidas que tinha antes de entrar na zona
       const fs = P.modules.map(Model.foot); m.x = fs.length ? Math.max(...fs.map(g => g.x + g.w)) + 100 : 0; m.z = 0; m.elev = 0; m.rot = 0;
       P.modules.push(m); sel = {type: "module", mod: m.id};
@@ -1152,7 +1152,7 @@
         delete o.aroAnterior;
       }
     });
-    ["dentro", "zin", "martelo", "martelo_preco", "vsLocal", "pendente3d", "medidasPorConfirmar", "pedido", "refaz", "libId", "orig", "proposta3d", "iaRevista", "duvidas3d"].forEach(k => delete c[k]);
+    ["dentro", "zin", "mvx", "mvz", "martelo", "martelo_preco", "vsLocal", "pendente3d", "medidasPorConfirmar", "pedido", "refaz", "libId", "orig", "proposta3d", "iaRevista", "duvidas3d"].forEach(k => delete c[k]);
     return c;
   }
   // grupos da biblioteca do utilizador: os de base e os que ele for criando
@@ -2101,6 +2101,15 @@
         if (parVazio) box.append(encosto());
         if (m.pd) box.append(field("Módulo menos fundo: fica encostado", seg(m.pal === "F" ? "F" : "T", {T: "Atrás (parede)", F: "À frente"}, v => { if (v === "F") m.pal = "F"; else delete m.pal; })),
           h("div", {class: "row"}, btn("Voltar à profundidade da zona", () => change(() => { delete m.pd; delete m.pal; }), "ghost")));
+        // Mover o módulo inteiro (como o «deslocar zona» do imos): só muda a posição; as medidas, as peças e o custo ficam iguais.
+        const mover = (k, tip) => { const i = num(m[k] || 0, v => { v = clamp(Math.round(v || 0), -3000, 3000); if (v) m[k] = v; else delete m[k]; }, {allowEmpty: true, step: 10}); i.title = tip; return i; };
+        const dzZ = m.dzona || m.d, atras = (m.pal === "F" ? dzZ - m.d : 0) + (m.mvz || 0), frente = dzZ - m.d - atras;
+        const onde = v => v > 0.5 ? `${mm(v)} mm para dentro` : v < -0.5 ? `${mm(-v)} mm para fora` : "à face";
+        box.append(h("h4", {}, "Mover o módulo"), h("div", {class: "grid2"},
+          field("Frente (+) / trás (−)", mover("mvz", "Desloca o módulo inteiro em profundidade, em mm, sem mudar as medidas: positivo = para a frente, negativo = para trás (parede). 0 ou vazio = no sítio"), "mm · profundidade"),
+          field("Direita (+) / esquerda (−)", mover("mvx", "Desloca o módulo inteiro na largura, em mm, sem mudar as medidas nem a zona: positivo = para a direita, negativo = para a esquerda. 0 ou vazio = no sítio"), "mm · largura")),
+          h("p", {class: "note"}, `Atrás: ${onde(atras)} da zona · à frente: ${onde(frente)}.` + (m.mvx ? ` Largura: ${mm(Math.abs(m.mvx))} mm para a ${m.mvx > 0 ? "direita" : "esquerda"}.` : "") + " Só muda a posição: as peças e o preço ficam iguais."));
+        if (m.mvx || m.mvz) box.append(h("div", {class: "row"}, btn("Repor a posição", () => change(() => { delete m.mvx; delete m.mvz; }), "ghost", "Tira o deslocamento: o módulo volta ao sítio da zona")));
       }
       if(m.lavandaria) {
         const nomes={barra:"Travessas Albeam · 2",suporte:"Suportes · 4",resguardo:m.lavandaria.partes?"Fundo de alumínio · 1":"Resguardo · 1",tanque:"Tanque (opcional) · 1"};

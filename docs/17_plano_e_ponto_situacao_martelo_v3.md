@@ -6075,3 +6075,13 @@ Correr pelo VS Code (`python -m app.main`), num orçamento de testes (261226_02)
 4. Escrever 2300: a zona vazia passa a 300 mm. Escrever outra vez 2600: as zonas voltam a ser uma só.
 5. Escrever 2700: aparece o aviso de que o máximo é a altura do artigo, e nada muda.
 6. (12.15j) Encurtar outra vez para 2400. Aparece «Encostado: Em baixo | Em cima», em «Em baixo». Clicar «Em cima»: o módulo sobe e a zona vazia de 200 mm passa para baixo. Mudar a altura para 2300 com o módulo em cima e voltar a «Em baixo». Escrever 2600: as zonas juntam-se.
+
+## 3D 12.15k — Mover um módulo dentro de uma zona (18-12-2026)
+
+1. «Configurar 3D» pelo VS Code; no cabeçalho «3D 12.15k». Abrir o RP_06 do 261267_01 e clicar no módulo de 500 × 140 (zona 3/5), em vista de planta.
+2. No painel, por baixo de «Medidas desta zona», há a secção «Mover o módulo» com «Frente (+) / trás (−)» e «Direita (+) / esquerda (−)».
+3. Com o módulo «À frente», escrever −100 em «Frente (+) / trás (−)» e Enter: o módulo recua 100 mm, com as mesmas medidas (2392 × 500 × 140). A linha por baixo diz «à frente: 100 mm para dentro».
+4. Escrever −460: fica encostado atrás (600 − 140 = 460). Escrever −500: passa 40 mm para fora da zona, atrás, e a linha diz «40 mm para fora».
+5. Escrever 50 em «Direita (+) / esquerda (−)»: o módulo anda 50 mm para a direita; os módulos vizinhos e a divisão «970mm:500mm:500mm:20mm:1» não mudam.
+6. Simular antes e depois de mover: as peças e o preço são os mesmos.
+7. «Repor a posição»: o módulo volta ao sítio e os dois campos ficam a 0. Gravar, fechar e reabrir com um deslocamento: mantém-se.

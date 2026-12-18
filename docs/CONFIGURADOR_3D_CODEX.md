@@ -918,3 +918,14 @@ Pedido do Paulo: em «Medidas desta zona» a largura já mudava a zona, mas a «
 - Voltar a escrever a altura toda junta outra vez as duas zonas (`Model.mergeAt`), mas só se a de cima continuar vazia. Mais do que a altura do artigo de fora: aviso e nada muda. Zona vazia com menos de 60 mm: aviso.
 - O módulo nasce encostado em baixo, com a zona vazia por cima. **12.15j (resposta do Paulo, «Poder escolher»):** com a zona vazia criada ao encurtar, aparece «Encostado: Em baixo | Em cima», que troca a ordem das duas zonas (`kids`, `sizes` e `ratio` invertidos). A altura continua a mudar-se no mesmo campo e voltar à altura toda junta as zonas nos dois casos. Ensaio Qt alargado; 211 testes e o ensaio Qt passaram. `BUILD` 20261218-3D12.15j.
 - Testes: ensaio Qt (encurtar, voltar a mudar, voltar à altura toda, passar do máximo, vizinho intacto, custeio com a altura nova). 211 testes da seleção do configurador e o ensaio Qt passaram. `BUILD` 20261218-3D12.15i.
+
+## 3D 12.15k — Mover um módulo dentro de uma zona (18-12-2026, Claude)
+
+Pedido do Paulo: como no «deslocar zona» do imos, mover o módulo escolhido (frente/trás, esquerda/direita) sem lhe mudar as medidas. Até aqui só dava para mudar a profundidade e escolher «Atrás | À frente».
+
+- Dois campos novos no sub-artigo: `mvz` (mm; positivo = para a frente, negativo = para trás) e `mvx` (mm; positivo = para a direita, negativo = para a esquerda). Limite ±3000. Zero apaga o campo.
+- `laySub` em `model.js` soma-os a `sub.zin` e `sub.x`. Não mexem na zona, nas medidas do módulo nem nos vizinhos, e o módulo pode sair da zona (não há limite pela zona, tal como no imos).
+- Painel do módulo (`app.js`, a seguir a «Medidas desta zona»): secção «Mover o módulo» com os dois campos, uma linha que diz a quantos mm fica da face de trás e da frente da zona, e «Repor a posição».
+- Só posição: a configuração de custeio fica igual (só muda o `desenho`). Sair da zona («Tirar da zona», «Pôr solto», copiar, gravar na biblioteca) apaga o deslocamento.
+- Por fazer, se o Paulo pedir: arrastar com o rato na planta; deslocar em altura; aviso quando o módulo entra noutro.
+- Testes: ensaio Qt (mover, medidas e vizinho iguais, custeio igual, repor). 182 testes da seleção do configurador e o ensaio Qt passaram. `BUILD` 20261218-3D12.15k.
