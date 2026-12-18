@@ -952,13 +952,18 @@ const Model = (() => {
       if (pt) { pt.h = 30; pt.d = 30; }
     }
     // «LED por baixo» da prateleira (amovível ou fixa): calha encostada à face de baixo, a acompanhar a largura.
-    // Segue a fita LED de zona: comprimento = largura do vão − 20 mm (meia prateleira = meio vão) e 50 mm da frente.
+    // Segue a fita LED de zona: comprimento = largura do vão − 20 mm (meia prateleira = meio vão); profundidade pela regra
+    // do divisor frente:trás (`led_pos`, por defeito 50mm:1). As arestas da fita (ledAdj) só mexem no comprimento.
     // É uma peça «led» como as outras: o sistema LED do artigo (martelo.js) conta-a pelas peças desenhadas.
     function ledSob(o, r, sel, shelf, meia) {
       if (!shelf || !o.p || o.p.led !== "S") return;
       const lm = meia ? r.w / 2 : r.w, comp = lm - 20, c = {LM: lm, PM: r.d, HM: r.h, ORIENT_V: 0, ORIENT_H: 1};
-      const x = shelf.x - X + (shelf.w - comp) / 2, z = shelf.z - Z0 + shelf.d - clamp(50, 0, Math.max(0, shelf.d - 16)) - 16;
-      const pt = piece(o, "led", c, () => [x, shelf.y - Y0 - 8, z], {key: o.id + ":led", name: "Fita LED (por baixo)", role: "item", sel, instId: o.id, adj: null, part: {ledSob: true}});
+      const free = Math.max(0, shelf.d - 16), dv = parseDiv(o.p.led_pos || "50mm:1");
+      let off = free / 2;
+      if (dv && dv.length === 2) { const [a, b] = dv; off = a.mm != null ? a.mm : b.mm != null ? free - b.mm : free * a.r / (a.r + b.r); }
+      const x = shelf.x - X + (shelf.w - comp) / 2, z = shelf.z - Z0 + shelf.d - clamp(off, 0, free) - 16;
+      const pt = piece(o, "led", c, () => [x, shelf.y - Y0 - 8, z], {key: o.id + ":led", name: "Fita LED (por baixo)", role: "item", sel, instId: o.id, eixos: "xzy",
+        adj: o.ledAdj && {x0: o.ledAdj.x0, x1: o.ledAdj.x1}, part: {ledSob: true, arestas: "x"}});
       if (!pt) return;
       pt.h = 8; pt.d = 16;
       const hw = ferragens(o, T.led, {...S, ...c}, "artigo"); // transformador, cabo e sensor: 1 por artigo, como na fita de zona
@@ -1286,7 +1291,7 @@ const Model = (() => {
             const sel = {type: "sep", mod: m.id, node: node.id, index: i}, adj = (node.adj || {})[i] || {};
             // o que se escolheu para a peça deste divisor (variante, orla, ferragens, uniões) fica em node.sx[i]
             const sx = (node.sx || {})[i] || {};
-            const so = {id: node.id + ":" + i, p: sx.p || {}, mat:sx.mat, adj, ferr: sx.ferr || {}, un: sx.un, vm: sx.vm, orla: sx.orla != null ? sx.orla : (node.orla || {})[i]};
+            const so = {id: node.id + ":" + i, p: sx.p || {}, mat:sx.mat, adj, ledAdj: sx.ledAdj, ferr: sx.ferr || {}, un: sx.un, vm: sx.vm, orla: sx.orla != null ? sx.orla : (node.orla || {})[i]};
             const at = pos;
             if (dir === "v") piece(so, "divisoria", {HM: r.h, PM: r.d}, () => [at, r.y, r.z], {role: "divider", sel, key: "dv" + node.id + i, adj});
             else if (dir === "h" && node.pt === "prateleira") piece(so, "prateleira", {LM: r.w, PM: r.d}, s => [r.x + (r.w - s[0]) / 2, at, r.z], {role: "fixshelf", sel, key: "pa" + node.id + i, adj}) && (ledSob(so, r, sel, parts[parts.length - 1]), varaoSob(so, r, at, sel));

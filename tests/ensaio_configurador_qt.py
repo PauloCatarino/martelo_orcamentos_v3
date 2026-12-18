@@ -280,6 +280,34 @@ ensaio = """
    // gravar e reabrir: a opção vai no desenho
    const reaberto=Model.reid(Model.clone(c.configDe(a).config.desenho)); mostrar(reaberto);
    verificar(reaberto.root.items[0].p.led==="S" && fitas(reaberto).length===1 && calhas(reaberto).length===1,"reabrir mantém o LED");
+   // 12.15h · profundidade pela regra do divisor (só aparece com «Sim») e rasgos da calha e do fio
+   mostrar(a); s.sel={type:"item",mod:a.id,leaf:a.root.id,item:amov.id}; s.render();
+   verificar(botoes("LED: profundidade") && amov.p.led_pos==="50mm:1","campo da profundidade com «Sim»");
+   const prof=v=>{amov.p.led_pos=v;mostrar(a);const pr=s.layouts.find(l=>l.top===a).L.parts.find(p=>p.inst===amov.id && p.cut);return fitas(a)[0].z-pr.z;};
+   const pz=s.layouts.find(l=>l.top===a).L.parts.find(p=>p.inst===amov.id && p.cut);
+   verificar(Math.abs(prof("1:0"))<0.01 && Math.abs(prof("0:1")-(pz.d-16))<0.01 && Math.abs(prof("1:1")-(pz.d-16)/2)<0.01,"LED à frente, a meio e atrás");
+   amov.p.led_pos="50mm:1"; mostrar(a);
+   const ops=c.configDe(a).config.led_separado.operacoes.map(o=>o.descricao), fio=c.medirLed(a,s.layouts.find(l=>l.top===a).L.parts,c.configDe(a).config.desenho.luz).fios;
+   verificar(ops.some(o=>o.startsWith("Rasgo LED")) && ops.some(o=>o.startsWith("Passagem de fio")) && Math.abs(fio-(a.h+(a.elev||0)-fitas(a)[0].y)*1.2/1000)<0.001,"rasgo da calha e do fio até ao topo "+JSON.stringify(ops));
+   amov.p.led="N"; mostrar(a); s.sel={type:"item",mod:a.id,leaf:a.root.id,item:amov.id}; s.render();
+   verificar(!botoes("LED: profundidade"),"campo da profundidade escondido com «Não»");
+   amov.p.led="S";
+   // 12.15h · arestas da fita: só o comprimento, com o semáforo das peças (sem mexer na prateleira)
+   s.sel={type:"item",mod:a.id,leaf:a.root.id,item:amov.id,key:amov.id+":led"}; s.render();
+   const larg0=fitas(a)[0].w, adjPrat=JSON.stringify(amov.adj||{});
+   const pegas=s.view.handles.filter(x=>x.userData.handle==="edge");
+   verificar(pegas.length===2 && pegas.every(x=>x.userData.axis==="x" && x.userData.part.ledSob) && document.querySelectorAll("#inspector .edges .fld").length===2,"pegas só no comprimento da fita");
+   verificar(s.estadoAresta("x",0)?.estado==="dentro" && Math.abs(s.estadoAresta("x",0).g-10)<0.01,"semáforo verde com 10 mm de folga "+JSON.stringify(s.estadoAresta("x",0)));
+   let r=s.poeAresta("x",0,8,true); s.render();
+   verificar(r.v===10 && r.st.estado==="ancorado" && Math.abs(fitas(a)[0].w-larg0-10)<0.01 && amov.ledAdj.x0===10 && JSON.stringify(amov.adj||{})===adjPrat,"íman encosta a fita à lateral "+JSON.stringify(r));
+   verificar(calhas(a)[0].comp===Math.round(larg0+10),"o custeio segue o comprimento arrastado");
+   r=s.poeAresta("x",1,25,false); s.render();
+   verificar(r.st.estado==="fora","semáforo vermelho a passar da lateral "+JSON.stringify(r));
+   s.poeAresta("x",1,-100,false); s.render();
+   verificar(s.estadoAresta("x",1).estado==="dentro" && Math.abs(fitas(a)[0].w-(larg0+10-100))<0.01,"encurtar a fita");
+   const reab2=Model.reid(Model.clone(c.configDe(a).config.desenho)); mostrar(reab2);
+   verificar(reab2.root.items[0].ledAdj?.x0===10 && Math.abs(fitas(reab2)[0].w-(larg0-90))<0.01,"reabrir mantém o comprimento arrastado");
+   delete amov.ledAdj; mostrar(a);
    // prateleira fixa e prateleira amovível que dividem a zona
    for(const pt of [undefined,"prateleira"]) {
      const b=Model.artigo({estrutura:Model.caixa({portas:1}),h:2400,w:1000});

@@ -1626,6 +1626,18 @@ window.CATALOGO_PECAS = {
             "S": "Sim"
           },
           "def": "N"
+        },
+        "led_pos": {
+          "n": "LED: profundidade (frente:trás)",
+          "def": "50mm:1",
+          "txt": true,
+          "ajuda": "Regra do divisor, como na fita LED: 1:1 = a meio · 0:1 = encostada à frente · 1:0 = encostada atrás · 75mm:1 = a 75 mm da frente",
+          "atalhos": [
+            "1:1",
+            "50mm:1",
+            "0:1",
+            "1:0"
+          ]
         }
       }
     },
@@ -1747,6 +1759,18 @@ window.CATALOGO_PECAS = {
             "S": "Sim"
           },
           "def": "N"
+        },
+        "led_pos": {
+          "n": "LED: profundidade (frente:trás)",
+          "def": "50mm:1",
+          "txt": true,
+          "ajuda": "Regra do divisor, como na fita LED: 1:1 = a meio · 0:1 = encostada à frente · 1:0 = encostada atrás · 75mm:1 = a 75 mm da frente",
+          "atalhos": [
+            "1:1",
+            "50mm:1",
+            "0:1",
+            "1:0"
+          ]
         }
       }
     },

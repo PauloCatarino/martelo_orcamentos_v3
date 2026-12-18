@@ -6057,3 +6057,12 @@ Correr pelo VS Code (`python -m app.main`), num orçamento de testes (261226_02)
 9. Abrir um desenho anterior a esta revisão e clicar numa prateleira: «LED por baixo» está em «Não» e o preço não muda.
 10. Canto cego (Biblioteca): numa meia prateleira ligar «LED por baixo» e confirmar que a fita só acompanha a meia largura.
 11. Num item com uma linha do custeio mexida à mão, ligar o LED numa prateleira e «Atualizar no Martelo»: o Martelo avisa que o custeio foi alterado e não mexe nas linhas.
+
+## 3D 12.15h — LED por baixo: profundidade, rasgos e arrastar a fita (18-12-2026)
+
+1. «Configurar 3D» pelo VS Code; no cabeçalho «3D 12.15h». Roupeiro de 1 porta, clicar numa prateleira, «LED por baixo: Sim».
+2. Aparece «LED: profundidade (frente:trás)» com 50mm:1. Clicar em «1:0»: a fita vai para trás; «0:1»: à frente; «1:1»: a meio. Com «LED por baixo: Não» o campo desaparece.
+3. Simular e abrir a opção LED: há «Rasgo LED» com os metros da calha e «Passagem de fio» desde a prateleira até ao topo do roupeiro.
+4. No 3D, clicar na fita (não na prateleira). Em Arestas só aparecem «esquerda» e «direita», com o título «Arestas da fita LED».
+5. Arrastar a pega da esquerda para fora: a pega fica amarela ao encostar à lateral (íman) e vermelha se passar. Arrastar para dentro: verde. A prateleira não mexe.
+6. Abrir «Ficha LED»: a calha tem o comprimento novo. Gravar, fechar e reabrir: a fita mantém o comprimento.

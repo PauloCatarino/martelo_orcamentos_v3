@@ -145,6 +145,12 @@
   }
   // objeto editável da seleção (instância da estrutura, peça do vão ou divisão)
   function target(s, create) {
+    const t = alvo(s, create);
+    if (t && /:led$/.test(s.key || "") && ["prateleira", "prateleira_fixa"].includes(t.tipo) && t.o?.p?.led === "S")
+      return {...t, ledSob: true, adj: t.o.ledAdj || (create ? (t.o.ledAdj = {}) : {})};
+    return t;
+  }
+  function alvo(s, create) {
     if (!s) return null; const m = modOf(s.mod); if (!m) return null;
     if (s.type === "peca") {
       const o = Model.findInst(m, s.inst); if (!o) return o;
@@ -234,7 +240,7 @@
   function coresArestas(t) {
     const p = edgePart(); if (!p || !t) return null;
     const out = {}, dg = ui.drag && ui.drag.mode === "edge" ? ui.drag.axis + ui.drag.end : null, ax = p.eixos || "xzy";
-    for (const a of [ax[0], ax[1]]) for (const end of [0, 1]) {
+    for (const a of [ax[0], ax[1]].filter(a => !p.arestas || p.arestas.includes(a))) for (const end of [0, 1]) {
       const k = a + end; if (k !== dg && !(t.adj || {})[k]) continue;
       const st = estadoAresta(p, a, end); if (st) out[k] = st.estado;
     }
@@ -2161,7 +2167,7 @@
       box.append(slotsTable(m));
       const slotTypes = new Set(SLOTS.map(x => x[0]));
       m.estrutura.filter(o => !slotTypes.has(o.tipo)).forEach(o => {
-        const t = T[o.tipo], sum = o.tipo === "painel" ? `${t.params.orient.op[o.p.orient].split(" ")[0]} · ${o.p.dim_c} × ${o.p.dim_l}` : Object.entries(t.params || {}).map(([k, d]) => d.op ? d.op[o.p[k] ?? d.def] : `${o.p[k]}`).join(" · ");
+        const t = T[o.tipo], sum = o.tipo === "painel" ? `${t.params.orient.op[o.p.orient].split(" ")[0]} · ${o.p.dim_c} × ${o.p.dim_l}` : Object.entries(t.params || {}).map(([k, d]) => d.op ? d.op[o.p[k] ?? d.def] : `${o.p[k] ?? d.def ?? ""}`).join(" · ");
         box.append(h("div", {class: "inst", onclick: () => { sel = {type: "peca", mod: m.id, inst: o.id}; render(); }},
           h("span", {class: "ico", html: ICONS[o.tipo] || ""}), h("b", {}, t.n), h("small", {}, sum),
           h("button", {class: "x", title: "Tirar esta peça", onclick: ev => { ev.stopPropagation(); change(() => { m.estrutura = m.estrutura.filter(i => i !== o); }); }}, "×")));
@@ -2440,6 +2446,7 @@
       pars.forEach(([k, d]) => {
         if(remates.includes(tipo) && k==="pos") return;
         if(interiorAdapt && k==="alt") return;
+        if(k==="led_pos" && o.p.led!=="S") return; // a profundidade do LED só aparece com «LED por baixo: Sim»
         if(tipo==="gavetas_ext" && o.distribGav && ["alt","fl","fv"].includes(k)) return;
         if (tipo==="gavetas_ext" && k==="alt" && o.alturas) return;
         if (tipo==="gavetas_ext" && ["fl","fv","alt"].includes(k)) {
@@ -2567,9 +2574,10 @@
       if (regraMat === "sem_frentes") box.append(h("p", {class: "note"}, "Regra: num roupeiro sem portas não há material de frentes. Remates, rodapé, rodateto, lateral e painéis de acabamento ficam no material do caixote. Pode escolher outro aqui em cima."));
     }
     // 4 arestas
-    if (main && main.w && main.kind !== "pe") {
-      const ax = main.eixos || t.eixos || "xzy";
-      box.append(h("h4", {}, "Arestas: recuar (−) ou aumentar (+)"), h("p", {class: "muted"}, "Também no 3D: arraste as pegas azuis da peça; duplo clique para escrever. A pega muda de cor: verde = com folga (dentro da zona), amarelo = ancorada (encostada à zona ou a outra peça; o íman encosta sozinho a menos de 6 mm), vermelho = passa da zona ou entra noutra peça. Alt = sem íman."));
+    const ap = tg.ledSob ? parts.find(p => p.key === sel.key) || main : main; // fita LED por baixo: as arestas são as da fita
+    if (ap && ap.w && ap.kind !== "pe") {
+      const ax = ap.eixos || t.eixos || "xzy";
+      box.append(h("h4", {}, tg.ledSob ? "Arestas da fita LED: encurtar (−) ou alongar (+)" : "Arestas: recuar (−) ou aumentar (+)"), h("p", {class: "muted"}, "Também no 3D: arraste as pegas azuis da peça; duplo clique para escrever. A pega muda de cor: verde = com folga (dentro da zona), amarelo = ancorada (encostada à zona ou a outra peça; o íman encosta sozinho a menos de 6 mm), vermelho = passa da zona ou entra noutra peça. Alt = sem íman."));
       if (tipo === "gavetas_ext" && +o.p.n > 1) {
         // folgas de cada frente: por gaveta (a que está escolhida no 3D) ou do conjunto todo
         const gi = (/:f(\d+)$/.exec(sel.key || "") || [])[1];
@@ -2579,7 +2587,7 @@
         if (outras.length) box.append(h("p", {class: "muted"}, "Gavetas com folgas próprias: " + outras.join(", ") + "."));
       }
       const g = h("div", {class: "edges"}), aj = tg.adj || {};
-      for (const a of [ax[0], ax[1]]) for (const end of [0, 1]) {
+      for (const a of [ax[0], ax[1]].filter(a => !ap.arestas || ap.arestas.includes(a))) for (const end of [0, 1]) {
         const k = a + end;
         g.append(field(AXN[a][end], num(aj[k] || 0, v => { const tt = target(sel, true); if (v) tt.adj[k] = Math.round(v); else delete tt.adj[k]; })));
       }

@@ -894,3 +894,17 @@ Pedido do Paulo: pôr LED por baixo da prateleira amovível ou fixa, como já se
 - **Provisório, igual ao LED que já existia, por confirmar com o Paulo:** comprimento = largura do vão − 20 mm (meia prateleira: meio vão − 20 mm); posição a 50 mm da frente, sem escolha por prateleira; rasgo CNC contado ao metro como nas outras calhas; transformador, cabo e sensor por artigo e não por prateleira.
 - **Testes:** `tests/test_configurador_led_prateleira.py` (5 casos em SQLite: amovível + fixa, com varão, meia prateleira, desenho antigo, custeio mexido à mão não é tocado) e um bloco novo no `tests/ensaio_configurador_qt.py` (catálogo, painel, posição da fita, 3D, custeio, LED + varão, reabertura, divisores, meia prateleira, sem sistema possível). 208 testes da seleção do configurador, 3 de versões e o ensaio Qt passaram. Falta a conferência visual no posto, com o guião em docs/17.
 - `BUILD` 20261218-3D12.15g. As quatro fontes JavaScript de `src\` continuam iguais às do Martelo, descontando a 1.ª linha.
+
+## 3D 12.15h — Respostas do Paulo ao LED por baixo da prateleira (18-12-2026, Claude)
+
+Respostas do Paulo às perguntas da 12.15g (deixam de ser provisórias):
+
+1. **Profundidade:** por defeito `50mm:1`, mudável pela regra do divisor, como na fita LED. Parâmetro novo `led_pos` («LED: profundidade (frente:trás)», texto com atalhos `1:1`, `50mm:1`, `0:1`, `1:0`) em `prateleira` e `prateleira_fixa`. Só aparece no painel com «LED por baixo: Sim».
+2. **Comprimento:** largura do vão − 20 mm (meia prateleira: meio vão − 20 mm). Confirmado.
+3. **Rasgos:** a prateleira leva rasgo ao comprimento do LED e as laterais levam rasgo para passar o fio até ao teto. As duas regras já existiam no `planoLed` («Rasgo LED» ao metro e «Passagem de fio» do LED até ao topo do artigo, com 20 % de reserva) e mantêm-se.
+4. **Transformador, cabo e sensor:** um por artigo. Confirmado.
+5. **Prateleira amovível:** o LED é opcional (Sim / Não); com «Sim» leva o rasgo do fio na lateral desde a altura do LED até ao teto (regra do ponto 3).
+6. **Arrastar o comprimento da fita:** clicar na fita no 3D escolhe a prateleira com as arestas da fita. Só há pegas no comprimento (esquerda / direita); o semáforo é o mesmo das peças (verde com folga, amarelo encostada à lateral ou divisória, com íman a 6 mm, vermelho a passar). Os ajustes ficam em `ledAdj` da prateleira (no item ou em `sx[i]` do divisor), não mexem nas arestas da prateleira e entram no comprimento da calha no custeio.
+
+- Código: `target()` em `app.js` passou a envolver `alvo()`: com `sel.key` terminado em `:led` devolve `adj = o.ledAdj`. Peça com `arestas: "x"` limita as pegas (3D, cores e painel). `ledSob` em `model.js` lê `led_pos` e `ledAdj` (só `x0`/`x1`).
+- Testes: ensaio Qt com profundidade à frente / meio / atrás, rasgo da calha e do fio, campo escondido com «Não», pegas só no comprimento, semáforo verde / amarelo / vermelho, custeio a seguir o arrasto e reabertura. 211 testes da seleção do configurador e o ensaio Qt passaram. `BUILD` 20261218-3D12.15h.

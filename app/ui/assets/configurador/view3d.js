@@ -552,7 +552,7 @@ class View3D {
     if (ui.edgePart) {
       const p = ui.edgePart, ax = p.eixos || "xzy", face = ax[2], G = groupOf(p.mod);
       const c = {x: p.x + p.w / 2, y: p.y + p.h / 2, z: p.z + p.d / 2}, size = {x: p.w, y: p.h, z: p.d};
-      for (const a of [ax[0], ax[1]]) for (const end of [0, 1]) {
+      for (const a of [ax[0], ax[1]].filter(a => !p.arestas || p.arestas.includes(a))) for (const end of [0, 1]) {
         const pos = {...c}; pos[a] = c[a] + (end ? 1 : -1) * size[a] / 2;
         if (face === "z" || (a !== "z" && face !== "z")) pos.z = p.z + p.d + 6; // à frente da peça
         if (face === "y" && a === "z") pos.y = p.y + p.h + 6;
