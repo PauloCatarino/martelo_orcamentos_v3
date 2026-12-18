@@ -907,4 +907,14 @@ Respostas do Paulo às perguntas da 12.15g (deixam de ser provisórias):
 6. **Arrastar o comprimento da fita:** clicar na fita no 3D escolhe a prateleira com as arestas da fita. Só há pegas no comprimento (esquerda / direita); o semáforo é o mesmo das peças (verde com folga, amarelo encostada à lateral ou divisória, com íman a 6 mm, vermelho a passar). Os ajustes ficam em `ledAdj` da prateleira (no item ou em `sx[i]` do divisor), não mexem nas arestas da prateleira e entram no comprimento da calha no custeio.
 
 - Código: `target()` em `app.js` passou a envolver `alvo()`: com `sel.key` terminado em `:led` devolve `adj = o.ledAdj`. Peça com `arestas: "x"` limita as pegas (3D, cores e painel). `ledSob` em `model.js` lê `led_pos` e `ledAdj` (só `x0`/`x1`).
-- Testes: ensaio Qt com profundidade à frente / meio / atrás, rasgo da calha e do fio, campo escondido com «Não», pegas só no comprimento, semáforo verde / amarelo / vermelho, custeio a seguir o arrasto e reabertura. 211 testes da seleção do configurador e o ensaio Qt passaram. `BUILD` 20261218-3D12.15h.
+- Testes (12.15h): ensaio Qt com profundidade à frente / meio / atrás, rasgo da calha e do fio, campo escondido com «Não», pegas só no comprimento, semáforo verde / amarelo / vermelho, custeio a seguir o arrasto e reabertura. 211 testes da seleção do configurador e o ensaio Qt passaram. `BUILD` 20261218-3D12.15h.
+
+## 3D 12.15i — Altura A editável num módulo dentro de uma zona (18-12-2026, Claude)
+
+Pedido do Paulo: em «Medidas desta zona» a largura já mudava a zona, mas a «Altura A» estava bloqueada («a do artigo»).
+
+- Com uma divisão horizontal por cima da zona, a Altura A muda essa divisão, como a largura (`setKidSize`).
+- Sem divisão horizontal (a zona ocupa a altura toda do artigo de fora), encurtar divide a zona em `<A>mm:1` virtual (`Model.divide(..., "h", ..., true)`): o módulo fica em baixo e por cima fica uma zona vazia, sem peças nem custeio. O módulo de baixo passa a ter essa altura no custeio (zona do bloco). As outras colunas não mexem.
+- Voltar a escrever a altura toda junta outra vez as duas zonas (`Model.mergeAt`), mas só se a de cima continuar vazia. Mais do que a altura do artigo de fora: aviso e nada muda. Zona vazia com menos de 60 mm: aviso.
+- Provisório: o módulo fica sempre em baixo e a zona vazia por cima. Se o Paulo quiser o contrário (módulo encostado em cima), acrescentar a escolha.
+- Testes: ensaio Qt (encurtar, voltar a mudar, voltar à altura toda, passar do máximo, vizinho intacto, custeio com a altura nova). 211 testes da seleção do configurador e o ensaio Qt passaram. `BUILD` 20261218-3D12.15i.

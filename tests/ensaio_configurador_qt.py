@@ -336,6 +336,26 @@ ensaio = """
    Model.MP.FER0144=ref; c.ids({});
    s.P.modules=anterior; s.sel={type:"module",mod:m.id}; s.render();
  }
+ // 12.15i · «Altura A» de um módulo dentro de uma zona: encurtar cria uma zona virtual vazia por cima; a altura toda junta-as
+ {
+   const anterior=s.P.modules;
+   const fora=Model.artigo({root:Model.cols(2),h:2600,w:1800,d:600,estrutura:[]});
+   const sub=fora.root.kids[0].sub=Model.artigo({estrutura:Model.caixa({portas:2})}), vizinho=fora.root.kids[1].sub=Model.artigo({estrutura:Model.caixa({portas:2})});
+   s.P.modules=[fora]; s.sel={type:"module",mod:sub.id}; s.render();
+   const H0=sub.h, hV=vizinho.h;
+   const campoA=()=>[...document.querySelectorAll("#inspector .fld")].find(f=>f.textContent.startsWith("Altura A"))?.querySelector("input");
+   const escreve=v=>{const i=campoA();i.value=v;i.dispatchEvent(new Event("change"));s.render();};
+   verificar(campoA() && !campoA().disabled,"altura A editável");
+   escreve(H0-200);
+   const g=fora.root.kids[0];
+   verificar(sub.h===H0-200 && g.dir==="h" && g.virt && g.kids[0].sub===sub && !g.kids[1].sub && !g.kids[1].items.length && vizinho.h===hV,"encurtar cria zona virtual por cima "+JSON.stringify([sub.h,g.sizes]));
+   const zona=c.configDe(fora).config.zonas_extra?.find(z=>z.id==="b"+sub.id);
+   verificar(zona?.comp===H0-200,"custeio com a altura nova "+JSON.stringify(zona));
+   escreve(H0-300); verificar(sub.h===H0-300 && fora.root.kids[0]===g,"mudar a altura outra vez muda a mesma divisão");
+   escreve(H0); verificar(fora.root.kids[0].sub===sub && sub.h===H0,"voltar à altura toda junta as zonas");
+   escreve(H0+100); verificar(fora.root.kids[0].sub===sub && sub.h===H0,"não passa da altura do artigo");
+   s.P.modules=anterior; s.sel={type:"module",mod:m.id}; s.render();
+ }
  m.luz.separado=false;
  verificar(c.configDe(m).config.estrutura.some(x=>x.ref==="TRA"),"incluído");
  s.lib=[{n:"Duas",cat:"Roupeiros",m:Model.artigo({estrutura:Model.caixa({portas:2})})},

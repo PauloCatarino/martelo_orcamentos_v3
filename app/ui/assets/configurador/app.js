@@ -2068,9 +2068,29 @@
         const campo = (rot, val, g, eixo) => g
           ? field(rot, num(val, v => setKidSize(host.m, g.parent, g.index, v)), "muda a zona")
           : field(rot, (() => { const i = num(val, () => {}); i.disabled = true; i.title = `A zona ocupa toda a ${eixo} de «${host.m.name}»: para a mudar, divida o artigo ou mude a medida dele`; return i; })(), "a do artigo");
+        // Altura: com divisão horizontal por cima, muda essa divisão (como a largura). Sem ela, encurtar divide a zona
+        // em «<A>mm:1» virtual: o módulo fica em baixo e por cima fica uma zona vazia. Voltar à altura toda junta-as.
+        const alturaZona = () => {
+          const vazia = k => !k.kids && !k.sub && !(k.items || []).length;
+          const i = num(m.h, v => {
+            if (!(v > 0)) return;
+            v = Math.round(v);
+            if (gH) {
+              const pai = gH.parent, outra = pai.kids[1 - gH.index], tot = (Model.layout(P, host.m).nodes[pai.id]?.sizes || []).reduce((a, b) => a + b, 0);
+              if (pai.virt && pai.kids.length === 2 && gH.index === 0 && outra && vazia(outra) && v >= tot - 0.5) { Model.mergeAt(host.m, pai.id, 0); return; }
+              return setKidSize(host.m, pai, gH.index, v);
+            }
+            if (v > m.h + 0.5) return toast(`A altura máxima é a de «${host.m.name}» (${mm(m.h)} mm). Para subir, mude a altura dele.`);
+            if (v >= m.h - 0.5) return;
+            if (m.h - v < 60) return toast("Não cabe: a zona vazia por cima ficaria com menos de 60 mm");
+            Model.divide(host.m, host.node.id, "h", v + "mm:1", true);
+          });
+          i.title = gH ? "Altura da zona deste módulo: muda a divisão do artigo de fora" : `Encurtar cria por cima uma zona vazia (virtual); o módulo fica em baixo. Máximo: a altura de «${host.m.name}»`;
+          return field("Altura A", i, gH ? "muda a zona" : "a do artigo · pode encurtar");
+        };
         const iP = num(m.d, v => { if (v == null || !(v > 0) || v >= (m.dzona || m.d) - 0.5) { delete m.pd; delete m.pal; } else m.pd = clamp(Math.round(v), 100, 1200); }, {allowEmpty: true});
         iP.title = "Profundidade só deste módulo (menos fundo do que a zona). Vazio = a profundidade da zona";
-        box.append(h("h4", {}, "Medidas desta zona"), h("div", {class: "grid3"}, campo("Altura A", m.h, gH, "altura"), campo("Largura L", m.w, gV, "largura"), field("Profund. P", iP, m.pd ? `própria (zona: ${mm(m.dzona || m.d)})` : "a da zona")));
+        box.append(h("h4", {}, "Medidas desta zona"), h("div", {class: "grid3"}, alturaZona(), campo("Largura L", m.w, gV, "largura"), field("Profund. P", iP, m.pd ? `própria (zona: ${mm(m.dzona || m.d)})` : "a da zona")));
         if (m.pd) box.append(field("Módulo menos fundo: fica encostado", seg(m.pal === "F" ? "F" : "T", {T: "Atrás (parede)", F: "À frente"}, v => { if (v === "F") m.pal = "F"; else delete m.pal; })),
           h("div", {class: "row"}, btn("Voltar à profundidade da zona", () => change(() => { delete m.pd; delete m.pal; }), "ghost")));
       }

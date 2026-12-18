@@ -6066,3 +6066,11 @@ Correr pelo VS Code (`python -m app.main`), num orçamento de testes (261226_02)
 4. No 3D, clicar na fita (não na prateleira). Em Arestas só aparecem «esquerda» e «direita», com o título «Arestas da fita LED».
 5. Arrastar a pega da esquerda para fora: a pega fica amarela ao encostar à lateral (íman) e vermelha se passar. Arrastar para dentro: verde. A prateleira não mexe.
 6. Abrir «Ficha LED»: a calha tem o comprimento novo. Gravar, fechar e reabrir: a fita mantém o comprimento.
+
+## 3D 12.15i — Altura A de um módulo dentro de uma zona (18-12-2026)
+
+1. «Configurar 3D» pelo VS Code; no cabeçalho «3D 12.15i». Abrir um artigo com módulos em colunas (ex.: RP_06 com «|| 900mm:2:2») e clicar num dos módulos.
+2. Em «Medidas desta zona», a «Altura A» já não está bloqueada; por baixo diz «a do artigo · pode encurtar». Escrever 2400 (num artigo de 2600) e Enter.
+3. O módulo fica com 2400, encostado em baixo, e por cima aparece uma zona vazia de 200 mm. As outras colunas não mudam. Simular: o módulo entra com 2400.
+4. Escrever 2300: a zona vazia passa a 300 mm. Escrever outra vez 2600: as zonas voltam a ser uma só.
+5. Escrever 2700: aparece o aviso de que o máximo é a altura do artigo, e nada muda.
