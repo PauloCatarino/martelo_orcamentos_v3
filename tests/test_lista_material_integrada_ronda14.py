@@ -191,7 +191,7 @@ def test_pdf_das_ferragens_qt_sem_unidade_enc_e_envia_estreitas():
     secoes = ex.linhas_pdf_ferragens(lmi.ferragens_da_lista(lista))
     assert len(secoes) == 3
     for secao in secoes:
-        assert secao["cabecalhos"][-2:] == ["Enc", "Envia"] and "Receb" not in secao["cabecalhos"]
+        assert secao["cabecalhos"][-2:] == ["Enc", "Env"] and "Receb" not in secao["cabecalhos"]
         assert secao["larguras"][-2:] == ex.LARGURAS_VISTOS
         assert secao["larguras"][-2] == min(secao["larguras"])       # a mais estreita de todas
         assert sum(secao["larguras"]) == 200 and secao["zebra"]
@@ -209,7 +209,7 @@ def test_pdf_com_titulos_em_maiusculas_e_letra_um_ponto_acima(tmp_path):
     destino = ex.pdf_ferragens(tmp_path / "f.pdf", lmi.ferragens_da_lista(lista), lista)
     pagina = PdfReader(str(destino)).pages[0]
     texto = " ".join(pagina.extract_text().split())
-    for titulo in ("REF PHC", "DESCRIÇÃO", "ARTIGO", "ENC", "ENVIA"):
+    for titulo in ("REF PHC", "DESCRIÇÃO", "ARTIGO", "ENC", "ENV"):
         assert titulo in texto
     assert "Receb" not in texto
     tamanhos = set()

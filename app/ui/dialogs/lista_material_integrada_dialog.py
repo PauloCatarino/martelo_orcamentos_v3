@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QStyle, QStyledItemDelegate, QToolButton, QWidget,
 )
 
+from app.core import diario_bordo
 from app.services import lista_corte_imos_base_service as base_imos
 from app.services import lista_material_integrada_service as lmi
 from app.ui.helpers.tabela_copiavel import copiar_selecao
@@ -385,6 +386,7 @@ class ListaMaterialIntegradaDialog(QDialog):
         self._revisao: list[lmi.Aviso] = []
         self._enviar_cutrite = enviar_cutrite
         self._ferragens_lidas: list[dict] | None = None
+        self._bom_zero: dict | None = None    # artigos com «Quantity in BOM» = 0 e a resposta
         self._mp_materiais: dict[str, dict] = {}
         self._mp_refs: dict[str, dict] = {}
         self._phc: dict[str, dict] = {}
@@ -1156,7 +1158,7 @@ class ListaMaterialIntegradaDialog(QDialog):
         linha.addWidget(por_artigo)
         pdf = QPushButton("PDF do armazém")
         pdf.setToolTip("Gravar o PDF das ferragens para o armazém (sem preços), com as listas de "
-                       "hoje (Ferragens, Perfis/SPP, Comprados) e as extra; Enc e Envia em branco "
+                       "hoje (Ferragens, Perfis/SPP, Comprados) e as extra; Enc e Env em branco"
                        "para marcar no papel.")
         pdf.clicked.connect(lambda: self._exportar(["pdf_ferragens"]))
         linha.addWidget(pdf)
@@ -2621,6 +2623,8 @@ class ListaMaterialIntegradaDialog(QDialog):
                                         cabecalho=self.cabecalho_obra)
             self.lista["avisos_cam"] = avisos
             self.lista["avisos_maquinas"] = list(self._avisos_maquinas)
+            if getattr(self, "_bom_zero", None):
+                self.lista["bom_zero"] = dict(self._bom_zero)   # resposta da 1.ª leitura
             if not self.so_ver:
                 lmi.gravar_lista(self.caminho, self.lista)
             self._avisar_maquinas()
@@ -3011,12 +3015,21 @@ class ListaMaterialIntegradaDialog(QDialog):
             catalogo = []
             self._aviso_woodstore = str(erro)
         self._catalogo_woodstore = catalogo
+        # As placas do Woodstore já aqui: o código FM… dá o preço do PHC às placas que não
+        # estão nas Matérias-Primas (o Paulo, 19-12-2026).
+        placas_ws = {}
+        for nome in nomes:
+            placa = lmi.placa_do_woodstore(nome, catalogo)
+            if placa:
+                placas_ws[nome] = placa
         try:
             from app.db.session import SessionLocal  # noqa: PLC0415
             from app.services.lista_material_custo_service import precos_das_placas  # noqa: PLC0415
 
+            self._phc_placas: dict[str, dict] = {}
             with SessionLocal() as session:
-                self._precos_placas = precos_das_placas(session, nomes)
+                self._precos_placas = precos_das_placas(session, nomes, placas_ws,
+                                                        self._phc_placas)
         except Exception:  # noqa: BLE001 - o preço é só referência
             self._precos_placas = {}
         try:
@@ -3033,11 +3046,12 @@ class ListaMaterialIntegradaDialog(QDialog):
             with SessionLocal() as session:
                 self._mp_materiais, self._mp_refs = lmi.materias_primas_info(session, nomes, refs)
                 self._phc = lmi.artigos_phc(session, refs)
+                self._phc.update(getattr(self, "_phc_placas", {}) or {})
         except Exception:
             self._mp_materiais, self._mp_refs = {}, {}
         self._placas = {}
         for nome in nomes:
-            placa = lmi.placa_do_woodstore(nome, catalogo)
+            placa = placas_ws.get(nome)
             if placa:
                 self._placas[nome] = placa
             info = self._materiais.setdefault(nome, {})
@@ -3075,11 +3089,72 @@ class ListaMaterialIntegradaDialog(QDialog):
             except Exception:  # sem o artigo de topo os perfis ficam sem artigo
                 topo = {}
             # Quantidade dos artigos (e dos artigos dentro de artigos): como nas peças.
-            self._ferragens_lidas = lmi.agrupar_ferragens(purch, spp, mapa, topo,
-                                                          lmi.fatores_de_quantidade(dados))
+            fatores = lmi.fatores_de_quantidade(dados)
+            self._ferragens_lidas = lmi.agrupar_ferragens(purch, spp, mapa, topo, fatores)
+            n_ferragens_zero = lmi.ferragens_bom_zero(purch, spp, fatores)
         except Exception:  # sem ferragens: o resto da lista abre na mesma
             self._ferragens_lidas = None
-        return lmi.linhas_do_imos(linhas), gravacao, lmi.avisos_cam(linhas, dados.formas)
+            n_ferragens_zero = 0
+        linhas_imos = self._filtrar_bom_zero(lmi.linhas_do_imos(linhas), n_ferragens_zero)
+        return linhas_imos, gravacao, lmi.avisos_cam(linhas, dados.formas)
+
+    def _filtrar_bom_zero(self, linhas_imos: list[dict], n_ferragens: int) -> list[dict]:
+        """Artigos com «Quantity in BOM» = 0 no iMos (o Paulo, 19-12-2026, como a macro do
+        Excel): pergunta se as peças com Qt 0 entram na lista. Por defeito, não entram. A
+        resposta fica na lista e só se volta a perguntar se os artigos com BOM 0 mudarem."""
+        zeros = lmi.artigos_qt_zero(linhas_imos)
+        if not zeros:
+            self._bom_zero = None
+            if self.lista is not None:
+                self.lista.pop("bom_zero", None)
+            return linhas_imos
+        artigos = list(zeros)
+        importar = lmi.decisao_bom_zero_guardada(self.lista, artigos)
+        perguntou = importar is None and not self.so_ver
+        if importar is None:
+            importar = self._perguntar_bom_zero(zeros, n_ferragens) if perguntou else False
+        self._bom_zero = {"artigos": sorted(artigos), "importar": importar}
+        if self.lista is not None and not self.so_ver:
+            self.lista["bom_zero"] = dict(self._bom_zero)
+            if perguntou:
+                # A lista aberta é a que está gravada (ao abrir, ou depois do Gravar do
+                # «Atualizar do iMos»): grava-se já a resposta, para não se perguntar outra vez.
+                try:
+                    lmi.gravar_lista(self.caminho, self.lista)
+                except OSError:
+                    pass
+        return linhas_imos if importar else lmi.sem_qt_zero(linhas_imos)
+
+    def _perguntar_bom_zero(self, zeros: dict[str, int], n_ferragens: int) -> bool:
+        total = sum(zeros.values())
+        mostrar = list(zeros.items())[:15]
+        texto = "\n".join(f"• {artigo}: {n} peça(s)" for artigo, n in mostrar)
+        if len(zeros) > len(mostrar):
+            texto += f"\n• … e mais {len(zeros) - len(mostrar)} artigo(s)"
+        caixa = QMessageBox(self)
+        caixa.setIcon(QMessageBox.Icon.Question)
+        caixa.setWindowTitle("Artigos com quantidade 0 no iMos")
+        caixa.setText(
+            f"Há {total} peça(s) com Qt 0 porque no iMos IX o campo «Quantity in BOM» "
+            f"destes artigos está a 0:\n\n{texto}\n\n"
+            + (f"As ferragens desses artigos ({n_ferragens} linha(s) do iMos) também têm "
+               "qt 0 e não entram na lista.\n\n" if n_ferragens else "")
+            + "Normalmente não faz sentido pôr na lista linhas com Qt 0. Quer importar estas "
+              "peças?")
+        nao = caixa.addButton("Não importar", QMessageBox.ButtonRole.NoRole)
+        nao.setToolTip("As peças com Qt 0 ficam de fora da lista (recomendado). Se corrigir a "
+                       "quantidade no iMos, entram no próximo «Atualizar do iMos».")
+        sim = caixa.addButton("Importar com Qt 0", QMessageBox.ButtonRole.YesRole)
+        sim.setToolTip("As peças entram na lista com Qt 0 (o Revisor avisa). As ferragens "
+                       "desses artigos continuam de fora.")
+        caixa.setDefaultButton(nao)
+        caixa.setEscapeButton(nao)
+        caixa.exec()
+        importar = caixa.clickedButton() is sim
+        diario_bordo.registar_acao(
+            "Lista Material Integrada: artigos com BOM 0",
+            f"{self.obra}: {', '.join(zeros)} — {'importar' if importar else 'não importar'}")
+        return importar
 
     def _juntar_leitura(self, linhas_imos, gravacao, avisos, *, perguntar: bool) -> None:
         assert self.lista is not None
@@ -4946,6 +5021,10 @@ class ListaMaterialIntegradaDialog(QDialog):
         preço gravado na Matéria-Prima com o mesmo nome."""
         preco = self._precos_placas.get(material)
         if preco:
+            if str(preco[1]).startswith("PHC"):   # pelo código FM do Woodstore (19-12-2026)
+                desc = self._descricao_ref(preco[2])
+                return (f"{self._num(preco[0], 2)} €/m² ({preco[1]}: {preco[2]}"
+                        + (f" — {desc}" if desc else "") + ")")
             return f"{self._num(preco[0], 2)} €/m² ({preco[2] or 'MP'})"
         mp = lmi._f(self._mp_materiais.get(material, {}).get("preco"))
         return f"{self._num(mp, 2)} € (MP)" if mp > 0 else "—"

@@ -62,9 +62,12 @@ ORIGEM_MEDIDO = "Medido no Martelo"
 ORIGEM_MAO = "À mão"
 ORIGEM_LISTA = "Lista"
 ORIGEM_SEM = "Sem preço"
+#: Placa sem preço nas Matérias-Primas, com o preço do PHC de uma placa só «parecida» no
+#: Woodstore (o código não é igual ao material): a confirmar.
+ORIGEM_PHC_PARECIDA = "PHC (placa parecida)"
 
 #: Origens que pedem confirmação (amarelo + aviso): o utilizador decide se fica.
-ORIGENS_A_CONFIRMAR = (ORIGEM_IMOS, ORIGEM_FAMILIA, ORIGEM_ESTIMADO)
+ORIGENS_A_CONFIRMAR = (ORIGEM_IMOS, ORIGEM_FAMILIA, ORIGEM_ESTIMADO, ORIGEM_PHC_PARECIDA)
 
 DESPERDICIO_PADRAO = 20.0
 
@@ -250,6 +253,15 @@ class LinhaCusto:
 # Placas
 # ---------------------------------------------------------------------------
 
+def _aviso_placa(preco: float, origem: str) -> str:
+    if preco <= 0:
+        return ("Material sem preço nas Matérias-Primas nem no PHC (código do Woodstore): "
+                "escreva o €/m² ou associe-o na Análise da Lista Material.")
+    if origem == ORIGEM_PHC_PARECIDA:
+        return "Preço do PHC de uma placa só parecida no Woodstore: confirme ou escreva o €/m²."
+    return ""
+
+
 def linhas_placas(resumo_placas: list[dict], consumo: dict[str, ConsumoMaterial],
                   precos: dict[str, tuple[float, str, str]],
                   desperdicio: float = DESPERDICIO_PADRAO) -> list[LinhaCusto]:
@@ -280,8 +292,7 @@ def linhas_placas(resumo_placas: list[dict], consumo: dict[str, ConsumoMaterial]
         linhas.append(LinhaCusto(
             chave=f"placa:{material}", cat="placas", descricao=material, qt=qt, un="m²",
             preco=preco, origem=origem if preco > 0 else ORIGEM_SEM, ref=ref, conta=conta,
-            aviso="" if preco > 0 else "Material sem preço nas Matérias-Primas: escreva o €/m² "
-                                       "ou associe-o na Análise da Lista Material."))
+            aviso=_aviso_placa(preco, origem)))
     return linhas
 
 
@@ -804,6 +815,7 @@ class Fontes:
     familias_orla: dict[str, dict] = field(default_factory=dict)   # ORLxxxx → descrição, €/m²
     lacagens: dict[str, dict] = field(default_factory=dict)        # ACBxxxx → descrição, €/m²
     precos_placas: dict[str, tuple[float, str, str]] = field(default_factory=dict)
+    phc_placas: dict[str, dict] = field(default_factory=dict)       # FMxxxxx → artigo do PHC
     maquinas: list[dict] = field(default_factory=list)
     preco_desenho: float = 0.0
     maquina_desenho: str = ""
@@ -811,9 +823,44 @@ class Fontes:
     avisos: list[str] = field(default_factory=list)
 
 
-def precos_das_placas(session, materiais: list[str]) -> dict[str, tuple[float, str, str]]:
-    """€/m² de cada material nas Matérias-Primas: (preço, origem, «ref — descrição»).
-    A mesma conta do Custo da obra; também serve de referência no separador Placas."""
+def _texto_placa(texto) -> str:
+    """O nome de uma placa sem «_», espaços repetidos nem maiúsculas/minúsculas:
+    ``AGL_MLM_CARVALHO_SERRADO_M6054/NTL_30MM`` = «AGL MLM CARVALHO SERRADO M6054/NTL  30MM»."""
+    return " ".join(str(texto or "").replace("_", " ").upper().split())
+
+
+def _mp_da_placa_pela_descricao(material: str, catalogo) -> object | None:
+    """A matéria-prima (placa) com a descrição igual ao nome do material, se for só uma."""
+    from app.services import analise_custo_mapeamento_service as maps  # noqa: PLC0415
+
+    alvo = _texto_placa(material)
+    iguais = [mp for mp in catalogo if maps.category(mp) == "Placas"
+              and _texto_placa(mp.descricao) == alvo]
+    return iguais[0] if len(iguais) == 1 else None
+
+
+def _preco_mp(mp) -> float:
+    return _f(getattr(mp, "preco_liquido", 0) or 0)
+
+
+def _ref_woodstore(placa: dict | None) -> str:
+    """O código da placa no Woodstore (``FM00167``), que é a Ref do artigo no PHC."""
+    ref = str((placa or {}).get("referencia") or "").strip().upper()
+    return ref if re.fullmatch(r"[A-Z]{2}\d{5}", ref) else ""
+
+
+def precos_das_placas(session, materiais: list[str], woodstore: dict[str, dict] | None = None,
+                      phc_lido: dict | None = None) -> dict[str, tuple[float, str, str]]:
+    """€/m² de cada material: (preço, origem, ref). A mesma conta do Custo da obra; também
+    serve de referência no separador Placas.
+
+    Ordem (o Paulo, 19-12-2026: «mais vale ter um valor de preço do que não ter nenhum»):
+    1.º Matérias-Primas pela associação guardada, nome iMos ou grupo EGGER;
+    2.º Matérias-Primas com a descrição igual ao nome do material (sem «_» nem espaços a mais);
+    3.º pelo código da placa no Woodstore (``FM…``, ``woodstore``: material → placa de
+    ``placa_do_woodstore``): primeiro nas Matérias-Primas (Ref PHC), depois no **PHC** (só
+    SELECT; só preços em m²). Uma placa só «parecida» no Woodstore fica a confirmar.
+    ``phc_lido`` (opcional) recebe os artigos do PHC lidos, para a descrição no ecrã."""
     from app.services import analise_custo_mapeamento_service as maps  # noqa: PLC0415
 
     catalogo = maps.load_catalog(session)
@@ -837,10 +884,57 @@ def precos_das_placas(session, materiais: list[str]) -> dict[str, tuple[float, s
             precos[material] = (
                 _f(preco["net"]), ORIGEM_MP,
                 f"{preco.get('ref', '')} — {preco.get('description', '')}".strip(" —"))
+            continue
+        mp = _mp_da_placa_pela_descricao(material, catalogo)
+        if mp is None:
+            ref_ws = _ref_woodstore((woodstore or {}).get(material))
+            pela_ref = [m for m in catalogo if ref_ws and maps.category(m) == "Placas"
+                        and str(m.ref_phc or "").strip().upper() == ref_ws]
+            mp = pela_ref[0] if len(pela_ref) == 1 else None
+        if mp is not None and _preco_mp(mp) > 0 and str(mp.unidade or "").upper() in ("M2", "M²"):
+            precos[material] = (_preco_mp(mp), ORIGEM_MP,
+                                f"{mp.ref_le or mp.ref_phc or ''} — {mp.descricao or ''}".strip(" —"))
+    # 3.º PHC pelo código FM do Woodstore, para as que continuam sem preço.
+    faltam = {m: _ref_woodstore((woodstore or {}).get(m)) for m in materiais if m not in precos}
+    faltam = {m: r for m, r in faltam.items() if r}
+    if faltam:
+        precos.update(precos_placas_phc(session, faltam, woodstore or {}, phc_lido))
     return precos
 
 
-def ler_fontes(session, materiais: list[str], cabecalho: dict) -> Fontes:
+def precos_placas_phc(session, refs: dict[str, str], woodstore: dict[str, dict],
+                      phc_lido: dict | None = None) -> dict[str, tuple[float, str, str]]:
+    """Material → (€/m², origem, Ref PHC) pelo artigo ``FM…`` do PHC. SÓ LEITURA."""
+    from app.services.custo_ferragens_service import ler_precos_phc  # noqa: PLC0415
+
+    try:
+        artigos = ler_precos_phc(session, list(refs.values()))
+    except Exception:  # noqa: BLE001 - o PHC pode não responder; fica sem preço, como antes
+        return {}
+    if phc_lido is not None:
+        phc_lido.update(artigos)
+    return precos_placas_dos_artigos(refs, woodstore, artigos)
+
+
+def precos_placas_dos_artigos(refs: dict[str, str], woodstore: dict[str, dict],
+                              artigos: dict[str, dict]) -> dict[str, tuple[float, str, str]]:
+    """A parte pura de ``precos_placas_phc``: preço de custo (ou o último) em m² (``MT2``)."""
+    precos = {}
+    for material, ref in refs.items():
+        artigo = artigos.get(ref) or {}
+        unidade = str(artigo.get("Unidade") or "").strip().upper()
+        if unidade not in ("MT2", "M2", "M²"):
+            continue        # placa à unidade ou noutra medida: não se adivinha a conta
+        preco = _f(artigo.get("Preco_Custo")) or _f(artigo.get("Preco_Ultimo"))
+        if preco <= 0:
+            continue
+        parecida = str((woodstore.get(material) or {}).get("estado") or "") != "igual"
+        precos[material] = (preco, ORIGEM_PHC_PARECIDA if parecida else ORIGEM_PHC, ref)
+    return precos
+
+
+def ler_fontes(session, materiais: list[str], cabecalho: dict,
+               woodstore: dict[str, dict] | None = None) -> Fontes:
     """Matérias-Primas (famílias de orla, lacagens, €/m² das placas), máquinas com €/h e o
     preço do orçamento da obra. Cada parte que falhe fica num aviso; o resto segue."""
     from sqlalchemy import select  # noqa: PLC0415
@@ -865,7 +959,7 @@ def ler_fontes(session, materiais: list[str], cabecalho: dict) -> Fontes:
         session.rollback()
         fontes.avisos.append("Não foi possível ler as Matérias-Primas (orlas por família, lacagens).")
     try:
-        fontes.precos_placas = precos_das_placas(session, materiais)
+        fontes.precos_placas = precos_das_placas(session, materiais, woodstore, fontes.phc_placas)
     except Exception:  # noqa: BLE001
         session.rollback()
         fontes.avisos.append("Não foi possível ler o preço das placas nas Matérias-Primas.")

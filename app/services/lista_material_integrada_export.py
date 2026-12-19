@@ -572,10 +572,19 @@ def _qt_com_unidade(g) -> str:
     return _qt(g) + (f" {unidade}" if unidade and unidade.upper() != "UN" else "")
 
 
-# Colunas de visto do PDF do armazém (o Paulo, 15-12-2026): «Enc» (era «Receb») e «Envia»,
-# com a largura mínima — só levam um visto na produção.
-VISTOS_PDF = ["Enc", "Envia"]
-LARGURAS_VISTOS = [8, 10.5]
+# Colunas de visto do PDF do armazém (o Paulo, 15-12-2026): «Enc» (era «Receb») e «Env» (era
+# «Envia», 19-12-2026: as duas com o mesmo tamanho e a mesma largura mínima — só levam um visto).
+VISTOS_PDF = ["Enc", "Env"]
+LARGURAS_VISTOS = [8, 8]
+# Coluna «Cortes / medidas» das ferragens e das extra (o Paulo, 19-12-2026): só aparece no PDF
+# quando alguém a preencheu (ex.: fita LED «5 x 4.5»); as do iMos não a têm.
+TITULO_MEDIDAS_PDF = "Cortes / medidas"
+
+
+def medidas_ferragem(g: dict) -> str:
+    """O que se vê na coluna «Cortes / medidas» de uma ferragem que não é perfil: o texto
+    escrito à mão ou as medidas."""
+    return str(g.get("cortes_texto") or g.get("medidas") or "").strip()
 # Altura mínima de cada linha do PDF do armazém, em mm (o Paulo, 15-12-2026): as ferragens sem
 # imagem saíam numa linha muito baixa, difícil de ler e de marcar no armazém.
 ALTURA_MINIMA_LINHA_FERRAGENS_MM = 10.0
@@ -621,17 +630,24 @@ def linhas_pdf_ferragens(ferragens: list[dict], imagem=lambda g: "") -> list[dic
             continue
         linhas = []
         if tipo == lmi.TIPO_FERRAGEM:
-            cabecalhos = ["Img", "Ref PHC", "Ref Fornecedor", "Descrição", "Cor", "Qt",
-                          "Artigo", "Notas", *VISTOS_PDF]
-            larguras = [13, 20, 22, 55, 14, 11, 25, 21.5, *LARGURAS_VISTOS]
+            com_medidas = any(medidas_ferragem(g) for g in grupo)
+            if com_medidas:
+                cabecalhos = ["Img", "Ref PHC", "Ref Fornecedor", "Descrição", "Cor", "Qt",
+                              TITULO_MEDIDAS_PDF, "Artigo", "Notas", *VISTOS_PDF]
+                larguras = [13, 20, 22, 40, 14, 11, 20, 22, 22, *LARGURAS_VISTOS]
+            else:
+                cabecalhos = ["Img", "Ref PHC", "Ref Fornecedor", "Descrição", "Cor", "Qt",
+                              "Artigo", "Notas", *VISTOS_PDF]
+                larguras = [13, 20, 22, 55, 14, 11, 25, 24, *LARGURAS_VISTOS]
             for g in grupo:
                 linhas.append([imagem(g), g["ref_phc"], g["ref_fornecedor"], g["descricao"],
-                               g.get("cor", ""), _qt(g), _artigo_curto(g),
-                               g.get("obs", ""), "", ""])
+                               g.get("cor", ""), _qt(g),
+                               *([medidas_ferragem(g)] if com_medidas else []),
+                               _artigo_curto(g), g.get("obs", ""), "", ""])
         elif tipo == lmi.TIPO_SPP:
             cabecalhos = ["Img", "Ref PHC", "Ref Fornecedor", "Descrição", "Cor", "Qt",
                           "Comp (mm)", "Larg x Esp", "Artigo", "Notas", *VISTOS_PDF]
-            larguras = [13, 18, 24, 34, 12, 8, 24, 15, 21, 12.5, *LARGURAS_VISTOS]
+            larguras = [13, 18, 24, 34, 12, 8, 24, 15, 21, 15, *LARGURAS_VISTOS]
             for g in grupo:
                 if g.get("cortes_texto") or not lmi.cortes_da_ferragem(g):
                     # Texto escrito à mão por cima dos cortes: sai numa linha só, como está.
@@ -644,16 +660,23 @@ def linhas_pdf_ferragens(ferragens: list[dict], imagem=lambda g: "") -> list[dic
         elif tipo == lmi.TIPO_COMPRADO:
             cabecalhos = ["Img", "Ref PHC", "Ref Fornecedor / Acessório", "Descrição",
                           "Dimensões (C x L x E)", "Qt", "Artigo", "Notas", *VISTOS_PDF]
-            larguras = [13, 18, 30, 43, 26, 10, 24, 17.5, *LARGURAS_VISTOS]
+            larguras = [13, 18, 30, 43, 26, 10, 24, 20, *LARGURAS_VISTOS]
             for g in grupo:
                 linhas.append([imagem(g), g["ref_phc"], g["ref_fornecedor"], g["descricao"],
                                g.get("medidas", ""), _qt(g), _artigo_curto(g), g.get("obs", ""),
                                "", ""])
         else:
-            cabecalhos = ["Img", "Ref PHC", "Descrição", "Qt", "Artigo", "Notas", *VISTOS_PDF]
-            larguras = [13, 20, 71, 13, 30, 34.5, *LARGURAS_VISTOS]
+            com_medidas = any(medidas_ferragem(g) for g in grupo)
+            if com_medidas:
+                cabecalhos = ["Img", "Ref PHC", "Descrição", "Qt", TITULO_MEDIDAS_PDF, "Artigo",
+                              "Notas", *VISTOS_PDF]
+                larguras = [13, 20, 56, 13, 25, 27, 30, *LARGURAS_VISTOS]
+            else:
+                cabecalhos = ["Img", "Ref PHC", "Descrição", "Qt", "Artigo", "Notas", *VISTOS_PDF]
+                larguras = [13, 20, 71, 13, 30, 37, *LARGURAS_VISTOS]
             for g in grupo:
                 linhas.append([imagem(g), g["ref_phc"], g["descricao"], _qt(g),
+                               *([medidas_ferragem(g)] if com_medidas else []),
                                g.get("artigo_principal", ""), g.get("obs", ""), "", ""])
         # Linha sim, linha não a cinzento claro, como na listagem por artigo (15-12-2026).
         secoes.append({"titulo": f"{NOMES_FOLHAS_FERRAGENS[tipo]} ({len(grupo)})",
@@ -685,7 +708,7 @@ def _ImagemComAlturaMinima(figura, altura: float):  # noqa: N802 -- devolve um f
 def pdf_ferragens(destino: Path, ferragens: list[dict], lista: dict,
                   imagens: dict[str, str] | None = None) -> Path:
     """O PDF do armazém, uma folha por tipo (FERRAGENS | PERFIS & CALHAS (SPP) | OBJETOS
-    COMPRADOS | EXTRAS), sem preços; Enc e Envia em branco para marcar no papel.
+    COMPRADOS | EXTRAS), sem preços; Enc e Env em branco para marcar no papel.
     ``imagens``: chave da linha (``g["chave"]``) → caminho da imagem."""
     from reportlab.lib.units import mm  # noqa: PLC0415
     from reportlab.platypus import Image, Spacer  # noqa: PLC0415

@@ -4909,6 +4909,40 @@ sem imagem. Corrigido:
 por ver, pelos colegas em obras reais: a lista geral de ferragens aberta em dois PCs ao mesmo tempo e o envio real
 para o Cut-Rite a partir da lista (o Paulo vai avisá-los).
 
+### Lista de Material Integrada: 15.ª ronda — «Env», Cortes/medidas no PDF, preço das placas pelo Woodstore/PHC e artigos com BOM 0 (2026-12-19, POR TESTAR)
+
+Pedidos do Paulo de 19-12-2026 (obras `2069_01_26_STHINK` e `1910_01_26_LINHAS_DIREITAS`). Ver doc 39 §10 (15.ª
+ronda). **Fechar e reabrir o Martelo antes de testar.**
+
+**Guião de teste**
+
+1. **«Env» no PDF.** Produção › obra `2069_01_26_STHINK` › **Lista Material Integrada** › separador **Ferragens** ›
+   **PDF do armazém**. Esperado: as duas últimas colunas de todas as folhas chamam-se **ENC** e **ENV**, com a mesma
+   largura (estreitas); já não aparece «ENVIA».
+2. **Cortes / medidas das linhas à mão.** No mesmo PDF, folha **EXTRAS (inseridos à mão)**. Esperado: aparece a
+   coluna **CORTES / MEDIDAS**, entre QT e ARTIGO, com «5 x 4.5» nas duas fitas LED FF01486 e «1800», «188 x 600 x
+   38.5», «1000 x 21 x 21» nas outras, como no ecrã; as NOTAS (4600, 970) continuam na coluna NOTAS.
+3. Numa obra sem nada escrito em «Cortes / medidas» nas ferragens nem nas extra: o PDF sai como antes (sem a coluna).
+4. Separador **Ferragens** › numa ferragem do iMos, escrever algo na coluna **Cortes / medidas** (ex.: «cortar 1800»)
+   › **PDF do armazém**. Esperado: a folha FERRAGENS ganha a coluna **CORTES / MEDIDAS** com esse texto.
+5. **Preço das placas.** Obra `1910_01_26_LINHAS_DIREITAS` › **Custo da obra** › **Reler Cut-Rite e fontes**.
+   Esperado: a placa `AGL_MLM_CARVALHO_SERRADO_M6054/NTL_30MM` deixa de estar «Sem preço»: vem das
+   **Matérias-Primas** (PLC0047, encontrada pela descrição, que tem dois espaços antes de «30MM»). As outras três
+   ficam como estavam.
+6. **Placa só no PHC.** Numa obra com uma placa que não exista nas Matérias-Primas mas exista no Woodstore (código
+   `FM…`): o preço vem do **PHC** (origem «PHC», chip azul), com a Ref `FM…` e a **Descrição PHC** ao lado. Se a placa
+   do Woodstore for só «parecida», a origem é **«PHC (placa parecida)»** a amarelo e conta em «a confirmar».
+7. Separador **Placas**: a coluna **Preço €/m² (interno)** mostra o mesmo preço; para as do PHC, «… €/m² (PHC: FM… —
+   descrição)».
+8. **Artigos com BOM 0.** No iMos IX, numa obra de teste, pôr um artigo com **Quantity in BOM = 0** e gravar. No
+   Martelo › **Lista Material Integrada** (1.ª importação ou **Atualizar do iMos**). Esperado: pergunta «Artigos com
+   quantidade 0 no iMos» com o nome do artigo, o número de peças com Qt 0 e quantas linhas de ferragens ficam de
+   fora. **Não importar** (botão por defeito): as peças desse artigo não entram. **Importar com Qt 0**: entram com Qt 0
+   (o Revisor avisa).
+9. Fechar e abrir a mesma lista: **não volta a perguntar** (a resposta fica gravada). Só pergunta outra vez se
+   aparecer outro artigo com BOM 0, ou se esse deixar de ter BOM 0 e voltar a ter.
+10. As ferragens de um artigo com BOM 0 nunca entram (já era assim): no separador Ferragens não aparecem.
+
 ### Cópias de segurança às 21:30, com tudo o que é preciso para repor o Martelo (2026-12-03)
 
 Além da base `martelo_v3`, vão para `\\SERVER_LE\Backup\Backup_Martelo_V3` os catálogos, o Martelo V2, o

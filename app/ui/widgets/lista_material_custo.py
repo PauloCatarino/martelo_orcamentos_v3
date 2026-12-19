@@ -33,6 +33,7 @@ CORES_ORIGEM = {
     c.ORIGEM_IMOS: ("#F2DEB3", "#6D4B16"), c.ORIGEM_FAMILIA: ("#F2DEB3", "#6D4B16"),
     c.ORIGEM_ESTIMADO: ("#F2DEB3", "#6D4B16"), c.ORIGEM_MAO: ("#E3E0DC", "#4A4641"),
     c.ORIGEM_LISTA: ("#E3E0DC", "#4A4641"), c.ORIGEM_SEM: ("#E8C7C1", "#7A231C"),
+    c.ORIGEM_PHC_PARECIDA: ("#F2DEB3", "#6D4B16"),
 }
 COR_EDITADA = QColor("#D8E7F3")
 COR_CONFIRMAR = QColor("#F2DEB3")
@@ -483,7 +484,12 @@ class SeparadorCustoObra(QWidget):
                 from app.db.session import SessionLocal  # noqa: PLC0415
 
                 with SessionLocal() as session:
-                    self._fontes = c.ler_fontes(session, materiais, cab)
+                    # As placas do Woodstore (código FM…) servem para ir buscar ao PHC o
+                    # preço das que não estão nas Matérias-Primas (o Paulo, 19-12-2026).
+                    self._fontes = c.ler_fontes(session, materiais, cab,
+                                                getattr(self.d, "_placas", {}) or {})
+                    if self._fontes.phc_placas and isinstance(getattr(self.d, "_phc", None), dict):
+                        self.d._phc.update(self._fontes.phc_placas)   # Descrição PHC no ecrã
                     self._medido = self._tempo_medido(session, cab)
             except Exception:  # noqa: BLE001 - sem base abre na mesma, com aviso
                 self._fontes = self._fontes or c.Fontes()

@@ -574,7 +574,7 @@ EXPORTACOES: tuple[tuple[str, str, str], ...] = (
     ("pdf_lacagens", "PDF — Lacagem para o fornecedor",
      "Cabeçalho do fornecedor e as peças com Tipo_Lacagem (cópia fornecedor e cliente)."),
     ("pdf_ferragens", "PDF — Ferragens para o armazém (A4 ao alto)",
-     "Ferragens, perfis/SPP, comprados e extra, com Receb e Envia."),
+     "Ferragens, perfis/SPP, comprados e extra, com Enc e Env."),
     ("pdf_ferragens_artigo", "PDF — Ferragens por artigo",
      "Cada ferragem com o artigo onde entra e a quantidade nesse artigo (para a produção)."),
     ("pdf_palete", "PDF — Etiqueta de palete (A4 ao alto)",

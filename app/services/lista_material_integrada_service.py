@@ -176,6 +176,51 @@ def linhas_do_imos(linhas_corte) -> list[dict]:
     return resultado
 
 
+# ---------------------------------------------------------------------------
+# Artigos com «Quantity in BOM» = 0 (o Paulo, 19-12-2026; era a pergunta da macro do Excel)
+# ---------------------------------------------------------------------------
+# No iMos iX o desenhador põe a quantidade de cada artigo no campo BOM. Com 0, as peças desse
+# artigo vêm com Qt 0 e as ferragens com qt 0 (estas já não entram: ``agrupar_ferragens``).
+# Ao ler o iMos pergunta-se se as peças com Qt 0 entram; a resposta fica em
+# ``lista["bom_zero"]`` = {"artigos": [...], "importar": bool} e só se volta a perguntar
+# quando a lista de artigos com BOM 0 mudar.
+
+
+def qt_zero(linha: dict) -> bool:
+    """Peça do iMos com Qt 0 (artigo com «Quantity in BOM» = 0)."""
+    return _f(linha["v"].get("Qt.")) <= 0
+
+
+def artigos_qt_zero(linhas_imos: list[dict]) -> dict[str, int]:
+    """Artigo → quantas peças vêm do iMos com Qt 0, pela ordem em que aparecem."""
+    artigos: dict[str, int] = {}
+    for linha in linhas_imos:
+        if qt_zero(linha):
+            artigo = str(linha["v"].get("Artigo", "") or "").strip() or "(sem artigo)"
+            artigos[artigo] = artigos.get(artigo, 0) + 1
+    return artigos
+
+
+def sem_qt_zero(linhas_imos: list[dict]) -> list[dict]:
+    """As peças do iMos sem as de Qt 0."""
+    return [linha for linha in linhas_imos if not qt_zero(linha)]
+
+
+def ferragens_bom_zero(purch: list[dict], spp: list[dict], fator_de: dict[str, float]) -> int:
+    """Quantas linhas de ferragens/perfis do iMos ficam de fora por o artigo ter BOM 0."""
+    return sum(1 for linha in list(purch) + list(spp)
+               if fator_de.get(str(linha.get("ID") or ""), 1.0) == 0)
+
+
+def decisao_bom_zero_guardada(lista: dict | None, artigos: list[str]) -> bool | None:
+    """A resposta já dada para estes artigos (True = importar), ou None se for preciso
+    perguntar (nunca se perguntou, ou há artigos novos com BOM 0)."""
+    guardada = (lista or {}).get("bom_zero") or {}
+    if sorted(guardada.get("artigos") or []) == sorted(artigos) and "importar" in guardada:
+        return bool(guardada["importar"])
+    return None
+
+
 def nova_lista(
     obra: str, linhas_imos: list[dict], gravacao_imos: str = "",
     ordem: list[str] | tuple[str, ...] | None = None, cabecalho: dict | None = None,

@@ -1015,6 +1015,25 @@ Pedidos do Paulo depois dos testes dos colegas. Guião no doc 17.
 - **Altura mínima também com imagem baixa:** `_ImagemComAlturaMinima` põe a imagem numa caixa de 10 mm.
 - **Separador Orlas:** botão «PDF das orlas» (`btn_pdf_orlas`), igual ao «PDF do armazém» das Ferragens.
 
+### 15.ª ronda (19-12-2026, por testar)
+
+Pedidos do Paulo de 19-12-2026 (obras 2069_01 e 1910_01). Guião no doc 17.
+
+- **PDF do armazém: «Env»** em vez de «Envia», com a mesma largura do «Enc» (`VISTOS_PDF`, `LARGURAS_VISTOS` = 8 + 8
+  mm; os 2,5 mm que sobraram foram para as Notas). O Excel (`1_FERRAGENS`…) mantém os títulos antigos.
+- **PDF do armazém: coluna «Cortes / medidas»** nas folhas FERRAGENS e EXTRAS, só quando alguma linha dessa folha a tem
+  preenchida (`medidas_ferragem`: o texto escrito à mão ou as medidas). Sem nada escrito, o PDF sai como antes.
+- **Custo da obra / Placas: preço das placas sem associação.** Ordem em `precos_das_placas`: 1.º Matérias-Primas pela
+  associação guardada / nome iMos / grupo EGGER (como antes); 2.º Matérias-Primas com a **descrição igual** ao nome do
+  material (sem «_» nem espaços a mais: a PLC0047 tem dois espaços antes de «30MM» e por isso a 1910_01 ficava sem
+  preço); 3.º pelo **código da placa no Woodstore** (`Identnummer`, `FM…`): Matérias-Primas com essa Ref PHC e, por
+  fim, o **PHC** (`ST.epcusto`, senão `epvultimo`; só em `MT2`/m², só SELECT). Placa do Woodstore só «parecida» →
+  origem `PHC (placa parecida)`, a confirmar. A descrição do PHC entra em `_phc` para a coluna «Descrição PHC».
+- **Artigos com «Quantity in BOM» = 0** (era a pergunta da macro `modImportCSVImos_1`): ao ler o iMos, se houver peças
+  com Qt 0, pergunta se entram (por defeito **não**). A resposta fica em `lista["bom_zero"]` = `{artigos, importar}` e
+  só se volta a perguntar se a lista de artigos com BOM 0 mudar. Quem só vê a lista não é perguntado (ficam de fora).
+  As ferragens desses artigos já não entravam (qt 0 em `agrupar_ferragens`); a pergunta diz quantas são.
+
 ## 11. Perguntas ao Paulo
 
 **1.ª ronda — RESPONDIDA pelo Paulo a 28-11-2026:**
