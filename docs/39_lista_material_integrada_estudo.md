@@ -1015,7 +1015,7 @@ Pedidos do Paulo depois dos testes dos colegas. Guião no doc 17.
 - **Altura mínima também com imagem baixa:** `_ImagemComAlturaMinima` põe a imagem numa caixa de 10 mm.
 - **Separador Orlas:** botão «PDF das orlas» (`btn_pdf_orlas`), igual ao «PDF do armazém» das Ferragens.
 
-### 15.ª ronda (19-12-2026, por testar)
+### 15.ª ronda (19-12-2026, testada pelo Paulo e no GitHub)
 
 Pedidos do Paulo de 19-12-2026 (obras 2069_01 e 1910_01). Guião no doc 17.
 

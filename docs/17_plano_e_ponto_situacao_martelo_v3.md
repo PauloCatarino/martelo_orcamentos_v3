@@ -4909,7 +4909,7 @@ sem imagem. Corrigido:
 por ver, pelos colegas em obras reais: a lista geral de ferragens aberta em dois PCs ao mesmo tempo e o envio real
 para o Cut-Rite a partir da lista (o Paulo vai avisá-los).
 
-### Lista de Material Integrada: 15.ª ronda — «Env», Cortes/medidas no PDF, preço das placas pelo Woodstore/PHC e artigos com BOM 0 (2026-12-19, POR TESTAR)
+### Lista de Material Integrada: 15.ª ronda — «Env», Cortes/medidas no PDF, preço das placas pelo Woodstore/PHC e artigos com BOM 0 (2026-12-19, TESTADO pelo Paulo: ok; no GitHub; versão nova fica para depois)
 
 Pedidos do Paulo de 19-12-2026 (obras `2069_01_26_STHINK` e `1910_01_26_LINHAS_DIREITAS`). Ver doc 39 §10 (15.ª
 ronda). **Fechar e reabrir o Martelo antes de testar.**
