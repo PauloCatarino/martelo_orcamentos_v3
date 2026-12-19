@@ -1034,7 +1034,7 @@ Pedidos do Paulo de 19-12-2026 (obras 2069_01 e 1910_01). Guião no doc 17.
   só se volta a perguntar se a lista de artigos com BOM 0 mudar. Quem só vê a lista não é perguntado (ficam de fora).
   As ferragens desses artigos já não entravam (qt 0 em `agrupar_ferragens`); a pergunta diz quantas são.
 
-### 16.ª ronda (19-12-2026, por testar): Ferragens › «Trocar por equivalente…»
+### 16.ª ronda (19-12-2026, testada pelo Paulo e no GitHub): Ferragens › «Trocar por equivalente…»
 
 Ideia do Paulo: do iMos vem, por exemplo, o canto de rodapé H120 numa cor e a obra leva outra; em vez de refazer
 no iMos, escolhe-se na lista o artigo igual noutra cor. Guião no doc 17.

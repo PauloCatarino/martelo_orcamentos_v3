@@ -4943,7 +4943,7 @@ ronda). **Fechar e reabrir o Martelo antes de testar.**
    aparecer outro artigo com BOM 0, ou se esse deixar de ter BOM 0 e voltar a ter.
 10. As ferragens de um artigo com BOM 0 nunca entram (já era assim): no separador Ferragens não aparecem.
 
-### Lista de Material Integrada: 16.ª ronda — Ferragens › «Trocar por equivalente…» (2026-12-19, POR TESTAR pelo Paulo; só no PC dele, sem push)
+### Lista de Material Integrada: 16.ª ronda — Ferragens › «Trocar por equivalente…» (2026-12-19, TESTADO pelo Paulo: troca e imagem ok; no GitHub; tema fechado por agora; versão nova fica para depois)
 
 Ideia do Paulo de 19-12-2026. Ver doc 39 §10 (16.ª ronda). **Fechar e reabrir o Martelo antes de testar.**
 
