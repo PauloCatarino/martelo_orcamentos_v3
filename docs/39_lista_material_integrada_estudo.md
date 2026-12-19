@@ -1056,6 +1056,9 @@ no iMos, escolhe-se na lista o artigo igual noutra cor. Guião no doc 17.
   quantidade (pode mudar-se na janela), artigo, artigos onde entra, jogos, cortes e notas. Guarda em `trocada_de`
   o que estava, quem trocou e quando (dica na Descrição, painel do lado e Histórico: «ferragem trocada: A → B»).
   O preço segue a Ref nova (Matérias-Primas → PHC); o provisório do iMos não passa.
+- **A imagem da linha antiga continua** na nova (pedido do Paulo depois do 1.º teste: mesmo com a cor errada, é
+  melhor uma imagem do que só texto): passam `imagem`, `imagem_lista` e a «<ref do fornecedor>.png» da antiga. Se
+  as Matérias-Primas tiverem imagem do artigo novo, é essa que se vê.
 - **Para a nova ficar no sítio**, `ferragens_da_lista` passou a manter as linhas riscadas que têm outra encostada
   até ao fim da ordenação (antes, uma linha inserida abaixo de outra ia para o grupo Extra quando essa era removida).
 - **Avisos**: unidade diferente (ex.: PHC em PAR, linha em UN) e artigo sem preço, na janela; depois de «Atualizar

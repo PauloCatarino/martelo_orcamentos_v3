@@ -4961,6 +4961,7 @@ Ideia do Paulo de 19-12-2026. Ver doc 39 §10 (16.ª ronda). **Fechar e reabrir 
 5. Voltar a `canto%rodape%h120`, escolher o **FF00283** «CANTO RODAPE PRETO H120» › **Trocar**. Esperado: na lista,
    no mesmo sítio, fica a linha `FF00283` a verde, cor PRETO, 2 UN, com o mesmo artigo; a `FF04035` desaparece. O
    título diz «1 trocada(s) por equivalente». Passar o rato na Descrição: «Trocada por … em …: estava FF04035 …».
+   A linha nova **mantém a imagem** da antiga (mesmo que a cor da imagem não seja a do artigo novo).
 6. Ligar **mostrar removidas**. Esperado: a `FF04035` aparece riscada, logo acima da nova.
 7. Coluna **Preço un. (interno)** da linha nova: o preço é o do artigo novo (Matérias-Primas ou PHC), não o antigo.
 8. **Ctrl+Z**. Esperado: volta a `FF04035` e a nova sai. Repetir a troca; depois botão direito na linha nova ›

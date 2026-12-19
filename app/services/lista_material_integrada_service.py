@@ -3049,6 +3049,12 @@ def trocar_ferragem(lista: dict, g: dict, escolhido: dict, qt: float | None = No
         or cor_na_descricao(escolhido.get("descricao", ""))
     nova["ref_fornecedor"] = str(escolhido.get("ref_fornecedor") or "")
     nova["medidas"] = g.get("medidas", "")
+    # A imagem da linha antiga continua (o Paulo, 19-12-2026): mesmo com a cor errada, é
+    # melhor uma imagem do que só texto. Se as Matérias-Primas tiverem a do artigo novo, é
+    # essa que se vê (quem escolhe é a janela).
+    nova["imagem"] = g.get("imagem", "")
+    if g.get("imagem_lista"):
+        nova["imagem_lista"] = g["imagem_lista"]
     if str(g.get("cortes_texto") or "").strip():
         nova["cortes_texto"] = g["cortes_texto"]
     if g.get("artigo_principal") or g.get("artigo"):
@@ -3061,6 +3067,7 @@ def trocar_ferragem(lista: dict, g: dict, escolhido: dict, qt: float | None = No
     nova["trocada_de"] = {
         "chave": g["chave"], "ref_phc": g.get("ref_phc", ""), "descricao": g.get("descricao", ""),
         "cor": g.get("cor", ""), "qt": _f(g.get("qt")), "un": un,
+        "ref_fornecedor": g.get("ref_fornecedor", ""),
         "un_catalogo": str(escolhido.get("un") or ""),
         "quem": utilizador_atual(), "quando": _agora(),
     }

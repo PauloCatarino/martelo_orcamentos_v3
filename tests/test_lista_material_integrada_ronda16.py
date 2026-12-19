@@ -125,6 +125,17 @@ def test_trocar_risca_a_antiga_e_poe_a_nova_no_lugar():
     assert todas[posicao + 1]["ref_phc"] == "FF00283"
 
 
+def test_trocar_mantem_a_imagem_da_linha_antiga():
+    """O Paulo, 19-12-2026: mesmo com a cor errada, é melhor uma imagem do que só texto."""
+    lista = {"obra": "OBRA", "ferragens_imos": lmi.agrupar_ferragens(
+        [dict(CANTO, PHOTO="canto_rodape.png")], [], {"10": "A"})}
+    lmi.mudar_ferragem(lista, _linha(lista, "FF04035")["chave"], "imagem_lista", "_IMAGENS/c.png")
+    lmi.trocar_ferragem(lista, _linha(lista, "FF04035"), PHC[2])
+    nova = _linha(lista, "FF00283")
+    assert nova["imagem"] == "canto_rodape.png" and nova["imagem_lista"] == "_IMAGENS/c.png"
+    assert nova["trocada_de"]["ref_fornecedor"] == "K510000603"   # para a «<ref>.png» do iMos
+
+
 def test_trocar_um_perfil_mantem_os_cortes_e_os_metros():
     lista = _lista()
     rodape = _linha(lista, "FF00258")
@@ -235,6 +246,14 @@ def test_janela_abre_com_a_pesquisa_preenchida_e_alarga_se_nao_houver_nada():
         janela.close()
 
 
+def _imagem_falsa(vistos: list, verdadeira):
+    """Regista as Ref PHC por onde a procura da imagem passa."""
+    def procurar(self, g):
+        vistos.append(g.get("ref_phc"))
+        return verdadeira(self, g)
+    return procurar
+
+
 def test_trocar_pelo_menu_grava_a_equivalencia_e_ctrl_z_desfaz(tmp_path, monkeypatch):
     QApplication.instance() or QApplication([])
     from app.ui.dialogs.lista_material_integrada_dialog import ListaMaterialIntegradaDialog
@@ -261,6 +280,14 @@ def test_trocar_pelo_menu_grava_a_equivalencia_e_ctrl_z_desfaz(tmp_path, monkeyp
         assert "FF00283" in d.status_label.text()
         pares = lmi.ler_equivalencias(lmi.ficheiro_equivalencias(tmp_path))
         assert [(p["a"], p["b"]) for p in pares] == [("FF04035", "FF00283")]
+        # A linha nova mostra a imagem da antiga, mesmo numa troca gravada sem a imagem.
+        nova = _linha(d.lista, "FF00283")
+        vistos = []
+        monkeypatch.setattr(type(d), "_imagem_ferragem", _imagem_falsa(vistos, type(d)._imagem_ferragem))
+        d._imagem_ferragem(dict(nova, imagem="", trocada_de={"chave": nova["trocada_de"]["chave"]}))
+        assert vistos[-1] == "FF04035"
+        monkeypatch.undo()
+        monkeypatch.setattr(d, "_pasta_imagens_ferragens", lambda: tmp_path)
         # Eliminar a linha nova não deixa a obra sem a ferragem: volta a original.
         d._eliminar_ferragens([_linha(d.lista, "FF00283")])
         assert [g["ref_phc"] for g in lmi.ferragens_da_lista(d.lista)].count("FF04035") == 1

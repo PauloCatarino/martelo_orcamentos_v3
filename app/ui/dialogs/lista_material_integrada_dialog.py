@@ -1295,9 +1295,22 @@ class ListaMaterialIntegradaDialog(QDialog):
             nomes.append(ref_forn + ".png")
         if partes:
             nomes.append(partes[0] + ".png")
+        # Linha trocada por equivalente: sem imagem própria, fica a da linha que estava.
+        antiga = str((g.get("trocada_de") or {}).get("ref_fornecedor") or "").strip()
+        if antiga:
+            nomes += [antiga + ".png", antiga.split()[0] + ".png"]
         for nome in nomes:
             if nome and (pasta / nome).is_file():
                 return str(pasta / nome)
+        # Por fim, a imagem da própria linha que estava (também nas trocas feitas antes de a
+        # imagem passar a ser copiada).
+        chave_antiga = (g.get("trocada_de") or {}).get("chave")
+        if chave_antiga and self.lista is not None:
+            for antiga_g in self.lista.get("ferragens_imos", []) + self.lista.get("ferragens_extra", []):
+                if antiga_g.get("chave") == chave_antiga and not antiga_g.get("trocada_de"):
+                    marca = (self.lista.get("ferragens_marcas") or {}).get(chave_antiga, {})
+                    return self._imagem_ferragem(dict(antiga_g, **{
+                        k: v for k, v in marca.items() if k == "imagem_lista"}))
         return ""
 
     @staticmethod
