@@ -1034,6 +1034,42 @@ Pedidos do Paulo de 19-12-2026 (obras 2069_01 e 1910_01). Guião no doc 17.
   só se volta a perguntar se a lista de artigos com BOM 0 mudar. Quem só vê a lista não é perguntado (ficam de fora).
   As ferragens desses artigos já não entravam (qt 0 em `agrupar_ferragens`); a pergunta diz quantas são.
 
+### 16.ª ronda (19-12-2026, por testar): Ferragens › «Trocar por equivalente…»
+
+Ideia do Paulo: do iMos vem, por exemplo, o canto de rodapé H120 numa cor e a obra leva outra; em vez de refazer
+no iMos, escolhe-se na lista o artigo igual noutra cor. Guião no doc 17.
+
+- **Botão direito numa ferragem › «Trocar por equivalente…»** (`EquivalentesDialog`, filha do
+  `CatalogoFerragensDialog`). Procura nas Matérias-Primas e no PHC (só SELECT, artigos ativos).
+- **Pesquisa por pedaços separados por «%»** (`termos_de_pesquisa`): têm de existir todos, por qualquer ordem, na
+  descrição ou na Ref. No PHC compara-se sem acentos (`COLLATE Latin1_General_CI_AI`: RODAPE = RODAPÉ). Vale também
+  para «Inserir do catálogo» e «Procurar no PHC…» das minhas listas. Um pedaço com espaços é uma frase.
+- **Abre preenchida** com a descrição da linha sem a cor (`texto_para_equivalentes`: «Canto Rodape_Aluminio_H120» →
+  `canto%rodape%h120`). Se com todos os pedaços não houver nada, tenta com os 3, 2 e 1 primeiros e diz com quais
+  procurou (ex.: a descrição do iMos tem «Solft» e o PHC «SOFT»).
+- **Ordem: do mais parecido para o menos** (`semelhanca_ferragens`): palavras comuns sem contar a cor, medidas a
+  pesar o dobro, palavras a mais a descontar («SEM ALUMINIO» conta como uma palavra só e desconta a dobrar), mesmo
+  fornecedor e mesma ref do fornecedor a ajudar. Colunas: Parecido, Origem, Ref PHC, Descrição, Cor (a que a
+  descrição diz), UN, Fornecedor, Preço. A Ref que a linha já tem aparece a cinzento («atual»).
+- **A troca** (`trocar_ferragem`; decisão do Paulo): a linha antiga fica **riscada** (`removida` + `trocada_por`;
+  vê-se em «mostrar removidas») e a nova entra **no lugar dela**, como linha acrescentada (verde), com a mesma
+  quantidade (pode mudar-se na janela), artigo, artigos onde entra, jogos, cortes e notas. Guarda em `trocada_de`
+  o que estava, quem trocou e quando (dica na Descrição, painel do lado e Histórico: «ferragem trocada: A → B»).
+  O preço segue a Ref nova (Matérias-Primas → PHC); o provisório do iMos não passa.
+- **Para a nova ficar no sítio**, `ferragens_da_lista` passou a manter as linhas riscadas que têm outra encostada
+  até ao fim da ordenação (antes, uma linha inserida abaixo de outra ia para o grupo Extra quando essa era removida).
+- **Avisos**: unidade diferente (ex.: PHC em PAR, linha em UN) e artigo sem preço, na janela; depois de «Atualizar
+  do iMos», a linha trocada avisa se a original mudou de quantidade ou deixou de vir do iMos (não acompanha sozinha).
+- **Desfazer**: Ctrl+Z, ou botão direito na linha nova › «Desfazer a troca». Eliminar a linha nova também desfaz a
+  troca (senão a ferragem deixava de ir para o armazém).
+- **Equivalências para todos** (decisão do Paulo): cada troca fica em `_LISTA_GERAL\EQUIVALENCIAS_FERRAGENS.json`,
+  na pasta das imagens das listas (ao lado da lista geral; sem tabela nova). Da vez seguinte, a qualquer colega, os
+  artigos já escolhidos para essa ferragem aparecem no cimo, com ★ (também por intermédio: A↔B e B↔C).
+- **Visto no PHC a 19-12 (só SELECT):** `forref` vazio e família única «FERRAGENS» em todos os artigos vistos, por
+  isso só a descrição serve para encontrar equivalentes. O `FF04035` da 1885_02 vem do iMos como «Canto
+  Rodape_Aluminio_H120» mas no PHC é «CANTO RODAPE 90º BRANCO H120» (o de alumínio H120 é o `FF00625`); nas
+  Matérias-Primas há um `FF004035` com um zero a mais. Rever as descrições do PHC fica para mais tarde (o Paulo).
+
 ## 11. Perguntas ao Paulo
 
 **1.ª ronda — RESPONDIDA pelo Paulo a 28-11-2026:**

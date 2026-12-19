@@ -4943,6 +4943,47 @@ ronda). **Fechar e reabrir o Martelo antes de testar.**
    aparecer outro artigo com BOM 0, ou se esse deixar de ter BOM 0 e voltar a ter.
 10. As ferragens de um artigo com BOM 0 nunca entram (já era assim): no separador Ferragens não aparecem.
 
+### Lista de Material Integrada: 16.ª ronda — Ferragens › «Trocar por equivalente…» (2026-12-19, POR TESTAR pelo Paulo; só no PC dele, sem push)
+
+Ideia do Paulo de 19-12-2026. Ver doc 39 §10 (16.ª ronda). **Fechar e reabrir o Martelo antes de testar.**
+
+**Guião de teste**
+
+1. Produção › obra `1885_02_26_JF_VIVA` › **Lista Material Integrada** › separador **Ferragens**.
+2. Botão direito na linha `FF04035` «Canto Rodape_Aluminio_H120» › **Trocar por equivalente…**. Esperado: abre a
+   janela «Trocar por equivalente» com a linha a trocar no topo, a pesquisa já com `canto%rodape%h120` e 6 artigos,
+   do mais parecido para o menos (colunas Parecido, Origem, Ref PHC, Descrição, Cor, UN, Fornecedor, Preço). O
+   `FF04035` aparece a cinzento com «(atual)».
+3. Apagar `%h120` da pesquisa e carregar em **Enter**. Esperado: aparecem também os cantos H100 e H150, com
+   percentagem mais baixa do que os H120.
+4. Escrever `canto%rodape%preto` › Enter. Esperado: só os cantos pretos. Escrever `rodapé%canto` (com acento e
+   pela ordem contrária): encontra os mesmos cantos que `canto%rodape`.
+5. Voltar a `canto%rodape%h120`, escolher o **FF00283** «CANTO RODAPE PRETO H120» › **Trocar**. Esperado: na lista,
+   no mesmo sítio, fica a linha `FF00283` a verde, cor PRETO, 2 UN, com o mesmo artigo; a `FF04035` desaparece. O
+   título diz «1 trocada(s) por equivalente». Passar o rato na Descrição: «Trocada por … em …: estava FF04035 …».
+6. Ligar **mostrar removidas**. Esperado: a `FF04035` aparece riscada, logo acima da nova.
+7. Coluna **Preço un. (interno)** da linha nova: o preço é o do artigo novo (Matérias-Primas ou PHC), não o antigo.
+8. **Ctrl+Z**. Esperado: volta a `FF04035` e a nova sai. Repetir a troca; depois botão direito na linha nova ›
+   **Desfazer a troca (volta a linha original)**: o mesmo resultado.
+9. Repetir a troca e abrir outra vez **Trocar por equivalente…** na mesma ferragem de outra obra (ou depois de
+   desfazer). Esperado: o `FF00283` aparece no cimo, a negrito, com **★** (já foi escolhido antes). Vale para todos
+   os colegas.
+10. Linha `FF00017` «Corrediça Ext. Total Solft Close SILVER 450MM» › **Trocar por equivalente…**. Esperado: a
+    pesquisa fica em `corredica%ext%total` (com todos os pedaços não havia nada, por causa do «Solft») e as
+    corrediças aparecem ordenadas; ao escolher uma que no PHC é por PAR, aparece o aviso a laranja «No catálogo este
+    artigo é por PAR e a linha está em UN: confirme a quantidade.»
+11. Num **perfil** (ex.: rodapé PVC) › trocar por outro. Esperado: a linha nova fica nos Perfis, com os mesmos
+    metros e os mesmos cortes.
+12. **Gravar** e abrir o separador **Histórico**. Esperado: «Alterações gravadas: … ferragem trocada: FF04035
+    «Canto Rodape_Aluminio_H120» → FF00283 «CANTO RODAPE PRETO H120»».
+13. **PDF do armazém**: sai a linha nova (no sítio da antiga) e não sai a riscada.
+14. Botão direito numa ferragem › **Inserir do catálogo (Matérias-Primas / PHC)…** › escrever `grelha%rodape%450`.
+    Esperado: a pesquisa com `%` também funciona aqui.
+
+**Por ver numa obra real:** depois de uma troca, mudar no iMos a quantidade dessa ferragem e fazer **Atualizar do
+iMos**: a linha trocada mantém a quantidade antiga e fica com aviso a vermelho na Ref («troca: no iMos a quantidade
+passou de 2 para 4»).
+
 ### Cópias de segurança às 21:30, com tudo o que é preciso para repor o Martelo (2026-12-03)
 
 Além da base `martelo_v3`, vão para `\\SERVER_LE\Backup\Backup_Martelo_V3` os catálogos, o Martelo V2, o

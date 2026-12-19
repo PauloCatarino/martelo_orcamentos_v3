@@ -12,8 +12,8 @@ import copy
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QBrush, QColor
+from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtGui import QBrush, QColor, QFont
 from PySide6.QtWidgets import (
     QAbstractItemView, QDialog, QDialogButtonBox, QFileDialog, QGridLayout, QHBoxLayout,
     QHeaderView, QInputDialog, QLabel, QLineEdit, QMessageBox, QPushButton, QSplitter,
@@ -64,7 +64,8 @@ class CatalogoFerragensDialog(QDialog):
         self.tabela.setHorizontalHeaderLabels(list(self.COLUNAS))
         self.tabela.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.tabela.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.tabela.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        self.tabela.horizontalHeader().setSectionResizeMode(
+            self.COLUNAS.index("Descrição"), QHeaderView.ResizeMode.Stretch)
         self.tabela.setToolTip("Escolha uma ou mais linhas (Ctrl+clique) e carregue em Acrescentar.")
         self.tabela.doubleClicked.connect(lambda _i: self.accept())
         layout.addWidget(self.tabela, 1)
@@ -91,7 +92,8 @@ class CatalogoFerragensDialog(QDialog):
         self.status_label = QLabel("Se não encontrar, feche e use «Linha livre» (escreve tudo à mão).")
         self.status_label.setWordWrap(True)
         layout.addWidget(self.status_label)
-        procurar_btn.clicked.connect(self._correr)
+        procurar_btn.clicked.connect(lambda _x=False: self._correr())
+        self.btn_ok, self.btn_procurar = ok, procurar_btn
 
     def _correr(self) -> None:
         termo = self.termo.text().strip()
@@ -103,18 +105,22 @@ class CatalogoFerragensDialog(QDialog):
         except Exception as erro:  # base, PHC
             self.status_label.setText(f"Não foi possível procurar: {erro}")
             return
+        self._encher()
+        self.status_label.setText(f"{len(self._resultados)} resultado(s). Escolha e carregue em "
+                                  "Acrescentar.")
+
+    def _valores_linha(self, linha: dict) -> tuple:
+        return (linha.get("origem", ""), linha.get("ref_phc", ""), linha.get("descricao", ""),
+                linha.get("un", ""), lmi.texto_euros(linha.get("preco") or 0))
+
+    def _encher(self) -> None:
         self.tabela.setRowCount(len(self._resultados))
         for r, linha in enumerate(self._resultados):
-            preco = linha.get("preco") or 0
-            for c, texto in enumerate((linha.get("origem", ""), linha.get("ref_phc", ""),
-                                       linha.get("descricao", ""), linha.get("un", ""),
-                                       lmi.texto_euros(preco))):
+            for c, texto in enumerate(self._valores_linha(linha)):
                 item = QTableWidgetItem(str(texto))
                 item.setToolTip(str(texto))
                 self.tabela.setItem(r, c, item)
         self.tabela.resizeColumnsToContents()
-        self.status_label.setText(f"{len(self._resultados)} resultado(s). Escolha e carregue em "
-                                  "Acrescentar.")
 
     def keyPressEvent(self, evento) -> None:  # noqa: N802
         if evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
@@ -138,6 +144,142 @@ class CatalogoFerragensDialog(QDialog):
 
     def quantidade(self) -> float:
         return lmi._f(lmi.avaliar(self.qt.text())) or 1.0
+
+
+class EquivalentesDialog(CatalogoFerragensDialog):
+    """«Trocar por equivalente…» (o Paulo, 19-12-2026): procura nas Matérias-Primas e no PHC
+    artigos parecidos com a linha escolhida (o mesmo noutra cor ou medida) e mostra-os do
+    mais parecido para o menos. A pesquisa abre preenchida com a descrição da linha sem a
+    cor, em pedaços separados por «%» (têm de existir todos, por qualquer ordem).
+
+    ``g``: a linha das ferragens; ``ja_usadas``: {Ref PHC: vezes} dos artigos que já foram
+    escolhidos como equivalentes desta (por qualquer colega), que ficam no cimo."""
+
+    COLUNAS = ("Parecido", "Origem", "Ref PHC", "Descrição", "Cor", "UN", "Fornecedor", "Preço")
+    _UN_IGUAIS = {"UND": "UN", "UNI": "UN", "": "UN", "M": "ML", "MT": "ML"}
+
+    def __init__(self, g: dict, procurar: Callable[[str], list[dict]],
+                 ja_usadas: dict[str, int] | None = None, parent=None) -> None:
+        super().__init__(procurar, parent)
+        self.g = g
+        self.ja_usadas = ja_usadas or {}
+        self.setWindowTitle("Trocar por equivalente")
+        self.resize(1150, 640)
+        layout = self.layout()
+        qt = f"{lmi._f(g.get('qt')):.2f}" if g.get("un") == "ml" else f"{lmi._f(g.get('qt')):g}"
+        partes = [g.get("ref_phc") or "sem Ref PHC", f"<b>{g.get('descricao', '')}</b>"]
+        partes += [f"cor {g['cor']}"] if g.get("cor") else []
+        partes += [g["fornecedor"]] if g.get("fornecedor") else []
+        partes.append(f"{qt} {g.get('un') or 'UN'}")
+        cabecalho = QLabel("Linha a trocar: " + " · ".join(partes))
+        cabecalho.setWordWrap(True)
+        cabecalho.setToolTip("A linha que vai ficar riscada. A nova entra no lugar dela, com a "
+                             "mesma quantidade, artigo, cortes e notas.")
+        layout.insertWidget(0, cabecalho)
+        ajuda = QLabel("Pesquisa por pedaços separados por <b>%</b>: têm de existir todos na "
+                       "descrição, por qualquer ordem e sem olhar a acentos. Tire um pedaço "
+                       "para ver mais artigos (ex.: <i>canto%rodape</i>), ou junte a cor "
+                       "(ex.: <i>canto%rodape%h120%preto</i>).")
+        ajuda.setWordWrap(True)
+        layout.insertWidget(2, ajuda)
+        self.aviso = QLabel("")
+        self.aviso.setWordWrap(True)
+        self.aviso.setStyleSheet("color: #B9770E;")
+        layout.insertWidget(layout.indexOf(self.status_label), self.aviso)
+        self.termo.setPlaceholderText("Pedaços da descrição separados por % (ex.: canto%rodape%h120)…")
+        self.termo.setToolTip("Cada pedaço separado por % tem de existir na descrição ou na Ref "
+                              "PHC. Enter procura nas Matérias-Primas e no PHC (só leitura).")
+        self.termo.setText(lmi.texto_para_equivalentes(g.get("descricao", ""), g.get("cor", "")))
+        self.tabela.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.tabela.setToolTip("Do mais parecido para o menos. ★ = já escolhido antes como "
+                               "equivalente desta ferragem. Escolha uma linha e carregue em Trocar.")
+        self.tabela.itemSelectionChanged.connect(self._ver_escolhido)
+        self.qt.setText(qt.replace(".", ","))
+        self.qt.setToolTip("Quantidade da linha nova (vem a da linha antiga). Mude-a se o artigo "
+                           "novo se vender noutra unidade (par, kit…).")
+        self.btn_ok.setText("Trocar")
+        self.btn_ok.setToolTip("Risca a linha antiga e põe este artigo no lugar dela. Ctrl+Z desfaz.")
+        self.status_label.setText("A procurar artigos parecidos…")
+        if self.termo.text():
+            QTimer.singleShot(0, lambda: self._correr(alargar=True))
+
+    def _valores_linha(self, linha: dict) -> tuple:
+        parecido = f"{linha.get('semelhanca', 0) * 100:.0f}%"
+        if linha.get("usada"):
+            parecido = f"★ {parecido}"
+        if linha.get("atual"):
+            parecido += " (atual)"
+        return (parecido, linha.get("origem", ""), linha.get("ref_phc", ""),
+                linha.get("descricao", ""), linha.get("cor_lida", ""), linha.get("un", ""),
+                linha.get("fornecedor", ""), lmi.texto_euros(linha.get("preco") or 0))
+
+    def _correr(self, alargar: bool = False) -> None:
+        """Procura com todos os pedaços; ``alargar`` (só ao abrir): sem resultados, tenta com
+        menos pedaços (os 3, 2 e 1 primeiros) e diz com quais procurou."""
+        termos = lmi.termos_de_pesquisa(self.termo.text())
+        if not termos:
+            self.status_label.setText("Escreva pelo menos 2 letras (pedaços separados por %).")
+            return
+        tentativas = [termos]
+        if alargar:
+            tentativas += [termos[:n] for n in (3, 2, 1) if n < len(termos)]
+        resultados, usados = [], termos
+        for usados in tentativas:
+            try:
+                resultados = self._procurar("%".join(usados))
+            except Exception as erro:  # base, PHC
+                self.status_label.setText(f"Não foi possível procurar: {erro}")
+                return
+            if resultados:
+                break
+        self.termo.setText("%".join(usados))
+        self._resultados = lmi.ordenar_equivalentes(self.g, resultados, self.ja_usadas)
+        self._encher()
+        fornecedor = self.COLUNAS.index("Fornecedor")   # nomes compridos não empurram o preço
+        self.tabela.setColumnWidth(fornecedor, min(self.tabela.columnWidth(fornecedor), 220))
+        fonte = QFont()
+        fonte.setBold(True)
+        for r, linha in enumerate(self._resultados):
+            if linha.get("usada"):
+                self.tabela.item(r, 0).setToolTip(
+                    f"Já escolhido {linha['usada']} vez(es) como equivalente desta ferragem.")
+                for c in range(self.tabela.columnCount()):
+                    self.tabela.item(r, c).setFont(fonte)
+            if linha.get("atual"):
+                for c in range(self.tabela.columnCount()):
+                    self.tabela.item(r, c).setForeground(QBrush(QColor("#7F8C8D")))
+                self.tabela.item(r, 0).setToolTip("É a Ref PHC que a linha já tem.")
+        primeira = next((r for r, l in enumerate(self._resultados) if not l.get("atual")), None)
+        if primeira is not None:
+            self.tabela.selectRow(primeira)
+        nota = "" if usados == termos else \
+            " Com todos os pedaços não havia nada: procurei só com «" + "%".join(usados) + "»."
+        self.status_label.setText(
+            f"{len(self._resultados)} artigo(s), do mais parecido para o menos.{nota} Escolha e "
+            "carregue em Trocar." if self._resultados else
+            "Nada encontrado. Tire pedaços da pesquisa (ou escreva outros) e carregue em Enter.")
+        self._ver_escolhido()
+
+    def _unidade(self, un: str) -> str:
+        un = str(un or "").strip().upper()
+        return self._UN_IGUAIS.get(un, un)
+
+    def _ver_escolhido(self) -> None:
+        """Avisa do que convém confirmar no artigo escolhido (unidade, preço, a própria Ref)."""
+        escolhidos = self.escolhidos()
+        if not escolhidos:
+            self.aviso.setText("")
+            return
+        r, avisos = escolhidos[0], []
+        if r.get("atual"):
+            avisos.append("É a Ref PHC que a linha já tem: só muda a descrição para a do catálogo.")
+        un_linha, un_artigo = self._unidade(self.g.get("un")), self._unidade(r.get("un"))
+        if un_linha != un_artigo:
+            avisos.append(f"No catálogo este artigo é por {un_artigo} e a linha está em "
+                          f"{un_linha}: confirme a quantidade.")
+        if not lmi._f(r.get("preco")):
+            avisos.append("Sem preço no catálogo: a linha nova pode ficar sem preço.")
+        self.aviso.setText("⚠ " + " ".join(avisos) if avisos else "")
 
 
 # ---------------------------------------------------------------------------

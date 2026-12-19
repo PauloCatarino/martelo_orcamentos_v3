@@ -27,6 +27,7 @@ O que faz:
 from __future__ import annotations
 
 import ast
+import copy
 import math
 import getpass
 import json
@@ -1062,6 +1063,15 @@ def resumo_alteracoes(antes: dict | None, depois: dict) -> str:
             if nome not in outras:
                 outras.append(nome)
     partes.extend(outras)
+    # Trocas de ferragens por equivalentes (o Paulo, 19-12-2026): ficam por extenso.
+    ja_trocadas = {e.get("chave") for e in antes.get("ferragens_extra") or []
+                   if e.get("trocada_de")}
+    for extra in depois.get("ferragens_extra") or []:
+        origem = extra.get("trocada_de")
+        if origem and extra.get("chave") not in ja_trocadas:
+            partes.append(f"ferragem trocada: {origem.get('ref_phc') or 'sem Ref'} "
+                          f"«{origem.get('descricao', '')}» → {extra.get('ref_phc') or 'sem Ref'} "
+                          f"«{extra.get('descricao', '')}»")
     return ", ".join(partes)
 
 
@@ -2429,6 +2439,9 @@ def ferragens_da_lista(lista: dict, mostrar_fora: bool = False,
     ``artigo_principal`` (o artigo onde entra mais vezes) e ``removida``."""
     marcas = lista.get("ferragens_marcas", {})
     resultado = []
+    # Uma linha riscada que tem outra encostada (a trocada, ou uma inserida abaixo dela)
+    # continua a servir para a encostada ficar no sítio dela; só sai no fim.
+    ancoras = {e.get("junto_de") for e in lista.get("ferragens_extra", []) if e.get("junto_de")}
     for g in lista.get("ferragens_imos", []) + lista.get("ferragens_extra", []):
         if g.get("fora_da_lista") and not mostrar_fora:
             continue
@@ -2448,14 +2461,19 @@ def ferragens_da_lista(lista: dict, mostrar_fora: bool = False,
             # Cortes com outro comprimento: os metros do perfil acompanham (salvo Qt à mão).
             linha["qt"] = metros_dos_cortes(linha)
         linha["removida"] = bool(marca.get("removida") or g.get("removida"))
-        if linha["removida"] and not mostrar_removidas:
+        if linha["removida"] and not mostrar_removidas and g["chave"] not in ancoras:
             continue
         linha["artigo_principal"] = str(marca.get("artigo") or g.get("artigo") or "").strip() \
             or artigo_principal_ferragem(linha)
         linha["avisos"] = avisos_ferragem(linha)
         resultado.append(linha)
-    return aplicar_ordem_ferragens(encostar_extras(ordenar_ferragens_da_lista(resultado)),
-                                   lista.get("ferragens_ordem"))
+    todas = {g["chave"]: g for g in lista.get("ferragens_imos", [])
+             + lista.get("ferragens_extra", [])}
+    for linha in resultado:
+        linha["avisos"] = linha["avisos"] + _avisos_de_troca(linha, todas)
+    ordenadas = aplicar_ordem_ferragens(encostar_extras(ordenar_ferragens_da_lista(resultado)),
+                                        lista.get("ferragens_ordem"))
+    return [g for g in ordenadas if mostrar_removidas or not g["removida"]]
 
 
 def aplicar_ordem_ferragens(ferragens: list[dict], ordem: dict | None) -> list[dict]:
@@ -2834,21 +2852,48 @@ def termo_seguro(termo: str) -> str:
     return termo if _TERMO_SEGURO.match(termo) else ""
 
 
+def termos_de_pesquisa(texto: str) -> list[str]:
+    """Os pedaços de uma pesquisa separados por «%» (como nas outras pesquisas do Martelo):
+    têm de existir TODOS, por qualquer ordem. Só ficam os que são seguros para o PHC."""
+    termos = []
+    for pedaco in str(texto or "").split("%"):
+        limpo = termo_seguro(pedaco)
+        if limpo and limpo.lower() not in (t.lower() for t in termos):
+            termos.append(limpo)
+    return termos[:8]
+
+
+def sql_catalogo_phc(termos: list[str], limite: int = 60) -> str:
+    """O SELECT do catálogo no PHC: cada pedaço tem de estar na Ref ou na descrição, sem
+    olhar a acentos nem a maiúsculas (RODAPE = RODAPÉ, CORREDICA = CORREDIÇA)."""
+    condicoes = []
+    for termo in termos:
+        texto = termo.replace("'", "''").replace("[", "[[]").replace("%", "[%]").replace("_", "[_]")
+        condicoes.append(f"(ref LIKE '{texto}%' OR design COLLATE Latin1_General_CI_AI "
+                         f"LIKE '%{texto}%')")
+    # Os mesmos campos que as Matérias-Primas já leem do PHC (phc_materiais_service).
+    return (f"SELECT TOP {int(limite)} ref AS Ref, design AS Descricao, unidade AS Unidade, "
+            "epcusto AS Preco, forref AS Ref_Fornecedor, fornecedor AS Fornecedor, "
+            "u_altura AS Altura, u_largura AS Largura, u_espess AS Espessura "
+            "FROM ST WITH (NOLOCK) WHERE inactivo = 0 AND "
+            + " AND ".join(condicoes) + " ORDER BY ref")
+
+
 def procurar_catalogo(session, termo: str, limite: int = 60) -> list[dict]:
     """Ferragens/materiais para acrescentar à mão: Matérias-Primas do Martelo e o PHC (ST, só
-    SELECT). Cada resultado: origem, ref_phc, descricao, un, preco."""
-    from sqlalchemy import or_, select  # noqa: PLC0415
+    SELECT). Cada resultado: origem, ref_phc, descricao, un, preco. O texto pode ter vários
+    pedaços separados por «%» (o Paulo, 19-12-2026): têm de existir todos."""
+    from sqlalchemy import and_, or_, select  # noqa: PLC0415
 
     from app.models.def_materia_prima import DefMateriaPrima  # noqa: PLC0415
 
-    termo = termo_seguro(termo)
-    if not termo:
+    termos = termos_de_pesquisa(termo)
+    if not termos:
         return []
     resultado, vistas = [], set()
-    padrao = f"%{termo}%"
-    consulta = select(DefMateriaPrima).where(or_(
-        DefMateriaPrima.ref_phc.ilike(padrao), DefMateriaPrima.descricao.ilike(padrao),
-    )).limit(limite)
+    consulta = select(DefMateriaPrima).where(and_(*[or_(
+        DefMateriaPrima.ref_phc.ilike(f"%{t}%"), DefMateriaPrima.descricao.ilike(f"%{t}%"),
+    ) for t in termos])).limit(limite)
     for mp in session.execute(consulta).scalars():
         resultado.append({"origem": "Matérias-Primas", "ref_phc": mp.ref_phc or "",
                           "descricao": mp.descricao or "", "un": mp.unidade or "UN",
@@ -2864,13 +2909,7 @@ def procurar_catalogo(session, termo: str, limite: int = 60) -> list[dict]:
             assert_select_only, build_connection_string, load_phc_config, run_select,
         )
 
-        texto = termo.replace("'", "''").replace("[", "[[]").replace("%", "[%]").replace("_", "[_]")
-        # Os mesmos campos que as Matérias-Primas já leem do PHC (phc_materiais_service).
-        sql = (f"SELECT TOP {int(limite)} ref AS Ref, design AS Descricao, unidade AS Unidade, "
-               "epcusto AS Preco, forref AS Ref_Fornecedor, fornecedor AS Fornecedor, "
-               "u_altura AS Altura, u_largura AS Largura, u_espess AS Espessura "
-               "FROM ST WITH (NOLOCK) WHERE inactivo = 0 AND "
-               f"(ref LIKE '{texto}%' OR design LIKE '%{texto}%') ORDER BY ref")
+        sql = sql_catalogo_phc(termos, limite)
         assert_select_only(sql)
         for linha in run_select(build_connection_string(load_phc_config(session)), sql):
             ref = str(linha.get("Ref") or "").strip()
@@ -2893,6 +2932,259 @@ def procurar_catalogo(session, termo: str, limite: int = 60) -> list[dict]:
 def _medida(valor) -> str:
     numero = _f(valor)
     return _num(str(numero)) if numero else ""
+
+
+# ---------------------------------------------------------------------------
+# Trocar uma ferragem por outra equivalente (o Paulo, 19-12-2026). Ex.: do iMos vem o canto
+# de rodapé branco e a obra leva o preto: em vez de refazer no iMos, escolhe-se no PHC o
+# artigo igual noutra cor. A linha antiga fica riscada (vê-se em «mostrar removidas») e a
+# nova entra no lugar dela, com a mesma quantidade, artigo e cortes.
+# ---------------------------------------------------------------------------
+
+# Palavras de cor/acabamento: saem da pesquisa (procura-se o mesmo artigo noutra cor).
+PALAVRAS_DE_COR = frozenset("""
+    branco branca brancos preto preta pretos cinza cinzento cinzenta antracite aluminio alum
+    alumin inox cromado cromada niquel nickel nickle niquelado onix onyx dourado dourada ouro
+    bronze cobre castanho castanha bege creme silver prata prateado galvanizado zincado zinc
+    anodizado anodizada escovado escovada mate brilho lacado lacada natural nat grafite titanio
+    champanhe champagne latao verde azul vermelho amarelo transparente fume bl ga cz pr
+""".split())
+# Palavras que não dizem nada sobre o artigo.
+_PALAVRAS_VAZIAS = frozenset("de da do das dos com para por em ao na no mm kg un cor".split())
+
+
+def _sem_acentos(texto: str) -> str:
+    import unicodedata  # noqa: PLC0415
+
+    return unicodedata.normalize("NFKD", str(texto or "")).encode("ascii", "ignore").decode()
+
+
+def palavras_ferragem(texto: str) -> list[str]:
+    """As palavras de uma descrição, sem acentos, em minúsculas e pela ordem: «450MM» fica
+    «450» e «H_120» fica «h120», para descrições escritas de maneiras diferentes baterem."""
+    sem = re.sub(r"(?<=[a-z])_(?=\d)", "", _sem_acentos(re.sub(r"[º°ª]", " ", str(texto or ""))).lower())
+    # «SEM ALUMINIO» é uma palavra só (e não é a cor alumínio): distingue artigos diferentes.
+    sem = re.sub(r"\bsem[\s_]+(?=[a-z0-9])", "sem", sem)
+    palavras = []
+    for palavra in re.split(r"[^a-z0-9]+", sem):
+        palavra = re.sub(r"^(\d+)(mm|m|kg)$", r"\1", palavra)
+        if palavra and palavra not in palavras:
+            palavras.append(palavra)
+    return palavras
+
+
+def cor_na_descricao(descricao: str) -> str:
+    """As palavras de cor que a descrição traz («CANTO RODAPE 90º PRETO H120» → «PRETO»)."""
+    return " ".join(p.upper() for p in palavras_ferragem(descricao) if p in PALAVRAS_DE_COR)
+
+
+def texto_para_equivalentes(descricao: str, cor: str = "") -> str:
+    """O texto com que se abre a pesquisa de equivalentes: a descrição da linha sem a cor
+    nem palavras soltas, com os pedaços separados por «%» («canto%rodape%h120»)."""
+    fora = PALAVRAS_DE_COR | _PALAVRAS_VAZIAS | set(palavras_ferragem(cor))
+    palavras = [p for p in palavras_ferragem(descricao)
+                if p not in fora and (len(p) > 1 or p.isdigit())]
+    return "%".join(palavras[:7])
+
+
+def semelhanca_ferragens(alvo: dict, candidato: dict) -> float:
+    """De 0 a 1: quanto um artigo do catálogo se parece com a linha (sem contar a cor). As
+    medidas (palavras com números) pesam o dobro; palavras a mais no candidato («SEM
+    ALUMINIO», «FLEXIVEL») descontam; o mesmo fornecedor ou ref do fornecedor ajudam."""
+    cor_alvo = set(palavras_ferragem(alvo.get("cor", "")))
+    fora = PALAVRAS_DE_COR | _PALAVRAS_VAZIAS | cor_alvo
+    do_alvo = [p for p in palavras_ferragem(alvo.get("descricao", "")) if p not in fora]
+    do_candidato = [p for p in palavras_ferragem(candidato.get("descricao", "")) if p not in fora]
+    if not do_alvo:
+        return 0.0
+
+    def peso(palavra: str) -> float:
+        return 2.0 if any(c.isdigit() for c in palavra) else 1.0
+
+    total = sum(peso(p) for p in do_alvo)
+    comuns = sum(peso(p) for p in do_alvo if p in do_candidato)
+    a_mais = sum(2 if p.startswith("sem") else 1 for p in do_candidato if p not in do_alvo)
+    nota = comuns / total - 0.06 * a_mais
+    forn_alvo = palavras_ferragem(alvo.get("fornecedor", ""))[:1]
+    if forn_alvo and forn_alvo[0] in palavras_ferragem(candidato.get("fornecedor", "")):
+        nota += 0.05
+    ref_forn = str(alvo.get("ref_fornecedor") or "").strip().upper()
+    if ref_forn and ref_forn == str(candidato.get("ref_fornecedor") or "").strip().upper():
+        nota += 0.2
+    return max(0.0, min(1.0, nota))
+
+
+def ordenar_equivalentes(alvo: dict, resultados: list[dict],
+                         ja_usadas: dict[str, int] | None = None) -> list[dict]:
+    """Os resultados do catálogo do mais parecido para o menos. Cada um leva ``semelhanca``
+    (0–1), ``cor_lida`` (a cor que a descrição diz), ``atual`` (é a Ref da própria linha) e
+    ``usada`` (quantas vezes já foi escolhida como equivalente desta, por qualquer colega):
+    as já usadas ficam no cimo."""
+    ja_usadas = ja_usadas or {}
+    ref_alvo = str(alvo.get("ref_phc") or "").strip().upper()
+    ordenados = []
+    for r in resultados:
+        ref = str(r.get("ref_phc") or "").strip().upper()
+        ordenados.append(dict(r, semelhanca=round(semelhanca_ferragens(alvo, r), 3),
+                              cor_lida=str(r.get("cor") or "").strip().upper()
+                              or cor_na_descricao(r.get("descricao", "")),
+                              atual=bool(ref) and ref == ref_alvo,
+                              usada=int(ja_usadas.get(ref, 0)) if ref else 0))
+    return sorted(ordenados, key=lambda r: (-r["usada"], -r["semelhanca"],
+                                            str(r.get("descricao", ""))))
+
+
+def trocar_ferragem(lista: dict, g: dict, escolhido: dict, qt: float | None = None) -> dict:
+    """Troca a linha ``g`` (de :func:`ferragens_da_lista`) pelo artigo ``escolhido`` do
+    catálogo. A antiga fica riscada com ``trocada_por``; a nova entra logo abaixo dela (fica
+    no mesmo grupo) com a quantidade, o artigo, os cortes e as notas, e guarda em
+    ``trocada_de`` o que veio do iMos, quem trocou e quando. Devolve a linha nova."""
+    un = g.get("un") or "UN"
+    nova = acrescentar_extra(
+        lista, str(escolhido.get("ref_phc") or ""), str(escolhido.get("descricao") or ""),
+        _f(qt) if qt is not None and _f(qt) > 0 else _f(g.get("qt")) or 1.0, un,
+        obs=str(g.get("obs") or ""), fornecedor=str(escolhido.get("fornecedor") or ""),
+        junto_de=g["chave"], lado="abaixo")
+    nova["cor"] = str(escolhido.get("cor") or "").strip() \
+        or cor_na_descricao(escolhido.get("descricao", ""))
+    nova["ref_fornecedor"] = str(escolhido.get("ref_fornecedor") or "")
+    nova["medidas"] = g.get("medidas", "")
+    if str(g.get("cortes_texto") or "").strip():
+        nova["cortes_texto"] = g["cortes_texto"]
+    if g.get("artigo_principal") or g.get("artigo"):
+        nova["artigo"] = g.get("artigo") or g.get("artigo_principal")
+    # O que a linha tinha do iMos e continua a valer: em que artigos entra, jogos e cortes.
+    for campo in ("artigos", "artigos_qt", "jogos", "jogos_qt", "cortes", "cortes_det",
+                  "cortes_comp", "cortes_grupos"):
+        if g.get(campo):
+            nova[campo] = copy.deepcopy(g[campo])
+    nova["trocada_de"] = {
+        "chave": g["chave"], "ref_phc": g.get("ref_phc", ""), "descricao": g.get("descricao", ""),
+        "cor": g.get("cor", ""), "qt": _f(g.get("qt")), "un": un,
+        "un_catalogo": str(escolhido.get("un") or ""),
+        "quem": utilizador_atual(), "quando": _agora(),
+    }
+    antiga = _dados_ferragem(lista, g["chave"])
+    antiga["removida"] = True
+    antiga["trocada_por"] = nova["chave"]
+    return nova
+
+
+def desfazer_troca(lista: dict, chave_nova: str) -> str:
+    """Desfaz uma troca: tira a linha nova e recupera a que estava riscada. Devolve a chave
+    da linha recuperada ("" se esta linha não veio de uma troca)."""
+    nova = next((e for e in lista.get("ferragens_extra", []) if e["chave"] == chave_nova), None)
+    origem = (nova or {}).get("trocada_de") or {}
+    if not origem.get("chave"):
+        return ""
+    eliminar_extra(lista, chave_nova)
+    antiga = _dados_ferragem(lista, origem["chave"])
+    antiga.pop("removida", None)
+    antiga.pop("trocada_por", None)
+    if not antiga and origem["chave"] in (lista.get("ferragens_marcas") or {}):
+        lista["ferragens_marcas"].pop(origem["chave"])
+    return origem["chave"]
+
+
+def texto_troca(g: dict) -> str:
+    """«Trocada por Paulo em …: veio do iMos como FF04035 «Canto…» (ALUMINIO)», ou ""."""
+    origem = g.get("trocada_de") or {}
+    if not origem:
+        return ""
+    cor = f" ({origem['cor']})" if origem.get("cor") else ""
+    return (f"Trocada por {origem.get('quem') or '?'} em {origem.get('quando') or '?'}: estava "
+            f"{origem.get('ref_phc') or 'sem Ref PHC'} «{origem.get('descricao', '')}»{cor}.")
+
+
+def _avisos_de_troca(linha: dict, todas: dict[str, dict]) -> list[str]:
+    """A linha trocada não acompanha sozinha o iMos: avisa quando a original desapareceu
+    (alguém a corrigiu no iMos) ou passou a ter outra quantidade."""
+    origem = linha.get("trocada_de") or {}
+    if not origem:
+        return []
+    antiga = todas.get(origem.get("chave", ""))
+    if antiga is None:
+        return ["troca: a linha original já não vem do iMos (confirmar se esta ainda é precisa)"]
+    if not e_extra(antiga) and abs(_f(antiga.get("qt")) - _f(origem.get("qt"))) > 1e-6:
+        return [f"troca: no iMos a quantidade passou de {_f(origem.get('qt')):g} para "
+                f"{_f(antiga.get('qt')):g}"]
+    return []
+
+
+# Equivalências aprendidas: cada troca fica registada num ficheiro de todos (ao lado da lista
+# geral), para da vez seguinte os artigos já escolhidos aparecerem no cimo, a qualquer colega.
+FICHEIRO_EQUIVALENCIAS = "EQUIVALENCIAS_FERRAGENS.json"
+
+
+def ficheiro_equivalencias(pasta_imagens: Path | str) -> Path:
+    return Path(pasta_imagens) / PASTA_LISTA_GERAL / FICHEIRO_EQUIVALENCIAS
+
+
+def chave_equivalencia(g: dict) -> str:
+    """A Ref PHC (quando é uma Ref a sério) ou, sem ela, a descrição sem cor."""
+    ref = str(g.get("ref_phc") or "").strip().upper()
+    if ref and not avisos_ferragem({"tipo": TIPO_FERRAGEM, "ref_phc": ref}):
+        return ref
+    return "desc:" + texto_para_equivalentes(g.get("descricao", ""), g.get("cor", ""))
+
+
+def ler_equivalencias(caminho: Path) -> list[dict]:
+    """[{a, b, desc_a, desc_b, n, quem, quando}]; sem ficheiro (ou estragado), vazia."""
+    try:
+        dados = json.loads(Path(caminho).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    pares = dados.get("pares") if isinstance(dados, dict) else None
+    return [p for p in (pares or []) if isinstance(p, dict) and p.get("a") and p.get("b")]
+
+
+def registar_equivalencia(caminho: Path, de: dict, para: dict) -> bool:
+    """Regista (ou conta mais uma vez) que ``para`` foi escolhido como equivalente de
+    ``de``. Devolve False quando não há o que registar ou a pasta não deixa escrever."""
+    a, b = chave_equivalencia(de), str(para.get("ref_phc") or "").strip().upper()
+    if not b or a in ("", "desc:") or a == b:
+        return False
+    caminho = Path(caminho)
+    pares = ler_equivalencias(caminho)
+    par = next((p for p in pares if {p["a"], p["b"]} == {a, b}), None)
+    if par is None:
+        par = {"a": a, "b": b, "desc_a": de.get("descricao", ""),
+               "desc_b": para.get("descricao", ""), "n": 0}
+        pares.append(par)
+    par["n"] = int(par.get("n") or 0) + 1
+    par["quem"], par["quando"] = utilizador_atual(), _agora()
+    try:
+        caminho.parent.mkdir(parents=True, exist_ok=True)
+        temporario = caminho.with_suffix(".json.tmp")
+        temporario.write_text(json.dumps({"pares": pares}, ensure_ascii=False, indent=1),
+                              encoding="utf-8")
+        os.replace(temporario, caminho)
+    except OSError:
+        return False
+    return True
+
+
+def equivalentes_usadas(pares: list[dict], g: dict) -> dict[str, int]:
+    """{Ref PHC: vezes} dos artigos já ligados a esta linha, também por intermédio de outro
+    (se A↔B e B↔C, quem tem o A vê o B e o C)."""
+    inicio = chave_equivalencia(g)
+    vizinhos: dict[str, dict[str, int]] = {}
+    for p in pares:
+        n = int(p.get("n") or 1)
+        vizinhos.setdefault(p["a"], {})[p["b"]] = n
+        vizinhos.setdefault(p["b"], {})[p["a"]] = n
+    usadas: dict[str, int] = {}
+    por_ver, vistos = [inicio], {inicio}
+    while por_ver:
+        atual = por_ver.pop()
+        for outro, n in vizinhos.get(atual, {}).items():
+            if outro in vistos:
+                continue
+            vistos.add(outro)
+            por_ver.append(outro)
+            if not outro.startswith("desc:"):
+                usadas[outro] = max(usadas.get(outro, 0), n)
+    return usadas
 
 
 # ---------------------------------------------------------------------------

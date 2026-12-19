@@ -1417,11 +1417,14 @@ class ListaMaterialIntegradaDialog(QDialog):
         if escolher is not None:
             self.arvore_ferragens.setCurrentItem(escolher)
         ativas = [g for g in ferragens if not g.get("removida")]
-        sem_ref = sum(1 for g in ativas if g.get("avisos"))
+        sem_ref = sum(1 for g in ativas
+                      if any(not a.startswith("troca:") for a in g.get("avisos") or []))
+        trocadas = sum(1 for g in ativas if g.get("trocada_de"))
         origem = "" if self.lista.get("ferragens_imos") else \
             " <i>(Ainda não lidas do iMos: carregue em «Atualizar do iMos».)</i>"
         self.titulo_ferragens.setText(
             f"<b>{len(ativas)} linhas de ferragens</b> · {sem_ref} com Ref PHC em falta ou suspeita "
+            + (f"· {trocadas} trocada(s) por equivalente " if trocadas else "") +
             f"· custo estimado {self._num(total_euros, 2)} € ({sem_preco} sem preço; interno, não "
             f"sai nas listas).{origem}"
         )
@@ -1483,7 +1486,8 @@ class ListaMaterialIntegradaDialog(QDialog):
         if lmi.e_extra(g):
             for c in (indice["ref_phc"], indice["descricao"]):
                 filho.setBackground(c, QBrush(COR_NOVA))
-            filho.setToolTip(indice["descricao"], "Acrescentada à mão (não está desenhada no iMos).")
+            filho.setToolTip(indice["descricao"], lmi.texto_troca(g)
+                             or "Acrescentada à mão (não está desenhada no iMos).")
         for campo, cor in (g.get("cores_celulas") or {}).items():
             if campo in indice:  # a cor escolhida à mão vê-se sempre
                 filho.setBackground(indice[campo], QBrush(QColor(cor)))
@@ -1497,7 +1501,11 @@ class ListaMaterialIntegradaDialog(QDialog):
                 filho.setForeground(c, QBrush(COR_SAIU))
                 if g.get("removida"):
                     filho.setFont(c, riscado)
-            filho.setToolTip(indice["descricao"], "Removida da lista (botão direito › Recuperar)."
+            filho.setToolTip(indice["descricao"],
+                             ("Trocada por outra equivalente (a linha nova está logo abaixo). "
+                              "Para voltar a esta: botão direito na nova › Desfazer a troca."
+                              if g.get("trocada_por") else
+                              "Removida da lista (botão direito › Recuperar).")
                              if g.get("removida") else
                              "Fora da lista: o iMos não a manda para o armazém.")
         if len(g.get("artigos_qt") or {}) > 1:
@@ -1794,6 +1802,8 @@ class ListaMaterialIntegradaDialog(QDialog):
         ]
         if g.get("cortes"):
             linhas.append(("Cortes (mm)", ", ".join(str(c) for c in sorted(g["cortes"]))))
+        if g.get("trocada_de"):
+            linhas.append(("Troca", lmi.texto_troca(g)))
         html = [f"<b>{g['descricao']}</b><table cellspacing='2'>"]
         html += [f"<tr><td style='color:#7F8C8D'>{a}</td><td>{b}</td></tr>" for a, b in linhas]
         html.append("</table>")
@@ -1911,7 +1921,11 @@ class ListaMaterialIntegradaDialog(QDialog):
         if self.lista is None or self.so_ver or not ferragens:
             return
         self._guardar_desfazer()
-        n = sum(1 for g in ferragens if lmi.eliminar_extra(self.lista, g["chave"]))
+        # Uma linha que veio de uma troca não se elimina sozinha (a original está riscada e a
+        # ferragem deixava de ir para o armazém): desfaz-se a troca.
+        n = sum(1 for g in ferragens
+                if (lmi.desfazer_troca(self.lista, g["chave"]) if g.get("trocada_de")
+                    else lmi.eliminar_extra(self.lista, g["chave"])))
         self._marcar_alterada()
         self._encher_ferragens()
         self.status_label.setText(f"{n} linha(s) acrescentada(s) eliminada(s). Ctrl+Z desfaz.")
@@ -2021,6 +2035,15 @@ class ListaMaterialIntegradaDialog(QDialog):
              lambda: self._abrir_lista_geral(junto=g), True,
              "A lista de ferragens de todos: importar para as suas listas ou pôr logo na obra, "
              "abaixo desta linha.")
+        acao(icone_simbolo("⇄"), "Trocar por equivalente…", lambda: self._trocar_ferragem(g),
+             livres and bool(g) and not (g or {}).get("removida"),
+             "Procura no PHC e nas Matérias-Primas o mesmo artigo noutra cor ou medida. A "
+             "linha antiga fica riscada (vê-se em «mostrar removidas») e a nova entra no "
+             "lugar dela, com a mesma quantidade, artigo e cortes.")
+        acao(icone_simbolo("↶"), "Desfazer a troca (volta a linha original)",
+             lambda: self._desfazer_troca_ferragem(g),
+             livres and bool((g or {}).get("trocada_de")),
+             "Tira esta linha e recupera a que estava antes da troca.")
         acao(icone_simbolo("⧈"), "Duplicar linha", lambda: self._duplicar_ferragem(g),
              livres and bool(g))
         acao(icone_simbolo("★"), "Guardar as escolhidas nas minhas listas…",
@@ -2144,6 +2167,61 @@ class ListaMaterialIntegradaDialog(QDialog):
                                                             "preco": r["preco"], "imagem": ""})
         self._marcar_alterada()
         self._depois_de_acrescentar(chaves)
+
+    # ---- trocar por equivalente (o Paulo, 19-12-2026) ----
+    def _procurar_equivalentes(self, termo: str) -> list[dict]:
+        """Como o catálogo, mas com mais resultados: quem ordena é a semelhança."""
+        from app.db.session import SessionLocal  # noqa: PLC0415
+
+        with SessionLocal() as session:
+            return lmi.procurar_catalogo(session, termo, limite=200)
+
+    def _ficheiro_equivalencias(self) -> Path | None:
+        pasta = self._pasta_imagens_ferragens()
+        return lmi.ficheiro_equivalencias(pasta) if pasta is not None else None
+
+    def _trocar_ferragem(self, g: dict | None) -> None:
+        """Troca a linha por um artigo equivalente do PHC / Matérias-Primas: a antiga fica
+        riscada e a nova entra no lugar dela."""
+        if self.lista is None or self.so_ver or not g or g.get("removida"):
+            return
+        from app.ui.widgets.lista_material_ferragens import EquivalentesDialog  # noqa: PLC0415
+
+        ficheiro = self._ficheiro_equivalencias()
+        usadas = lmi.equivalentes_usadas(lmi.ler_equivalencias(ficheiro), g) if ficheiro else {}
+        janela = EquivalentesDialog(g, self._procurar_equivalentes, usadas, self)
+        if janela.exec() != QDialog.DialogCode.Accepted or not janela.escolhidos():
+            return
+        r = janela.escolhidos()[0]
+        self._guardar_desfazer()
+        nova = lmi.trocar_ferragem(self.lista, g, r, janela.quantidade())
+        ref = (r.get("ref_phc") or "").upper()
+        if r.get("preco") and ref:
+            if r.get("origem") == "PHC":
+                self._phc.setdefault(ref, {"Descricao": r["descricao"],
+                                           "Preco_Custo": r["preco"], "Unidade": r.get("un")})
+            else:
+                self._mp_refs.setdefault(r["ref_phc"], {"descricao": r["descricao"],
+                                                        "preco": r["preco"], "imagem": ""})
+        if ficheiro is not None:
+            lmi.registar_equivalencia(ficheiro, g, r)   # para todos os colegas
+        self._marcar_alterada()
+        self._depois_de_acrescentar([nova["chave"]])
+        self.status_label.setText(
+            f"Trocada: {g.get('ref_phc') or 'sem Ref'} «{g.get('descricao', '')}» → "
+            f"{nova['ref_phc'] or 'sem Ref'} «{nova['descricao']}». A antiga ficou riscada "
+            "(«mostrar removidas»). Ctrl+Z desfaz.")
+
+    def _desfazer_troca_ferragem(self, g: dict | None) -> None:
+        if self.lista is None or self.so_ver or not (g or {}).get("trocada_de"):
+            return
+        self._guardar_desfazer()
+        antiga = lmi.desfazer_troca(self.lista, g["chave"])
+        self._marcar_alterada()
+        self._encher_ferragens()
+        if antiga:
+            self._escolher_ferragens([antiga])
+        self.status_label.setText("Troca desfeita: voltou a linha original. Ctrl+Z repõe a troca.")
 
     def _copiar_imagem_para_lista(self, ficheiro: str, nome: str) -> str:
         import shutil  # noqa: PLC0415
