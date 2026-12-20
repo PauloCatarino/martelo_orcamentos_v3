@@ -5006,7 +5006,7 @@ acentos não contam; o espaço continua a separar. **Fechar e reabrir o Martelo 
 8. Separador **Placas** › botão direito num material › **Escolher a placa no Woodstore…**. Esperado: é a mesma
    janela, com a mesma pesquisa.
 
-### Lista de Material Integrada: sugestões ao escrever nas Notas das Peças (2026-12-20, POR TESTAR)
+### Lista de Material Integrada: sugestões ao escrever nas Notas das Peças (2026-12-20, TESTADO pelo Paulo: ok)
 
 Pedido do Paulo de 20-12-2026 (opção A): como no Excel, ao escrever nas Notas aparece por baixo da célula a lista
 das notas **já escritas nesta lista (nesta obra)**. Decisão dele: só a obra aberta; nada se grava à parte, não
