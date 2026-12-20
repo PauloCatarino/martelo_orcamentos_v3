@@ -4985,7 +4985,7 @@ Ideia do Paulo de 19-12-2026. Ver doc 39 §10 (16.ª ronda). **Fechar e reabrir 
 iMos**: a linha trocada mantém a quantidade antiga e fica com aviso a vermelho na Ref («troca: no iMos a quantidade
 passou de 2 para 4»).
 
-### Lista de Material Integrada: pesquisa multitexto na janela «Placas do Woodstore» (2026-12-20, POR TESTAR)
+### Lista de Material Integrada: pesquisa multitexto na janela «Placas do Woodstore» (2026-12-20, TESTADO pelo Paulo: ok)
 
 Pedido do Paulo de 20-12-2026: o campo de pesquisa da janela do Woodstore passa a aceitar vários pedaços separados
 por `%`, como as outras pesquisas do Martelo (usa o mesmo `termo_tokens` da Biblioteca de módulos e o `normalizar`
