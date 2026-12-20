@@ -1348,6 +1348,38 @@ def test_escolher_placa_no_woodstore_troca_nas_pecas(janela, monkeypatch):
     assert mod.EscolherPlacaWoodstoreDialog is EscolherPlacaWoodstoreDialog
 
 
+def test_woodstore_pesquisa_multitexto():
+    # O Paulo, 20-12-2026: vários pedaços separados por «%», por qualquer ordem, todos têm
+    # de existir (como nas outras pesquisas do Martelo); acentos e maiúsculas não contam.
+    from app.ui.widgets.lista_material_ferramentas import EscolherPlacaWoodstoreDialog
+
+    QApplication.instance() or QApplication([])
+    catalogo = [
+        {"Codigo": "MDF_MR_MLM_BRANCO_B3822/MA_25MM", "Material": "BRANCO", "Comprimento": 2800,
+         "Largura": 2070, "Espessura": 25, "Disponivel": 2},
+        {"Codigo": "MDF_MR_MLM_BRANCO_B3822/MA_19MM", "Material": "BRANCO", "Comprimento": 2800,
+         "Largura": 2070, "Espessura": 19, "Disponivel": 4},
+        {"Codigo": "AGL_MLM_LINHO_CANCUN_19MM", "Material": "LINHO CANCÚN", "Comprimento": 2850,
+         "Largura": 2100, "Espessura": 19, "Disponivel": 9},
+    ]
+    j = EscolherPlacaWoodstoreDialog("X", lmi.placas_do_woodstore(catalogo, "X"), "", 1)
+
+    def codigos(texto):
+        j.procura.setText(texto)
+        assert j.tabela.rowCount() == len(j.visiveis())
+        return sorted(p["codigo"] for p in j.visiveis())
+
+    assert len(codigos("")) == 3
+    assert codigos("19mm%branco") == ["MDF_MR_MLM_BRANCO_B3822/MA_19MM"]
+    assert codigos("BRANCO % mdf") == ["MDF_MR_MLM_BRANCO_B3822/MA_19MM",
+                                       "MDF_MR_MLM_BRANCO_B3822/MA_25MM"]
+    assert codigos("cancun%linho") == ["AGL_MLM_LINHO_CANCUN_19MM"]      # sem o acento
+    assert codigos("cancún agl") == ["AGL_MLM_LINHO_CANCUN_19MM"]        # o espaço também separa
+    assert codigos("B3822/MA_25") == ["MDF_MR_MLM_BRANCO_B3822/MA_25MM"]  # como antes
+    assert codigos("branco%linho") == []                                  # têm de existir TODOS
+    assert "%" in j.procura.toolTip() and "%" in j.procura.placeholderText()
+
+
 def test_lista_integrada_abre_em_janela_propria():
     # O Paulo, 05-12-2026: poder usar o Martelo com a lista aberta.
     import inspect

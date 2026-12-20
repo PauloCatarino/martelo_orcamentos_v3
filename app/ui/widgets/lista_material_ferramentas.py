@@ -715,8 +715,13 @@ class EscolherPlacaWoodstoreDialog(QDialog):
         v.addWidget(topo)
         linha = QHBoxLayout()
         self.procura = QLineEdit(termo)
-        self.procura.setPlaceholderText("Procurar no código ou no decor…")
-        self.procura.setToolTip("Começa com o código da cor do material; apague para ver todas.")
+        self.procura.setPlaceholderText(
+            "Procurar no código ou no decor: vários pedaços separados por % (ex.: branco%mdf%19)…")
+        self.procura.setToolTip(
+            "Começa com o código da cor do material; apague para ver todas.\n"
+            "Pode escrever vários pedaços separados por % (ou por espaço): têm de existir todos,\n"
+            "por qualquer ordem, no código ou no decor. Ex.: branco%mdf%19.\n"
+            "Maiúsculas e acentos não contam.")
         linha.addWidget(self.procura, 1)
         self.mesma_esp = QCheckBox("Só a mesma espessura")
         self.esp = _espessura_do_nome(material)
@@ -770,12 +775,17 @@ class EscolherPlacaWoodstoreDialog(QDialog):
         self._encher()
 
     def visiveis(self) -> list[dict]:
-        import re  # noqa: PLC0415
+        # Pesquisa multitexto, como nas outras pesquisas do Martelo (o Paulo, 20-12-2026): os
+        # pedaços separam-se por «%» (ou espaço) e têm de existir TODOS, por qualquer ordem,
+        # sem olhar a maiúsculas nem a acentos.
+        from app.domain.modulo_pesquisa import termo_tokens  # noqa: PLC0415
+        from app.domain.pesquisa_texto import normalizar  # noqa: PLC0415
 
-        palavras = [t for t in re.split(r"[_/\s]+", self.procura.text().casefold()) if t]
+        palavras = [t for pedaco in termo_tokens(self.procura.text())
+                    for t in normalizar(pedaco).split()]
         resultado = []
         for p in self.placas:
-            texto = (p["codigo"] + " " + p["decor"]).casefold()
+            texto = normalizar(f"{p['codigo']} {p['decor']} {p['esp']:g}")
             if any(t not in texto for t in palavras):
                 continue
             if self.mesma_esp.isChecked() and self.esp > 0 and abs(round(p["esp"]) - self.esp) > 1:

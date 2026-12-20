@@ -4985,6 +4985,27 @@ Ideia do Paulo de 19-12-2026. Ver doc 39 §10 (16.ª ronda). **Fechar e reabrir 
 iMos**: a linha trocada mantém a quantidade antiga e fica com aviso a vermelho na Ref («troca: no iMos a quantidade
 passou de 2 para 4»).
 
+### Lista de Material Integrada: pesquisa multitexto na janela «Placas do Woodstore» (2026-12-20, POR TESTAR)
+
+Pedido do Paulo de 20-12-2026: o campo de pesquisa da janela do Woodstore passa a aceitar vários pedaços separados
+por `%`, como as outras pesquisas do Martelo (usa o mesmo `termo_tokens` da Biblioteca de módulos e o `normalizar`
+do motor de pesquisa). Têm de existir todos, por qualquer ordem, no código, no decor ou na espessura; maiúsculas e
+acentos não contam; o espaço continua a separar. **Fechar e reabrir o Martelo antes de testar.**
+
+**Guião de teste**
+
+1. Produção › obra `1885_02_26_JF_VIVA` › **Lista Material Integrada** › separador **Peças**.
+2. Botão direito numa peça › **Procurar o material no Woodstore…**. Esperado: abre a janela «Placas do Woodstore»,
+   com o código da cor já escrito na pesquisa (como antes).
+3. Apagar a pesquisa e escrever `branco%19`. Esperado: só ficam as placas que têm «branco» **e** «19» (a ordem não
+   interessa: `19%branco` dá o mesmo). A linha de estado por baixo diz «N de M placas do Woodstore».
+4. Escrever `mdf%branco%b3822`. Esperado: só as placas com os três pedaços.
+5. Escrever `cancun` (sem acento) ou `CANCUN`. Esperado: encontra o mesmo que com acento ou em minúsculas.
+6. Escrever `branco%linho`. Esperado: nada (nenhuma placa tem as duas palavras).
+7. Passar o rato por cima do campo de pesquisa. Esperado: a dica explica os pedaços separados por `%`.
+8. Separador **Placas** › botão direito num material › **Escolher a placa no Woodstore…**. Esperado: é a mesma
+   janela, com a mesma pesquisa.
+
 ### Cópias de segurança às 21:30, com tudo o que é preciso para repor o Martelo (2026-12-03)
 
 Além da base `martelo_v3`, vão para `\\SERVER_LE\Backup\Backup_Martelo_V3` os catálogos, o Martelo V2, o
