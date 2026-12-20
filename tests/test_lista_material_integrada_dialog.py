@@ -1380,6 +1380,88 @@ def test_woodstore_pesquisa_multitexto():
     assert "%" in j.procura.toolTip() and "%" in j.procura.placeholderText()
 
 
+def test_sugestoes_notas_so_desta_lista_e_do_mesmo_tipo_primeiro():
+    # O Paulo, 20-12-2026: como o Excel, sugere o que já foi escrito NESTA obra; nas portas
+    # vêm primeiro as notas das outras portas; quase iguais contam como uma.
+    linhas = [
+        {"id": 1, "v": {"Descricao": "Porta Esq", "Notas": "Lacar 1 face + pux tic-tac"}},
+        {"id": 2, "v": {"Descricao": "Portas Dir", "Notas": "lacar 1 face +  pux TIC-TAC"}},
+        {"id": 3, "v": {"Descricao": "Porta", "Notas": "Lacar 1 face + pux tic-tac"}},
+        {"id": 4, "v": {"Descricao": "Lateral", "Notas": "Lacar 2 faces"}},
+        {"id": 5, "v": {"Descricao": "Lateral", "Notas": "Lacar 2 faces"}},
+        {"id": 6, "v": {"Descricao": "Lateral", "Notas": "Lacar 2 faces"}},
+        {"id": 7, "v": {"Descricao": "Fundo", "Notas": "Rasgo 9mm Orla depois de colar: ORL_X"}},
+        {"id": 8, "v": {"Descricao": "Porta", "Notas": "Antiga"}, "apagada": True},
+        {"id": 9, "v": {"Descricao": "Porta", "Notas": ""}},
+    ]
+    lista = {"linhas": linhas}
+    # Na porta: a das portas vem primeiro, apesar de «Lacar 2 faces» ser mais usada.
+    assert lmi.sugestoes_notas(lista, "lac", "Porta") == [
+        "Lacar 1 face + pux tic-tac", "Lacar 2 faces"]
+    # Numa lateral é ao contrário.
+    assert lmi.sugestoes_notas(lista, "lac", "Lateral")[0] == "Lacar 2 faces"
+    # Pedaços a meio, por qualquer ordem, sem acentos nem maiúsculas.
+    assert lmi.sugestoes_notas(lista, "TÍC face", "Porta") == ["Lacar 1 face + pux tic-tac"]
+    # O que o Martelo escreve sozinho («Orla depois de colar») não entra; as apagadas também não.
+    assert lmi.sugestoes_notas(lista, "rasgo", "Fundo") == ["Rasgo 9mm"]
+    assert lmi.sugestoes_notas(lista, "antig", "Porta") == []
+    # A própria linha não conta e o texto já igual não se sugere.
+    assert lmi.sugestoes_notas({"linhas": linhas[:1]}, "lac", "Porta", excluir_id=1) == []
+    assert lmi.sugestoes_notas(lista, "lacar 2 faces", "Lateral") == []
+    assert lmi.sugestoes_notas(lista, "  ", "Porta") == []
+
+
+def test_notas_sugestoes_ao_escrever_na_grelha(janela):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QLineEdit
+
+    d = janela
+    d.so_ver = False
+    d.show()
+    col = lmi.COLUNAS.index("Notas")
+    linhas = {_texto(d, r, "Descricao"): r for r in range(d.tabela.rowCount())}
+    # Uma nota já escrita na lateral; agora escreve-se na porta.
+    d.tabela.item(linhas["Lateral Direita"], col).setText("Lacar 1 face + pux tic-tac")
+    r = linhas["Porta"]
+
+    def editar(texto):
+        d.tabela.setCurrentCell(r, col)
+        d.tabela.editItem(d.tabela.item(r, col))
+        QApplication.processEvents()
+        editor = d.tabela.findChild(QLineEdit)
+        assert editor is not None and editor.isVisible()
+        editor.clear()
+        QTest.keyClicks(editor, texto)
+        QApplication.processEvents()
+        return editor
+
+    # 1) Seta para baixo + Enter: usa a sugestão e continua a escrever; Enter grava.
+    editor = editar("tic")
+    popup = editor._sugestoes.popup()
+    assert popup.isVisible()
+    assert editor._sugestoes.modelo.stringList() == ["Lacar 1 face + pux tic-tac"]
+    assert not popup.currentIndex().isValid()          # nada escolhido à partida
+    QTest.keyClick(popup, Qt.Key.Key_Down)
+    QTest.keyClick(popup, Qt.Key.Key_Return)
+    QApplication.processEvents()
+    assert not popup.isVisible()
+    assert editor.text() == "Lacar 1 face + pux tic-tac"
+    assert d.tabela.state() == d.tabela.State.EditingState   # ainda dá para alterar
+    QTest.keyClicks(editor, " 2x")
+    QTest.keyClick(editor, Qt.Key.Key_Return)
+    QApplication.processEvents()
+    assert _texto(d, r, "Notas") == "Lacar 1 face + pux tic-tac 2x"
+
+    # 2) Sem escolher nenhuma sugestão, o Enter grava o que se escreveu (como sempre).
+    editor = editar("Lac")
+    popup = editor._sugestoes.popup()
+    assert popup.isVisible()
+    QTest.keyClick(popup, Qt.Key.Key_Return)
+    QApplication.processEvents()
+    assert _texto(d, r, "Notas") == "Lac"
+
+
 def test_lista_integrada_abre_em_janela_propria():
     # O Paulo, 05-12-2026: poder usar o Martelo com a lista aberta.
     import inspect

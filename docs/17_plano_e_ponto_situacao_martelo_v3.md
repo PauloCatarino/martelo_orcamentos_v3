@@ -5006,6 +5006,32 @@ acentos não contam; o espaço continua a separar. **Fechar e reabrir o Martelo 
 8. Separador **Placas** › botão direito num material › **Escolher a placa no Woodstore…**. Esperado: é a mesma
    janela, com a mesma pesquisa.
 
+### Lista de Material Integrada: sugestões ao escrever nas Notas das Peças (2026-12-20, POR TESTAR)
+
+Pedido do Paulo de 20-12-2026 (opção A): como no Excel, ao escrever nas Notas aparece por baixo da célula a lista
+das notas **já escritas nesta lista (nesta obra)**. Decisão dele: só a obra aberta; nada se grava à parte, não
+passa para outras obras nem mistura notas de outros utilizadores. Ordem: primeiro as notas de peças do mesmo tipo
+(1.ª palavra da Descrição: «Porta», «Portas Dir»… contam como «porta»), depois as que começam pelo que se escreveu,
+depois as mais usadas. Notas quase iguais (maiúsculas, acentos, espaços a mais) aparecem uma só vez, na forma mais
+escrita. A parte «Orla depois de colar: …» (escrita pelo Martelo) e as linhas eliminadas não entram.
+**Fechar e reabrir o Martelo antes de testar.**
+
+**Guião de teste**
+
+1. Produção › obra `1885_02_26_JF_VIVA` › **Lista Material Integrada** › separador **Peças**.
+2. Numa linha de **Porta**, escrever nas Notas `Lacar 1 face + pux tic-tac` e Enter.
+3. Noutra linha de **Porta**, começar a escrever nas Notas `tic`. Esperado: abre por baixo da célula uma lista
+   com «Lacar 1 face + pux tic-tac» (o texto escrito procura-se também a meio da nota).
+4. Seta para baixo › Enter (ou Tab). Esperado: a célula fica com a nota completa e **continua aberta para
+   alterar**; escrever ` 2x` e Enter. Esperado: grava «Lacar 1 face + pux tic-tac 2x».
+5. Numa lateral escrever nas Notas `Lacar 2 faces` (2 ou 3 linhas). Depois, numa **Porta**, escrever `lac`.
+   Esperado: «Lacar 1 face + pux tic-tac» aparece **antes** de «Lacar 2 faces» (é a nota das portas). Numa
+   **lateral**, escrever `lac`: agora «Lacar 2 faces» vem primeiro.
+6. Escrever `LACAR 1 FACE` numa peça e, noutra, `lac`. Esperado: a nota aparece uma só vez (maiúsculas não contam).
+7. Escrever `Lac` e Enter **sem** usar a seta. Esperado: grava «Lac» (a lista não escolhe sozinha). Tab sem
+   escolher passa à célula seguinte, como sempre. Esc fecha a lista.
+8. Abrir outra obra e escrever `lac` nas Notas. Esperado: só aparecem as notas dessa obra.
+
 ### Cópias de segurança às 21:30, com tudo o que é preciso para repor o Martelo (2026-12-03)
 
 Além da base `martelo_v3`, vão para `\\SERVER_LE\Backup\Backup_Martelo_V3` os catálogos, o Martelo V2, o

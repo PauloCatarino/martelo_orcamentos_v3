@@ -2014,6 +2014,69 @@ _PALAVRAS_TIPO_PLACA = frozenset({
 })
 
 
+# ---------------------------------------------------------------------------
+# Sugestões ao escrever nas Notas das Peças (o Paulo, 20-12-2026): como o Excel, mostra o
+# que já foi escrito. SÓ as notas desta lista (desta obra): nada se grava nem se mistura
+# com outras obras ou com outros utilizadores.
+# ---------------------------------------------------------------------------
+
+_ORLA_DEPOIS_DE_COLAR = re.compile(r"\s*Orla depois de colar:\s*\S+", re.I)
+
+
+def tipo_de_peca(descricao: str) -> str:
+    """A 1.ª palavra da descrição, sem acentos nem plural: «Portas Esq» → «porta»."""
+    from app.domain.pesquisa_texto import normalizar, raiz  # noqa: PLC0415
+
+    palavras = normalizar(descricao).split()
+    return raiz(palavras[0]) if palavras else ""
+
+
+def _chave_nota(texto: str) -> str:
+    """Duas notas «quase iguais» (maiúsculas, acentos, espaços) dão a mesma chave."""
+    from app.domain.pesquisa_texto import normalizar  # noqa: PLC0415
+
+    return normalizar(texto)
+
+
+def sugestoes_notas(lista: dict, texto: str, descricao: str = "", excluir_id=None,
+                    limite: int = 12) -> list[str]:
+    """As notas já escritas nesta lista que contêm o que se está a escrever (cada palavra,
+    por qualquer ordem, também a meio: «tic» encontra «pux tic-tac»).
+
+    Ordem: primeiro as usadas em peças do mesmo tipo (a 1.ª palavra da Descrição, ex.
+    «porta»), depois as que começam pelo texto escrito, depois as mais usadas. Notas quase
+    iguais contam como uma só e aparece a forma mais escrita. A parte «Orla depois de
+    colar: …» (escrita pelo Martelo) não entra."""
+    procurado = _chave_nota(texto)
+    palavras = procurado.split()
+    if not palavras:
+        return []
+    tipo = tipo_de_peca(descricao)
+    grupos: dict[str, dict] = {}
+    for ordem, linha in enumerate(linhas_ativas(lista)):
+        if excluir_id is not None and linha.get("id") == excluir_id:
+            continue
+        v = linha.get("v", {})
+        nota = re.sub(r"\s+", " ", _ORLA_DEPOIS_DE_COLAR.sub("", str(v.get("Notas") or ""))).strip()
+        chave = _chave_nota(nota)
+        if not chave:
+            continue
+        g = grupos.setdefault(chave, {"formas": {}, "total": 0, "mesmo_tipo": 0, "ordem": ordem})
+        g["formas"][nota] = g["formas"].get(nota, 0) + 1
+        g["total"] += 1
+        if tipo and tipo_de_peca(v.get("Descricao", "")) == tipo:
+            g["mesmo_tipo"] += 1
+    escolhidas = []
+    for chave, g in grupos.items():
+        if chave == procurado or any(p not in chave for p in palavras):
+            continue
+        forma = max(g["formas"].items(), key=lambda par: par[1])[0]
+        escolhidas.append(((g["mesmo_tipo"] == 0, not chave.startswith(procurado),
+                            -g["mesmo_tipo"], -g["total"], g["ordem"]), forma))
+    escolhidas.sort(key=lambda par: par[0])
+    return [forma for _ordem, forma in escolhidas[:limite]]
+
+
 def trocar_material(lista: dict, antigo: str, novo: str, ids=None) -> int:
     """Troca o Material ``antigo`` por ``novo`` nas linhas ativas (só nas ``ids``, se dadas).
     Fica como edição da lista (amarelo) e no Histórico. Devolve quantas linhas mudaram."""

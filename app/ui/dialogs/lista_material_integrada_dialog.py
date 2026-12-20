@@ -13,12 +13,14 @@ import re
 from html import escape
 from pathlib import Path
 
-from PySide6.QtCore import QItemSelectionModel, QRect, QSize, Qt, QTimer, QUrl
+from PySide6.QtCore import (
+    QEvent, QItemSelectionModel, QRect, QSize, QStringListModel, Qt, QTimer, QUrl,
+)
 from PySide6.QtGui import (
-    QBrush, QColor, QDesktopServices, QFont, QGuiApplication, QPen, QPixmap,
+    QBrush, QColor, QDesktopServices, QFont, QGuiApplication, QKeyEvent, QPen, QPixmap,
 )
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
+    QAbstractItemView, QApplication, QCheckBox, QComboBox, QCompleter, QDialog, QDialogButtonBox,
     QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
     QListWidget, QListWidgetItem, QMenu, QMessageBox, QPushButton, QSplitter, QTableWidget,
     QTableWidgetItem, QTabWidget, QTextEdit, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
@@ -97,12 +99,19 @@ class FormulaDelegate(QStyledItemDelegate):
             pintor.drawText(caixa, int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop), "f")
             pintor.restore()
 
+    #: Quem dá as sugestões das Notas: ``f(indice, texto) -> list[str]`` (posto pela janela).
+    sugestoes_notas = None
+
     def createEditor(self, parent, opcao, indice):  # noqa: N802
         editor = super().createEditor(parent, opcao, indice)
         if isinstance(editor, QLineEdit) and indice.column() == lmi.COLUNAS.index("Artigo"):
             editor.setMaxLength(lmi.MAX_ARTIGO_CUTRITE)
             editor.setToolTip(f"No máximo {lmi.MAX_ARTIGO_CUTRITE} caracteres (o Cut-Rite dá erro "
                               "com mais).")
+        if (isinstance(editor, QLineEdit) and self.sugestoes_notas is not None
+                and indice.column() == lmi.COLUNAS.index("Notas")):
+            editor._sugestoes = SugestoesNotas(
+                editor, lambda texto, i=indice: self.sugestoes_notas(i, texto))
         return editor
 
     def setEditorData(self, editor, indice):  # noqa: N802
@@ -111,6 +120,60 @@ class FormulaDelegate(QStyledItemDelegate):
             editor.setText("=" + str(formula))
             return
         super().setEditorData(editor, indice)
+
+
+class SugestoesNotas(QCompleter):
+    """Ao escrever nas Notas das Peças, a lista do que já foi escrito nesta obra (o Paulo,
+    20-12-2026). Seta para baixo + Enter/Tab aceita e continua a escrever (pode alterar o
+    texto); sem escolher nada, Enter e Tab fazem o mesmo de sempre (gravam a célula)."""
+
+    def __init__(self, editor: QLineEdit, procurar) -> None:
+        super().__init__(editor)
+        self.editor = editor
+        self.procurar = procurar
+        self.modelo = QStringListModel(self)
+        self.setModel(self.modelo)
+        self.setCompletionMode(QCompleter.CompletionMode.UnfilteredPopupCompletion)
+        self.setMaxVisibleItems(10)
+        self.setWidget(editor)       # não setCompleter: o QLineEdit não escolhe sozinho
+        self.popup().setToolTip("Notas já escritas nesta obra (primeiro as de peças do mesmo "
+                                "tipo). Seta para baixo + Enter ou Tab: usar; Esc: fechar.")
+        self.popup().installEventFilter(self)
+        self.activated[str].connect(self._usar)
+        editor.textEdited.connect(self._mostrar)
+        editor.setToolTip("Ao escrever aparecem as notas já escritas nesta obra (seta para "
+                          "baixo + Enter ou Tab para usar uma e depois alterar).")
+
+    def _mostrar(self, texto: str) -> None:
+        sugestoes = self.procurar(texto) if texto.strip() else []
+        self.modelo.setStringList(sugestoes)
+        if not sugestoes:
+            self.popup().hide()
+            return
+        caixa = self.editor.rect()
+        caixa.setWidth(max(caixa.width(), 380))
+        self.complete(caixa)
+        self.popup().setCurrentIndex(self.modelo.index(-1, 0))   # nada escolhido à partida
+
+    def _usar(self, texto: str) -> None:
+        self.editor.setText(texto)
+        self.editor.setFocus()
+        self.editor.end(False)
+
+    def eventFilter(self, objeto, evento):  # noqa: N802
+        if (objeto is self.popup() and evento.type() == QEvent.Type.KeyPress
+                and evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Tab,
+                                     Qt.Key.Key_Backtab)):
+            escolhida = self.popup().currentIndex()
+            self.popup().hide()
+            if escolhida.isValid():
+                self._usar(str(escolhida.data()))
+            else:
+                # Sem sugestão escolhida: a tecla vai para a célula (grava, ou passa à seguinte).
+                QApplication.sendEvent(self.editor, QKeyEvent(
+                    QEvent.Type.KeyPress, evento.key(), evento.modifiers()))
+            return True
+        return super().eventFilter(objeto, evento)
 
 
 class TipoLacagemDelegate(QStyledItemDelegate):
@@ -668,7 +731,9 @@ class ListaMaterialIntegradaDialog(QDialog):
             "refazer": self._refazer_ultima,
             "pesquisar": self._pesquisar_substituir,
         }
-        self.tabela.setItemDelegate(FormulaDelegate(self.tabela))
+        delegado = FormulaDelegate(self.tabela)
+        delegado.sugestoes_notas = self._sugestoes_notas
+        self.tabela.setItemDelegate(delegado)
         self.tabela.setItemDelegateForColumn(
             lmi.COLUNAS.index("Tipo_Lacagem"),
             TipoLacagemDelegate(self.tabela, lambda: lmi.tipos_lacagem(self.prefs)))
@@ -4273,6 +4338,16 @@ class ListaMaterialIntegradaDialog(QDialog):
         self._encher_historico()
         self.status_label.setText(
             f"Enviada para o CUT-RITE; {len(janela.escolhidas())} fase(s) dada(s) por feita(s).")
+
+    def _sugestoes_notas(self, indice, texto: str) -> list[str]:
+        """As notas já escritas NESTA lista (o Paulo, 20-12-2026: só desta obra, nada se grava
+        nem se mistura com outras obras ou utilizadores), primeiro as do mesmo tipo de peça."""
+        if self.lista is None:
+            return []
+        ident = indice.siblingAtColumn(0).data(Qt.ItemDataRole.UserRole)
+        linha = next((l for l in self.lista.get("linhas", []) if l.get("id") == ident), None)
+        descricao = (linha or {}).get("v", {}).get("Descricao", "")
+        return lmi.sugestoes_notas(self.lista, texto, descricao, excluir_id=ident)
 
     def _ids_selecionados(self) -> list[int]:
         ids = []
