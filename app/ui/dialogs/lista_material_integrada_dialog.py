@@ -597,6 +597,8 @@ class ListaMaterialIntegradaDialog(QDialog):
         # horas do Streamlit e do desenho, margens só desta obra e mini painel.
         self.pagina_custo = SeparadorCustoObra(self)
         self.separadores.addTab(self.pagina_custo, "Custo da obra")
+        self._separador_antes = self.separadores.currentIndex()
+        self.separadores.currentChanged.connect(self._saiu_do_custo)
         self.separadores.currentChanged.connect(self._custo_a_vista)
         self.historico = QTextEdit()
         self.historico.setReadOnly(True)
@@ -3792,6 +3794,17 @@ class ListaMaterialIntegradaDialog(QDialog):
             self._encher_avisos()
         self._encher_revisor()
 
+    def _saiu_do_custo(self, indice: int) -> None:
+        """Ao sair do Custo da obra com preços por fixar: «Pretende fixar os preços?»
+        (o Paulo, 21-12-2026). Cancelar volta ao separador."""
+        antes, self._separador_antes = self._separador_antes, indice
+        if self.separadores.widget(antes) is not self.pagina_custo or indice == antes:
+            return
+        if self.pagina_custo.deve_perguntar_fixar() and not self.pagina_custo.perguntar_fixar():
+            self.separadores.setCurrentWidget(self.pagina_custo)
+            return
+        self.pagina_custo.saiu()
+
     def _custo_a_vista(self, _indice: int = -1) -> None:
         """O custo só se calcula quando o separador está à vista (lê o Cut-Rite e a base)."""
         if self.separadores.currentWidget() is self.pagina_custo:
@@ -5815,6 +5828,8 @@ class ListaMaterialIntegradaDialog(QDialog):
         """Pergunta se grava e abre o trinco. Só pergunta uma vez (Esc e o X)."""
         if getattr(self, "_fechar_confirmado", False):
             return True
+        if self.pagina_custo.deve_perguntar_fixar() and not self.pagina_custo.perguntar_fixar(ao_fechar=True):
+            return False
         if self.alterada and not self.so_ver:
             resposta = QMessageBox.question(
                 self, "Lista Material Integrada", "Quer gravar as alterações?",

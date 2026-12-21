@@ -63,6 +63,9 @@ def test_aviso_diario_pede_e_mostra(monkeypatch, _app, tmp_path):
         monkeypatch.setattr(objeto, "_ultima_verificacao", lambda: None)
         monkeypatch.setattr(objeto, "_guardar_verificacao", dias.append)
         pedidos = []
+        # Sem a procura real em segundo plano: a resposta chegava mais tarde, já sem o
+        # «exec» trocado, e abria um aviso modal noutro teste (a bateria ficava parada).
+        objeto.pedir_verificacao.disconnect(objeto._trabalho.verificar)
         objeto.pedir_verificacao.connect(lambda: pedidos.append(1))
         objeto.verificar_se_e_hora()
         assert pedidos == [1] and len(dias) == 1

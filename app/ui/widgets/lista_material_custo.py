@@ -9,6 +9,7 @@ categoria, onde se mudam descrições, quantidades e preços (só nesta obra). A
 from __future__ import annotations
 
 import copy
+import time
 from pathlib import Path
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QThread, QTimer, Signal
@@ -41,6 +42,9 @@ COR_SEM_PRECO = QColor("#E8C7C1")
 COR_CATEGORIA = QColor(tema.BEGE_AREIA)
 
 PASTA_CUTRITE_PADRAO = r"I:\Cutrite\V12-Data\Data"
+
+#: Segundos seguidos no separador que contam como «esteve a validar os preços» (o Paulo, 21-12-2026).
+SEGUNDOS_A_VALIDAR = 30
 
 #: «12,5», «20+20», «8,62 €» → número (a mesma leitura das ferragens da lista).
 ler_numero = lmi.ler_numero
@@ -291,6 +295,11 @@ class SeparadorCustoObra(QWidget):
         self._resumo: c.Resumo | None = None
         self._a_encher = False
         self._worker: _TemposWorker | None = None
+        # Aviso «Pretende fixar os preços?» (o Paulo, 21-12-2026): mexeu num campo, ou ficou
+        # SEGUNDOS_A_VALIDAR seguidos no separador; um «Não» cala-o até à próxima edição.
+        self._mexeu = False
+        self._desde: float | None = None
+        self._calado = False
         self._montar()
 
     # ---- montagem ---------------------------------------------------------
@@ -449,6 +458,8 @@ class SeparadorCustoObra(QWidget):
         """Chamado quando o separador fica à vista: lê as fontes na 1.ª vez e refaz as contas."""
         if self.lista is None:
             return
+        if self._desde is None:
+            self._desde = time.monotonic()
         if self._fontes is None:
             self._reler(silencioso=True)
             return
@@ -819,6 +830,44 @@ class SeparadorCustoObra(QWidget):
 
     # ---- edição ------------------------------------------------------------------
 
+    def _marcar_alterada(self) -> None:
+        self._mexeu = True
+        self._calado = False
+        self.d._marcar_alterada()
+
+    def deve_perguntar_fixar(self) -> bool:
+        """Preços por fixar e o utilizador mexeu aqui ou ficou a validar o que está proposto."""
+        if not self._pode_editar() or self._calado or self._ler_custo().get("precos_fixados"):
+            return False
+        return self._mexeu or (self._desde is not None
+                               and time.monotonic() - self._desde >= SEGUNDOS_A_VALIDAR)
+
+    def perguntar_fixar(self, ao_fechar: bool = False) -> bool:
+        """«Pretende fixar os preços?». False = Cancelar (fica onde está). Ao fechar, o «Sim»
+        fixa e grava logo a lista (o Paulo, 21-12-2026)."""
+        resposta = QMessageBox.question(
+            self.d, "Custo da obra",
+            "Os preços do Custo da obra ainda não estão fixados.\n\n"
+            "Se não os fixar, da próxima vez que abrir a lista os preços podem ser outros "
+            "(passam a ser os de hoje).\n\nPretende fixar os preços?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+            | QMessageBox.StandardButton.Cancel,
+        )
+        if resposta == QMessageBox.StandardButton.Cancel:
+            return False
+        if resposta == QMessageBox.StandardButton.Yes:
+            self._fixar()
+            if ao_fechar:
+                self.d._gravar()
+        else:
+            self._calado = True
+        self._mexeu = False
+        return True
+
+    def saiu(self) -> None:
+        """O separador deixou de estar à vista: o tempo «a validar» volta a contar do zero."""
+        self._desde = None
+
     def _linha(self, chave: str) -> c.LinhaCusto | None:
         return next((l for l in self._linhas if l.chave == chave), None)
 
@@ -856,7 +905,7 @@ class SeparadorCustoObra(QWidget):
         else:
             return
         c.editar(self.custo(), linha, campo, valor)
-        self.d._marcar_alterada()
+        self._marcar_alterada()
         self.d.status_label.setText(f"Custo da obra: «{linha.descricao}» mudado só nesta obra.")
         QTimer.singleShot(0, self.recalcular)
 
@@ -867,14 +916,14 @@ class SeparadorCustoObra(QWidget):
         if abs(margens.get(cat, c.MARGENS_PADRAO.get(cat, 0)) - valor) < 1e-9:
             return
         margens[cat] = valor
-        self.d._marcar_alterada()
+        self._marcar_alterada()
         QTimer.singleShot(0, self.recalcular)
 
     def _mudar_coeficiente(self, valor: float) -> None:
         if not self._pode_editar() or abs(c.coeficiente(self._ler_custo()) - valor) < 1e-9:
             return
         self.custo()["coeficiente"] = valor
-        self.d._marcar_alterada()
+        self._marcar_alterada()
         QTimer.singleShot(0, self.recalcular)
 
     def _menu(self, posicao) -> None:
@@ -899,20 +948,20 @@ class SeparadorCustoObra(QWidget):
 
     def _repor(self, linha: c.LinhaCusto) -> None:
         c.repor(self.custo(), linha.chave)
-        self.d._marcar_alterada()
+        self._marcar_alterada()
         self.recalcular()
 
     def _remover_extra(self, linha: c.LinhaCusto) -> None:
         extras = self.custo().get("extras", [])
         self.custo()["extras"] = [e for e in extras if e["chave"] != linha.chave]
-        self.d._marcar_alterada()
+        self._marcar_alterada()
         self.recalcular()
 
     def _linha_extra(self) -> None:
         if not self._pode_editar():
             return
         c.nova_extra(self.custo(), lmi.utilizador_atual(), "Linha nova (escreva a descrição)")
-        self.d._marcar_alterada()
+        self._marcar_alterada()
         self.recalcular()
         for i in range(self.arvore.topLevelItemCount()):
             pai = self.arvore.topLevelItem(i)
@@ -929,7 +978,7 @@ class SeparadorCustoObra(QWidget):
         if not self._pode_editar():
             return
         n = c.fixar_precos(self.custo(), self._calculadas(), lmi.utilizador_atual())
-        self.d._marcar_alterada()
+        self._marcar_alterada()
         self.recalcular()
         self.d.status_label.setText(f"Custo da obra: {n} preços fixados. Grave a lista para os guardar.")
 
@@ -949,7 +998,7 @@ class SeparadorCustoObra(QWidget):
         if janela.exec() != QDialog.DialogCode.Accepted:
             return
         n = c.aplicar_precos_de_hoje(self.custo(), janela.escolhidas())
-        self.d._marcar_alterada()
+        self._marcar_alterada()
         self.recalcular()
         self.d.status_label.setText(f"Custo da obra: {n} preço(s) passaram para os de hoje.")
 
@@ -1017,7 +1066,7 @@ class SeparadorCustoObra(QWidget):
         guardar["lines"] = [{k: v for k, v in l.items() if isinstance(v, (str, int, float, type(None)))}
                             for l in guardar.get("lines") or []]
         self.custo()["tempos"] = guardar
-        self.d._marcar_alterada()
+        self._marcar_alterada()
         self.recalcular()
         registadas = sum(c._f(s.get("hours")) for s in dados.get("sectors", [])
                          if s.get("sector") in dict(c.SETORES))

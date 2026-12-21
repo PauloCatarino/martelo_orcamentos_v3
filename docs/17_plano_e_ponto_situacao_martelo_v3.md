@@ -5032,6 +5032,44 @@ escrita. A parte «Orla depois de colar: …» (escrita pelo Martelo) e as linha
    escolher passa à célula seguinte, como sempre. Esc fecha a lista.
 8. Abrir outra obra e escrever `lac` nas Notas. Esperado: só aparecem as notas dessa obra.
 
+### Lista de Material Integrada: Custo da obra pergunta «Pretende fixar os preços?» (2026-12-21, TESTADO pelo Paulo: ok)
+
+Pedido do Paulo de 21-12-2026: os colegas esquecem-se de fixar os preços e, ao reabrir a lista, os preços mudam
+sem saberem porquê. Com os preços **ainda não fixados**, ao **mudar de separador** ou **fechar a lista** (também
+ao fechar o Martelo) aparece «Pretende fixar os preços?» (Sim / Não / Cancelar), se o utilizador:
+- mudou algum campo no Custo da obra (descrição, Qt, preço, Incluir, margem, coeficiente, linha extra, repor,
+  tempos do Streamlit), **ou**
+- ficou **30 segundos seguidos** no separador a ver o que está proposto (uma passagem rápida não pergunta).
+
+Decisões dele: **Sim** fixa (ao fechar, fixa **e grava logo**, sem o «Quer gravar?»); **Não** cala o aviso até
+voltar a mexer num campo do Custo da obra; **Cancelar** fica no separador (ou não fecha). Nunca pergunta com os
+preços já fixados, nem a quem só pode ver a lista. Código: `SeparadorCustoObra.deve_perguntar_fixar` /
+`perguntar_fixar` (`app/ui/widgets/lista_material_custo.py`) e `_saiu_do_custo` / `_pode_fechar`
+(`lista_material_integrada_dialog.py`). Testes: `tests/test_lista_material_custo_fixar_aviso.py`.
+**Fechar e reabrir o Martelo antes de testar.** Usar uma obra **com os preços por fixar** (o selo ao lado dos
+botões diz «Preços de hoje (ainda não fixados)»).
+
+**Guião de teste**
+
+1. Produção › escolher uma obra com lista › **Lista Material Integrada** › separador **Custo da obra**.
+   Confirmar o selo «Preços de hoje (ainda não fixados)».
+2. Clicar logo no separador **Peças** (menos de 30 s). Esperado: **não** pergunta nada.
+3. Voltar ao **Custo da obra**, esperar **30 segundos** sem mexer e clicar em **Peças**. Esperado: aparece
+   «Pretende fixar os preços?». Carregar em **Cancelar**. Esperado: continua no Custo da obra; selo igual.
+4. Clicar em **Peças** outra vez › **Não**. Esperado: passa para Peças. Voltar ao Custo da obra, esperar 30 s e
+   sair outra vez. Esperado: **não** volta a perguntar (o «Não» calou-o).
+5. No Custo da obra, duplo clique no **Preço** de uma ferragem › escrever `9,99` › Enter. Sair logo para
+   **Peças**. Esperado: pergunta (mexeu num campo). Carregar em **Sim**. Esperado: passa para Peças; ao voltar,
+   o selo diz «📌 Preços fixados a 21-12-2026 hh:mm por …»; a linha de baixo pede para gravar.
+6. Fechar a lista no **X** › «Quer gravar as alterações?» › **Não** (a lista volta como estava: por fixar).
+7. Abrir a mesma lista › Custo da obra › esperar 30 s › fechar no **X**. Esperado: «Pretende fixar os preços?».
+   **Cancelar**: a lista fica aberta. Fechar outra vez no X › **Sim**. Esperado: fecha **sem** perguntar
+   «Quer gravar?». Reabrir: o selo diz «📌 Preços fixados…».
+8. Com essa lista (já fixada) › Custo da obra › mudar um preço › mudar de separador e fechar. Esperado: **nunca**
+   pergunta pelos preços (só o «Quer gravar?» de sempre).
+9. Noutra obra por fixar › Custo da obra › esperar 30 s › fechar o **Martelo** inteiro (X da janela principal).
+   Esperado: aparece «Pretende fixar os preços?»; **Cancelar** não fecha o Martelo.
+
 ### Cópias de segurança às 21:30, com tudo o que é preciso para repor o Martelo (2026-12-03)
 
 Além da base `martelo_v3`, vão para `\\SERVER_LE\Backup\Backup_Martelo_V3` os catálogos, o Martelo V2, o
