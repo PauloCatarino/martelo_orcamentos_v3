@@ -211,6 +211,14 @@ def test_o_dir_id_da_obra_manda_sobre_o_nome() -> None:
     assert "PRODUCTIONID = 2" in consultas[0]
 
 
+def test_o_dir_id_de_outra_obra_noutra_base_nao_serve() -> None:
+    linhas = [{"ID": 9, "NAME": "1957_01_26_ILIDIO_RIBEIRO", "PRODUCTIONID": 7838, "GRAVADA": ""}]
+    with pytest.raises(ValueError, match="Não encontrei"):
+        svc.procurar_encomenda_imos(
+            "x", "1894_01_26_RS_WORLD", dir_id=7838, executar=lambda *_: linhas
+        )
+
+
 def test_library_path_sai_da_pasta_das_imagens() -> None:
     assert svc._pasta_library(r"I:\Library\Info\BITMAPS") == r"I:\Library"
     assert svc._pasta_library(r"J:\Lib\info\bitmaps\\") == r"J:\Lib"

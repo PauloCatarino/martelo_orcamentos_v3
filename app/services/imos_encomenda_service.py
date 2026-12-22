@@ -73,7 +73,6 @@ CAMPOS_FIXOS_ENCOMENDA: dict[str, Any] = {
     "EXPORTED": 0,
     "SOURCE": "IMOSADMIN",
     "CONTYPE": "STANDARD",
-    "DESIGN": "FOLGAS_FRENTES_2022",
     "CMS_PROCESS": 0,
     "CMS_CALCULATION": 1,
     "CMS_PRICE": 0,
@@ -81,6 +80,11 @@ CAMPOS_FIXOS_ENCOMENDA: dict[str, Any] = {
     "GLOBAL_SPEC_VERSION": MD5_SEM_ESPECIFICACAO,
     "DETAIL_SPEC_VERSION": MD5_SEM_ESPECIFICACAO,
 }
+
+# Desenho de frentes por defeito. Na base nova chama-se FOLGAS_FRENTES_STD; o
+# FOLGAS_FRENTES_2022 ficou lá só para as obras antigas.
+DESENHO_FRENTES = "FOLGAS_FRENTES_STD"
+DESENHO_FRENTES_IMOS_LE = "FOLGAS_FRENTES_2022"
 
 # Uma pasta/projeto é bem mais simples: sem CONTYPE, DESIGN nem especificação.
 CAMPOS_FIXOS_PASTA: dict[str, Any] = {
@@ -554,7 +558,14 @@ def preparar(
     )
 
 
-def nos_para_criar(plano: PlanoCriacaoImos) -> list[NoParaCriar]:
+def desenho_frentes(cfg: ImosConfig) -> str:
+    """O desenho de frentes por defeito da base configurada."""
+    if (cfg.get("database") or "").strip().casefold() == "imos_le":
+        return DESENHO_FRENTES_IMOS_LE
+    return DESENHO_FRENTES
+
+
+def nos_para_criar(plano: PlanoCriacaoImos, cfg: ImosConfig) -> list[NoParaCriar]:
     """Converte o plano na lista de nós, encadeando as pastas em falta.
 
     A primeira pasta em falta pendura-se na última que já existe; as seguintes
@@ -588,6 +599,7 @@ def nos_para_criar(plano: PlanoCriacaoImos) -> list[NoParaCriar]:
         ultimo_dir_id = None
 
     campos_encomenda: dict[str, Any] = dict(CAMPOS_FIXOS_ENCOMENDA)
+    campos_encomenda["DESIGN"] = desenho_frentes(cfg)
     for campo in plano.campos:
         campos_encomenda[campo.coluna] = campo.valor
 
@@ -618,7 +630,7 @@ def executar(
     gravado **depois** de o iMos confirmar: se a criação falhar, a obra fica
     como estava.
     """
-    criados = criar_nos(session, cfg, nos_para_criar(plano))
+    criados = criar_nos(session, cfg, nos_para_criar(plano, cfg))
     if processo is None:
         return criados
 

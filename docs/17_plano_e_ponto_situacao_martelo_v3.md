@@ -6285,3 +6285,18 @@ Correr pelo VS Code (`python -m app.main`), num orçamento de testes (261226_02)
 4. No fim, os quatro artigos aparecem como «atualizado»; o RP_06 e os que não mudaram de preço aparecem como «Sem alterações no desenho · mantido».
 5. No Martelo, Custeio do RP_02: há a linha FER0198 «PE NIVELADOR ILHARGA» com 4 unidades, e o preço do item é o novo.
 6. «Simular» outra vez: já não há «Preço gravado → simulado». «Atualizar todos» outra vez: todos «mantido».
+
+## Base nova do iMos `imos_LE2`: desenho de frentes e obras com o mesmo número interno (22-12-2026)
+
+O `DIR_ID` guardado na obra só é único dentro de uma base do iMos: 17 números são de obras diferentes na `imos_LE` e na
+base nova. O Martelo passa a aceitá-lo só quando o número da obra (antes do primeiro «_») é o mesmo. Nas encomendas novas,
+o desenho de frentes é `FOLGAS_FRENTES_STD`, exceto na `imos_LE`, que continua com `FOLGAS_FRENTES_2022`.
+
+1. **Configurações** → **Ligação iMos** → **Base de dados** = `imos_LE2` → **Testar ligação e permissões** → **Guardar
+   configuração**. A definição é de todos os PCs que usam a mesma base do Martelo: testar no Martelo de desenvolvimento.
+2. iX Organizer ligado à `imos_LE2`.
+3. **Produção** → obra de ensaio com `APAGAR` no cliente simplex → **Funções** → **Criar Encomenda IMOS…** → criar e abrir.
+   Esperado: a encomenda aparece no Organizer em `LANCA_ENCANTO` / ano / cliente, com o desenho de frentes `FOLGAS_FRENTES_STD`.
+4. **Produção** → obra `1894_01_26_RS_WORLD` → **Funções** → **Abrir no iX CAD**. Esperado: diz que a encomenda não existe
+   (só está na `imos_LE`). Antes abria a `1957_01_26_ILIDIO_RIBEIRO`.
+5. Repor a **Base de dados** em `imos_le`.

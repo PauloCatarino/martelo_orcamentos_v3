@@ -413,7 +413,7 @@ def test_so_a_encomenda_quando_as_pastas_existem(session, monkeypatch) -> None:
     _com_caminho(monkeypatch, _caminho())
     plano = servico.preparar(session, _cfg(), _obra())
 
-    nos = servico.nos_para_criar(plano)
+    nos = servico.nos_para_criar(plano, _cfg())
 
     assert len(nos) == 1
     assert nos[0].tipo == IMOS_TIPO_ENCOMENDA
@@ -425,7 +425,7 @@ def test_pastas_em_falta_encadeiam_se_pelo_indice(session, monkeypatch) -> None:
     _com_caminho(monkeypatch, _caminho(ano=None, cliente=None))
     plano = servico.preparar(session, _cfg(), _obra())
 
-    nos = servico.nos_para_criar(plano)
+    nos = servico.nos_para_criar(plano, _cfg())
 
     assert [no.nome for no in nos] == [
         "ANO_2026",
@@ -443,7 +443,7 @@ def test_so_a_pasta_do_cliente_em_falta(session, monkeypatch) -> None:
     _com_caminho(monkeypatch, _caminho(cliente=None))
     plano = servico.preparar(session, _cfg(), _obra())
 
-    nos = servico.nos_para_criar(plano)
+    nos = servico.nos_para_criar(plano, _cfg())
 
     assert [no.nome for no in nos] == ["LINHAS_DIREITAS", "1260_01_26_LINHAS_DIREITAS"]
     assert nos[0].parent_dir_id == 6624
@@ -454,7 +454,7 @@ def test_valores_fixos_da_encomenda_e_da_pasta(session, monkeypatch) -> None:
     _com_caminho(monkeypatch, _caminho(cliente=None))
     plano = servico.preparar(session, _cfg(), _obra())
 
-    pasta, encomenda = servico.nos_para_criar(plano)
+    pasta, encomenda = servico.nos_para_criar(plano, _cfg())
 
     assert pasta.campos["CMS_PROCESS"] == 1
     assert pasta.campos["SOURCE"] == "IMOSADMIN"
@@ -471,12 +471,21 @@ def test_valores_fixos_da_encomenda_e_da_pasta(session, monkeypatch) -> None:
     assert encomenda.campos["COMM"] == "1260"
 
 
+def test_na_base_nova_o_desenho_de_frentes_e_o_std(session, monkeypatch) -> None:
+    _com_caminho(monkeypatch, _caminho())
+    plano = servico.preparar(session, _cfg(), _obra())
+
+    for base in ("imos_LE2", "imos_LE_TESTE02"):
+        encomenda = servico.nos_para_criar(plano, {**_cfg(), "database": base})[-1]
+        assert encomenda.campos["DESIGN"] == "FOLGAS_FRENTES_STD"
+
+
 def test_plano_bloqueado_nao_gera_nos(session, monkeypatch) -> None:
     _com_caminho(monkeypatch, _caminho(encomenda=6765))
     plano = servico.preparar(session, _cfg(), _obra())
 
     with pytest.raises(RuntimeError, match="não pode ser executado"):
-        servico.nos_para_criar(plano)
+        servico.nos_para_criar(plano, _cfg())
 
 
 def test_nos_gerados_passam_na_validacao_do_motor_de_escrita(
@@ -488,7 +497,7 @@ def test_nos_gerados_passam_na_validacao_do_motor_de_escrita(
     _com_caminho(monkeypatch, _caminho(ano=None, cliente=None))
     plano = servico.preparar(session, _cfg(), _obra())
 
-    payload = imos_escrita.construir_payload(_cfg(), servico.nos_para_criar(plano))
+    payload = imos_escrita.construir_payload(_cfg(), servico.nos_para_criar(plano, _cfg()))
 
     assert len(payload["nos"]) == 3
     colunas = {campo["coluna"] for campo in payload["nos"][2]["campos"]}
@@ -600,7 +609,7 @@ def test_texto_editado_vai_para_o_no_da_encomenda(session, monkeypatch) -> None:
     plano = servico.preparar(
         session, _cfg(), _obra(), textos={"TEXT_SHORT": "corrigido no dialogo"}
     )
-    (encomenda,) = servico.nos_para_criar(plano)
+    (encomenda,) = servico.nos_para_criar(plano, _cfg())
 
     assert encomenda.campos["TEXT_SHORT"] == "corrigido no dialogo"
 
@@ -660,7 +669,7 @@ def test_contacto_vai_no_no_da_encomenda(session, monkeypatch) -> None:
     cliente = _cliente(session)
     plano = servico.preparar(session, _cfg(), _obra(cliente_id=cliente.id))
 
-    pasta, encomenda = servico.nos_para_criar(plano)
+    pasta, encomenda = servico.nos_para_criar(plano, _cfg())
 
     assert pasta.contacto is None
     assert encomenda.contacto["FIRMA"].startswith("LINHAS DIREITAS")
@@ -674,7 +683,7 @@ def test_contacto_passa_na_validacao_do_motor(session, monkeypatch) -> None:
     cliente = _cliente(session)
     plano = servico.preparar(session, _cfg(), _obra(cliente_id=cliente.id))
 
-    payload = imos_escrita.construir_payload(_cfg(), servico.nos_para_criar(plano))
+    payload = imos_escrita.construir_payload(_cfg(), servico.nos_para_criar(plano, _cfg()))
     contacto = {c["coluna"]: c["valor"] for c in payload["nos"][0]["contacto"]}
 
     assert contacto["EMAIL1"] == "geral@linhasdireitas.pt"
@@ -694,7 +703,7 @@ def test_obra_sem_cliente_nenhum_nao_cria_linha_de_contacto(
         _obra(nome_cliente="", num_cliente_phc="", cliente_id=None),
     )
 
-    payload = imos_escrita.construir_payload(_cfg(), servico.nos_para_criar(plano))
+    payload = imos_escrita.construir_payload(_cfg(), servico.nos_para_criar(plano, _cfg()))
 
     assert payload["nos"][0]["contacto"] == []
     assert plano.tem_contacto is False

@@ -38,7 +38,7 @@ from typing import Callable, Iterable, Sequence
 from sqlalchemy.orm import Session
 
 from app.services.imos_imagem_service import KEY_PASTA_BASE_IMORDER
-from app.services.imos_sql import build_connection_string, load_imos_config
+from app.services.imos_sql import build_connection_string, load_imos_config, mesma_obra_imos
 from app.services.phc_sql import run_select
 from app.services.system_setting_service import SystemSettingService
 
@@ -224,6 +224,8 @@ def procurar_encomenda_imos(
         "SELECT ID, NAME, PRODUCTIONID, CONVERT(varchar(19), LCHANGE, 120) AS GRAVADA "
         f"FROM PROADMIN WHERE {condicao} ORDER BY LCHANGE DESC",
     )
+    # O DIR_ID guardado pode ser, noutra base do iMos, o de outra obra.
+    linhas = [l for l in linhas if mesma_obra_imos(str(l.get("NAME") or ""), nome)]
     if not linhas:
         raise ValueError(
             f"Não encontrei no iMos a encomenda «{nome}».\n\n"

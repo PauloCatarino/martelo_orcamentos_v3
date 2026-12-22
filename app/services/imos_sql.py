@@ -378,6 +378,20 @@ def procurar_encomendas_por_nome(cfg: ImosConfig, nome: str) -> list[NoImos]:
     return [_no_de_linha(row) for row in run_imos_select(cfg, query)]
 
 
+def mesma_obra_imos(nome_a: str, nome_b: str) -> bool:
+    """Se dois nomes de encomenda são da mesma obra (igual até ao primeiro «_»).
+
+    O ``DIR_ID`` só é único dentro de uma base do iMos: o 7838 é a 1894 na
+    ``imos_LE`` e a 1957 na base nova. Um nome mudado no Organizer mantém o
+    número da obra; um ``DIR_ID`` de outra base traz outro número.
+    """
+
+    def _numero(nome: str) -> str:
+        return (nome or "").strip().split("_", 1)[0].casefold()
+
+    return _numero(nome_a) == _numero(nome_b)
+
+
 def procurar_encomenda_para_abrir(
     cfg: ImosConfig, nome: str, *, dir_id: int | None = None
 ) -> NoImos | None:
@@ -387,6 +401,7 @@ def procurar_encomenda_para_abrir(
     Organizer só se encontram pelo nome. Quando o Martelo a criou, o DIR_ID
     gravado vale primeiro, porque continua certo mesmo que alguém lhe mude o
     nome no Organizer — e a pasta do desenho segue o nome que lá estiver.
+    Só vale se for a mesma obra: noutra base o número pode ser de outra.
     Uma só consulta: cada uma abre um PowerShell e custa cerca de um segundo.
     """
     condicoes = [f"NAME = {_literal_nome(nome)}"] if nome else []
@@ -404,7 +419,7 @@ def procurar_encomenda_para_abrir(
     nos = [_no_de_linha(row) for row in run_imos_select(cfg, query)]
     if dir_id:
         for no in nos:
-            if no.dir_id == int(dir_id):
+            if no.dir_id == int(dir_id) and (not nome or mesma_obra_imos(no.nome, nome)):
                 return no
     # A coluna NAME compara sem distinguir maiúsculas (collation CI_AS).
     alvo = str(nome or "").casefold()

@@ -80,6 +80,17 @@ def test_dir_id_gravado_vale_mesmo_com_o_nome_mudado_no_organizer(monkeypatch) -
     assert no is not None and no.nome == "1702_RENOMEADA"
 
 
+def test_dir_id_de_outra_obra_noutra_base_nao_abre(monkeypatch) -> None:
+    _imos_falso(
+        monkeypatch,
+        [{"DIR_ID": 7838, "NAME": "1957_01_26_ILIDIO_RIBEIRO", "TYPE": 173, "PARENT_ID": 6626}],
+    )
+
+    assert imos_sql.procurar_encomenda_para_abrir(
+        _cfg(), "1894_01_26_RS_WORLD", dir_id=7838
+    ) is None
+
+
 def test_encomenda_feita_a_mao_no_organizer_encontra_se_pelo_nome(monkeypatch) -> None:
     queries = _imos_falso(
         monkeypatch,
