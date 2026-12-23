@@ -411,6 +411,29 @@ def test_dwl_que_ficou_deste_pc_nao_assusta_ninguem(tmp_path) -> None:
     assert _preparar(pasta).avisos() == []
 
 
+@pytest.mark.parametrize(
+    ("base", "dir_id", "avisa"),
+    [("imos_LE2", 7727, True), ("imos_LE2", 20001, False), ("imos_LE", 7727, False)],
+)
+def test_encomenda_da_base_antiga_e_so_para_ver(tmp_path, base, dir_id, avisa) -> None:
+    cfg = {**_cfg(), "database": base}
+
+    avisos = _preparar(_imorder(tmp_path), cfg=cfg, no=_no(dir_id=dir_id)).avisos()
+
+    assert any("SÓ PARA VER" in aviso for aviso in avisos) is avisa
+
+
+def test_encomenda_que_so_existe_na_base_antiga_explica(tmp_path) -> None:
+    with pytest.raises(svc.ErroIxCad, match="ligado à imos_LE"):
+        svc.preparar_abertura(
+            {**_cfg(), "database": "imos_LE2"},
+            NOME,
+            dir_id=None,
+            pasta_imorder=str(tmp_path),
+            procurar=lambda *_a, **_k: None,
+        )
+
+
 def test_avisos_do_organizer_e_obra_sem_desenho(tmp_path) -> None:
     pasta = _imorder(tmp_path, com_desenho=False)
 

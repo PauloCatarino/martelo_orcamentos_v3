@@ -230,6 +230,15 @@ def ler_tranca(desenho: Path) -> TrancaDesenho | None:
     )
 
 
+#: A `imos_LE2` começou por ser uma cópia da `imos_LE`; as encomendas criadas nela
+#: levam números internos a partir daqui (script N1, 23-12-2026).
+PRIMEIRO_DIR_ID_IMOS_LE2 = 20001
+
+
+def _na_base_antiga(cfg: ImosConfig) -> bool:
+    return (cfg.get("database") or "").strip().casefold() == "imos_le"
+
+
 @dataclass(frozen=True)
 class PlanoAbertura:
     encomenda: NoImos
@@ -237,6 +246,8 @@ class PlanoAbertura:
     desenho_existe: bool
     ja_aberta_neste_pc: bool
     tranca_de_outro_posto: TrancaDesenho | None = None
+    #: Encomenda feita na `imos_LE`, aberta com o Martelo já na base nova.
+    so_para_ver: bool = False
 
     @property
     def nome(self) -> str:
@@ -249,6 +260,12 @@ class PlanoAbertura:
     def avisos(self) -> list[str]:
         """O que o utilizador tem de saber antes de abrir (os do Organizer e mais)."""
         avisos: list[str] = []
+        if self.so_para_ver:
+            avisos.append(
+                "Esta encomenda foi feita na base antiga (imos_LE). Na base nova é "
+                "SÓ PARA VER: não a grave. O desenho é o mesmo ficheiro nas duas "
+                "bases. Para a alterar, abra-a com o iX ligado à imos_LE."
+            )
         if self.encomenda.tipo == IMOS_TIPO_ENCOMENDA_REFERENCIA:
             avisos.append(
                 "É uma encomenda de referência: as alterações afetam todas as "
@@ -303,6 +320,13 @@ def preparar_abertura(
     encomenda = (procurar or imos_sql.procurar_encomenda_para_abrir)(
         cfg, nome, dir_id=dir_id
     )
+    if encomenda is None and not _na_base_antiga(cfg):
+        raise ErroIxCad(
+            f"A encomenda «{nome}» não existe na base {cfg['database']}, por isso não "
+            "pode ser aberta no iX CAD.\n\nSe foi feita na base antiga, abra-a com o "
+            "iX ligado à imos_LE. Se é nova, crie-a primeiro: Funções > Criar "
+            "Encomenda IMOS…"
+        )
     if encomenda is None:
         raise ErroIxCad(
             f"A encomenda «{nome}» não existe no iX Organizer, por isso não pode "
@@ -335,6 +359,8 @@ def preparar_abertura(
         desenho_existe=existe,
         ja_aberta_neste_pc=ja_aberta,
         tranca_de_outro_posto=tranca,
+        so_para_ver=not _na_base_antiga(cfg)
+        and encomenda.dir_id < PRIMEIRO_DIR_ID_IMOS_LE2,
     )
 
 

@@ -6299,4 +6299,7 @@ o desenho de frentes é `FOLGAS_FRENTES_STD`, exceto na `imos_LE`, que continua 
    Esperado: a encomenda aparece no Organizer em `LANCA_ENCANTO` / ano / cliente, com o desenho de frentes `FOLGAS_FRENTES_STD`.
 4. **Produção** → obra `1894_01_26_RS_WORLD` → **Funções** → **Abrir no iX CAD**. Esperado: diz que a encomenda não existe
    (só está na `imos_LE`). Antes abria a `1957_01_26_ILIDIO_RIBEIRO`.
-5. Repor a **Base de dados** em `imos_le`.
+5. **Produção** → obra `1884_01_26_JF_VIVA` → **Abrir no iX CAD**. Esperado: antes de abrir, avisa que a encomenda foi feita
+   na `imos_LE` e é SÓ PARA VER. Uma encomenda criada na `imos_LE2` (número interno a partir de 20001) abre sem aviso.
+   O aviso não impede a gravação no iX: só informa.
+6. Repor a **Base de dados** em `imos_le`.
