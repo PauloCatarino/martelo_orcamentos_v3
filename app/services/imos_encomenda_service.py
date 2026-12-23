@@ -46,6 +46,7 @@ from app.services.imos_sql import (
     caminho_do_no,
     carregar_pasta_raiz,
     nome_imos_valido,
+    outra_base,
     procurar_encomendas_por_nome,
     resolver_caminho_encomenda,
 )
@@ -467,7 +468,18 @@ def preparar(
     # quem. As verificações de duplicado voltam assim que ele mudar o nome.
     ja_criada = bool(criada_em) and _mesmo_nome(criada_nome, nome)
 
-    if ja_criada and not caminho.encomenda_ja_existe:
+    # As duas bases partilham a pasta dos desenhos: o mesmo nome nas duas punha
+    # dois desenhos no mesmo ficheiro. O número interno diz onde a obra a criou.
+    noutra = outra_base(cfg)
+    if noutra is not None and not caminho.encomenda_ja_existe:
+        if procurar_encomendas_por_nome(noutra, nome):
+            bloqueios.append(
+                f"A encomenda '{nome}' já existe na base {noutra['database']}. Para "
+                "continuar essa obra use «Abrir no iX CAD»: o Martelo liga o iX à "
+                "base certa. Para uma encomenda nova, altere o nome."
+            )
+
+    if ja_criada and not caminho.encomenda_ja_existe and not bloqueios:
         # Está no registo do Martelo mas já não está no iMos: alguém a apagou
         # ou mudou-a de sítio. Aí criar de novo é legítimo — mas convém dizê-lo.
         ja_criada = False

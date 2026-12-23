@@ -345,7 +345,7 @@ def _preparar(tmp_path, *, no=None, abertos=frozenset(), cfg=None, nome=NOME, di
         procurar=lambda _cfg, _nome, dir_id=None: no if no is not None else _no(),
         abertos=lambda: abertos,
         computador="PAULOCATARINO",
-        **kw,
+        **{"escolher_base": lambda cfg, _nome, dir_id=None: cfg, **kw},
     )
 
 
@@ -367,6 +367,7 @@ def test_encomenda_que_nao_existe_no_imos_nao_chega_ao_ix_cad(tmp_path) -> None:
             NOME,
             dir_id=None,
             pasta_imorder=str(_imorder(tmp_path)),
+            escolher_base=lambda cfg, _nome, dir_id=None: cfg,
             procurar=lambda *_a, **_k: None,
             abertos=lambda: frozenset(),
         )
@@ -411,27 +412,49 @@ def test_dwl_que_ficou_deste_pc_nao_assusta_ninguem(tmp_path) -> None:
     assert _preparar(pasta).avisos() == []
 
 
-@pytest.mark.parametrize(
-    ("base", "dir_id", "avisa"),
-    [("imos_LE2", 7727, True), ("imos_LE2", 20001, False), ("imos_LE", 7727, False)],
-)
-def test_encomenda_da_base_antiga_e_so_para_ver(tmp_path, base, dir_id, avisa) -> None:
-    cfg = {**_cfg(), "database": base}
+def test_o_plano_diz_a_base_onde_a_encomenda_foi_feita(tmp_path) -> None:
+    plano = _preparar(
+        _imorder(tmp_path),
+        escolher_base=lambda cfg, _nome, dir_id=None: {**cfg, "database": "imos_LE2"},
+    )
 
-    avisos = _preparar(_imorder(tmp_path), cfg=cfg, no=_no(dir_id=dir_id)).avisos()
-
-    assert any("SÓ PARA VER" in aviso for aviso in avisos) is avisa
+    assert plano.base == "imos_LE2"
+    assert plano.avisos() == []
 
 
-def test_encomenda_que_so_existe_na_base_antiga_explica(tmp_path) -> None:
-    with pytest.raises(svc.ErroIxCad, match="ligado à imos_LE"):
-        svc.preparar_abertura(
-            {**_cfg(), "database": "imos_LE2"},
-            NOME,
-            dir_id=None,
-            pasta_imorder=str(tmp_path),
-            procurar=lambda *_a, **_k: None,
-        )
+def _instalacao_com_ini(tmp_path, monkeypatch, conteudo: bytes) -> svc.InstalacaoIxCad:
+    config = tmp_path / "imos AG" / "iX CAD 2025" / "config"
+    config.mkdir(parents=True)
+    (config / "IMOS.INI").write_bytes(conteudo)
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    # O registo aponta para a conta de quem instalou; vale a de quem usa o PC.
+    return svc.InstalacaoIxCad(
+        17, Path("imos.exe"), Path("BIN"), "", r"C:\Users\Outro\AppData\Roaming\imos AG\iX CAD 2025\config"
+    )
+
+
+def test_ligar_o_ix_a_outra_base_muda_so_essa_linha(tmp_path, monkeypatch) -> None:
+    antes = b"[IMOS]\r\nIMOSDB_DATABASE=imos_LE\r\nIMOSDB_DATABASEX=1\r\nNOME=\xe7\n"
+    instalacao = _instalacao_com_ini(tmp_path, monkeypatch, antes)
+    assert svc.base_do_ix(instalacao) == "imos_LE"
+
+    ini = svc.ligar_ix_a_base(instalacao, "imos_LE2")
+    svc.ligar_ix_a_base(instalacao, "imos_LE")
+    svc.ligar_ix_a_base(instalacao, "imos_LE2")
+
+    assert ini.read_bytes() == antes.replace(b"=imos_LE\r", b"=imos_LE2\r")
+    assert svc.base_do_ix(instalacao) == "imos_LE2"
+    assert (ini.parent / "IMOS_ANTES_DO_MARTELO.INI").read_bytes() == antes
+    assert not list(ini.parent.glob("*tmp*"))
+
+
+def test_ini_sem_a_linha_da_base_fica_como_estava(tmp_path, monkeypatch) -> None:
+    instalacao = _instalacao_com_ini(tmp_path, monkeypatch, b"[IMOS]\nOUTRA=1\n")
+
+    assert svc.base_do_ix(instalacao) == ""
+    with pytest.raises(svc.ErroIxCad, match="Não mexi em nada"):
+        svc.ligar_ix_a_base(instalacao, "imos_LE2")
+    assert svc._ini_do_ix(instalacao).read_bytes() == b"[IMOS]\nOUTRA=1\n"
 
 
 def test_avisos_do_organizer_e_obra_sem_desenho(tmp_path) -> None:

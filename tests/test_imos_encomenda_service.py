@@ -89,12 +89,16 @@ def _caminho(
     )
 
 
-def _com_caminho(monkeypatch, caminho: CaminhoImos, *, repetidos=()) -> None:
+def _com_caminho(monkeypatch, caminho: CaminhoImos, *, repetidos=(), noutra_base=()) -> None:
     monkeypatch.setattr(
         servico, "resolver_caminho_encomenda", lambda *_a, **_k: caminho
     )
     monkeypatch.setattr(
-        servico, "procurar_encomendas_por_nome", lambda *_a, **_k: list(repetidos)
+        servico,
+        "procurar_encomendas_por_nome",
+        lambda cfg, _nome: list(
+            noutra_base if cfg.get("database") == "imos_LE2" else repetidos
+        ),
     )
     monkeypatch.setattr(
         servico, "caminho_do_no", lambda *_a, **_k: "LANCA_ENCANTO / ANO_2025 / CRW"
@@ -269,6 +273,17 @@ def test_plano_bloqueia_quando_a_encomenda_ja_existe(session, monkeypatch) -> No
 
     assert plano.pode_criar is False
     assert any("Já existe uma encomenda" in bloqueio for bloqueio in plano.bloqueios)
+
+
+def test_plano_bloqueia_nome_que_ja_existe_na_outra_base(session, monkeypatch) -> None:
+    _com_caminho(
+        monkeypatch, _caminho(), noutra_base=[object()]
+    )
+
+    plano = servico.preparar(session, _cfg(), _obra())
+
+    assert not plano.pode_criar
+    assert any("já existe na base imos_LE2" in texto for texto in plano.bloqueios)
 
 
 def test_plano_bloqueia_nome_repetido_noutra_pasta_da_arvore(

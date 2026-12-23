@@ -359,3 +359,52 @@ def test_run_imos_select_bloqueia_escrita_antes_da_ligacao(monkeypatch) -> None:
     with pytest.raises(RuntimeError):
         imos_sql.run_imos_select(_cfg(), "UPDATE artigo SET nome='x'")
     assert chamado is False
+
+
+# --------------------------------------------------------------------------
+# As duas bases (imos_LE e imos_LE2)
+# --------------------------------------------------------------------------
+
+_ANTIGA = {"BASE": "imos_LE", "DIR_ID": 7603}
+_COPIA = {"BASE": "imos_LE2", "DIR_ID": 7603}
+_NOVA = {"BASE": "imos_LE2", "DIR_ID": 20002}
+
+
+@pytest.mark.parametrize("configurada", ["imos_le", "imos_LE2"])
+@pytest.mark.parametrize(
+    ("linhas", "esperada"),
+    [
+        ([_ANTIGA], "imos_LE"),
+        # A base nova tem cópias antigas: manda onde a encomenda foi feita.
+        ([_ANTIGA, _COPIA], "imos_LE"),
+        ([_NOVA], "imos_LE2"),
+        ([_COPIA], "imos_LE2"),
+    ],
+)
+def test_base_da_encomenda_e_onde_ela_foi_feita(monkeypatch, configurada, linhas, esperada) -> None:
+    monkeypatch.setattr(imos_sql, "run_imos_select", lambda *_a: linhas)
+
+    assert imos_sql.base_da_encomenda({"database": configurada}, "OBRA")["database"] == esperada
+
+
+@pytest.mark.parametrize(("dir_id", "esperada"), [(7603, "imos_LE"), (20001, "imos_LE2")])
+def test_com_o_numero_interno_nao_e_preciso_ir_ao_sql(monkeypatch, dir_id, esperada) -> None:
+    monkeypatch.setattr(imos_sql, "run_imos_select", lambda *_a: pytest.fail("não devia ler"))
+
+    cfg = imos_sql.base_da_encomenda({"database": "imos_LE2"}, "OBRA", dir_id=dir_id)
+
+    assert cfg["database"] == esperada
+
+
+def test_encomenda_feita_nas_duas_bases_nao_se_adivinha(monkeypatch) -> None:
+    monkeypatch.setattr(imos_sql, "run_imos_select", lambda *_a: [_ANTIGA, _NOVA])
+
+    with pytest.raises(ValueError, match="duas encomendas"):
+        imos_sql.base_da_encomenda({"database": "imos_LE2"}, "OBRA")
+
+
+def test_base_que_nao_e_nenhuma_das_duas_fica_como_esta(monkeypatch) -> None:
+    monkeypatch.setattr(imos_sql, "run_imos_select", lambda *_a: pytest.fail("não devia ler"))
+
+    cfg = {"database": "OUTRA"}
+    assert imos_sql.base_da_encomenda(cfg, "OBRA", dir_id=7603) is cfg

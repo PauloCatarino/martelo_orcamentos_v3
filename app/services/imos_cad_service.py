@@ -230,15 +230,6 @@ def ler_tranca(desenho: Path) -> TrancaDesenho | None:
     )
 
 
-#: A `imos_LE2` começou por ser uma cópia da `imos_LE`; as encomendas criadas nela
-#: levam números internos a partir daqui (script N1, 23-12-2026).
-PRIMEIRO_DIR_ID_IMOS_LE2 = 20001
-
-
-def _na_base_antiga(cfg: ImosConfig) -> bool:
-    return (cfg.get("database") or "").strip().casefold() == "imos_le"
-
-
 @dataclass(frozen=True)
 class PlanoAbertura:
     encomenda: NoImos
@@ -246,8 +237,8 @@ class PlanoAbertura:
     desenho_existe: bool
     ja_aberta_neste_pc: bool
     tranca_de_outro_posto: TrancaDesenho | None = None
-    #: Encomenda feita na `imos_LE`, aberta com o Martelo já na base nova.
-    so_para_ver: bool = False
+    #: A base onde a encomenda foi feita: é a ela que o iX tem de estar ligado.
+    base: str = ""
 
     @property
     def nome(self) -> str:
@@ -260,12 +251,6 @@ class PlanoAbertura:
     def avisos(self) -> list[str]:
         """O que o utilizador tem de saber antes de abrir (os do Organizer e mais)."""
         avisos: list[str] = []
-        if self.so_para_ver:
-            avisos.append(
-                "Esta encomenda foi feita na base antiga (imos_LE). Na base nova é "
-                "SÓ PARA VER: não a grave. O desenho é o mesmo ficheiro nas duas "
-                "bases. Para a alterar, abra-a com o iX ligado à imos_LE."
-            )
         if self.encomenda.tipo == IMOS_TIPO_ENCOMENDA_REFERENCIA:
             avisos.append(
                 "É uma encomenda de referência: as alterações afetam todas as "
@@ -299,6 +284,7 @@ def preparar_abertura(
     procurar: Callable[..., NoImos | None] | None = None,
     abertos: Callable[[], frozenset[str]] | None = None,
     computador: str | None = None,
+    escolher_base: Callable[..., ImosConfig] | None = None,
 ) -> PlanoAbertura:
     """Confirma tudo o que se pode confirmar antes de mexer no iX CAD.
 
@@ -317,16 +303,10 @@ def preparar_abertura(
             "confirmar que a encomenda existe.\n\nConfigurações > Ligação iMos."
         )
 
+    cfg = (escolher_base or imos_sql.base_da_encomenda)(cfg, nome, dir_id=dir_id)
     encomenda = (procurar or imos_sql.procurar_encomenda_para_abrir)(
         cfg, nome, dir_id=dir_id
     )
-    if encomenda is None and not _na_base_antiga(cfg):
-        raise ErroIxCad(
-            f"A encomenda «{nome}» não existe na base {cfg['database']}, por isso não "
-            "pode ser aberta no iX CAD.\n\nSe foi feita na base antiga, abra-a com o "
-            "iX ligado à imos_LE. Se é nova, crie-a primeiro: Funções > Criar "
-            "Encomenda IMOS…"
-        )
     if encomenda is None:
         raise ErroIxCad(
             f"A encomenda «{nome}» não existe no iX Organizer, por isso não pode "
@@ -359,9 +339,63 @@ def preparar_abertura(
         desenho_existe=existe,
         ja_aberta_neste_pc=ja_aberta,
         tranca_de_outro_posto=tranca,
-        so_para_ver=not _na_base_antiga(cfg)
-        and encomenda.dir_id < PRIMEIRO_DIR_ID_IMOS_LE2,
+        base=cfg["database"],
     )
+
+
+# --------------------------------------------------------------------------
+# A base do iMos a que o iX deste PC está ligado
+# --------------------------------------------------------------------------
+
+_LINHA_BASE_INI = re.compile(rb"(?mi)^([ \t]*IMOSDB_DATABASE[ \t]*=)([^\r\n]*)")
+
+
+def _ini_do_ix(instalacao: InstalacaoIxCad) -> Path:
+    """O IMOS.INI que o iX lê ao arrancar: um por utilizador do Windows."""
+    config = Path(instalacao.pasta_config or ".")
+    # O registo é do PC e guarda a pasta de quem instalou o iX: noutra conta do
+    # Windows a pasta certa é a mesma, mas dentro do %APPDATA% dessa pessoa.
+    meu = (
+        Path(os.environ.get("APPDATA", "")) / "imos AG" / config.parent.name / config.name
+    )
+    ini = meu / "IMOS.INI"
+    return ini if ini.is_file() else config / "IMOS.INI"
+
+
+def base_do_ix(instalacao: InstalacaoIxCad) -> str:
+    """O nome da base no IMOS.INI deste PC, ou vazio se não se conseguir ler."""
+    try:
+        linhas = _LINHA_BASE_INI.findall(_ini_do_ix(instalacao).read_bytes())
+    except OSError:
+        return ""
+    return linhas[0][1].decode("latin-1").strip() if len(linhas) == 1 else ""
+
+
+def ligar_ix_a_base(instalacao: InstalacaoIxCad, base: str) -> Path:
+    """Muda só o nome da base no IMOS.INI. O iX tem de estar fechado: lê-o ao arrancar."""
+    ini = _ini_do_ix(instalacao)
+    temporario = ini.with_name("IMOS.INI.martelo_tmp")
+    try:
+        antes = ini.read_bytes()
+        depois, trocas = _LINHA_BASE_INI.subn(
+            lambda m: m.group(1) + base.encode("ascii"), antes
+        )
+        if trocas != 1:
+            raise ErroIxCad(
+                f"O ficheiro {ini} não tem a linha IMOSDB_DATABASE que se esperava. "
+                "Não mexi em nada."
+            )
+        copia = ini.with_name("IMOS_ANTES_DO_MARTELO.INI")
+        if not copia.exists():
+            shutil.copy2(ini, copia)
+        temporario.write_bytes(depois)
+        os.replace(temporario, ini)
+    except OSError as erro:
+        raise ErroIxCad(
+            f"Não consegui mudar a base no ficheiro do iX:\n{ini}\n\n{erro}\n\n"
+            "O ficheiro ficou como estava."
+        ) from erro
+    return ini
 
 
 # --------------------------------------------------------------------------

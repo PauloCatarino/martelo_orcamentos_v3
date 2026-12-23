@@ -58,6 +58,7 @@ def cenario(monkeypatch, tmp_path):
     trocas = {
         "SessionLocal": _Sessao,
         "load_imos_config": lambda _s: object(),
+        "base_da_encomenda": lambda cfg, *_a, **_k: cfg,
         "SystemSettingService": lambda _s: SimpleNamespace(obter_valor=lambda *_a: ""),
         "prepare_lista_material_imos": lambda *_a, **_k: SimpleNamespace(output_path=saida),
         "execute_lista_material_imos": gerar,

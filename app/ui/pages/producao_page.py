@@ -102,7 +102,7 @@ from app.services.analise_lista_material_service import (
 )
 from app.services.system_setting_service import SystemSettingService
 from app.services.imos_imagem_service import KEY_PASTA_BASE_IMORDER
-from app.services.imos_sql import load_imos_config
+from app.services.imos_sql import base_da_encomenda, load_imos_config
 from app.services.permission_service import (
     PERMISSAO_ANALISE_LISTA_MATERIAL,
     is_admin,
@@ -2676,7 +2676,10 @@ class ProducaoPage(QWidget):
             return
         try:
             with SessionLocal() as session:
-                cfg = load_imos_config(session)
+                cfg = base_da_encomenda(
+                    load_imos_config(session), nome_enc,
+                    dir_id=getattr(processo, "imos_dir_id", None),
+                )
                 pasta_imorder = SystemSettingService(session).obter_valor(
                     KEY_PASTA_BASE_IMORDER, ""
                 )
@@ -2766,7 +2769,10 @@ class ProducaoPage(QWidget):
         linhas: list = []
         try:
             with SessionLocal() as session:
-                cfg = load_imos_config(session)
+                cfg = base_da_encomenda(
+                    load_imos_config(session), nome_enc,
+                    dir_id=getattr(processo, "imos_dir_id", None),
+                )
                 pasta_imorder = SystemSettingService(session).obter_valor(
                     KEY_PASTA_BASE_IMORDER, ""
                 )

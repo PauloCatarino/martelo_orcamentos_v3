@@ -21,12 +21,14 @@ INSTALACAO = svc.InstalacaoIxCad(
 )
 
 
-def _plano(*, tipo: int = 173, ja_aberta: bool = False, existe: bool = True) -> svc.PlanoAbertura:
+def _plano(*, tipo: int = 173, ja_aberta: bool = False, existe: bool = True,
+           base: str = "") -> svc.PlanoAbertura:
     return svc.PlanoAbertura(
         encomenda=NoImos(dir_id=7727, nome=NOME, tipo=tipo, parent_id=6626),
         desenho=svc.caminho_desenho(r"I:\Factory\Imorder", NOME),
         desenho_existe=existe,
         ja_aberta_neste_pc=ja_aberta,
+        base=base,
     )
 
 
@@ -443,3 +445,63 @@ def test_producao_abre_e_grava_a_encomenda_acabada_de_criar() -> None:
     assert "encomenda.nome, encomenda.dir_id" in criar
     nova = inspect.getsource(ProducaoPage._abrir_encomenda_nova_no_ix_cad)
     assert ".abrir_obra_nova(" in nova and "load_imos_config" in nova
+
+
+# --------------------------------------------------------------------------
+# O iX ligado à outra base
+# --------------------------------------------------------------------------
+
+
+def _outra_base(monkeypatch, *, base_ix="imos_LE2", fechados=True, **kw):
+    c = _Cenario(monkeypatch, plano=_plano(base="imos_LE", **kw.pop("plano", {})), **kw)
+    ligacoes: list[str] = []
+    monkeypatch.setattr(svc, "base_do_ix", lambda _i: base_ix)
+    monkeypatch.setattr(svc, "ligar_ix_a_base", lambda _i, base: ligacoes.append(base))
+    monkeypatch.setattr(helper, "garantir_programas_fechados", lambda *_a, **_k: fechados)
+    return c, ligacoes
+
+
+def test_obra_da_outra_base_liga_o_ix_e_abre_sem_perguntar_duas_vezes(monkeypatch) -> None:
+    c, ligacoes = _outra_base(
+        monkeypatch, canal=svc.ESTADO_CANAL_FECHADO, respostas=[True]
+    )
+
+    c.abrir()
+
+    assert ligacoes == ["imos_LE"]
+    assert c.arranques == 1 and len(c.perguntas) == 1
+    assert "imos_LE2" in c.perguntas[0]
+
+
+@pytest.mark.parametrize(("resposta", "fechados"), [(False, True), (True, False)])
+def test_sem_mudar_de_base_a_obra_nao_abre(monkeypatch, resposta, fechados) -> None:
+    c, ligacoes = _outra_base(monkeypatch, respostas=[resposta], fechados=fechados)
+
+    c.abrir()
+
+    assert ligacoes == [] and c.enviados == [] and c.arranques == 0
+
+
+def test_obra_aberta_pela_base_errada_nao_conta_como_aberta(monkeypatch) -> None:
+    c, _ = _outra_base(monkeypatch, plano={"ja_aberta": True}, respostas=[False])
+
+    c.abrir()
+
+    assert c.frente == 0 and len(c.perguntas) == 1
+
+
+def test_sem_saber_a_base_do_ix_nao_abre(monkeypatch) -> None:
+    c, ligacoes = _outra_base(monkeypatch, base_ix="")
+
+    c.abrir()
+
+    assert "IMOS.INI" in c.avisos[0]
+    assert ligacoes == [] and c.enviados == []
+
+
+def test_mesma_base_abre_sem_perguntas(monkeypatch) -> None:
+    c, ligacoes = _outra_base(monkeypatch, base_ix="imos_le")
+
+    c.abrir()
+
+    assert c.enviados and not c.perguntas and ligacoes == []

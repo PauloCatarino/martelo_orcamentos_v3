@@ -330,7 +330,9 @@ class GerarListasImosDialog(QDialog):
             try:
                 if self._config is None:
                     with SessionLocal() as session:
-                        self._config = carregar_config(session)
+                        self._config = carregar_config(
+                            session, self._nome_enc, dir_id=self._dir_id
+                        )
                 self._encomenda = procurar_encomenda_imos(
                     self._config.ligacao, self._nome_enc, dir_id=self._dir_id
                 )
@@ -356,7 +358,10 @@ class GerarListasImosDialog(QDialog):
             QApplication.restoreOverrideCursor()
 
         encomenda = self._encomenda
-        self.encomenda_label.setText(f"{encomenda.nome}  (ID {encomenda.proadmin_id} no iMos)")
+        self.encomenda_label.setText(
+            f"{encomenda.nome}  (ID {encomenda.proadmin_id} na base "
+            f"{self._config.base or 'do iMos'})"
+        )
         self.gravacao_label.setText(
             encomenda.ultima_gravacao.strftime("%d-%m-%Y %H:%M:%S")
             if encomenda.ultima_gravacao

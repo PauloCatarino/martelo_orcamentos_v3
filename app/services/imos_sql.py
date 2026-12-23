@@ -392,6 +392,69 @@ def mesma_obra_imos(nome_a: str, nome_b: str) -> bool:
     return _numero(nome_a) == _numero(nome_b)
 
 
+#: As duas bases em uso ao mesmo tempo (23-12-2026): as obras em curso acabam-se
+#: na antiga e as novas fazem-se na nova. A nova começou por ser uma cópia da
+#: antiga; as encomendas criadas nela têm números internos a partir de 20001.
+BASE_ANTIGA = "imos_LE"
+BASE_NOVA = "imos_LE2"
+PRIMEIRO_DIR_ID_BASE_NOVA = 20001
+
+
+def _com_base(cfg: ImosConfig, base: str) -> ImosConfig:
+    return {**cfg, "database": base}
+
+
+def outra_base(cfg: ImosConfig) -> ImosConfig | None:
+    """A ligação à outra das duas bases; ``None`` se a configurada não for uma delas."""
+    atual = (cfg.get("database") or "").strip().casefold()
+    if atual == BASE_ANTIGA.casefold():
+        return _com_base(cfg, BASE_NOVA)
+    if atual == BASE_NOVA.casefold():
+        return _com_base(cfg, BASE_ANTIGA)
+    return None
+
+
+def base_da_encomenda(
+    cfg: ImosConfig, nome: str, *, dir_id: int | None = None
+) -> ImosConfig:
+    """A ligação à base onde a encomenda foi feita, seja qual for a configurada.
+
+    Manda onde ela nasceu e não onde existe: a base nova tem cópias antigas
+    das encomendas da ``imos_LE``, e uma lista tirada de lá saía desatualizada.
+    """
+    # shortcut: exige as duas bases no servidor; rever quando a imos_LE for retirada.
+    if outra_base(cfg) is None:
+        return cfg
+    if dir_id:
+        nova = int(dir_id) >= PRIMEIRO_DIR_ID_BASE_NOVA
+        return _com_base(cfg, BASE_NOVA if nova else BASE_ANTIGA)
+    if not nome:
+        return cfg
+
+    tipos = ", ".join(str(tipo) for tipo in IMOS_TIPOS_ENCOMENDA_ABRIVEIS)
+    query = " UNION ALL ".join(
+        f"SELECT '{base}' AS BASE, DIR_ID FROM {base}.dbo.IMORDFOLDER WITH (NOLOCK) "
+        f"WHERE NAME = {_literal_nome(nome)} AND TYPE IN ({tipos})"
+        for base in (BASE_ANTIGA, BASE_NOVA)
+    )
+    linhas = run_imos_select(cfg, query)
+    na_antiga = any(linha["BASE"] == BASE_ANTIGA for linha in linhas)
+    na_nova = [int(l["DIR_ID"]) for l in linhas if l["BASE"] == BASE_NOVA]
+    feita_na_nova = any(numero >= PRIMEIRO_DIR_ID_BASE_NOVA for numero in na_nova)
+    if na_antiga and feita_na_nova:
+        raise ValueError(
+            f"Há duas encomendas «{nome}», uma feita na {BASE_ANTIGA} e outra na "
+            f"{BASE_NOVA}, e o Martelo não sabe qual é a desta obra. Mude o nome "
+            "de uma delas no iX Organizer."
+        )
+    if feita_na_nova:
+        return _com_base(cfg, BASE_NOVA)
+    if na_antiga:
+        return _com_base(cfg, BASE_ANTIGA)
+    # Feita na base nova antes de ter este nome (ensaios), ou não existe.
+    return _com_base(cfg, BASE_NOVA) if na_nova else cfg
+
+
 def procurar_encomenda_para_abrir(
     cfg: ImosConfig, nome: str, *, dir_id: int | None = None
 ) -> NoImos | None:

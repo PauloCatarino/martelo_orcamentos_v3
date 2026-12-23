@@ -21,6 +21,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
 from app.core import diario_bordo
 from app.services import imos_cad_service as svc
 from app.services.imos_sql import ImosConfig, explicar_erro_ligacao
+from app.ui.dialogs.imos_traducoes_dialogs import garantir_programas_fechados
 
 INTERVALO_ESPERA_MS = 1000
 # Depois de pedir a obra, quanto tempo se procura o separador dela no iX CAD.
@@ -195,7 +196,12 @@ class AbridorIxCad(QObject):
             return
         QApplication.restoreOverrideCursor()
 
-        if plano.ja_aberta_neste_pc:
+        # O iX só lê a base ao arrancar: com a base errada, abria a obra pela
+        # cópia antiga dela, ou gravava-a na base errada.
+        base_ix = svc.base_do_ix(instalacao)
+        trocar = bool(plano.base) and base_ix.casefold() != plano.base.casefold()
+
+        if plano.ja_aberta_neste_pc and not trocar:
             svc.trazer_para_frente()
             self._mostrar_estado(
                 f"A obra {plano.nome} já está aberta no iX CAD: está no separador "
@@ -208,6 +214,10 @@ class AbridorIxCad(QObject):
             "Antes de abrir a obra "
             f"{plano.nome}:\n\n• " + "\n• ".join(avisos) + "\n\nQuer abrir mesmo assim?"
         ):
+            self._mostrar_estado(f"A obra {plano.nome} não foi aberta no iX CAD.")
+            return
+
+        if trocar and not self._ligar_a_base_da_obra(plano, instalacao, base_ix):
             self._mostrar_estado(f"A obra {plano.nome} não foi aberta no iX CAD.")
             return
 
@@ -225,7 +235,8 @@ class AbridorIxCad(QObject):
             self._aviso(svc.MENSAGEM_ELEVADO)
             self._mostrar_estado("O iX CAD não foi aberto.")
             return
-        if not self._confirmar(
+        # Quem acabou de mudar de base já disse que sim a abrir o iX CAD.
+        if not trocar and not self._confirmar(
             "O iX CAD não está aberto.\n\nQuer que o Martelo o abra agora e "
             f"depois abra a obra {plano.nome}? O iX CAD pode demorar um ou dois "
             "minutos a arrancar."
@@ -247,6 +258,43 @@ class AbridorIxCad(QObject):
             f"A abrir o iX CAD… a obra {plano.nome} abre assim que ele estiver pronto."
         )
         self._temporizador.start()
+
+    def _ligar_a_base_da_obra(
+        self, plano: svc.PlanoAbertura, instalacao: svc.InstalacaoIxCad, base_ix: str
+    ) -> bool:
+        """Põe o iX deste PC na base onde a obra foi feita; ``False`` se desistir."""
+        if not base_ix:
+            self._aviso(
+                "Não consegui ler no IMOS.INI a que base o iX deste PC está ligado, "
+                f"por isso não abri a obra {plano.nome}, que é da base {plano.base}.\n\n"
+                "Abra-a pelo iX Organizer e avise o administrador."
+            )
+            return False
+        if not self._confirmar(
+            f"A obra {plano.nome} foi feita na base {plano.base}, mas o iX deste PC "
+            f"está ligado à {base_ix}.\n\nQuer que o Martelo ligue o iX à "
+            f"{plano.base} e abra a obra?\n\nO iX CAD e o iX Organizer têm de ser "
+            "fechados: grave antes o que estiver a desenhar. O iX fica ligado à "
+            f"{plano.base} até abrir uma obra da outra base."
+        ):
+            return False
+        if not garantir_programas_fechados(
+            self._janela,
+            explicacao=(
+                f"Para ligar o iX à base {plano.base}, feche estes programas — grave "
+                "antes o que estiver a desenhar. Esta janela vê sozinha quando fecharem."
+            ),
+        ):
+            return False
+        try:
+            svc.ligar_ix_a_base(instalacao, plano.base)
+        except svc.ErroIxCad as erro:
+            self._aviso(str(erro))
+            return False
+        diario_bordo.registar_acao(
+            f"Ligou o iX à base {plano.base} (estava na {base_ix})", plano.nome
+        )
+        return True
 
     # ------------------------------------------------------------------
     def _pedir(self, plano: svc.PlanoAbertura) -> None:

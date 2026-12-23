@@ -38,7 +38,12 @@ from typing import Callable, Iterable, Sequence
 from sqlalchemy.orm import Session
 
 from app.services.imos_imagem_service import KEY_PASTA_BASE_IMORDER
-from app.services.imos_sql import build_connection_string, load_imos_config, mesma_obra_imos
+from app.services.imos_sql import (
+    base_da_encomenda,
+    build_connection_string,
+    load_imos_config,
+    mesma_obra_imos,
+)
 from app.services.phc_sql import run_select
 from app.services.system_setting_service import SystemSettingService
 
@@ -139,6 +144,7 @@ class ConfigListasImos:
     pasta_rdl: Path
     pasta_motor: str
     parametros: dict[str, str]
+    base: str = ""
 
 
 def _pasta_library(pasta_imagens: str) -> str:
@@ -153,16 +159,19 @@ def _pasta_library(pasta_imagens: str) -> str:
     return DEFAULT_PASTA_LIBRARY
 
 
-def carregar_config(session: Session) -> ConfigListasImos:
-    """Lê a ligação ao iMos e as pastas. Falha com uma mensagem para o ecrã."""
+def carregar_config(
+    session: Session, nome_enc: str, *, dir_id: int | None = None
+) -> ConfigListasImos:
+    """Lê a ligação à base da encomenda e as pastas. Falha com uma mensagem para o ecrã."""
     settings = SystemSettingService(session)
 
     def _valor(chave: str, default: str) -> str:
         return str(settings.obter_valor(chave, default) or "").strip() or default
 
-    ligacao = build_connection_string(load_imos_config(session))
+    cfg = base_da_encomenda(load_imos_config(session), nome_enc, dir_id=dir_id)
     return ConfigListasImos(
-        ligacao=ligacao,
+        ligacao=build_connection_string(cfg),
+        base=cfg["database"],
         pasta_rdl=Path(_valor(KEY_PASTA_LISTAS_RDL, DEFAULT_PASTA_LISTAS_RDL)),
         pasta_motor=str(settings.obter_valor(KEY_PASTA_MOTOR_RELATORIOS, "") or "").strip(),
         parametros={

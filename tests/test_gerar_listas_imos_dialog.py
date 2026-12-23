@@ -33,7 +33,7 @@ def _config(tmp_path: Path) -> svc.ConfigListasImos:
 
 def _abrir(monkeypatch, tmp_path, *, procurar=None, **extra) -> GerarListasImosDialog:
     monkeypatch.setattr(dlg, "SessionLocal", _SessaoFalsa)
-    monkeypatch.setattr(dlg, "carregar_config", lambda _s: _config(tmp_path))
+    monkeypatch.setattr(dlg, "carregar_config", lambda *_a, **_k: _config(tmp_path))
     monkeypatch.setattr(
         dlg,
         "procurar_encomenda_imos",

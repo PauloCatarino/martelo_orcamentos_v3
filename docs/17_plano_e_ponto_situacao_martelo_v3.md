@@ -6297,9 +6297,24 @@ o desenho de frentes é `FOLGAS_FRENTES_STD`, exceto na `imos_LE`, que continua 
 2. iX Organizer ligado à `imos_LE2`.
 3. **Produção** → obra de ensaio com `APAGAR` no cliente simplex → **Funções** → **Criar Encomenda IMOS…** → criar e abrir.
    Esperado: a encomenda aparece no Organizer em `LANCA_ENCANTO` / ano / cliente, com o desenho de frentes `FOLGAS_FRENTES_STD`.
-4. **Produção** → obra `1894_01_26_RS_WORLD` → **Funções** → **Abrir no iX CAD**. Esperado: diz que a encomenda não existe
-   (só está na `imos_LE`). Antes abria a `1957_01_26_ILIDIO_RIBEIRO`.
-5. **Produção** → obra `1884_01_26_JF_VIVA` → **Abrir no iX CAD**. Esperado: antes de abrir, avisa que a encomenda foi feita
-   na `imos_LE` e é SÓ PARA VER. Uma encomenda criada na `imos_LE2` (número interno a partir de 20001) abre sem aviso.
-   O aviso não impede a gravação no iX: só informa.
-6. Repor a **Base de dados** em `imos_le`.
+4. Repor a **Base de dados** em `imos_le`.
+
+## `imos_LE` e `imos_LE2` ao mesmo tempo: o Martelo escolhe a base em cada obra (23-12-2026)
+
+As obras em curso acabam-se na `imos_LE`; as novas fazem-se na `imos_LE2`. Em cada obra o Martelo descobre onde a encomenda
+foi **feita** (número interno a partir de 20001 = `imos_LE2`) e usa essa base em: Abrir no iX CAD, Lista Material_IMOS,
+Lista Material Integrada e Gerar listas iMOS. A **Base de dados** da Ligação iMos passa a dizer só onde nascem as
+encomendas **novas**.
+
+Ao abrir uma obra, se o iX do PC estiver ligado à outra base, o Martelo pergunta, espera que o iX CAD e o Organizer fechem,
+muda a linha `IMOSDB_DATABASE` do `%APPDATA%\imos AG\iX CAD 2025\config\IMOS.INI` e abre a obra. O original fica em
+`IMOS_ANTES_DO_MARTELO.INI`. Um nome que já exista na outra base não se pode criar (a pasta dos desenhos é a mesma).
+
+Testar no Martelo de desenvolvimento, com **Base de dados** = `imos_LE2` e o iX ligado à `imos_LE2`:
+
+1. **Gerar listas iMOS** na obra `1367_01`. Esperado: «na base imos_LE». Na `1367_02`: «na base imos_LE2».
+2. **Abrir no iX CAD** a `1367_01`. Esperado: diz que é da `imos_LE` e pergunta se liga o iX; pede para fechar o iX CAD e o
+   Organizer; abre o iX e a obra. No Organizer não existe o `PRF_FENOLICO_4,2X13` (está na `imos_LE`).
+3. **Abrir no iX CAD** a `1367_02`. Esperado: o mesmo, de volta à `imos_LE2`.
+4. Responder **Não** na pergunta: nada muda e a obra não abre.
+5. **Criar Encomenda IMOS…** com o nome `2136_01_26_JF_VIVA`. Esperado: bloqueado, «já existe na base imos_LE».

@@ -64,6 +64,7 @@ class FecharProgramasDialog(QDialog):
         *,
         estado: Callable[[], dict[str, bool]] = servico.estado_programas,
         titulo_acao: str = "aplicar as traduções",
+        explicacao: str = "",
     ) -> None:
         super().__init__(parent)
         self._estado = estado
@@ -73,7 +74,8 @@ class FecharProgramasDialog(QDialog):
         self.setMinimumWidth(520)
 
         explica = QLabel(
-            "O ficheiro das traduções (imos.msg) é lido pelo iX enquanto está "
+            explicacao
+            or "O ficheiro das traduções (imos.msg) é lido pelo iX enquanto está "
             f"aberto. Para {titulo_acao}, feche estes programas — grave antes o "
             "que estiver a desenhar. Esta janela vê sozinha quando fecharem."
         )
