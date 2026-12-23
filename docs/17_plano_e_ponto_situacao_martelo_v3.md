@@ -2286,6 +2286,23 @@ Guião de teste (reiniciar o Martelo a partir do VS Code, para ver o terminal):
    nenhuma janela do Assistente nem mensagem de (Não) Adjudicado que seja do Paulo; no
    terminal, nenhum `ERRO`.
 
+### Avisos de arranque depois de mudar de utilizador (2026-12-23)
+
+Faltava uma parte da correção anterior: ao sair poucos segundos depois de abrir, o terminal
+ainda mostrava `Could not locate a bind…`. A primeira verificação de cada aviso (entre 5 segundos
+e 3 minutos depois de abrir) usava um relógio solto, que o `parar_relogios` não via. Agora esses
+relógios pertencem à janela (`chamar_daqui_a` em `app/ui/helpers/relogios.py`) e param com ela.
+Nos ajudantes de `app/ui/helpers/`, usar sempre `chamar_daqui_a` em vez de `QTimer.singleShot`.
+
+Guião de teste (reiniciar o Martelo a partir do VS Code, para ver o terminal):
+
+1. Entrar e, assim que a janela principal abrir (menos de 5 segundos), clicar em **«Sair»**, no
+   canto de cima, à direita.
+2. Na janela de login, esperar **1 minuto** sem entrar. Esperado: o terminal não mostra
+   `ERRO Assistente dos Orçamentos` nem `Could not locate a bind…`.
+3. Entrar com **outro utilizador** e esperar 4 minutos. Esperado: nenhum `ERRO` no terminal; os
+   avisos que aparecerem são os de quem entrou.
+
 ## Items do orçamento: setas ↑/↓ para mudar a ordem (2026-10-19)
 
 Pedido do Paulo: no separador **Items** de um orçamento, selecionar um ou mais items e

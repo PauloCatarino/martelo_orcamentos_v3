@@ -16,13 +16,14 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QSettings, QThread, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import QObject, QSettings, QThread, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
 
 from app.config.versao import version_completa
 from app.core import diario_bordo
 from app.domain import novidades_versao
+from app.ui.helpers.relogios import chamar_daqui_a
 
 _ORG = "Lanca Encanto"
 _APP = "Martelo Orcamentos V3"
@@ -135,12 +136,12 @@ class NovidadesAposAtualizar(QObject):
             aplicacao = QApplication.instance()
             if aplicacao is not None:
                 aplicacao.aboutToQuit.connect(self.parar)
-            QTimer.singleShot(ATRASO_ARRANQUE_MS, self.verificar)
+            chamar_daqui_a(self, ATRASO_ARRANQUE_MS, self.verificar)
 
     @Slot()
     def verificar(self) -> None:
         if QApplication.activeModalWidget() is not None:
-            QTimer.singleShot(ATRASO_REPETIR_MS, self.verificar)
+            chamar_daqui_a(self, ATRASO_REPETIR_MS, self.verificar)
             return
         self.pedir_leitura.emit()
 
@@ -157,7 +158,7 @@ class NovidadesAposAtualizar(QObject):
             # arranque (não se marca como vista).
             return
         if QApplication.activeModalWidget() is not None:
-            QTimer.singleShot(ATRASO_REPETIR_MS, self.verificar)
+            chamar_daqui_a(self, ATRASO_REPETIR_MS, self.verificar)
             return
         lista = [por_versao[v] for v in versoes]
         self._guardar_ultima(instalada)

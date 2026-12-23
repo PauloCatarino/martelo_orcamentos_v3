@@ -29,6 +29,7 @@ from app.services import escritorio_streamlit_service as leitura
 from app.services.producao_phc_sync_service import aplicar_estados
 from app.services.user_pref_service import UserPrefService
 from app.ui.dialogs.producao_phc_sync_dialog import ProducaoPhcSyncDialog
+from app.ui.helpers.relogios import chamar_daqui_a
 
 #: Preferência (por utilizador) com as sugestões já vistas:
 #: ``{marca: "sempre" | "aaaa-mm-dd"}``.
@@ -154,7 +155,7 @@ class VerificadorEscritorioStreamlit(QObject):
         self._relogio.timeout.connect(self.verificar)
         if self._ativo:
             self._relogio.start()
-            QTimer.singleShot(ATRASO_ARRANQUE_MS, self.verificar)
+            chamar_daqui_a(self, ATRASO_ARRANQUE_MS, self.verificar)
 
     # ---- pergunta -----------------------------------------------------------
     @Slot()
