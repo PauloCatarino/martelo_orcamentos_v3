@@ -29,6 +29,7 @@ from app.domain import registo_horas as regra
 from app.services.registo_horas_service import RegistoHorasService
 from app.ui.dialogs.registo_horas_envio_dialog import ACAO_CORRIGIR
 from app.ui.helpers import registo_horas_acoes as acoes
+from app.ui.helpers.relogios import chamar_daqui_a
 
 #: O relógio só pergunta «já são horas?».
 INTERVALO_RELOGIO_MS = 10 * 60 * 1000
@@ -61,7 +62,7 @@ class AvisosRegistoHoras(QObject):
         self._relogio.timeout.connect(self.verificar)
         if self._ativo:
             self._relogio.start()
-            QTimer.singleShot(ATRASO_ARRANQUE_MS, self.verificar)
+            chamar_daqui_a(self, ATRASO_ARRANQUE_MS, self.verificar)
 
     @property
     def ativo(self) -> bool:

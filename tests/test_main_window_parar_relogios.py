@@ -11,6 +11,7 @@ from __future__ import annotations
 import inspect
 import os
 import sys
+from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -20,6 +21,7 @@ from PySide6.QtWidgets import QApplication, QWidget
 
 from app.ui import main_window
 from app.ui.main_window import parar_relogios
+from app.ui.helpers import assistente_orcamentos
 
 
 @pytest.fixture(scope="module")
@@ -64,3 +66,31 @@ def test_fechar_a_janela_principal_para_os_relogios() -> None:
     assert "parar_relogios(self)" in fonte
     # Só depois de a página deixar sair: se a pessoa cancelar, fica tudo a correr.
     assert fonte.index("pode_sair()") < fonte.index("parar_relogios(self)")
+
+
+def test_atrasos_de_arranque_do_assistente_param_com_a_janela(
+    _app, monkeypatch
+) -> None:
+    """23-12-2026: mudar de utilizador segundos depois de abrir dava o mesmo erro."""
+    classe = assistente_orcamentos.AssistenteOrcamentos
+    monkeypatch.setattr(classe, "_carregar_v2", lambda self: None)
+    janela = QWidget()
+    assistente = classe(janela, user_id=1, ativo=True)
+
+    # O relógio de 10 em 10 minutos e os dois atrasos de arranque.
+    assert parar_relogios(janela) == 3
+
+    assert not any(r.isActive() for r in assistente.findChildren(QTimer))
+    janela.deleteLater()
+
+
+def test_ajudantes_nao_usam_singleshot_solto() -> None:
+    """O `QTimer.singleShot` não é filho da janela: `parar_relogios` não o vê."""
+    pasta = Path(assistente_orcamentos.__file__).parent
+    soltos = [
+        p.name
+        for p in pasta.glob("*.py")
+        if "QTimer.singleShot(" in p.read_text(encoding="utf-8")
+    ]
+
+    assert soltos == []

@@ -26,6 +26,7 @@ from app.services.cliente_phc_sync_service import (
     ResumoSincronizacaoPHC,
 )
 from app.services.user_pref_service import UserPrefService
+from app.ui.helpers.relogios import chamar_daqui_a
 
 #: Chave (por utilizador) com a data da última verificação já feita.
 CHAVE_ULTIMA_VERIFICACAO = "clientes_phc_ultima_verificacao"
@@ -125,7 +126,7 @@ class VerificadorClientesPHC(QObject):
         self._relogio.timeout.connect(self.verificar_se_e_hora)
         if self._ativo:
             self._relogio.start()
-            QTimer.singleShot(ATRASO_ARRANQUE_MS, self.verificar_se_e_hora)
+            chamar_daqui_a(self, ATRASO_ARRANQUE_MS, self.verificar_se_e_hora)
 
     # ---- agenda -------------------------------------------------------------
     @Slot()

@@ -25,6 +25,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
 from app.core import diario_bordo
 from app.domain import agenda_diaria_phc
 from app.services import imos_traducoes_service as servico
+from app.ui.helpers.relogios import chamar_daqui_a
 
 _ORG = "Lanca Encanto"
 _APP = "Martelo Orcamentos V3"
@@ -228,7 +229,7 @@ class AvisoTraducoesImos(QObject):
             if aplicacao is not None:
                 aplicacao.aboutToQuit.connect(self.parar)
             self._relogio.start()
-            QTimer.singleShot(ATRASO_ARRANQUE_MS, self.verificar_se_e_hora)
+            chamar_daqui_a(self, ATRASO_ARRANQUE_MS, self.verificar_se_e_hora)
 
     @Slot()
     def verificar_se_e_hora(self) -> None:

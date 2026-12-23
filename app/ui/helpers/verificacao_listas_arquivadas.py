@@ -22,6 +22,7 @@ from app.db.session import SessionLocal
 from app.domain import agenda_diaria_phc
 from app.services import lista_material_arquivadas_service as arquivadas
 from app.services.user_pref_service import UserPrefService
+from app.ui.helpers.relogios import chamar_daqui_a
 
 #: Chave (por utilizador) com a data da última procura já feita.
 CHAVE_ULTIMA_VERIFICACAO = "listas_arquivadas_ultima_verificacao"
@@ -110,7 +111,7 @@ class VerificadorListasArquivadas(QObject):
         self._relogio.timeout.connect(self.verificar_se_e_hora)
         if self._ativo:
             self._relogio.start()
-            QTimer.singleShot(ATRASO_ARRANQUE_MS, self.verificar_se_e_hora)
+            chamar_daqui_a(self, ATRASO_ARRANQUE_MS, self.verificar_se_e_hora)
 
     @Slot()
     def verificar_se_e_hora(self) -> None:

@@ -38,6 +38,7 @@ from app.services.orcamento_historico_service import OrcamentoHistoricoService
 from app.ui.dialogs.assistente_orcamentos_dialog import AssistenteOrcamentosDialog
 from app.ui.dialogs.email_orcamento_dialog import EmailOrcamentoDialog
 from app.ui.dialogs.mensagem_orcamento_dialog import MensagemOrcamentoDialog
+from app.ui.helpers.relogios import chamar_daqui_a
 
 #: O relógio só pergunta «já são horas?»; o resumo é uma vez por dia.
 INTERVALO_RELOGIO_MS = 10 * 60 * 1000
@@ -81,8 +82,8 @@ class AssistenteOrcamentos(QObject):
         self._relogio.timeout.connect(self.verificar_se_e_hora)
         if self._ativo:
             self._relogio.start()
-            QTimer.singleShot(ATRASO_ARRANQUE_MS, self.verificar_se_e_hora)
-            QTimer.singleShot(ATRASO_MENSAGENS_MS, self.verificar_mensagens)
+            chamar_daqui_a(self, ATRASO_ARRANQUE_MS, self.verificar_se_e_hora)
+            chamar_daqui_a(self, ATRASO_MENSAGENS_MS, self.verificar_mensagens)
             threading.Thread(target=self._carregar_v2, daemon=True).start()
             if pagina_orcamentos is not None and hasattr(
                 pagina_orcamentos, "orcamentos_recarregados"
@@ -90,7 +91,7 @@ class AssistenteOrcamentos(QObject):
                 # Depois de mudar um estado a lista recarrega: é a deixa para a
                 # mensagem aparecer logo, sem esperar pelo relógio.
                 pagina_orcamentos.orcamentos_recarregados.connect(
-                    lambda: QTimer.singleShot(300, self.verificar_mensagens)
+                    lambda: chamar_daqui_a(self, 300, self.verificar_mensagens)
                 )
 
     @property

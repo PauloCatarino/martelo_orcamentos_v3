@@ -37,6 +37,7 @@ from app.services.atualizacao_service import (
     InstaladorIndisponivel,
     preparar_instalador_local,
 )
+from app.ui.helpers.relogios import chamar_daqui_a
 
 #: A partir desta hora, uma vez por dia (dias úteis), como os outros avisos.
 HORA_AVISO = time(9, 30)
@@ -256,7 +257,7 @@ class AvisoAtualizacao(QObject):
             if aplicacao is not None:
                 aplicacao.aboutToQuit.connect(self.parar)
             self._relogio.start()
-            QTimer.singleShot(ATRASO_ARRANQUE_MS, self.verificar_se_e_hora)
+            chamar_daqui_a(self, ATRASO_ARRANQUE_MS, self.verificar_se_e_hora)
 
     @Slot()
     def verificar_se_e_hora(self) -> None:
