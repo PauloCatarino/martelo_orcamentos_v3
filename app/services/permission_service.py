@@ -38,6 +38,7 @@ MENUS_DESLIGADOS_POR_DEFEITO = frozenset(
 # uma operação concreta. Nascem desligadas — dá-se a quem precisa, em vez de
 # tirar a quem não deve.
 PERMISSAO_CRIAR_ENCOMENDA_IMOS = "acao.criar_encomenda_imos"
+PERMISSAO_CRIAR_PLACAS_IMOS = "acao.criar_placas_imos"
 PERMISSAO_PROPAGAR_OPERACOES_VALUESET_OUTROS = (
     "acao.propagar_operacoes_valueset_outros"
 )
@@ -53,6 +54,7 @@ ACAO_PERMISSIONS: OrderedDict[str, str] = OrderedDict(
         (PERMISSAO_CUSTOS_LISTA_MATERIAL, "Análise da Lista Material — consultar e guardar custos"),
         (PERMISSAO_CORRIGIR_LISTA_MATERIAL, "Análise da Lista Material — aplicar correções"),
         (PERMISSAO_CRIAR_ENCOMENDA_IMOS, "Criar encomendas no iMos"),
+        (PERMISSAO_CRIAR_PLACAS_IMOS, "Criar placas para o iMos"),
         (
             PERMISSAO_PROPAGAR_OPERACOES_VALUESET_OUTROS,
             "Propagar operações ValueSet para modelos globais ou de outros utilizadores",
@@ -273,6 +275,17 @@ DESCRICOES_ACESSOS: OrderedDict[str, DescricaoAcesso] = OrderedDict(
                 "do cliente (se faltar) e a encomenda da obra. Mostra tudo antes de "
                 "gravar, mas ESCREVE na base de dados do iMos.",
                 "Preparação (desenhos) que trabalha no iMos.",
+            ),
+        ),
+        (
+            PERMISSAO_CRIAR_PLACAS_IMOS,
+            DescricaoAcesso(
+                "Produção — iMos",
+                "Criar placas\niMos",
+                "Produção → Funções → «Consultar e criar placas…»: gravar o ficheiro "
+                "ZIP de uma placa nova, para importar no Organizer. Consultar as placas "
+                "e preparar o pedido de criação não precisa deste acesso.",
+                "Quem cria materiais no Organizer (Paulo e Pedro).",
             ),
         ),
         (

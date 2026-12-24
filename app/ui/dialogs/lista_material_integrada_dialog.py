@@ -57,6 +57,9 @@ from app.ui.widgets.tabela_lista_material import (
 )
 from app.ui.widgets.lista_material_custo import SeparadorCustoObra
 
+DICA_CRIAR_PLACA = ("Ver se este material existe no PHC, no Woodstore, no iMos e nas "
+                    "Matérias-Primas e, se faltar, preparar a criação.")
+
 COR_EDITADA = QColor("#FFF2B3")    # mudada por quem faz a lista
 COR_DO_IMOS = QColor("#CDEFEA")    # atualizada sozinha na última leitura do iMos
 COR_NOVA = QColor("#DFF5D8")       # linha que entrou na última leitura
@@ -4485,6 +4488,8 @@ class ListaMaterialIntegradaDialog(QDialog):
         procurar_ws = menu.addAction(icone_simbolo("🔍"), "Procurar o material no Woodstore…")
         procurar_ws.setToolTip("Consultar as placas do Woodstore (já filtradas pelo mais "
                                "parecido) e, se quiser, trocar o Material das peças.")
+        criar_placa = menu.addAction(icone_simbolo("➕"), "Consultar / criar esta placa…")
+        criar_placa.setToolTip(DICA_CRIAR_PLACA)
         filtrar = menu.addAction(icone_simbolo("▼"), "Filtrar por este valor")
         tirar_filtros = menu.addAction(icone_simbolo("⊘"), "Limpar filtros")
         substituir = menu.addAction(icone_simbolo("⇄"), "Pesquisar e substituir…\tCtrl+H")
@@ -4524,10 +4529,12 @@ class ListaMaterialIntegradaDialog(QDialog):
             self._pintar(acoes_cor[escolha])
             return
         itens = self.tabela.selectedItems()
-        if escolha == procurar_ws:
+        if escolha in (procurar_ws, criar_placa):
             item = self.tabela.itemAt(posicao) or self.tabela.currentItem()
             linha = self._linha(item.data(Qt.ItemDataRole.UserRole)) if item else None
-            if linha is not None:
+            if linha is not None and escolha == criar_placa:
+                self._consultar_placa(linha["v"].get("Material", ""))
+            elif linha is not None:
                 self._escolher_placa_woodstore(linha["v"].get("Material", ""),
                                                self._ids_selecionados())
             return
@@ -5259,6 +5266,12 @@ class ListaMaterialIntegradaDialog(QDialog):
         self.status_label.setText(f"Material trocado em {n} peça(s): {material} → {novo}. "
                                   "Ctrl+Z desfaz.")
 
+    def _consultar_placa(self, material: str) -> None:
+        """A placa nos quatro sistemas e, se faltar, criá-la (o Paulo, 24-12-2026)."""
+        from app.ui.dialogs.criar_placas_dialog import CriarPlacasDialog  # noqa: PLC0415
+
+        CriarPlacasDialog(material, parent=self).exec()
+
     def _texto_preco_placa(self, material: str) -> str:
         """€/m² de referência: o das Matérias-Primas pela conta do Custo da obra; senão, o
         preço gravado na Matéria-Prima com o mesmo nome."""
@@ -5393,6 +5406,8 @@ class ListaMaterialIntegradaDialog(QDialog):
         woodstore = menu.addAction(icone_simbolo("🔍"), "Escolher a placa no Woodstore…")
         woodstore.setToolTip("Consultar a tabela do Woodstore e trocar este material em todas "
                              "as peças da lista.")
+        criar = menu.addAction(icone_simbolo("➕"), "Consultar / criar esta placa…")
+        criar.setToolTip(DICA_CRIAR_PLACA)
         escolher.setEnabled(not self.so_ver)
         repor.setEnabled(not self.so_ver and material in self.lista.get("imagens_material", {}))
         escolha = menu.exec(self.tabela_placas.viewport().mapToGlobal(posicao))
@@ -5400,6 +5415,8 @@ class ListaMaterialIntegradaDialog(QDialog):
             copiar_selecao(self.tabela_placas)
         elif escolha == woodstore:
             self._escolher_placa_woodstore(material)
+        elif escolha == criar:
+            self._consultar_placa(material)
         elif escolha == colar:
             self._colar_imagem_material(material)
         elif escolha == site:

@@ -583,6 +583,16 @@ class ProducaoPage(QWidget):
         self.abrir_ix_cad_action.triggered.connect(self._abrir_no_ix_cad)
         self._abridor_ix_cad: AbridorIxCad | None = None
 
+        self.criar_placas_action = QAction("Consultar e criar placas…", self)
+        self.criar_placas_action.setIcon(icone_ficheiro("icon_imos_2025.ico"))
+        self.criar_placas_action.setToolTip(
+            "Ver se uma placa já existe no PHC, no Woodstore, no iMos e nas "
+            "Matérias-Primas. Se não existir, propõe o nome, prepara o pedido "
+            "para as compras e o ficheiro para importar no Organizer. Não "
+            "precisa de escolher uma obra."
+        )
+        self.criar_placas_action.triggered.connect(self._abrir_criar_placas)
+
         self.funcoes_menu = QMenu(self)
         self.funcoes_menu.setToolTipsVisible(True)
         self.funcoes_menu.addAction(self.abrir_ix_cad_action)
@@ -595,13 +605,16 @@ class ProducaoPage(QWidget):
         self.funcoes_menu.addAction(self.notificar_cliente_action)
         self.funcoes_menu.addAction(self.enviar_aprovisionamento_action)
         self.funcoes_menu.addAction(self.criar_encomenda_imos_action)
+        self.funcoes_menu.addSeparator()
+        self.funcoes_menu.addAction(self.criar_placas_action)
 
         self.funcoes_button = QPushButton("Funções")
         self.funcoes_button.setToolTip(
             "Funções sobre a obra e a respetiva pasta: abrir a obra no iX CAD, "
             "gerar as listas de ferragens do iMos, analisar a Lista Material, "
             "preparar a produção, imprimir, avisar o cliente, enviar para o "
-            "Aprovisionamento (Streamlit) e criar a encomenda no iMos"
+            "Aprovisionamento (Streamlit) e criar a encomenda no iMos. Também "
+            "consulta e cria placas (sem precisar de obra)"
         )
         self.funcoes_button.setMenu(self.funcoes_menu)
 
@@ -3109,6 +3122,11 @@ class ProducaoPage(QWidget):
                     "Abrir Lista Material",
                     f"Não foi possível abrir o Excel:\n{workbook_path}",
                 )
+
+    def _abrir_criar_placas(self) -> None:
+        from app.ui.dialogs.criar_placas_dialog import CriarPlacasDialog  # noqa: PLC0415
+
+        CriarPlacasDialog(parent=self).exec()
 
     def _abrir_exportar_documentacao(self) -> None:
         processo = self._processo_selecionado()

@@ -6360,3 +6360,34 @@ Testar no Martelo de desenvolvimento, com uma obra da Produção cujo **Nome Enc
 7. Sem sugestão: pôr orla só num dos dois lados em esquadria de uma `LT_2101` (a sugestão seria `LT_2001`, que não existe).
    Esperado: o aviso aparece com a coluna «Definição sugerida» vazia.
 8. Com a lista aberta para editar noutro PC, abrir **só para ver**. Esperado: não pergunta nada; os avisos veem-se no Revisor.
+
+## Consultar e criar placas (24-12-2026)
+
+**Produção → Funções → Consultar e criar placas…** mostra, numa linha por placa, se ela existe no iMos (`imos_LE2`), no
+Woodstore, no PHC e nas Matérias-Primas, mesmo com nomes diferentes. Se não existir, propõe o nome, prepara o pedido à Dulce (para
+colar no Teams) e grava um ZIP em `I:\Library\ImportExport\ZIP`, que se importa à mão no Organizer. Só lê as bases de dados.
+A mesma janela abre na Lista Material Integrada, com o botão direito num material.
+
+Regras do nome em `app/domain/placas_nomes.py`; leitura, sugestões e ZIP em `app/services/criar_placas_service.py`. O botão do ZIP
+precisa do acesso **Criar placas iMos** (nasce desligado; ligar ao Paulo e ao Pedro).
+
+Testar no Martelo de desenvolvimento, com a ligação ao WoodStore preenchida em **Configurações → Caminhos do Sistema**. Entrar com
+`admin`, ou ligar primeiro o acesso em **Configurações → Utilizadores e Acessos**:
+
+1. **Produção → Funções → Consultar e criar placas…**, sem escolher obra. Esperado: ao fim de uns 10 segundos aparece a lista, com
+   cerca de 1 690 placas.
+2. Em **Pesquisar** escrever `h1180 19`. Esperado: `AGL_MLM_CARVALHO_HALIFAX_H1180/ST37_19MM`, com «sim» em IMOS, Woodstore e PHC.
+   Clicar nela: aviso a vermelho «Já existe no iMos» e os dois botões de baixo desligados.
+3. Mudar a **Espessura** para `22`. Esperado: Descrição 1 `AGL_MLM_CARVALHO_H1180/ST37_22MM`, nome `AGL_MLM_CARV_H1180ST37_22MM`,
+   pasta `AGLOMERADO\MELAMINAS\22MM` e aviso «Falta também em: PHC, Woodstore».
+4. **Pedido à Dulce… → Copiar e fechar** e colar no Teams (sem enviar). Esperado: PHC e Woodstore, com o Material code igual à
+   Descrição 1.
+5. Pesquisar `h3430 8` e escolher `AGL_MLM_PINHO_ALAND_H3430/ST22_8MM`. Esperado: «Já existe no PHC e no Woodstore. Só falta no
+   iMos.», referência `FM01149` e cor `EG_H3430_ST22`.
+6. **Criar ZIP para o iMos… → Sim**. Esperado: `AGL_MLM_PINH_H3430ST22_08MM.zip` em `I:\Library\ImportExport\ZIP`.
+7. No Organizer, ligado à `imos_LE2`: **Integração → Importar**, escolher o ZIP e confirmar que só aparece esta placa. Depois de
+   importar, mudá-la da pasta «Importar» para `_LANCA_ENCANTO\AGLOMERADO\MELAMINAS\08MM`.
+8. Na janela, **Atualizar** e pesquisar `h3430 8`. Esperado: «sim» também no IMOS, e já não deixa criar outra.
+9. Numa **Lista Material Integrada**, botão direito num material, no separador das Placas e na grelha das Peças →
+   **Consultar / criar esta placa…**. Esperado: a janela abre já com esse material.
+10. Entrar com um utilizador sem o acesso. Esperado: consulta e pedido funcionam; o botão do ZIP está desligado e diz porquê.
