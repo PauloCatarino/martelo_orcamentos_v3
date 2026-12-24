@@ -57,6 +57,7 @@ from __future__ import annotations
 
 import csv
 import math
+import re
 import xml.etree.ElementTree as ET
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
@@ -270,7 +271,7 @@ def ler_obra(
     pecas = executar(
         cfg,
         "SELECT ID, CNT, NAME1, MATID, MATNAME, MATGRID, CLENG, CWIDTH, CTHK, INFO1, "
-        f"PARTPOSSTR, ISPEC, MPE_TYPE, PARENT_ID, NCNO FROM IDBGPL WHERE ORDERID = {obra} "
+        f"PARTPOSSTR, ISPEC, MPE_TYPE, PARENT_ID, NCNO, KMS FROM IDBGPL WHERE ORDERID = {obra} "
         f"AND (CUT_FLAG <> 0 OR CUT_FLAG IS NULL) AND TYP NOT IN ({fora}) ORDER BY ID",
     )
     grupos = executar(
@@ -282,7 +283,8 @@ def ler_obra(
     )
     orlas = executar(
         cfg,
-        "SELECT ID, PRFNO, PRFNAME, PRFID, PRFB, PRFLEN, PTYPE FROM IDBPRF "
+        "SELECT ID, PRFNO, PRFNAME, PRFID, PRFB, PRFLEN, PTYPE, PRFTHK, STARTANGLE, ENDANGLE "
+        "FROM IDBPRF "
         f"WHERE ORDERID = {obra}",
     )
     programas = executar(
@@ -837,6 +839,70 @@ def pecas_forma_sem_cam(linhas: list[LinhaCorte]) -> list[str]:
             f"{linha.valor('Artigo')}; {forma}): " + "; ".join(falhas)
         )
     return avisos
+
+
+# ---------------------------------------------------------------------------
+# Corte em ângulo (sutado) com orla na mesma aresta (o Paulo, 24-12-2026)
+# ---------------------------------------------------------------------------
+# O iMos desconta a orla medida na face inclinada (esp / cos do ângulo) e só volta a somar a
+# espessura: a medida de corte encolhe umas décimas e o corte da CNC fica recuado do vértice.
+# Avisa-se em qualquer ângulo; a medida NÃO se corrige na lista (a CNC cortava igual).
+
+TOLERANCIA_ANGULO = 0.1  # graus: restos de arredondamento do desenho (há 0.05 na base)
+# Perfis de recorte sem orla: a espessura de 0.1 é fictícia. Os «com_Orla» levam-na mesmo.
+PERFIS_SEM_ORLA = tuple(p for p in PERFIS_RECORTE if "com_Orla" not in p)
+
+
+def lados_sutados(arestas: list[dict]) -> list[dict]:
+    """As arestas do contorno com orla verdadeira e corte em ângulo (0 = a direito)."""
+    lados = []
+    for a in sorted(arestas, key=lambda a: _inteiro(a.get("PRFNO"))):
+        esp = _numero(a.get("PRFTHK"))
+        angulos = [_numero(a.get("STARTANGLE")), _numero(a.get("ENDANGLE"))]
+        maior = max(abs(angulo) for angulo in angulos)
+        if (_texto(a.get("PTYPE")).upper() == "I" or esp <= 0 or maior <= TOLERANCIA_ANGULO
+                or _texto(a.get("PRFID")) in PERFIS_SEM_ORLA):
+            continue
+        numero = _inteiro(a.get("PRFNO"))
+        lados.append({
+            "numero": numero,
+            "lado": ORLAS.get(numero, f"aresta {numero}").removeprefix("Orla "),
+            "orla": _texto(a.get("PRFNAME")) or _texto(a.get("PRFID")),
+            "esp": round(esp, 2),
+            "angulos": [round(angulo, 1) for angulo in angulos],
+            "falta": round(esp * (1 / math.cos(math.radians(maior)) - 1), 3),
+        })
+    return lados
+
+
+def definicao_sem_orla(definicao: str, lados: list[dict]) -> str:
+    """O nome da definição de peça sem orla nesses lados: LT_2101, lados 2 e 4 → LT_2000.
+
+    Nome = prefixo + 4 algarismos, o N.º do lado N (0 sem orla, 1 = 0.4 mm, 2 = 1 mm).
+    "" quando o nome não é assim, ou já diz que esses lados não têm orla.
+    """
+    achado = re.fullmatch(r"(.+_)([0-2]{4})", definicao)
+    if not achado or not lados:
+        return ""
+    algarismos = list(achado.group(2))
+    for lado in lados:
+        n = lado["numero"]
+        if not 1 <= n <= 4 or algarismos[n - 1] == "0":
+            return ""
+        algarismos[n - 1] = "0"
+    return achado.group(1) + "".join(algarismos)
+
+
+def definicoes_existentes(
+    cfg: ImosConfig, nomes, *, executar: Executar = run_imos_select
+) -> set[str]:
+    """Quais destas definições de peça existem na base da obra (tabela KMS, só SELECT)."""
+    nomes = sorted({n for n in nomes if n})
+    if not nomes:
+        return set()
+    lista_sql = ", ".join("N'" + n.replace("'", "''") + "'" for n in nomes)
+    linhas = executar(cfg, f"SELECT NAME FROM KMS WHERE NAME IN ({lista_sql})")
+    return {_texto(linha.get("NAME")) for linha in linhas}
 
 
 # ---------------------------------------------------------------------------

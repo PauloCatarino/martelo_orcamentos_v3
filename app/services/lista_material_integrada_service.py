@@ -1017,11 +1017,11 @@ _PARTES_HISTORICO = {
     "cabecalho": "cabeçalho", "fases": "fases", "palete": "etiqueta palete",
     "cutrite_enviado": "Cut-Rite", "lacagem": "lacagens", "quebras_artigo": "por artigo",
     "quebras_linhas": "por artigo", "refs_orla_escolhidas": "orlas",
-    "imagens_material": "placas", "custo": "custo da obra",
+    "sutados_ignorados": "peças sutadas ignoradas", "imagens_material": "placas", "custo": "custo da obra",
 }
 # O que o Martelo escreve sozinho ao abrir (leitura do iMos), não é uma alteração de alguém.
 _FORA_DO_HISTORICO = {"linhas", "historico", "gravada_em", "gravada_por", "importada_em",
-                      "versao", "eliminadas", "avisos_cam", "gravacao_imos", "ferragens_imos"}
+                      "versao", "eliminadas", "avisos_cam", "avisos_sutado", "gravacao_imos", "ferragens_imos"}
 
 
 def _por_chave(linhas: list[dict]) -> dict[str, dict]:
@@ -1110,6 +1110,14 @@ def artigos_longos(lista: dict) -> list[tuple[int, str]]:
 # Avisos de CAM (peças com forma)
 # ---------------------------------------------------------------------------
 
+def _chave_corte(linha) -> str:
+    """A chave que a ``LinhaCorte`` tem na lista integrada."""
+    return chave_da_linha(list(getattr(linha, "ncnos", [])), {
+        c: _num(linha.valor(c)) if c in COLUNAS_NUMERO else linha.valor(c)
+        for c in COLUNAS_IMOS
+    })
+
+
 def avisos_cam(linhas_corte, formas: dict | None = None) -> list[dict]:
     """As linhas com forma (ISPEC ≠ 0) que a CNC não vai recortar, com o que falta.
 
@@ -1147,10 +1155,7 @@ def avisos_cam(linhas_corte, formas: dict | None = None) -> list[dict]:
                 arestas_mal = arestas_a_corrigir(forma)
                 break
         avisos.append({
-            "chave": chave_da_linha(list(getattr(linha, "ncnos", [])), {
-                c: _num(linha.valor(c)) if c in COLUNAS_NUMERO else linha.valor(c)
-                for c in COLUNAS_IMOS
-            }),
+            "chave": _chave_corte(linha),
             "descricao": linha.valor("Descricao"),
             "medidas": f"{_num(linha.valor('Comp.'))} x {_num(linha.valor('Larg.'))} x "
                        f"{_num(linha.valor('Esp'))}",
@@ -1163,6 +1168,116 @@ def avisos_cam(linhas_corte, formas: dict | None = None) -> list[dict]:
             "arestas_mal": sorted(arestas_mal),
         })
     return avisos
+
+
+# ---------------------------------------------------------------------------
+# Corte em ângulo (sutado) com orla na mesma aresta (o Paulo, 24-12-2026)
+# ---------------------------------------------------------------------------
+# ``lista["avisos_sutado"]``: as peças da última leitura do iMos. ``lista["sutados_ignorados"]``:
+# as que alguém decidiu deixar assim, com a definição, a orla e o ângulo desse momento; se
+# algum deles mudar, a peça volta a ser perguntada.
+
+def avisos_sutado(linhas_corte, dados) -> list[dict]:
+    """As peças com orla numa aresta cortada em ângulo, uma por NCNO. A ``sugestao`` é só o
+    nome candidato: quem chama tira as que não existem no iMos."""
+    from app.services.lista_corte_imos_base_service import (  # noqa: PLC0415
+        definicao_sem_orla, lados_sutados,
+    )
+
+    pecas = {str(p.get("ID")): p for p in dados.pecas}
+    arestas: dict[str, list[dict]] = {}
+    for aresta in dados.orlas:
+        arestas.setdefault(str(aresta.get("ID")), []).append(aresta)
+    avisos: list[dict] = []
+    vistos = set()
+    for linha in linhas_corte:
+        if linha.mae:
+            continue  # a frente em U: a orla é das peças que a compõem
+        chave = _chave_corte(linha)
+        for id_peca in linha.ids_peca:
+            lados = lados_sutados(arestas.get(str(id_peca), []))
+            if not lados:
+                continue
+            peca = pecas[str(id_peca)]
+            aviso = {
+                "ncno": str(peca.get("NCNO") or "").strip(), "chave": chave,
+                "artigo": linha.valor("Artigo"), "descricao": linha.valor("Descricao"),
+                "medidas": f"{_num(linha.valor('Comp.'))} x {_num(linha.valor('Larg.'))}",
+                "retangular": linha.valor("ISPEC") in ("", "0"),
+                "definicao": str(peca.get("KMS") or "").strip(), "lados": lados,
+            }
+            aviso["sugestao"] = definicao_sem_orla(aviso["definicao"], lados)
+            if assinatura_sutado(aviso) not in vistos:
+                vistos.add(assinatura_sutado(aviso))
+                avisos.append(aviso)
+    return avisos
+
+
+def assinatura_sutado(aviso: dict) -> str:
+    """A peça, a definição, a orla e o ângulo: se algo mudar, a decisão já não vale."""
+    return json.dumps([
+        aviso.get("ncno") or aviso.get("chave", ""), aviso.get("definicao", ""),
+        [[l["numero"], l["orla"], l["esp"], l["angulos"]] for l in aviso.get("lados", [])],
+    ])
+
+
+def _sutados_ignorados(lista: dict | None) -> dict[str, dict]:
+    return {assinatura_sutado(d): d for d in (lista or {}).get("sutados_ignorados") or []}
+
+
+def _sutados_com_linha(lista: dict, avisos: list[dict]) -> list[tuple[dict, int | None]]:
+    """Cada aviso com o ID da sua linha. As peças que alguém eliminou da lista ficam de fora;
+    as agrupadas noutra linha continuam a cortar-se, por isso ficam (sem ID)."""
+    ids: dict[str, int] = {}
+    for linha in linhas_ativas(lista):
+        for nome in (linha["chave"], *_ncnos(linha["chave"])):
+            ids.setdefault(nome, linha["id"])
+    fora: set[str] = set()
+    for e in lista.get("eliminadas") or []:
+        if not str(e.get("motivo", "")).startswith("agrupada na linha"):
+            fora |= {e.get("chave", ""), *_ncnos(e.get("chave", ""))}
+    pares = ((a, ids.get(a["ncno"] or a["chave"])) for a in avisos)
+    return [(a, ident) for a, ident in pares
+            if ident is not None or (a["ncno"] or a["chave"]) not in fora]
+
+
+def sutados_por_decidir(lista: dict | None, avisos: list[dict]) -> list[dict]:
+    """As peças que ninguém mandou ignorar (ou que mudaram desde então)."""
+    ignorados = _sutados_ignorados(lista)
+    return [a for a, _ident in _sutados_com_linha(lista or {}, avisos)
+            if assinatura_sutado(a) not in ignorados]
+
+
+def ignorar_sutados(lista: dict, avisos: list[dict]) -> None:
+    """Guarda na lista a decisão de deixar estas peças assim: quem e quando."""
+    lista.setdefault("sutados_ignorados", []).extend(
+        {**{c: a[c] for c in ("ncno", "chave", "definicao", "lados")},
+         "quem": utilizador_atual(), "quando": _agora()} for a in avisos)
+
+
+def _virgula(valor: float, casas: int) -> str:
+    return f"{valor:.{casas}f}".replace(".", ",")
+
+
+def texto_lados_sutado(aviso: dict) -> str:
+    """«CIMA: PVC_0.4_LINHO a 45°; …» (os dois ângulos, quando o início e o fim diferem)."""
+    partes = []
+    for lado in aviso["lados"]:
+        angulos = dict.fromkeys(_virgula(abs(a), 1).removesuffix(",0") for a in lado["angulos"])
+        partes.append(f"{lado['lado']}: {lado['orla']} a {'/'.join(angulos)}°")
+    return "; ".join(partes)
+
+
+def texto_falta_sutado(aviso: dict) -> str:
+    """Quanto a medida de corte fica mais curta: lados 2 e 4 no Comp, 1 e 3 na Larg."""
+    if not aviso["retangular"]:
+        return f"até {_virgula(max(l['falta'] for l in aviso['lados']), 2)} mm por lado"
+    partes = []
+    for nome, numeros in (("Comp", (2, 4)), ("Larg", (1, 3))):
+        falta = sum(l["falta"] for l in aviso["lados"] if l["numero"] in numeros)
+        if falta:
+            partes.append(f"{nome} {_virgula(falta, 2) if falta >= 0.005 else 'menos de 0,01'} mm")
+    return ", ".join(partes)
 
 
 def indice_imagens_pecas(pasta_imorder: Path | None, obra: str) -> dict[str, list[Path]]:
@@ -1673,6 +1788,10 @@ REGRAS: dict[str, tuple[str, str]] = {
                   "colagem para chegar à espessura final, ou o material errado no iMos."),
     "orla_cor": ("Orla de outra cor", "A cor da orla não parece a do material."),
     "cam": ("CAM em falta", "Peça com forma que a CNC não vai recortar."),
+    "sutado": ("Orla em corte em ângulo",
+               "A peça tem orla numa aresta cortada em ângulo: o iMos dá a medida de corte umas "
+               "décimas mais curta e a CNC corta recuado do vértice. Pode ser tolerável. Se "
+               "possível, use no CAD uma definição de peça sem orla nessa aresta."),
     "maquinas": ("CAM das máquinas", "O CAM da obra não foi gerado (ou está desatualizado) numa "
                  "das máquinas obrigatórias: E-510, ABD, CNC, V310 e H600."),
     "notas": ("Notas por preencher", "As Notas têm «__» por preencher (ex.: «Rasgo__mm»)."),
@@ -1827,6 +1946,16 @@ def rever(
         if a:
             juntar("cam", ERRO, f"{a['descricao']} {a['medidas']}: " + "; ".join(a["falhas"]),
                    linha["id"], "Notas")
+    ignorados = _sutados_ignorados(lista)
+    for a, ident in _sutados_com_linha(lista, lista.get("avisos_sutado") or []):
+        decisao = ignorados.get(assinatura_sutado(a))
+        juntar("sutado", AVISO,
+               f"{a['descricao']} {a['ncno']} ({a['definicao'] or 'sem definição'}): orla em corte "
+               f"em ângulo — {texto_lados_sutado(a)}. Medida de corte mais curta: "
+               f"{texto_falta_sutado(a)}; a diferença pode ser tolerável."
+               + (f" No CAD existe a definição {a['sugestao']}." if a["sugestao"] else "")
+               + (f" Ignorada por {decisao['quem']} em {decisao['quando']}." if decisao else ""),
+               ident, "Comp.")
     for problema in codigo_colar.problemas_na_listagem(
         [(l["id"], l["v"].get("Colar", "")) for l in ativas]
     ):

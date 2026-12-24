@@ -43,7 +43,7 @@ from app.ui.widgets.lista_material_extras import (
 )
 from app.ui.widgets.lista_material_ferramentas import (
     AgruparGaveteiroDialog, EscolherPlacaWoodstoreDialog, PreVisualizacaoArtigoDialog,
-    RasgosDialog, guardar_imagem_da_area_de_transferencia,
+    RasgosDialog, SutadosDialog, guardar_imagem_da_area_de_transferencia,
 )
 from app.ui import tema
 from app.ui.widgets.painel_desenho_peca import PainelDesenhoPeca
@@ -455,6 +455,9 @@ class ListaMaterialIntegradaDialog(QDialog):
         self._phc: dict[str, dict] = {}
         self._encomenda: list[dict] = []
         self._avisos_maquinas: list[str] = []
+        self._sutados: list[dict] = []              # peças com orla em corte em ângulo
+        self._sutados_ignorados: list[dict] = []    # respostas antes de haver lista
+        self._parou_para_cad = False                # «Vou alterar no CAD» na última leitura
         self._catalogo_woodstore: list[dict] = []
         self._precos_placas: dict[str, tuple] = {}
         self.setWindowTitle(f"Lista Material Integrada — {obra}")
@@ -2771,6 +2774,8 @@ class ListaMaterialIntegradaDialog(QDialog):
         leitura = self._ler_imos()
         if self.lista is None:
             if leitura is None:
+                if not self.so_ver:
+                    lmi.destrancar(self.caminho)  # a janela não chega a abrir
                 return False
             linhas_imos, gravacao, avisos = leitura
             if not linhas_imos:
@@ -2783,6 +2788,8 @@ class ListaMaterialIntegradaDialog(QDialog):
             self.lista["avisos_maquinas"] = list(self._avisos_maquinas)
             if getattr(self, "_bom_zero", None):
                 self.lista["bom_zero"] = dict(self._bom_zero)   # resposta da 1.ª leitura
+            self.lista["avisos_sutado"] = self._sutados
+            lmi.ignorar_sutados(self.lista, self._sutados_ignorados)
             if not self.so_ver:
                 lmi.gravar_lista(self.caminho, self.lista)
             self._avisar_maquinas()
@@ -2795,7 +2802,7 @@ class ListaMaterialIntegradaDialog(QDialog):
             if self.cabecalho_obra:
                 self.lista["cabecalho"] = dict(self.cabecalho_obra)
             self._juntar_leitura(*leitura, perguntar=False)
-        else:
+        elif not self._parou_para_cad:
             self.status_label.setText(
                 "Não foi possível ler o iMos: a lista abriu como estava gravada."
             )
@@ -3254,7 +3261,63 @@ class ListaMaterialIntegradaDialog(QDialog):
             self._ferragens_lidas = None
             n_ferragens_zero = 0
         linhas_imos = self._filtrar_bom_zero(lmi.linhas_do_imos(linhas), n_ferragens_zero)
+        entram = {linha["chave"] for linha in linhas_imos}
+        sutados = [a for a in lmi.avisos_sutado(linhas, dados) if a["chave"] in entram]
+        try:
+            existem = base_imos.definicoes_existentes(
+                self.cfg_imos, [a["sugestao"] for a in sutados])
+        except Exception:  # sem esta consulta avisa-se na mesma, sem sugestão
+            existem = set()
+        for a in sutados:
+            if a["sugestao"] not in existem:
+                a["sugestao"] = ""
+        self._parou_para_cad = not self._confirmar_sutados(sutados)
+        if self._parou_para_cad:
+            self._ferragens_lidas = None  # nada desta leitura entra na lista
+            self.status_label.setText(
+                "A lista não foi lida do iMos: altere no CAD, grave, gere o CAM outra vez e "
+                "faça «Atualizar do iMos».")
+            return None
         return linhas_imos, gravacao, lmi.avisos_cam(linhas, dados.formas)
+
+    def _confirmar_sutados(self, sutados: list[dict]) -> bool:
+        """Orla numa aresta cortada em ângulo (o Paulo, 24-12-2026): pergunta pelas peças ainda
+        por decidir e guarda as ignoradas na lista. False = vai alterar no CAD."""
+        self._sutados = sutados
+        self._sutados_ignorados = []
+        por_decidir = [] if self.so_ver else lmi.sutados_por_decidir(self.lista, sutados)
+        if not por_decidir:
+            return True
+        ignorar = self._perguntar_sutados(por_decidir)
+        if ignorar is None:
+            return False
+        if self.lista is None:
+            self._sutados_ignorados = ignorar   # entram quando a lista for criada
+        elif ignorar:
+            lmi.ignorar_sutados(self.lista, ignorar)
+            try:  # como no BOM 0: a lista aberta é a gravada; a resposta grava-se já
+                lmi.gravar_lista(self.caminho, self.lista)
+            except OSError:
+                pass
+        return True
+
+    def _perguntar_sutados(self, avisos: list[dict]) -> list[dict] | None:
+        """As peças a ignorar, ou None se o utilizador vai alterar no CAD."""
+        janela = SutadosDialog(avisos, self)
+        seguir = janela.exec() == QDialog.DialogCode.Accepted
+        ignorar = janela.escolhidas() if seguir else None
+        pecas = avisos if ignorar is None else ignorar
+        diario_bordo.registar_acao(
+            "Lista Material Integrada: orla em corte em ângulo",
+            f"{self.obra}: {'ignorar' if seguir else 'vai alterar no CAD'} — "
+            + (", ".join(f"{a['ncno'] or a['descricao']} ({a['definicao']})" for a in pecas)
+               or "nenhuma peça"))
+        if not seguir:
+            QMessageBox.information(
+                self, "Alterar no CAD",
+                "A lista não foi gerada nem atualizada.\n\nDepois de mudar a definição de peça "
+                "no CAD, grave o desenho e gere o CAM outra vez. Só depois volte a ler o iMos.")
+        return ignorar
 
     def _filtrar_bom_zero(self, linhas_imos: list[dict], n_ferragens: int) -> list[dict]:
         """Artigos com «Quantity in BOM» = 0 no iMos (o Paulo, 19-12-2026, como a macro do
@@ -3319,6 +3382,7 @@ class ListaMaterialIntegradaDialog(QDialog):
         resultado = lmi.fundir(self.lista, linhas_imos, gravacao)
         self.lista["avisos_cam"] = avisos
         self.lista["avisos_maquinas"] = list(self._avisos_maquinas)
+        self.lista["avisos_sutado"] = self._sutados
         if resultado.sem_mudancas:
             self.lista["gravacao_imos"] = gravacao or self.lista.get("gravacao_imos", "")
             self.status_label.setText(

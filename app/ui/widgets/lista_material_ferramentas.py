@@ -21,8 +21,8 @@ from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QDialog, QDialogButtonBox, QGridLayout, QHBoxLayout,
     QHeaderView, QLabel, QListWidget, QListWidgetItem, QPlainTextEdit, QPushButton, QScrollArea,
-    QSplitter, QStyledItemDelegate, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout,
-    QWidget,
+    QSplitter, QStyledItemDelegate, QTableWidget, QTableWidgetItem, QTabWidget, QTreeWidget,
+    QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
 from app.services import lista_material_integrada_service as lmi
@@ -180,6 +180,78 @@ class RasgosDialog(QDialog):
 # ---------------------------------------------------------------------------
 # Agrupar duplicados (gaveteiro)
 # ---------------------------------------------------------------------------
+
+class SutadosDialog(QDialog):
+    """Peças com orla numa aresta cortada em ângulo (o Paulo, 24-12-2026), agrupadas por artigo
+    e definição. Aceitar = ignorar as marcadas e seguir; rejeitar = vai alterar no CAD."""
+
+    COLUNAS = ("Artigo / Nº da peça", "Descrição", "Medidas", "Definição de peça",
+               "Lados com orla e ângulo", "Medida de corte mais curta", "Definição sugerida")
+
+    def __init__(self, avisos: list[dict], parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Orla em corte em ângulo")
+        self.resize(1150, 520)
+        self._avisos = avisos
+        self._itens: list[QTreeWidgetItem] = []
+        layout = QVBoxLayout(self)
+        texto = QLabel(
+            f"<b>{len(avisos)} peça(s) têm orla numa aresta cortada em ângulo.</b> O iMos dá a "
+            "medida de corte umas décimas mais curta e a CNC corta recuado do vértice. É uma "
+            "chamada de atenção: a diferença pode ser tolerável.<br>"
+            "Se possível, use no CAD uma definição de peça sem orla nessas arestas. Depois de "
+            "mudar no CAD é preciso <b>gravar e gerar o CAM outra vez</b>.")
+        texto.setWordWrap(True)
+        layout.addWidget(texto)
+        self.arvore = QTreeWidget()
+        self.arvore.setHeaderLabels(list(self.COLUNAS))
+        self.arvore.setToolTip("Marque as peças a ignorar. O visto do grupo marca todas as dele.")
+        _estilo_listas(self.arvore)
+        grupos: dict[tuple[str, str], QTreeWidgetItem] = {}
+        for aviso in avisos:
+            chave = (aviso["artigo"], aviso["definicao"])
+            grupo = grupos.get(chave)
+            if grupo is None:
+                grupo = grupos[chave] = QTreeWidgetItem(self.arvore)
+                grupo.setFlags(grupo.flags() | Qt.ItemFlag.ItemIsUserCheckable
+                               | Qt.ItemFlag.ItemIsAutoTristate)
+            item = QTreeWidgetItem(grupo, [
+                aviso["ncno"] or "—", aviso["descricao"], aviso["medidas"], aviso["definicao"],
+                lmi.texto_lados_sutado(aviso), lmi.texto_falta_sutado(aviso), aviso["sugestao"]])
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(0, Qt.CheckState.Checked)
+            self._itens.append(item)
+        for (artigo, definicao), grupo in grupos.items():
+            grupo.setText(0, f"{artigo or '(sem artigo)'} ({grupo.childCount()})")
+            grupo.setText(3, definicao)
+        self.arvore.expandAll()
+        for coluna in range(len(self.COLUNAS)):
+            self.arvore.resizeColumnToContents(coluna)
+        layout.addWidget(self.arvore, 1)
+        botoes = QDialogButtonBox()
+        self.cad_btn = botoes.addButton("Vou alterar no CAD", QDialogButtonBox.ButtonRole.RejectRole)
+        self.cad_btn.setToolTip("Não gera nem atualiza a lista. Mude a definição no CAD, grave, "
+                                "gere o CAM outra vez e volte a ler o iMos.")
+        self.ignorar_btn = botoes.addButton("Ignorar", QDialogButtonBox.ButtonRole.AcceptRole)
+        self.ignorar_btn.setToolTip("Segue com a lista. As peças marcadas não voltam a ser "
+                                    "perguntadas, a não ser que mudem a definição, a orla ou o "
+                                    "ângulo; as outras perguntam-se na próxima leitura do iMos.")
+        botoes.accepted.connect(self.accept)
+        botoes.rejected.connect(self.reject)
+        layout.addWidget(botoes)
+        self.status_label = QLabel()
+        layout.addWidget(self.status_label)
+        self.arvore.itemChanged.connect(lambda *_: self._contar())
+        self._contar()
+
+    def _contar(self) -> None:
+        self.status_label.setText(f"{len(self.escolhidas())} de {len(self._avisos)} peça(s) "
+                                  "marcadas para ignorar. Ficam sempre visíveis no Revisor.")
+
+    def escolhidas(self) -> list[dict]:
+        return [a for a, item in zip(self._avisos, self._itens)
+                if item.checkState(0) == Qt.CheckState.Checked]
+
 
 class AgruparGaveteiroDialog(QDialog):
     """«Selecione os tipos que deseja agrupar», com (linhas / duplicados) em cada um."""

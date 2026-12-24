@@ -6335,3 +6335,28 @@ Testar no Martelo de desenvolvimento, com **Base de dados** = `imos_LE2` e o iX 
 3. **Abrir no iX CAD** a `1367_02`. Esperado: o mesmo, de volta à `imos_LE2`.
 4. Responder **Não** na pergunta: nada muda e a obra não abre.
 5. **Criar Encomenda IMOS…** com o nome `2136_01_26_JF_VIVA`. Esperado: bloqueado, «já existe na base imos_LE».
+
+## Lista Material Integrada: aviso de orla em corte em ângulo (sutado) (24-12-2026)
+
+Quando uma aresta cortada em ângulo leva orla, o iMos dá a medida de corte umas décimas mais curta e a CNC corta recuado do
+vértice. A Lista Material Integrada passa a avisar, em qualquer ângulo, ao ler o iMos (gerar, abrir e «Atualizar do iMos»). É só
+uma chamada de atenção: a medida **não** é corrigida na lista. O que se ignora fica gravado na lista, peça a peça, e só volta a
+ser perguntado se mudar a definição de peça, a orla ou o ângulo. A definição sem orla só é sugerida se existir na base da obra.
+Decisões e regra: `avisos_sutado` em `lista_material_integrada_service.py`.
+
+Testar no Martelo de desenvolvimento, com uma obra da Produção cujo **Nome Enc IMOS IX** seja `APAGAR_05` (base `imos_LE2`):
+
+1. **Produção** → escolher a obra → **Lista Material Integrada**. Esperado: janela «Orla em corte em ângulo» com 2 peças do
+   artigo `7`, definição `LT_2101`, sugestão `LT_0101`: a `10350` (ESQ a 18,2°, Larg 0,05 mm) e a `10351` (ESQ a 26,8°,
+   Larg 0,12 mm). A `10348` (já com `LT_2000`) não aparece.
+2. Carregar em **Vou alterar no CAD**. Esperado: lembra que é preciso gravar e gerar o CAM outra vez; se a lista ainda não
+   existia, não é criada nem abre; se já existia, abre como estava gravada.
+3. Abrir outra vez, tirar o visto à `10351` e carregar em **Ignorar**. Esperado: a lista abre. No separador **Revisor** há 2
+   avisos «Orla em corte em ângulo» (nunca erros); o da `10350` diz «Ignorada por … em …».
+4. **Atualizar do iMos** → **Sim**. Esperado: pergunta só pela `10351`. Carregar em **Ignorar**.
+5. **Atualizar do iMos** outra vez, e fechar e abrir a lista. Esperado: já não pergunta; os 2 avisos continuam no Revisor.
+6. No iX CAD, mudar a definição da `10350` para `LT_0101`, gravar, gerar o CAM e **Atualizar do iMos**. Esperado: não pergunta e
+   o aviso da `10350` sai do Revisor. Com outra definição que ainda leve orla nesse lado (ex.: `LT_2100`), volta a perguntar.
+7. Sem sugestão: pôr orla só num dos dois lados em esquadria de uma `LT_2101` (a sugestão seria `LT_2001`, que não existe).
+   Esperado: o aviso aparece com a coluna «Definição sugerida» vazia.
+8. Com a lista aberta para editar noutro PC, abrir **só para ver**. Esperado: não pergunta nada; os avisos veem-se no Revisor.
