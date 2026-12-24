@@ -6393,3 +6393,22 @@ Testar no Martelo de desenvolvimento, com a ligação ao WoodStore preenchida em
 10. Entrar com um utilizador sem o acesso. Esperado: consulta e pedido funcionam; o botão do ZIP está desligado e diz porquê.
 11. Sem ligação ao Woodstore (na base de desenvolvimento, sem a ligação preenchida). Esperado: a consulta funciona, mas o
     pedido e o ZIP ficam desligados, porque a Descrição 1 tem de ser igual ao Material code do Woodstore.
+
+### Textura nova dentro do ZIP (24-12-2026)
+
+Quando a referência ainda não tem cor no iMos e há uma imagem dela em `I:\Library\IVIS`, a janela propõe uma **cor nova** e o ZIP
+leva a placa, a cor, a imagem (mais leve) e o DWG. Código em `app/services/textura_imos_service.py`. O DWG é feito pelo iX CAD do
+próprio PC (uns 3 segundos), por isso o PC tem de ter o iX CAD instalado. Nada se grava na biblioteca: é o Organizer que lá põe os
+ficheiros ao importar.
+
+1. **Produção → Funções → Consultar e criar placas…** e pesquisar `m6226 19`. Escolher `AGL_MLM_CARVALHO_M6226/NTL_19MM`.
+   Esperado: em **Cor**, `INNOVUS_M6226_NTL · nova, com a imagem IN_M6226.jpg`, com a madeira ao lado e «Veio ao alto na imagem».
+2. **Criar ZIP para o iMos…**. Esperado: o resumo diz «Cor: INNOVUS_M6226_NTL (nova, com a imagem IN_M6226.jpg)». Carregar em
+   **Sim**. Esperado: `AGL_MLM_CARV_M6226NTL_19MM.zip` em `I:\Library\ImportExport\ZIP`.
+3. No Organizer, ligado à `imos_LE2`: **Integração → Importar**. Esperado: só esta placa e esta cor. Importar e mudar a placa da
+   pasta «Importar» para `_LANCA_ENCANTO\AGLOMERADO\MELAMINAS\19MM`.
+4. Fechar e abrir o Organizer e o iX CAD. Esperado: a cor mostra a madeira e, aplicada numa peça, o veio fica ao comprimento.
+5. Na janela, pesquisar `b3768 22`. Esperado: propõe a cor que a casa já usa no branco, e não uma nova.
+6. **Escolher imagem…** com uma imagem do fornecedor. Esperado: a cor nova passa para o topo com essa imagem; os nomes que já
+   tinham sido acertados à mão ficam na mesma.
+7. Num PC sem iX CAD. Esperado: **Escolher imagem…** desligado, com a razão na dica; o resto funciona como antes.

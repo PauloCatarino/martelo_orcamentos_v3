@@ -21,12 +21,14 @@ from sqlalchemy.orm import Session
 from app.domain import placas_nomes as pn
 from app.domain.materia_prima_types import FAMILIA_PLACAS
 from app.domain.pesquisa_texto import normalizar
+from app.services import textura_imos_service as tex
 
 PASTA_ZIP = Path(r"I:\Library\ImportExport\ZIP")
 RAIZ_CASA = "_LANCA_ENCANTO"
 IMOS, WOODSTORE, PHC, MARTELO = "IMOS", "Woodstore", "PHC", "Matérias-Primas"
 SISTEMAS = (IMOS, WOODSTORE, PHC, MARTELO)
 _TIPO_PASTA = 1000001
+COR_PROPRIA, COR_DA_REFERENCIA = "a própria cor", "usada na mesma referência"
 _ESPESSURA_IMOS = re.compile(r"\$Espessura_\d{2}(\+\d+(\.\d+)?)?")
 _CORES_COM_VEIO = (
     "CARVALHO NOGUEIRA FAIA WENGUE ACACIA ROBLE PINHO PINHEIRO CEREJEIRA MAPLE MOGNO LARICO OLMO "
@@ -75,6 +77,8 @@ class Catalogo:
     renders: list[str] = field(default_factory=list)
     #: O maior número já usado na árvore de materiais (pastas e placas).
     ultimo_id: int = 0
+    #: O mesmo, na árvore dos princípios de cor.
+    ultimo_id_cor: int = 0
     avisos: dict[str, str] = field(default_factory=dict)
 
 
@@ -116,7 +120,7 @@ def pastas_da_casa(pastas: dict[int, tuple[str, int]]) -> dict[int, str]:
     return resultado
 
 
-def _ler_imos(cfg) -> tuple[list[dict], dict[int, tuple[str, int]], list[str], int]:
+def _ler_imos(cfg) -> tuple[list[dict], dict[int, tuple[str, int]], list[str], int, int]:
     from app.services.imos_sql import run_imos_select  # noqa: PLC0415
 
     linhas = run_imos_select(
@@ -134,7 +138,8 @@ def _ler_imos(cfg) -> tuple[list[dict], dict[int, tuple[str, int]], list[str], i
         m["pasta"] = casa.get(int(m["PARENT_ID"]), "")
     renders = [_texto(r["NAME"]) for r in run_imos_select(cfg, "SELECT NAME FROM RENDER ORDER BY NAME")]
     ultimo = run_imos_select(cfg, "SELECT MAX(DIR_ID) AS N FROM MATFOLDER")[0]["N"]
-    return materiais, pastas, renders, int(ultimo)
+    ultimo_cor = run_imos_select(cfg, "SELECT MAX(DIR_ID) AS N FROM RENDERFOLDER")[0]["N"]
+    return materiais, pastas, renders, int(ultimo), int(ultimo_cor)
 
 
 def ler_catalogo(session: Session) -> Catalogo:
@@ -153,7 +158,8 @@ def ler_catalogo(session: Session) -> Catalogo:
             catalogo.avisos[sistema] = str(erro) or erro.__class__.__name__
 
     def imos() -> list[dict]:
-        materiais, catalogo.pastas, catalogo.renders, catalogo.ultimo_id = _ler_imos(_config_imos(session))
+        (materiais, catalogo.pastas, catalogo.renders, catalogo.ultimo_id,
+         catalogo.ultimo_id_cor) = _ler_imos(_config_imos(session))
         return materiais
 
     tentar(IMOS, imos)
@@ -323,7 +329,7 @@ def sugerir_cores(catalogo: Catalogo, placa: pn.Placa, limite: int = 12) -> list
         acabamento = pn.limpar(placa.acabamento)
         proprias = [r for r in catalogo.renders if padrao.search(r.upper())]
         proprias.sort(key=lambda r: not (acabamento and r.upper().endswith("_" + acabamento)))
-        achadas.update((r, "a própria cor") for r in proprias)
+        achadas.update((r, COR_PROPRIA) for r in proprias)
     chave = pn.chave_da_placa(pn.descricao_1(placa))
     existentes = set(catalogo.renders)
     cor = pn.limpar(placa.cor).split(" ")[0]
@@ -338,7 +344,7 @@ def sugerir_cores(catalogo: Catalogo, placa: pn.Placa, limite: int = 12) -> list
               chave and outra and (chave.substrato, chave.revestimento)
               == (outra.substrato, outra.revestimento)):
             parecida[render] += 1
-    for contagem, motivo in ((mesma, "usada na mesma referência"), (parecida, f"parecida ({cor or 'mesmo tipo de placa'})")):
+    for contagem, motivo in ((mesma, COR_DA_REFERENCIA), (parecida, f"parecida ({cor or 'mesmo tipo de placa'})")):
         for render, _n in contagem.most_common():
             achadas.setdefault(render, motivo)
     return list(achadas.items())[:limite]
@@ -399,6 +405,8 @@ class DadosZip:
     superficie: str = "2"
     fator: str = "1.15"
     peso: str = "650"
+    #: Preenchida quando a cor é nova e o ZIP também a leva, com a imagem e o DWG.
+    textura: tex.Textura | None = None
 
 
 def problemas_do_zip(dados: DadosZip, catalogo: Catalogo) -> list[str]:
@@ -409,7 +417,10 @@ def problemas_do_zip(dados: DadosZip, catalogo: Catalogo) -> list[str]:
         problemas.append(f"Referência PHC: o máximo é {pn.MAX_REF_CLIENTE} caracteres.")
     if not (_ESPESSURA_IMOS.fullmatch(dados.espessura) or pn.ler_numero(dados.espessura)):
         problemas.append("Espessura no iMos: escreva $Espessura_19, $Espessura_19+0.6 ou um número.")
-    if dados.cor not in catalogo.renders:
+    if dados.textura:
+        if dados.cor in catalogo.renders:
+            problemas.append(f"Cor no iMos: a cor {dados.cor} já existe. Escolha-a na lista.")
+    elif dados.cor not in catalogo.renders:
         problemas.append("Cor no iMos: escolha um princípio de cor que já exista.")
     if dados.pasta not in pastas_para_criar(catalogo):
         problemas.append("Pasta no Organizer: escolha uma.")
@@ -423,7 +434,30 @@ def _campo(nome: str, valor: object, tipo: int, extra: str = "") -> str:
     return f'<FLD DB="{nome}" VAL="{quote(str(valor), safe="/$")}" TYP="{tipo}"{extra}></FLD>'
 
 
-def xml_da_placa(dados: DadosZip, pastas: dict[int, tuple[str, int]], ultimo_id: int) -> str:
+def _campos_da_cor(dados: DadosZip) -> list[tuple]:
+    """O princípio de cor, com os valores do que o Organizer aceitou a 24-12-2026 (M6053)."""
+    t = dados.textura
+    codigo = dados.descricao_1.split("_")
+    return [
+        ("NAME", t.cor, 0), ("RENDER_MAT", t.material, 0), ("ROTATION", t.rotacao, 2),
+        ("SCALEFAKT", 1000, 2), ("CATALOG_ID", -1, 1), ("WORKPLAN_ID", 0, 1), ("INORDER", "", 0),
+        ("CODE1", "_".join(codigo[-2:-1])[:30], 0), ("CODE2", "", 0), ("CODE3", "", 0),
+        ("SOURCE", "IMOSADMIN", 0), ("PRODUCER", dados.fabricante, 0), ("SYS", 0, 1),
+        ("SCOST", "", 0), ("SCFACTOR", "", 0),
+        *((f"USEAT{onde}", 0, 1) for onde in ("WALL", "FLOOR", "CEILING", "WINDOW")),
+        ("PBR_PACKORM", 0, 1), ("PBR_USEROUGH", 1, 1),
+        ("PBR_TEXTURESIZEHEIGHT", 1000, 2), ("PBR_TEXTURESIZEWIDTH", 1000, 2),
+        ("PBR_DIFFTEX", "", 0), ("PBR_ALPHATEX", "", 0), ("PBR_ALPHAMUL", 0, 2),
+        ("PBR_NRMTEX", "", 0), ("PBR_NRMSTR", 0, 2), ("PBR_ROUGHTEX", "", 0),
+        ("PBR_ROUGHMUL", 0, 2), ("PBR_METALTEX", "", 0), ("PBR_METALMUL", 0, 2),
+        ("PBR_EMISTEX", "", 0), ("PBR_EMISSTR", 0, 2), ("PBR_TRANSTEX", "", 0),
+        ("PBR_TRANSSTR", 0, 2), ("PBR_TRANSIOR", "1.4500000476837158", 2),
+        ("PBR_DIFFCOL", -1, 1), ("PBR_EMISCOL", -16777216, 1), ("PBR_ENABLED", 0, 1),
+    ]
+
+
+def xml_da_placa(dados: DadosZip, pastas: dict[int, tuple[str, int]], ultimo_id: int,
+                 ultimo_id_cor: int = 0) -> str:
     """O ``imostransfer.xml`` com a placa, a chapa e as pastas (a ordem dos campos é a do iMos)."""
     variavel = dados.espessura if dados.espessura.startswith("$") else ""
     numero = "0" if variavel else pn.texto_numero(pn.ler_numero(dados.espessura) or 0)
@@ -451,7 +485,8 @@ def xml_da_placa(dados: DadosZip, pastas: dict[int, tuple[str, int]], ultimo_id:
     ]
     linhas = ['<?xml version="1.0" encoding="utf-8" standalone="yes"?>',
               '<XML Type="CMS-XMLExport" ExportVersion="17.0.2.95">']
-    for tabela, campos in ((100, material), (334, chapa)):
+    cor = [(188, _campos_da_cor(dados))] if dados.textura else []
+    for tabela, campos in ((100, material), (334, chapa), *cor):
         linhas += [f'<Set TABLE="{tabela}" DELSET="0">', *(_campo(*c) for c in campos), "</Set>"]
     linhas.append("<Folder>")
     # O número da placa é provisório: o Organizer dá os dele ao importar.
@@ -461,6 +496,13 @@ def xml_da_placa(dados: DadosZip, pastas: dict[int, tuple[str, int]], ultimo_id:
         nome, pai = pastas[ident]
         tipo = _TIPO_PASTA if pai else 1000015
         linhas.append(_campo("MATFOLDER", nome, tipo, f' ID="{ident}" PAR="{pai}"'))
+    if dados.textura:
+        # Os números também são provisórios: o Organizer põe a cor em «Importar» pelos nomes.
+        a, b, c = (ultimo_id_cor + n for n in (1, 2, 3))
+        linhas += [_campo("RENDERFOLDER", nome, tipo, f' ID="{ident}" PAR="{pai}"')
+                   for nome, tipo, ident, pai in (
+                       (dados.cor, 188, a, b), ("MADEIRAS" if dados.veio else "OUTROS", _TIPO_PASTA, b, c),
+                       ("LANCA_ENCANTO", _TIPO_PASTA, c, 1), ("Color_principals", 1000039, 1, 0))]
     linhas += ["</Folder>", "</XML>"]
     return "\r\n".join(linhas)
 
@@ -482,9 +524,13 @@ def gravar_zip(dados: DadosZip, catalogo: Catalogo, pasta: Path = PASTA_ZIP) -> 
     problemas = problemas_do_zip(dados, catalogo)
     if problemas:
         raise ValueError("\n".join(problemas))
+    ficheiros = tex.criar_ficheiros(dados.textura) if dados.textura else {}
     memoria = BytesIO()
     with zipfile.ZipFile(memoria, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("DB/imostransfer.xml", xml_da_placa(dados, catalogo.pastas, catalogo.ultimo_id).encode("utf-8"))
+        z.writestr("DB/imostransfer.xml", xml_da_placa(
+            dados, catalogo.pastas, catalogo.ultimo_id, catalogo.ultimo_id_cor).encode("utf-8"))
+        for caminho, conteudo in ficheiros.items():
+            z.writestr(caminho, conteudo)
     versao = 1
     while True:
         destino = Path(pasta) / f"{dados.nome}{f'_v{versao}' if versao > 1 else ''}.zip"

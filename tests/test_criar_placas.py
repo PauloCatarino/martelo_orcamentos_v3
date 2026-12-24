@@ -208,6 +208,7 @@ def _abrir(monkeypatch, catalogo, material="", pode=True) -> dlg.CriarPlacasDial
     monkeypatch.setattr(dlg, "SessionLocal", _SessaoFalsa)
     monkeypatch.setattr(dlg, "permissions_for_user",
                         lambda *_a: {dlg.PERMISSAO_CRIAR_PLACAS_IMOS: pode})
+    monkeypatch.setattr(dlg.tex, "consola_ix", lambda: None)
     monkeypatch.setattr(dlg.CriarPlacasDialog, "atualizar", lambda self: None)
     janela = dlg.CriarPlacasDialog(material)
     janela._ao_ler(catalogo)

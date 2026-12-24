@@ -7,10 +7,13 @@ Só lê as bases de dados: a única coisa que grava é o ficheiro ZIP.
 
 from __future__ import annotations
 
+from dataclasses import replace
+from pathlib import Path
+
 from PySide6.QtCore import QSignalBlocker, QThread, QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QGuiApplication
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QCheckBox, QDialog, QFormLayout, QGroupBox, QHBoxLayout,
+    QAbstractItemView, QApplication, QCheckBox, QDialog, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
     QHeaderView, QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QSplitter,
     QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
@@ -19,6 +22,7 @@ from app.core.session import app_session
 from app.db.session import SessionLocal
 from app.domain import placas_nomes as pn
 from app.services import criar_placas_service as svc
+from app.services import textura_imos_service as tex
 from app.services.permission_service import (
     PERMISSAO_CRIAR_PLACAS_IMOS, permissions_for_user, pode,
 )
@@ -58,6 +62,10 @@ class CriarPlacasDialog(QDialog):
         self.setMinimumSize(980, 620)
         self._material = str(material or "").strip()
         self._catalogo = svc.Catalogo()
+        #: A textura nova que o ZIP pode levar, e a imagem escolhida à mão: (referência, ficheiro).
+        self._textura: tex.Textura | None = None
+        self._imagem_escolhida: tuple[str, Path] | None = None
+        self._tem_ix = tex.consola_ix() is not None
         self._visiveis: list[svc.PlacaExistente] = []
         self._igual: svc.PlacaExistente | None = None
         self._sugestao = svc.Sugestao()
@@ -206,8 +214,21 @@ class CriarPlacasDialog(QDialog):
         self.cor_imos = ComboPesquisavel()
         self.cor_imos.currentIndexChanged.connect(lambda _i: self._mostrar_cor())
         self.imagem = QLabel()
-        self.imagem.setFixedSize(90, 44)
+        self.imagem.setFixedSize(150, 90)
         self.imagem.setToolTip("A cor escolhida, como aparece no iMos.")
+        self.imagem_button = QPushButton("Escolher imagem…")
+        self.imagem_button.setToolTip(
+            "Escolher a imagem do decor para criar uma cor nova com textura. Pode ser da biblioteca "
+            "do iMos ou do fornecedor." if self._tem_ix else
+            "Para criar uma textura nova este PC precisa do iX CAD instalado.")
+        self.imagem_button.setEnabled(self._tem_ix)
+        self.imagem_button.clicked.connect(self._escolher_imagem)
+        self.veio_imagem = ComboSemScroll()
+        self.veio_imagem.addItem("Veio ao alto na imagem", 90)
+        self.veio_imagem.addItem("Veio deitado na imagem", 0)
+        self.veio_imagem.setToolTip(
+            "Só para uma textura nova: como se vê o veio na imagem ao lado. Serve para o CAD o pôr "
+            "ao comprimento da peça.")
         self.pasta = ComboPesquisavel()
         self.espessura_imos = self._campo(
             "A espessura no iMos: a variável ($Espessura_19), com as capas se for preciso "
@@ -219,7 +240,8 @@ class CriarPlacasDialog(QDialog):
                                  self._conferir)
         self.ref_phc = self._campo("A referência FM do PHC (fica na «Ref Cliente» do iMos).",
                                    self._conferir)
-        f.addRow("Cor (já existente):", self._lado(self.cor_imos, self.imagem))
+        f.addRow("Cor:", self._lado(self.cor_imos, self.imagem))
+        f.addRow("Textura nova:", self._lado(self.imagem_button, self.veio_imagem))
         f.addRow("Pasta no Organizer:", self.pasta)
         f.addRow("Espessura:", self._lado(self.espessura_imos, self.veio))
         f.addRow("Referência PHC / preço €/m²:", self._lado(self.ref_phc, self.custo))
@@ -424,6 +446,10 @@ class CriarPlacasDialog(QDialog):
         self.veio.setChecked(self._sugestao.veio)
         self.pasta.setCurrentIndex(self.pasta.findData(self._sugestao.pasta))
         cores = svc.sugerir_cores(self._catalogo, placa)
+        self._textura = self._textura_nova(placa, tem_cor=any(
+            m in (svc.COR_PROPRIA, svc.COR_DA_REFERENCIA) for _r, m in cores))
+        if self._textura:
+            cores.insert(0, (self._textura.cor, "nova, com a imagem " + self._textura.imagem.name))
         with QSignalBlocker(self.cor_imos):
             self.cor_imos.clear()
             for render, motivo in cores:
@@ -436,16 +462,73 @@ class CriarPlacasDialog(QDialog):
         self._mostrar_cor()
         self._conferir()
 
+    def _indice(self) -> dict[str, Path]:
+        from app.services.lista_material_integrada_service import indice_texturas  # noqa: PLC0415
+
+        if not hasattr(self, "_texturas"):
+            self._texturas = indice_texturas()
+        return self._texturas
+
+    def _textura_nova(self, placa: pn.Placa, tem_cor: bool) -> tex.Textura | None:
+        """A cor nova que o ZIP pode levar: com a imagem escolhida, ou com a do decor na biblioteca."""
+        if not self._tem_ix or not self._catalogo.renders:
+            return None
+        escolhida = self._imagem_escolhida
+        a_mao = escolhida is not None and escolhida[0] == placa.referencia
+        if tem_cor and not a_mao:
+            return None
+        try:
+            imagem = escolhida[1] if a_mao else tex.imagem_do_decor(placa, self._indice())
+            if imagem is None:
+                return None
+            nomes = tex.nomes_livres(
+                placa, {*self._catalogo.renders, *self._indice(), *tex.nomes_da_biblioteca()})
+            rotacao = 90 if tex.veio_ao_alto(imagem) else 0
+        except (OSError, ValueError, tex.Image.DecompressionBombError) as erro:
+            self._supervisor(f"Não consegui preparar a textura: {erro}", tema.TEXTO_AVISO)
+            return None
+        if nomes is None:
+            if a_mao:
+                self._supervisor("Já existe uma cor com este nome no iMos: escolha-a na lista.",
+                                 tema.TEXTO_AVISO)
+            return None
+        self.veio_imagem.setCurrentIndex(self.veio_imagem.findData(rotacao))
+        return tex.Textura(*nomes, imagem, rotacao)
+
+    def _escolher_imagem(self) -> None:
+        placa = self._placa()
+        if placa is None or not (placa.referencia.strip() or placa.cor.strip()):
+            QMessageBox.information(self, "Escolher imagem",
+                                    "Preencha primeiro a cor ou a referência, e a espessura.")
+            return
+        caminho, _f = QFileDialog.getOpenFileName(
+            self, "Imagem do decor", str(tex.PASTA_IVIS), "Imagens (*.jpg *.jpeg *.png *.bmp)")
+        if not caminho:
+            return
+        self._imagem_escolhida = (placa.referencia, Path(caminho))
+        self._textura = self._textura_nova(placa, tem_cor=True)
+        if self._textura is None:
+            return
+        # Só muda a cor: o que já foi acertado à mão nos outros campos fica como está.
+        with QSignalBlocker(self.cor_imos):
+            if "nova, com a imagem" in self.cor_imos.itemText(0):
+                self.cor_imos.removeItem(0)
+            self.cor_imos.insertItem(
+                0, f"{self._textura.cor}  ·  nova, com a imagem {self._textura.imagem.name}",
+                self._textura.cor)
+            self.cor_imos.setCurrentIndex(0)
+        self._mostrar_cor()
+
     def _mostrar_cor(self) -> None:
-        from app.services.lista_material_integrada_service import (  # noqa: PLC0415
-            indice_texturas, textura_do_render,
-        )
+        from app.services.lista_material_integrada_service import textura_do_render  # noqa: PLC0415
         from app.ui.widgets.lista_material_extras import pixmap_textura  # noqa: PLC0415
 
         render = self.cor_imos.currentData()
-        if render and not hasattr(self, "_texturas"):
-            self._texturas = indice_texturas()
-        imagem = pixmap_textura(textura_do_render(render, self._texturas)) if render else None
+        nova = bool(self._textura and render == self._textura.cor)
+        self.veio_imagem.setEnabled(nova)
+        caminho = self._textura.imagem if nova else (
+            textura_do_render(render, self._indice()) if render else None)
+        imagem = pixmap_textura(caminho, 150, 90)
         if imagem is None:
             self.imagem.setText("sem imagem" if render else "")
         else:
@@ -564,6 +647,9 @@ class CriarPlacasDialog(QDialog):
 
     def _dados_zip(self) -> svc.DadosZip:
         s = self._sugestao
+        textura = None
+        if self._textura and self.cor_imos.currentData() == self._textura.cor:
+            textura = replace(self._textura, rotacao=self.veio_imagem.currentData())
         return svc.DadosZip(
             nome=self.nome.text().strip(), descricao_1=self.descricao_1.text().strip(),
             descricao_2=pn.limpar(self.descricao_2.text()),
@@ -575,7 +661,7 @@ class CriarPlacasDialog(QDialog):
             espessura=self.espessura_imos.text().strip().replace(",", "."),
             veio=self.veio.isChecked(), pasta=int(self.pasta.currentData() or 0),
             categoria=s.categoria, classe_corte=s.classe_corte, superficie=s.superficie,
-            fator=s.fator, peso=s.peso)
+            fator=s.fator, peso=s.peso, textura=textura)
 
     def _criar_zip(self) -> None:
         dados = self._dados_zip()
@@ -600,18 +686,25 @@ class CriarPlacasDialog(QDialog):
         if QMessageBox.question(self, "Criar ZIP para o iMos", self._resumo(dados)) \
                 != QMessageBox.StandardButton.Yes:
             return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)   # a textura leva uns segundos
         try:
-            destino = svc.gravar_zip(dados, self._catalogo)
+            destino, falha = svc.gravar_zip(dados, self._catalogo), None
         except (OSError, ValueError) as exc:
-            QMessageBox.warning(self, "Criar ZIP para o iMos", f"Não foi possível gravar:\n{exc}")
+            falha = exc
+        finally:
+            QApplication.restoreOverrideCursor()
+        if falha is not None:
+            QMessageBox.warning(self, "Criar ZIP para o iMos", f"Não foi possível gravar:\n{falha}")
             return
         pasta = self.pasta.currentText()
         self._supervisor(f"ZIP criado: {destino}", tema.TEXTO_OK)
         QMessageBox.information(self, "ZIP criado", (
             f"{destino}\n\nNo Organizer, ligado à imos_LE2:\n"
             "1. Integração › Importar e escolha este ficheiro.\n"
-            "2. Confirme que só aparece esta placa e importe.\n"
-            f"3. A placa fica dentro da pasta «Importar». Mude-a para {svc.RAIZ_CASA}\\{pasta}."))
+            f"2. Confirme que só aparece esta placa{' e a cor ' + dados.cor if dados.textura else ''} "
+            "e importe.\n"
+            f"3. A placa fica dentro da pasta «Importar». Mude-a para {svc.RAIZ_CASA}\\{pasta}."
+            + ("\n4. Feche e abra o Organizer e o iX CAD para verem a textura nova." if dados.textura else "")))
 
     def _resumo(self, d: svc.DadosZip) -> str:
         avisos = []
@@ -626,7 +719,8 @@ class CriarPlacasDialog(QDialog):
         return "\n".join([
             "Criar o ficheiro desta placa?", "", f"Nome: {d.nome}", f"Descrição 1: {d.descricao_1}",
             f"Descrição 2: {d.descricao_2}", f"Fornecedor: {d.fabricante or '—'}",
-            f"Ref Cliente: {d.ref_phc or '—'}", f"Cor: {d.cor}",
+            f"Ref Cliente: {d.ref_phc or '—'}",
+            f"Cor: {d.cor}" + (f" (nova, com a imagem {d.textura.imagem.name})" if d.textura else ""),
             f"Espessura: {d.espessura}   Veio: {'sim' if d.veio else 'não'}",
             f"Chapa: {pn.texto_numero(d.comprimento)} x {pn.texto_numero(d.largura)}",
             f"Preço: {pn.texto_numero(d.custo)} €/m²   Fator: {d.fator}   Peso: {d.peso} kg/m³",
