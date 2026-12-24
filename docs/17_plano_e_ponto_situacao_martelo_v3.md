@@ -6391,3 +6391,5 @@ Testar no Martelo de desenvolvimento, com a ligação ao WoodStore preenchida em
 9. Numa **Lista Material Integrada**, botão direito num material, no separador das Placas e na grelha das Peças →
    **Consultar / criar esta placa…**. Esperado: a janela abre já com esse material.
 10. Entrar com um utilizador sem o acesso. Esperado: consulta e pedido funcionam; o botão do ZIP está desligado e diz porquê.
+11. Sem ligação ao Woodstore (na base de desenvolvimento, sem a ligação preenchida). Esperado: a consulta funciona, mas o
+    pedido e o ZIP ficam desligados, porque a Descrição 1 tem de ser igual ao Material code do Woodstore.

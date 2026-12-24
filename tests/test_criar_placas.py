@@ -271,7 +271,17 @@ def test_sem_woodstore_nao_se_pede_nada(monkeypatch, catalogo) -> None:
     assert not janela.pedido_button.isEnabled()
     assert "Sem ligação a Woodstore" in janela.pedido_button.toolTip()
     assert "Sem resposta de: Woodstore" in janela.status_label.text()
-    assert "Sem ligação ao Woodstore" in janela._resumo(janela._dados_zip())
+
+
+def test_sem_woodstore_nao_se_cria_o_zip(monkeypatch, catalogo) -> None:
+    """A U216 foi criada sem o «CREME» que tem no Woodstore, por falta de ligação."""
+    catalogo.avisos[svc.WOODSTORE] = "sem rede"
+    janela = _abrir(monkeypatch, catalogo, "AGL_MLM_PINHO_H3430/ST22_19MM")
+    assert not janela.zip_button.isEnabled()
+    assert "Sem ligação ao Woodstore" in janela.aviso.text()
+    del catalogo.avisos[svc.WOODSTORE]
+    janela._ao_ler(catalogo)
+    assert janela.zip_button.isEnabled()
 
 
 def test_opcoes_nos_menus() -> None:

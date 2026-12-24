@@ -352,6 +352,7 @@ class CriarPlacasDialog(QDialog):
         placa = self._visiveis[linha]
         self.detalhe.setText("<br>".join(
             f"<b>{s}:</b> " + ("; ".join(f"{i} — {t}" for i, t in placa.em[s]) if placa.em.get(s)
+                               else "sem ligação" if s in self._catalogo.avisos
                                else "não existe") for s in svc.SISTEMAS))
         lida = pn.ler_placa(placa.nome, placa.fabricante)
         if lida:
@@ -485,7 +486,13 @@ class CriarPlacasDialog(QDialog):
             bloqueado = False
             faltam = [s for s in (svc.PHC, svc.WOODSTORE) if not em.get(s)]
             sem_ligacao = [s for s in svc.SISTEMAS if s in self._catalogo.avisos]
-            if sem_ligacao:
+            if svc.WOODSTORE in sem_ligacao:
+                # A Descrição 1 tem de ser a do Woodstore (caso da U216, 24-12-2026).
+                bloqueado = True
+                texto = ("Sem ligação ao Woodstore: não dá para confirmar que a Descrição 1 é "
+                         "igual ao Material code. O ZIP fica desligado.")
+                cor = tema.TEXTO_AVISO
+            elif sem_ligacao:
                 texto = "Não sei se existe: sem ligação a " + ", ".join(sem_ligacao) + "."
                 cor = tema.TEXTO_AVISO
             elif faltam:
