@@ -192,7 +192,7 @@ class CriarPlacasDialog(QDialog):
         self.repor_button = QPushButton("Repor sugestão")
         self.repor_button.setToolTip("Voltar aos nomes feitos pela regra.")
         self.repor_button.clicked.connect(self._sugerir)
-        f.addRow("Descrição 1:", self.descricao_1)
+        f.addRow("Descrição 1\n(MaterialCodeWoodStore):", self.descricao_1)
         f.addRow("Nome no Organizer:", self.nome)
         f.addRow("Descrição 2:", self.descricao_2)
         f.addRow("", self.repor_button)

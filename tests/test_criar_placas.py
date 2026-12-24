@@ -292,3 +292,8 @@ def test_opcoes_nos_menus() -> None:
     assert "self.funcoes_menu.addAction(self.criar_placas_action)" in init
     assert "self.criar_placas_action.triggered.connect(self._abrir_criar_placas)" in init
     assert inspect.getsource(lmi_dlg).count("Consultar / criar esta placa…") == 2
+
+
+def test_pinheiro_tem_veio(catalogo) -> None:
+    placa = pn.ler_placa("AGL_MLM_PINHEIRO_M6053/NTL_19MM")
+    assert svc.sugerir(catalogo, placa).veio
