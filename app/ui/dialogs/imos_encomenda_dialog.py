@@ -10,8 +10,10 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
+    QAbstractScrollArea,
     QCheckBox,
     QDialog,
+    QFrame,
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
@@ -19,9 +21,12 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QScrollArea,
+    QSizePolicy,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
+    QWidget,
 )
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -44,6 +49,7 @@ from app.services.imos_escrita import (
 from app.services.imos_sql import (
     IMOS_NOME_MAX,
     IMOS_TIPO_ENCOMENDA,
+    ImosConfig,
     load_imos_config,
 )
 from app.services.permission_service import (
@@ -76,6 +82,8 @@ class ImosEncomendaDialog(QDialog):
 
         self._processo_id = processo_id
         self._plano: PlanoCriacaoImos | None = None
+        # A ligação com que o plano foi feito: é a que se mostra e a que grava.
+        self._cfg: ImosConfig | None = None
         self._escrita_ativa = False
         self._pode_criar = False
         self._criada = False
@@ -90,7 +98,13 @@ class ImosEncomendaDialog(QDialog):
 
         self.setWindowTitle("Criar Encomenda IMOS")
         self.setModal(True)
-        self.setMinimumSize(960, 900)
+        self.setMinimumSize(760, 480)
+        # Alta para se ver a lista toda, mas sem passar do ecrã (portátil, 150%);
+        # os 48 px são a barra de título.
+        disponivel = self.screen().availableGeometry()
+        self.resize(
+            min(960, disponivel.width() - 16), min(1020, disponivel.height() - 48)
+        )
 
         self.cabecalho = QLabel(
             "O Martelo vai criar a encomenda no iMos a partir dos dados desta obra. "
@@ -107,10 +121,17 @@ class ImosEncomendaDialog(QDialog):
         self.caminho_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.caminho_table.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
         self.caminho_table.setToolTip(
-            "Caminho dentro do iMos, de cima para baixo. As pastas marcadas como "
+            "A base de dados do iMos onde a encomenda vai ser criada e o caminho "
+            "dentro dela, de cima para baixo. As pastas marcadas como "
             "'vai ser criada' ainda não existem e serão criadas agora."
         )
-        self.caminho_table.setMaximumHeight(170)
+        # A altura é a das linhas: vê-se tudo sem barra e sem espaço vazio.
+        self.caminho_table.setSizeAdjustPolicy(
+            QAbstractScrollArea.SizeAdjustPolicy.AdjustToContents
+        )
+        self.caminho_table.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+        )
         # Larguras redimensionáveis e guardadas por utilizador, como nos
         # restantes menus.
         ligar_persistencia_larguras(self.caminho_table, "dialog_imos_encomenda_caminho")
@@ -137,11 +158,13 @@ class ImosEncomendaDialog(QDialog):
 
         self.nome_original_label = QLabel("")
         self.nome_original_label.setWordWrap(True)
+        self.nome_original_label.setVisible(False)
 
         # Aviso vivo do limite: o campo não deixa passar dos 30, mas o
         # utilizador tem de perceber porque é que parou de escrever.
         self.nome_limite_label = QLabel("")
         self.nome_limite_label.setWordWrap(True)
+        self.nome_limite_label.setVisible(False)
 
         linha_nome = QHBoxLayout()
         linha_nome.addWidget(self.nome_input, stretch=1)
@@ -167,6 +190,7 @@ class ImosEncomendaDialog(QDialog):
             "Descrição produção e das Matérias usados podem ser corrigidas "
             "aqui com duplo clique — a obra no Martelo não é alterada."
         )
+        self.campos_table.setMinimumHeight(190)
         # A edição é permitida linha a linha; ver _render_campos.
         self.campos_table.setEditTriggers(
             QTableWidget.EditTrigger.DoubleClicked
@@ -239,10 +263,21 @@ class ImosEncomendaDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(10)
-        layout.addWidget(self.cabecalho)
-        layout.addWidget(grupo_caminho)
-        layout.addWidget(grupo_nome)
-        layout.addWidget(grupo_campos, stretch=1)
+        # Num ecrã baixo é esta parte que ganha barra; os avisos e os botões
+        # ficam de fora e vêem-se sempre.
+        conteudo = QWidget()
+        layout_conteudo = QVBoxLayout(conteudo)
+        layout_conteudo.setContentsMargins(0, 0, 0, 0)
+        layout_conteudo.setSpacing(10)
+        layout_conteudo.addWidget(self.cabecalho)
+        layout_conteudo.addWidget(grupo_caminho)
+        layout_conteudo.addWidget(grupo_nome)
+        layout_conteudo.addWidget(grupo_campos, stretch=1)
+        self.area_conteudo = QScrollArea()
+        self.area_conteudo.setWidgetResizable(True)
+        self.area_conteudo.setFrameShape(QFrame.Shape.NoFrame)
+        self.area_conteudo.setWidget(conteudo)
+        layout.addWidget(self.area_conteudo, stretch=1)
         layout.addWidget(self.avisos_label)
         layout.addLayout(botoes)
         layout.addWidget(self.status_label)
@@ -274,14 +309,18 @@ class ImosEncomendaDialog(QDialog):
         Aceita argumentos posicionais porque também está ligada ao ``clicked``
         de um botão, que envia o estado de seleção.
         """
+        # Se a primeira leitura falhou, o nome sugerido ainda está por preencher.
+        if self._plano is None and not self.nome_input.text().strip():
+            primeira_vez = True
         nome = None if primeira_vez else self.nome_input.text().strip()
         self.status_label.setText("A ler o iMos…")
+        self._cfg = None
         try:
             with SessionLocal() as session:
                 processo = session.get(Producao, self._processo_id)
                 if processo is None:
                     raise ValueError("Obra não encontrada.")
-                cfg = load_imos_config(session)
+                cfg = self._cfg = load_imos_config(session)
                 self._escrita_ativa = carregar_escrita_ativa(session)
                 self._pode_criar = pode(
                     permissions_for_user(session, app_session.current_user),
@@ -297,6 +336,9 @@ class ImosEncomendaDialog(QDialog):
         except (SQLAlchemyError, ValueError, RuntimeError, OSError) as error:
             self._plano = None
             self.criar_button.setEnabled(False)
+            # O caminho lido antes já não está confirmado: fica só a base.
+            self.caminho_table.setRowCount(1)
+            self._render_base("não confirmada", COR_AVISO)
             self.status_label.setText(f"Não foi possível preparar: {error}")
             return
 
@@ -316,10 +358,25 @@ class ImosEncomendaDialog(QDialog):
         self._render_avisos(plano)
         self._atualizar_contador()
 
+    def _render_base(self, estado: str, cor: QColor | None = None) -> None:
+        """Primeira linha do caminho: a base de dados da ligação em uso."""
+        base = ((self._cfg or {}).get("database") or "").strip() or "(não definida)"
+        for coluna, valor in enumerate(["Base de dados", base, estado]):
+            item = QTableWidgetItem(valor)
+            item.setToolTip(valor)
+            fonte = item.font()
+            fonte.setBold(True)
+            item.setFont(fonte)
+            if cor is not None:
+                item.setForeground(cor)
+            self.caminho_table.setItem(0, coluna, item)
+
     def _render_caminho(self, plano: PlanoCriacaoImos) -> None:
         niveis = plano.caminho.niveis
         etiquetas = ["Pasta raiz", "Ano", "Cliente", "Encomenda"]
-        self.caminho_table.setRowCount(len(niveis))
+        self.caminho_table.setRowCount(len(niveis) + 1)
+        # Sem níveis, o plano parou antes de ir ao iMos (falta o cliente ou o nome).
+        self._render_base("ligação confirmada" if niveis else "ainda não verificada")
         for linha, nivel in enumerate(niveis):
             if nivel.existe:
                 estado = f"já existe (DIR_ID {nivel.dir_id})"
@@ -337,7 +394,7 @@ class ImosEncomendaDialog(QDialog):
                 item.setToolTip(valor)
                 if not nivel.existe:
                     item.setForeground(COR_EM_FALTA)
-                self.caminho_table.setItem(linha, coluna, item)
+                self.caminho_table.setItem(linha + 1, coluna, item)
 
     def _render_campos(self, plano: PlanoCriacaoImos) -> None:
         # A encomenda e os dados do cliente vão para tabelas diferentes do
@@ -408,6 +465,7 @@ class ImosEncomendaDialog(QDialog):
         else:
             self.nome_original_label.setText("")
             self.nome_original_label.setStyleSheet("")
+        self.nome_original_label.setVisible(plano.nome_truncado)
 
     def _render_avisos(self, plano: PlanoCriacaoImos) -> None:
         partes: list[str] = []
@@ -444,6 +502,7 @@ class ImosEncomendaDialog(QDialog):
             )
 
         self.avisos_label.setText("\n\n".join(partes))
+        self.avisos_label.setVisible(bool(partes))
         self.avisos_label.setStyleSheet(
             f"color: {COR_AVISO.name()};"
             if plano.bloqueios or not self._pode_criar
@@ -487,6 +546,8 @@ class ImosEncomendaDialog(QDialog):
         else:
             self.nome_limite_label.setText("")
             self.nome_limite_label.setStyleSheet("")
+        # Vazias, as duas linhas de aviso só ocupavam espaço.
+        self.nome_limite_label.setVisible(no_limite)
 
     def _campo_editado(self, item: QTableWidgetItem) -> None:
         """Guarda a correção local da Descrição produção / Matérias usados."""
@@ -521,8 +582,8 @@ class ImosEncomendaDialog(QDialog):
     def _criar(self) -> None:
         """Recalcula o plano com o nome atual e só depois cria."""
         self._recarregar()
-        plano = self._plano
-        if plano is None:
+        plano, cfg = self._plano, self._cfg
+        if plano is None or cfg is None:
             return
         # Última barreira: o botão pode estar ativo e a permissão ter mudado.
         if not self._pode_criar:
@@ -542,7 +603,11 @@ class ImosEncomendaDialog(QDialog):
             return
 
         pastas = plano.pastas_a_criar
-        resumo = [f"Encomenda: {plano.nome_encomenda}", f"Em: {plano.caminho.texto()}"]
+        resumo = [
+            f"Base de dados: {cfg['database']}",
+            f"Encomenda: {plano.nome_encomenda}",
+            f"Em: {plano.caminho.texto()}",
+        ]
         if pastas:
             resumo.append("Pastas a criar: " + ", ".join(pastas))
         confirmacao = QMessageBox.question(
@@ -562,7 +627,6 @@ class ImosEncomendaDialog(QDialog):
         self.status_label.setText("A criar no iMos…")
         try:
             with SessionLocal() as session:
-                cfg = load_imos_config(session)
                 processo = session.get(Producao, self._processo_id)
                 criados = executar(
                     session,

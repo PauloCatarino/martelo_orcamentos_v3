@@ -117,6 +117,7 @@ def dialogo(monkeypatch):
         escrita_ativa: bool = True,
         com_permissao: bool = True,
         com_ix_cad: bool = True,
+        base: str = "base_de_teste",
     ):
         monkeypatch.setattr(
             imos_encomenda_dialog,
@@ -127,7 +128,7 @@ def dialogo(monkeypatch):
             imos_encomenda_dialog, "SessionLocal", lambda: _SessaoFalsa()
         )
         monkeypatch.setattr(
-            imos_encomenda_dialog, "load_imos_config", lambda _s: {}
+            imos_encomenda_dialog, "load_imos_config", lambda _s: {"database": base}
         )
         monkeypatch.setattr(
             imos_encomenda_dialog, "carregar_escrita_ativa", lambda _s: escrita_ativa
@@ -150,10 +151,10 @@ def dialogo(monkeypatch):
 def test_dialogo_constroi_e_preenche_as_tabelas(dialogo) -> None:
     dlg = dialogo(_plano())
 
-    assert dlg.caminho_table.rowCount() == 4
-    assert dlg.caminho_table.item(0, 1).text() == "LANCA_ENCANTO"
-    assert "já existe (DIR_ID 180)" in dlg.caminho_table.item(0, 2).text()
-    assert dlg.caminho_table.item(3, 2).text() == "vai ser criada agora"
+    assert dlg.caminho_table.rowCount() == 5
+    assert dlg.caminho_table.item(1, 1).text() == "LANCA_ENCANTO"
+    assert "já existe (DIR_ID 180)" in dlg.caminho_table.item(1, 2).text()
+    assert dlg.caminho_table.item(4, 2).text() == "vai ser criada agora"
 
     # 3 campos da encomenda + 2 dos dados do cliente
     assert dlg.campos_table.rowCount() == 5
@@ -165,7 +166,7 @@ def test_dialogo_constroi_e_preenche_as_tabelas(dialogo) -> None:
 def test_dialogo_marca_a_pasta_que_falta(dialogo) -> None:
     dlg = dialogo(_plano(cliente_dir_id=None))
 
-    assert dlg.caminho_table.item(2, 2).text() == "vai ser criada (não existe)"
+    assert dlg.caminho_table.item(3, 2).text() == "vai ser criada (não existe)"
 
 
 def test_dialogo_mostra_o_campo_cortado_e_o_valor_original_na_dica(dialogo) -> None:
@@ -542,3 +543,116 @@ def test_resumo_final_diz_os_favoritos_copiados_so_na_encomenda() -> None:
     linha = imos_encomenda_dialog._linha_criado(encomenda)
     assert linha.startswith("• 1804_01_26_JF_VIVA — DIR_ID 7788, PROADMIN 7765")
     assert "891 favoritos do Article Designer copiados" in linha
+
+
+# --------------------------------------------------------------------------
+# Base de dados onde a encomenda vai ser criada, e altura da janela
+# --------------------------------------------------------------------------
+
+
+def _linha_base(dlg) -> list[str]:
+    return [dlg.caminho_table.item(0, coluna).text() for coluna in range(3)]
+
+
+@pytest.mark.parametrize("base", ["imos_LE", "imos_LE2"])
+def test_primeira_linha_diz_a_base_da_ligacao(dialogo, base) -> None:
+    dlg = dialogo(_plano(), base=base)
+
+    assert _linha_base(dlg) == ["Base de dados", base, "ligação confirmada"]
+
+
+def test_plano_que_nao_foi_ao_imos_nao_diz_ligacao_confirmada(dialogo) -> None:
+    plano = PlanoCriacaoImos(
+        caminho=CaminhoImos(niveis=()), nome_encomenda="", nome_sugerido="",
+        campos=(), avisos=(), bloqueios=("Falta o cliente.",),
+    )
+
+    assert _linha_base(dialogo(plano))[2] == "ainda não verificada"
+
+
+def test_ligacao_falhada_e_verificar_de_novo(dialogo, monkeypatch) -> None:
+    dlg = dialogo(_plano(), base="imos_LE2")
+    certo = imos_encomenda_dialog.preparar
+
+    def _falhar(*_a, **_k):
+        raise RuntimeError("sem rede")
+
+    monkeypatch.setattr(imos_encomenda_dialog, "preparar", _falhar)
+    dlg.recarregar_button.click()
+
+    assert dlg.caminho_table.rowCount() == 1
+    assert _linha_base(dlg)[1] == "imos_LE2"
+    assert _linha_base(dlg)[2] == "não confirmada"
+    assert not dlg.criar_button.isEnabled()
+
+    # A ligação volta, já configurada para a outra base.
+    monkeypatch.setattr(imos_encomenda_dialog, "preparar", certo)
+    monkeypatch.setattr(
+        imos_encomenda_dialog, "load_imos_config", lambda _s: {"database": "imos_LE"}
+    )
+    dlg.recarregar_button.click()
+
+    assert dlg.caminho_table.rowCount() == 5
+    assert _linha_base(dlg)[1:] == ["imos_LE", "ligação confirmada"]
+    assert dlg.criar_button.isEnabled()
+
+
+def test_falha_ao_abrir_e_verificar_de_novo_sugere_o_nome(dialogo, monkeypatch) -> None:
+    dlg = dialogo(_plano())
+    dlg._plano = None
+    dlg.nome_input.clear()
+    nomes: list = []
+    monkeypatch.setattr(
+        imos_encomenda_dialog,
+        "preparar",
+        lambda *_a, **k: nomes.append(k["nome_encomenda"]) or _plano(),
+    )
+
+    dlg.recarregar_button.click()
+
+    assert nomes == [None]  # None = usar o nome sugerido
+    assert dlg.nome_input.text() == "1260_01_26_LINHAS_DIREITAS"
+
+
+def test_grava_na_base_mostrada_mesmo_que_a_definicao_mude(dialogo, monkeypatch) -> None:
+    """A definição pode mudar (noutro PC) enquanto se confirma a criação."""
+    dlg = dialogo(_plano(), base="imos_LE2")
+    perguntas: list[str] = []
+    usadas: list[str] = []
+
+    def _confirmar(*args, **_k):
+        perguntas.append(args[2])
+        monkeypatch.setattr(
+            imos_encomenda_dialog, "load_imos_config", lambda _s: {"database": "imos_LE"}
+        )
+        return imos_encomenda_dialog.QMessageBox.StandardButton.Yes
+
+    monkeypatch.setattr(imos_encomenda_dialog.QMessageBox, "question", _confirmar)
+    monkeypatch.setattr(
+        imos_encomenda_dialog.QMessageBox, "information", lambda *_a, **_k: None
+    )
+    monkeypatch.setattr(
+        imos_encomenda_dialog,
+        "executar",
+        lambda _s, cfg, *_a, **_k: usadas.append(cfg["database"]) or [],
+    )
+
+    dlg._criar()
+
+    assert "Base de dados: imos_LE2" in perguntas[0]
+    assert usadas == ["imos_LE2"]
+
+
+def test_num_ecra_baixo_os_botoes_continuam_a_ver_se(dialogo) -> None:
+    # Portátil 1366x768 a 125%: sobram perto de 1090 x 540.
+    dlg = dialogo(_plano(avisos=tuple(f"Aviso {n}" for n in range(6))))
+    dlg.resize(960, 500)
+    dlg.show()
+    for _ in range(5):  # a tabela acerta a altura em mais do que uma passagem
+        _app.processEvents()
+
+    assert dlg.height() == 500
+    for botao in (dlg.recarregar_button, dlg.criar_button, dlg.fechar_button):
+        assert dlg.rect().contains(botao.geometry())
+    assert not dlg.caminho_table.verticalScrollBar().isVisible()
+    dlg.close()

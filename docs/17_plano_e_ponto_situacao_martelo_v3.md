@@ -6412,3 +6412,20 @@ ficheiros ao importar.
 6. **Escolher imagem…** com uma imagem do fornecedor. Esperado: a cor nova passa para o topo com essa imagem; os nomes que já
    tinham sido acertados à mão ficam na mesma.
 7. Num PC sem iX CAD. Esperado: **Escolher imagem…** desligado, com a razão na dica; o resto funciona como antes.
+
+## Criar Encomenda IMOS: base de dados à vista e janela mais alta (25-12-2026)
+
+A primeira linha de «Onde vai ser criada» diz a **base de dados** da ligação com que a encomenda vai ser gravada, e a pergunta
+de confirmação repete-a. Se a ligação falhar, a linha fica a vermelho com «não confirmada» e não se pode criar. A tabela de
+baixo mostra as 14 linhas; num ecrã baixo a parte de cima ganha barra e os botões vêem-se sempre.
+
+Testar sem criar nada:
+
+1. **Configurações → Ligação iMos**: ver o nome em **Base de dados** (não mudar).
+2. **Produção**: escolher uma obra ainda sem encomenda no iMos → **Funções → Criar Encomenda IMOS…**. Esperado: a primeira linha é
+   **Base de dados**, a negrito, com esse mesmo nome e «ligação confirmada». Vêem-se as cinco linhas, sem barra.
+3. Olhar para «O que vai ser gravado na encomenda». Esperado: vê-se tudo até à linha **Email**, e não há espaço vazio por baixo da
+   caixa do nome.
+4. **Verificar de novo**. Esperado: a linha da base mantém-se, com «ligação confirmada».
+5. **Criar no IMOS**. Esperado: a pergunta começa por «Base de dados: …». Responder **Não**: nada é criado.
+6. Num portátil, ou com o Windows a 125% ou 150%, abrir a mesma janela. Esperado: **Criar no IMOS** e **Fechar** à vista.
