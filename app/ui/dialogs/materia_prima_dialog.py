@@ -8,8 +8,8 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from PySide6.QtCore import QDate, Qt, QUrl
-from PySide6.QtGui import QDesktopServices, QPixmap
+from PySide6.QtCore import QDate, Qt
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -57,6 +57,7 @@ from app.repositories.def_materia_prima_repository import (
     PrecoHistoricoResumo,
 )
 from app.ui import tema
+from app.ui.helpers.abrir_link import abrir_link_web
 from app.utils.formatters import format_currency
 from app.ui.widgets.combo_sem_scroll import ComboSemScroll, DataSemScroll
 
@@ -1171,11 +1172,11 @@ class MateriaPrimaDialog(QDialog):
         morada = self.link_input.text().strip()
         if not morada:
             return
-        url = QUrl.fromUserInput(morada)
-        if not url.isValid() or not QDesktopServices.openUrl(url):
+        # Só páginas web: um caminho de ficheiro ou de rede não se abre daqui.
+        if not abrir_link_web(morada):
             self.set_error(
-                "Não foi possível abrir este link. Confirme que a morada está "
-                "completa (começa por «https://»)."
+                "Não foi possível abrir este link. Só se abrem páginas web: "
+                "confirme que a morada está completa (começa por «https://»)."
             )
 
     def _caminho_da_imagem(self) -> Path | None:

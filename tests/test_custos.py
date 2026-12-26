@@ -30,9 +30,10 @@ def test_custo_acabamento_face_desperdicio_humano() -> None:
 
 
 def test_custo_acabamento_face_desperdicio_fracao() -> None:
+    # Decisão do Paulo de 26-12-2026; base real sem valores entre 0 e 1: 0,01 = 0,01 %.
     assert calcular_custo_acabamento_face(
         Decimal("2.0"), Decimal("18.0"), Decimal("0.01")
-    ) == Decimal("36.36")
+    ) == Decimal("36.0036")
 
 
 def test_custo_acabamento_face_inferior() -> None:
@@ -102,23 +103,29 @@ def test_custo_total_campos_vazios() -> None:
 
 
 def test_desperdicio_para_fracao_normaliza() -> None:
+    # Decisão do Paulo de 26-12-2026; base real sem valores entre 0 e 1: 0,10 = 0,10 %.
     assert desperdicio_para_fracao(None) == Decimal("0")
-    assert desperdicio_para_fracao(Decimal("0.10")) == Decimal("0.10")
+    assert desperdicio_para_fracao(Decimal("0.10")) == Decimal("0.001")
     assert desperdicio_para_fracao(Decimal("10")) == Decimal("0.10")
     assert desperdicio_para_fracao(Decimal("100")) == Decimal("1.00")
 
 
 def test_fator_desperdicio_aceita_fracao_e_humano() -> None:
-    assert fator_desperdicio(Decimal("0.20")) == Decimal("1.2")
+    # Decisão do Paulo de 26-12-2026; base real sem valores entre 0 e 1: o valor é sempre
+    # percentagem (0,5 = 0,5 %); já não se aceita fração.
+    assert fator_desperdicio(Decimal("0.5")) == Decimal("1.005")
+    assert fator_desperdicio(Decimal("0.20")) == Decimal("1.002")
     assert fator_desperdicio(Decimal("20")) == Decimal("1.2")
-    assert fator_desperdicio(Decimal("0.10")) == Decimal("1.1")
+    assert fator_desperdicio(Decimal("0.10")) == Decimal("1.001")
     assert fator_desperdicio(Decimal("10")) == Decimal("1.1")
+    assert fator_desperdicio(Decimal("5")) == Decimal("1.05")
     assert fator_desperdicio(None) == Decimal("1")
 
 
 def test_custo_mp_m2_com_desperdicio() -> None:
+    # Decisão do Paulo de 26-12-2026; base real sem valores entre 0 e 1: 20 % escreve-se 20.
     custo, aviso = calcular_custo_mp(
-        Decimal("0.5"), Decimal("6"), Decimal("10"), Decimal("0.20"), "M2"
+        Decimal("0.5"), Decimal("6"), Decimal("10"), Decimal("20"), "M2"
     )
     assert custo == Decimal("36")
     assert aviso is None
@@ -203,10 +210,11 @@ def test_custo_ferragem_und_sem_desperdicio() -> None:
 
 
 def test_custo_ferragem_und_desperdicio_fracao() -> None:
+    # Decisão do Paulo de 26-12-2026; base real sem valores entre 0 e 1: 0,02 = 0,02 %.
     custo, aviso = calcular_custo_ferragem(
         Decimal("5"), Decimal("2.53"), Decimal("0.02"), "UND"
     )
-    assert custo == Decimal("12.903")
+    assert custo == Decimal("12.65253")
     assert aviso is None
 
 
@@ -219,11 +227,15 @@ def test_custo_ferragem_und_desperdicio_humano() -> None:
 
 
 def test_custo_ferragem_und_desperdicio_5() -> None:
-    for desp in (Decimal("0.05"), Decimal("5")):
+    # Decisão do Paulo de 26-12-2026; base real sem valores entre 0 e 1: 5 = 5 % e 0,05 = 0,05 %.
+    for desp, esperado in (
+        (Decimal("5"), Decimal("15.75")),
+        (Decimal("0.05"), Decimal("15.0075")),
+    ):
         custo, aviso = calcular_custo_ferragem(
             Decimal("10"), Decimal("1.50"), desp, "UND"
         )
-        assert custo == Decimal("15.75"), desp
+        assert custo == esperado, desp
         assert aviso is None
 
 
@@ -301,13 +313,14 @@ def test_custo_ml_consumo_manual() -> None:
 
 
 def test_custo_ml_desperdicio_fracao_e_humano() -> None:
+    # Decisão do Paulo de 26-12-2026; base real sem valores entre 0 e 1: 0,10 = 0,10 %.
     _, _, _, custo_fracao, _ = calcular_custo_ml(
         "ML", None, Decimal("800"), None, Decimal("2"), Decimal("1.32"), Decimal("0.10")
     )
     _, _, _, custo_humano, _ = calcular_custo_ml(
         "ML", None, Decimal("800"), None, Decimal("2"), Decimal("1.32"), Decimal("10")
     )
-    assert custo_fracao == Decimal("2.3232")
+    assert custo_fracao == Decimal("2.114112")
     assert custo_humano == Decimal("2.3232")
 
 

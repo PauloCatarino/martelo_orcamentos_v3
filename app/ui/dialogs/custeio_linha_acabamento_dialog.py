@@ -22,7 +22,6 @@ from PySide6.QtWidgets import (
 from app.domain.acabamentos import SEM_ACABAMENTO, tem_acabamento
 from app.domain.numeros import (
     formatar_percentagem,
-    normalize_percentagem_humana,
     parse_decimal_humano,
     validar_decimal,
 )
@@ -236,12 +235,8 @@ class CusteioLinhaAcabamentoDialog(QDialog):
             raise ValueError(f"{label} inválido. Use um número, por exemplo 1.5.") from error
 
     def _parse_desp(self, widget: QLineEdit) -> Decimal | None:
-        """Parse a waste value and normalize it to a human percentage (1, 5, ...).
-
-        Accepts "1", "1%", "0.01" or "0,01"; 0.01/0,01 -> 1, 1/1% -> 1.
-        """
-        valor = self._parse_decimal(widget, "Desperdício %")
-        return normalize_percentagem_humana(valor)
+        """Ler o desperdício tal e qual, sempre em percentagem: «0,5» = 0,5 %."""
+        return self._parse_decimal(widget, "Desperdício %")
 
     def _format_preco(self, value: Decimal | None) -> str:
         """Show the net price in euros (e.g. 41,50 €)."""
@@ -249,7 +244,7 @@ class CusteioLinhaAcabamentoDialog(QDialog):
 
     def _format_desp(self, value: Decimal | None) -> str:
         """Show the waste as a human percentage (e.g. 1%)."""
-        return formatar_percentagem(normalize_percentagem_humana(value))
+        return formatar_percentagem(value)
 
     def _empty_to_none(self, value: str) -> str | None:
         normalized = value.strip()

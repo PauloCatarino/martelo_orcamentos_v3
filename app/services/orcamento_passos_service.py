@@ -1250,9 +1250,7 @@ def _campos_materia_prima(
         "desconto_percentagem": normalize_percentagem_humana(materia.desconto),
         "preco_liquido": materia.preco_liquido,
         "unidade": materia.unidade,
-        "desperdicio_percentagem": normalize_percentagem_humana(
-            materia.desperdicio_percentagem
-        ),
+        "desperdicio_percentagem": materia.desperdicio_percentagem,
         "tipo_materia_prima": tipo_materia_prima(materia),
         "familia_materia_prima": familia_materia_prima(materia),
         "coresp_orla_0_4": coresp_orla_0_4(materia),

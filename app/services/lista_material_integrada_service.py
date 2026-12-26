@@ -40,6 +40,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from app.domain import codigo_colar
+from app.services.ficheiro_partilhado import gravar_texto_atomico
 
 PASTA_LISTA = "Lista_Material_Integrada"
 # 2 (29-11-2026): Veio passou a S/N, como na LISTAGEM_CUT_RITE do Excel.
@@ -105,8 +106,10 @@ ESTADO_NOVA = "nova"     # entrou na última importação
 ESTADO_SAIU = "saiu"     # já não está no iMos: fica riscada até alguém a eliminar
 ESTADO_MANUAL = "manual"  # acrescentada à mão na lista
 
-# Se o «trinco» de edição tiver mais do que isto, considera-se esquecido.
-TRINCO_VALIDADE = timedelta(hours=12)
+# Se o «trinco» de edição tiver mais do que isto, considera-se esquecido. Cada gravação
+# renova a hora (``renovar_trinco``), por isso só caduca a quem deixou de trabalhar.
+TRINCO_VALIDADE_HORAS = 2
+TRINCO_VALIDADE = timedelta(hours=TRINCO_VALIDADE_HORAS)
 
 
 # ---------------------------------------------------------------------------
@@ -3333,18 +3336,30 @@ def ler_equivalencias(caminho: Path) -> list[dict]:
         dados = json.loads(Path(caminho).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
+    return _pares_de(dados)
+
+
+def _pares_de(dados) -> list[dict]:
     pares = dados.get("pares") if isinstance(dados, dict) else None
     return [p for p in (pares or []) if isinstance(p, dict) and p.get("a") and p.get("b")]
 
 
-def registar_equivalencia(caminho: Path, de: dict, para: dict) -> bool:
+def registar_equivalencia(caminho: Path, de: dict, para: dict) -> bool | None:
     """Regista (ou conta mais uma vez) que ``para`` foi escolhido como equivalente de
-    ``de``. Devolve False quando não há o que registar ou a pasta não deixa escrever."""
+    ``de``. Devolve None quando não há o que registar e False quando o ficheiro existe mas
+    não se conseguiu ler, ou a pasta não deixa escrever (nesses casos nada é gravado)."""
     a, b = chave_equivalencia(de), str(para.get("ref_phc") or "").strip().upper()
     if not b or a in ("", "desc:") or a == b:
-        return False
+        return None
     caminho = Path(caminho)
-    pares = ler_equivalencias(caminho)
+    pares = []
+    if caminho.exists():
+        # Existe mas não se conseguiu ler (rede, antivírus, outro PC a gravar): NÃO é «vazio».
+        # Gravar agora apagava as equivalências de todos os colegas.
+        try:
+            pares = _pares_de(json.loads(caminho.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            return False
     par = next((p for p in pares if {p["a"], p["b"]} == {a, b}), None)
     if par is None:
         par = {"a": a, "b": b, "desc_a": de.get("descricao", ""),
@@ -3354,10 +3369,7 @@ def registar_equivalencia(caminho: Path, de: dict, para: dict) -> bool:
     par["quem"], par["quando"] = utilizador_atual(), _agora()
     try:
         caminho.parent.mkdir(parents=True, exist_ok=True)
-        temporario = caminho.with_suffix(".json.tmp")
-        temporario.write_text(json.dumps({"pares": pares}, ensure_ascii=False, indent=1),
-                              encoding="utf-8")
-        os.replace(temporario, caminho)
+        gravar_texto_atomico(caminho, json.dumps({"pares": pares}, ensure_ascii=False, indent=1))
     except OSError:
         return False
     return True
@@ -3494,6 +3506,7 @@ def ler_lista_geral(caminho: Path) -> dict:
     dados: dict = {}
     if caminho.is_file():
         dados = json.loads(caminho.read_text(encoding="utf-8")) or {}
+    _MARCAS[str(caminho)] = _marca(dados)
     listas = dados.get("listas") if isinstance(dados, dict) else None
     limpas = {str(nome): [linha_minha_lista(l) for l in linhas if isinstance(l, dict)]
               for nome, linhas in (listas or {}).items() if isinstance(linhas, list)}
@@ -3507,6 +3520,7 @@ def gravar_lista_geral(caminho: Path, listas: dict) -> Path:
     Nada é apagado."""
     caminho = Path(caminho)
     caminho.parent.mkdir(parents=True, exist_ok=True)
+    _recusar_se_mudou(caminho)
     if caminho.is_file():
         arquivo = caminho.parent / "_ARQUIVO"
         arquivo.mkdir(exist_ok=True)
@@ -3514,9 +3528,8 @@ def gravar_lista_geral(caminho: Path, listas: dict) -> Path:
         if not copia.exists():
             copia.write_bytes(caminho.read_bytes())
     dados = {"listas": listas, "gravada_em": _agora(), "gravada_por": utilizador_atual()}
-    temporario = caminho.with_suffix(".json.tmp")
-    temporario.write_text(json.dumps(dados, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(temporario, caminho)
+    gravar_texto_atomico(caminho, json.dumps(dados, ensure_ascii=False, indent=1))
+    _depois_de_gravar(caminho, dados)
     return caminho
 
 
@@ -4197,8 +4210,55 @@ def ficheiro_da_lista(pasta_obra: Path, obra: str) -> Path:
 def ler_lista(caminho: Path) -> dict | None:
     caminho = Path(caminho)
     if not caminho.is_file():
+        _MARCAS[str(caminho)] = ""
         return None
-    return migrar(json.loads(caminho.read_text(encoding="utf-8")))
+    dados = json.loads(caminho.read_text(encoding="utf-8"))
+    _MARCAS[str(caminho)] = _marca(dados)
+    return migrar(dados)
+
+
+class ListaMudou(OSError):
+    """Outra pessoa gravou a lista depois de eu a abrir: não se grava por cima."""
+
+
+# Marca (quem + quando gravou) de cada ficheiro tal como este Martelo o leu ou gravou pela
+# última vez. O trinco é «verifica e depois escreve»: dois colegas podem ficar editores ao
+# mesmo tempo; é esta marca, conferida ao gravar, que impede um de apagar o trabalho do outro.
+_MARCAS: dict[str, str] = {}
+
+
+def _marca(dados) -> str:
+    if not isinstance(dados, dict) or not dados.get("gravada_em"):
+        return ""
+    return f"{dados.get('gravada_em')}|{dados.get('gravada_por', '')}"
+
+
+def _recusar_se_mudou(caminho: Path) -> None:
+    """Levanta ``ListaMudou`` se o ficheiro já não é o que este Martelo abriu."""
+    conhecida = _MARCAS.get(str(caminho))
+    if conhecida is None:      # nunca lido por este Martelo: nada com que comparar
+        return
+    dados: dict = {}
+    if caminho.is_file():
+        try:
+            dados = json.loads(caminho.read_text(encoding="utf-8"))
+        except ValueError:     # ficheiro estragado: gravar por cima é o que o conserta
+            return
+    if _marca(dados) != conhecida:
+        quem = (dados.get("gravada_por") if isinstance(dados, dict) else "") or "outra pessoa"
+        hora = (dados.get("gravada_em") if isinstance(dados, dict) else "") or "?"
+        raise ListaMudou(
+            f"A lista foi gravada por {quem} às {hora} depois de a abrir. Não foi gravada "
+            "por cima. Feche e volte a abrir a lista para ver essa versão e repetir as suas "
+            "alterações.")
+
+
+def _depois_de_gravar(caminho: Path, dados: dict) -> None:
+    _MARCAS[str(caminho)] = _marca(dados)
+    try:
+        renovar_trinco(caminho)
+    except OSError:
+        pass   # a lista ficou gravada; o trinco renova-se na gravação seguinte
 
 
 def gravar_lista(caminho: Path, lista: dict, *, copia_anterior: bool = False) -> Path:
@@ -4209,6 +4269,7 @@ def gravar_lista(caminho: Path, lista: dict, *, copia_anterior: bool = False) ->
     """
     caminho = Path(caminho)
     caminho.parent.mkdir(parents=True, exist_ok=True)
+    _recusar_se_mudou(caminho)
     if copia_anterior and caminho.is_file():
         arquivo = caminho.parent / "_ARQUIVO"
         arquivo.mkdir(exist_ok=True)
@@ -4216,9 +4277,8 @@ def gravar_lista(caminho: Path, lista: dict, *, copia_anterior: bool = False) ->
         (arquivo / f"{caminho.stem}_{marca}.json").write_bytes(caminho.read_bytes())
     lista["gravada_em"] = _agora()
     lista["gravada_por"] = utilizador_atual()
-    temporario = caminho.with_suffix(".json.tmp")
-    temporario.write_text(json.dumps(lista, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(temporario, caminho)
+    gravar_texto_atomico(caminho, json.dumps(lista, ensure_ascii=False, indent=1))
+    _depois_de_gravar(caminho, lista)
     return caminho
 
 
@@ -4246,7 +4306,7 @@ def quem_esta_a_editar(caminho: Path, agora: datetime | None = None) -> dict | N
 
 
 def trancar(caminho: Path) -> None:
-    """Abre o trinco para outros. Não apaga o ficheiro: marca-o como livre."""
+    """Fecha o trinco em meu nome (também serve para «Tomar a edição» a um colega)."""
     trinco = _trinco(caminho)
     trinco.parent.mkdir(parents=True, exist_ok=True)
     trinco.write_text(json.dumps({
@@ -4254,7 +4314,20 @@ def trancar(caminho: Path) -> None:
     }), encoding="utf-8")
 
 
+def renovar_trinco(caminho: Path) -> None:
+    """Em cada gravação: põe a hora de agora no trinco, se ele for meu (não se tira a quem
+    entretanto tomou a edição). Assim o trinco só caduca a quem deixou de trabalhar."""
+    try:
+        dados = json.loads(_trinco(caminho).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if (not dados.get("livre") and dados.get("quem") == utilizador_atual()
+            and dados.get("pc") == socket.gethostname()):
+        trancar(caminho)
+
+
 def destrancar(caminho: Path) -> None:
+    """Abre o trinco para outros. Não apaga o ficheiro: marca-o como livre."""
     trinco = _trinco(caminho)
     if trinco.exists():
         trinco.write_text(json.dumps({"livre": True, "quando": _agora()}), encoding="utf-8")

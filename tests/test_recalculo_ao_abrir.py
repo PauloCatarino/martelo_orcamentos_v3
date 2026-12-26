@@ -1,7 +1,8 @@
-"""Abrir a lista de Itens ou o separador Custeio: recalcula se o custeio foi editado, mas só em versões em trabalho.
+"""Abrir a lista de Itens ou o separador Custeio com custos por atualizar: só avisa; recalcula só no botão.
 
-Resposta do Paulo (14-12-2026): «deve recalcular se for editado»: num orçamento há itens feitos pelo configurador 3D
-e itens custeados à mão na tabela. Uma versão já enviada ou bloqueada mantém os preços gravados quando é consultada.
+Decisão do Paulo (26-12-2026, auditoria): «só avisar». Substitui a resposta de 14-12-2026 («deve recalcular se for
+editado»): consultar deixou de escrever na base, porque com dois colegas no mesmo orçamento o recálculo ao abrir
+gravava custos velhos por cima. Uma versão já enviada ou bloqueada continua a manter os preços gravados.
 """
 import inspect
 
@@ -50,19 +51,23 @@ def test_versao_enviada_ou_bloqueada_nao_esta_em_trabalho(session):
     assert servico.versao_em_trabalho(999999) is False
 
 
-def test_separador_custeio_recalcula_so_em_versao_em_trabalho():
+def test_separador_custeio_so_avisa_ao_abrir():
     from app.ui.pages.orcamento_custeio_page import OrcamentoCusteioPage
 
     fonte = inspect.getsource(OrcamentoCusteioPage.carregar)
-    antes, depois = fonte.split("versao_em_trabalho", 1)
-    assert "recalcular_versao_se_necessario" in depois
-    assert "recalcular_versao_se_necessario" not in antes
+    assert "recalcular_versao_se_necessario" not in fonte
+    assert "custeio_desatualizado" in fonte
+    assert "Custos por atualizar" in fonte
+    # O recálculo fica só no botão Atualizar (forcar).
+    assert fonte.count("recalcular_versao(") == 1
+    assert fonte.index("if forcar:") < fonte.index("recalcular_versao(")
 
 
-def test_lista_de_itens_acompanha_o_custeio_so_em_versao_em_trabalho():
+def test_lista_de_itens_so_avisa_ao_abrir():
     from app.ui.pages.orcamento_items_page import OrcamentoItemsPage
 
     fonte = inspect.getsource(OrcamentoItemsPage.carregar_items)
-    antes, depois = fonte.split("versao_em_trabalho", 1)
-    assert "aplicar_precos_da_versao" in depois
-    assert "aplicar_precos_da_versao" not in antes
+    assert "aplicar_precos_da_versao" not in fonte
+    assert "recalcular_versao" not in fonte
+    assert "custeio_desatualizado" in fonte
+    assert "Custos por atualizar" in fonte

@@ -74,6 +74,9 @@ _NOS_PERMITIDOS = (
     ast.NotEq,
 )
 
+#: Uma regra de quantidade escreve-se numa linha; mais do que isto é engano.
+MAX_EXPRESSAO = 500
+
 _VARIAVEIS_TEXTO = ", ".join(VARIAVEIS_REGRA)
 _FUNCOES_TEXTO = ", ".join(FUNCOES_REGRA)
 
@@ -99,10 +102,14 @@ def avaliar_regra_quantidade(
         return None, "Expressão vazia."
 
     texto = str(expressao).strip()
+    if len(texto) > MAX_EXPRESSAO:
+        return None, f"Expressão demasiado longa (máximo {MAX_EXPRESSAO} caracteres)."
     try:
         arvore = ast.parse(texto, mode="eval")
     except (SyntaxError, ValueError):
         return None, "Expressão inválida: erro de sintaxe."
+    except (RecursionError, MemoryError):
+        return None, "Expressão demasiado complexa."
 
     if not all(isinstance(no, _NOS_PERMITIDOS) for no in ast.walk(arvore)):
         return None, "Expressão inválida: contém elementos não permitidos."
@@ -121,6 +128,8 @@ def avaliar_regra_quantidade(
         return None, "Divisão por zero na expressão."
     except (TypeError, ValueError, ArithmeticError):
         return None, "Não foi possível avaliar a expressão."
+    except (RecursionError, MemoryError):
+        return None, "Expressão demasiado complexa."
 
     return quantidade, None
 

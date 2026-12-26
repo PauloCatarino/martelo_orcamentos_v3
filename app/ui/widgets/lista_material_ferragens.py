@@ -1087,14 +1087,9 @@ class ListasFerragensDialog(QDialog):
         return destino
 
     def _abrir_link(self, linha: dict | None) -> None:
-        from PySide6.QtCore import QUrl  # noqa: PLC0415
-        from PySide6.QtGui import QDesktopServices  # noqa: PLC0415
+        from app.ui.helpers.abrir_link import abrir_link_web  # noqa: PLC0415
 
-        endereco = str((linha or {}).get("link") or "").strip()
-        if endereco:
-            if "://" not in endereco:
-                endereco = "https://" + endereco
-            QDesktopServices.openUrl(QUrl(endereco))
+        abrir_link_web(str((linha or {}).get("link") or ""))
 
     def _tirar_linha(self) -> None:
         if not self._atual:
@@ -1391,6 +1386,42 @@ class ListasColegasDialog(QDialog):
 NOME_PASTA_GERAL = "_LISTA_GERAL"
 
 
+def perguntar_lista_em_uso(parent, quem: dict) -> str | None:
+    """A lista está trancada por um colega: «ver», «tomar» (a edição, com confirmação) ou
+    None (cancelar). O trinco pode ter ficado esquecido (o Martelo do colega fechou-se
+    sozinho): «Tomar a edição» evita esperar que caduque."""
+    caixa = QMessageBox(parent)
+    caixa.setIcon(QMessageBox.Icon.Question)
+    caixa.setWindowTitle("Lista em uso")
+    caixa.setText(
+        f"A lista está aberta para editar por {quem.get('quem', 'um colega')} "
+        f"(PC {quem.get('pc', '?')}, desde {quem.get('desde', '?')}).\n\n"
+        "Para não se perderem alterações, só uma pessoa edita de cada vez.")
+    ver = caixa.addButton("Abrir só para ver", QMessageBox.ButtonRole.AcceptRole)
+    ver.setToolTip("Abrir a lista sem a poder mudar. O colega continua a editar.")
+    tomar = caixa.addButton("Tomar a edição", QMessageBox.ButtonRole.ActionRole)
+    tomar.setToolTip(
+        "Passar a ser você a editar. Use só se o colega já não estiver a trabalhar na lista "
+        "(por exemplo, o Martelo dele fechou-se sozinho): se ele gravar depois de si, a "
+        "gravação dele é recusada.")
+    caixa.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole).setToolTip(
+        "Não abrir a lista.")
+    caixa.setDefaultButton(ver)
+    caixa.exec()
+    if caixa.clickedButton() is tomar:
+        return "tomar" if confirmar_tomar_edicao(parent, quem) else "ver"
+    return "ver" if caixa.clickedButton() is ver else None
+
+
+def confirmar_tomar_edicao(parent, quem: dict) -> bool:
+    return QMessageBox.question(
+        parent, "Tomar a edição",
+        f"Confirma que {quem.get('quem', 'o colega')} já não está a trabalhar nesta "
+        "lista?\n\nSe ele gravar depois de si, a gravação dele é recusada.",
+        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes
+
+
 class ListaGeralDialog(ListasFerragensDialog):
     """A lista geral de ferragens (o Paulo, 15-12-2026): uma só, de todos, guardada num
     ficheiro da pasta partilhada. Todos a mudam (um a editar de cada vez: os outros abrem só
@@ -1406,7 +1437,14 @@ class ListaGeralDialog(ListasFerragensDialog):
         self.caminho = Path(caminho)
         dados = lmi.ler_lista_geral(self.caminho)
         quem = lmi.quem_esta_a_editar(self.caminho)
-        self.so_ver = quem is not None
+        self._quem_edita = quem
+        erro_trinco = None
+        if quem is None:
+            try:
+                lmi.trancar(self.caminho)
+            except OSError as erro:   # sem trinco não há edição: fica só para ver
+                erro_trinco = erro
+        self.so_ver = quem is not None or erro_trinco is not None
         self._importar, self._por_na_obra = importar, por_na_obra
         opcoes["utilizador"] = NOME_PASTA_GERAL   # imagens em <pasta>/_LISTA_GERAL/<lista>
         opcoes.pop("lista_geral", None)
@@ -1416,22 +1454,21 @@ class ListaGeralDialog(ListasFerragensDialog):
             self.tabela.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
             for botao in self._botoes_de_edicao + [self.gravar_btn]:
                 botao.setEnabled(False)
-                botao.setToolTip("Só para ver: outra pessoa está a editar a lista geral.")
+                botao.setToolTip(
+                    "Só para ver: outra pessoa está a editar a lista geral." if quem else
+                    "Só para ver: não foi possível escrever na pasta da lista geral.")
             self.status_label.setText(
                 f"{quem.get('quem', 'Um colega')} está a editar a lista geral (desde "
                 f"{quem.get('desde', '?')}, no PC {quem.get('pc', '?')}): abriu só para ver e "
-                "importar. Feche e volte a abrir mais tarde para a mudar.")
+                "importar. Feche e volte a abrir mais tarde para a mudar." if quem else
+                f"Sem acesso de escrita à pasta da lista geral ({erro_trinco}): abriu só para "
+                "ver e importar.")
         else:
-            try:
-                lmi.trancar(self.caminho)
-            except OSError as erro:
-                self.status_label.setText(f"Sem acesso à pasta da lista geral: {erro}")
-            else:
-                gravada = (f"Última gravação: {dados['gravada_em']} por {dados['gravada_por']}. "
-                           if dados["gravada_em"] else "A lista geral ainda está vazia. ")
-                self.status_label.setText(
-                    gravada + f"Ficheiro: {self.caminho}. Só fica gravado para os colegas com "
-                    "«Gravar a lista geral».")
+            gravada = (f"Última gravação: {dados['gravada_em']} por {dados['gravada_por']}. "
+                       if dados["gravada_em"] else "A lista geral ainda está vazia. ")
+            self.status_label.setText(
+                gravada + f"Ficheiro: {self.caminho}. Só fica gravado para os colegas com "
+                "«Gravar a lista geral».")
 
     def _montar_rodape_geral(self, layout) -> None:
         linha = QHBoxLayout()
@@ -1449,6 +1486,12 @@ class ListaGeralDialog(ListasFerragensDialog):
             "(a versão anterior fica guardada em _ARQUIVO).", self._gravar_geral, "acao_guardar")
         fechar = self._botao("Fechar", "Fechar a lista geral (pergunta se há alterações por "
                              "gravar).", self.reject, "acao_voltar")
+        if self._quem_edita is not None:
+            linha.addWidget(self._botao(
+                "Tomar a edição", "Passar a ser você a editar a lista geral. Use só se o "
+                "colega já não estiver a trabalhar nela (por exemplo, o Martelo dele fechou-se "
+                "sozinho). Pede confirmação e fecha a janela: volte a abri-la para editar.",
+                self._tomar_edicao, "acao_editar"))
         self.importar_btn.setEnabled(self._importar is not None)
         self.obra_btn.setEnabled(self._por_na_obra is not None)
         if self._por_na_obra is None:
@@ -1457,6 +1500,19 @@ class ListaGeralDialog(ListasFerragensDialog):
         for botao in (self.importar_btn, self.obra_btn, self.gravar_btn, fechar):
             linha.addWidget(botao)
         layout.addLayout(linha)
+
+    def _tomar_edicao(self) -> None:
+        if not confirmar_tomar_edicao(self, self._quem_edita):
+            return
+        try:
+            lmi.trancar(self.caminho)
+        except OSError as erro:
+            self.status_label.setText(f"Não foi possível tomar a edição: {erro}")
+            return
+        # Fecha-se e volta-se a abrir: assim a lista é lida outra vez do ficheiro.
+        QMessageBox.information(self, "Tomar a edição", "A edição da lista geral passou para "
+                                "si. Volte a abrir a lista geral para a mudar.")
+        super().reject()
 
     def _marcadas_agora(self) -> list[dict]:
         linhas = self.listas.get(self._atual, [])

@@ -53,6 +53,20 @@ PATH_SOURCE_FALLBACK = "fallback"
 HEADER_SCAN_LIMIT = 15
 HEADER_MIN_NONEMPTY = 3
 ORIGEM_DADOS = "EXCEL"
+# A price or a board size below zero is always a typing mistake.
+CAMPOS_NAO_NEGATIVOS = (
+    "preco_tabela",
+    "preco_liquido",
+    "comprimento",
+    "largura",
+    "espessura",
+)
+# Without these columns the import would save materials with no key or no price.
+COLUNAS_OBRIGATORIAS = {
+    "ref_le": "Ref_LE",
+    "descricao": "DESCRICAO_no_ORCAMENTO (ou DESCRICAO_do_PHC)",
+    "preco_tabela": "PRECO_TABELA",
+}
 
 # Each model field maps to one or more normalized Excel header names, in order
 # of preference. Header names come from docs/06_fase_6_analise_excel_materias_primas.md.
@@ -134,7 +148,7 @@ def to_decimal(value: object) -> Decimal | None:
 
     if isinstance(value, (int, float, Decimal)):
         try:
-            return Decimal(str(value))
+            return _finito(Decimal(str(value)))
         except InvalidOperation:
             return None
 
@@ -152,9 +166,14 @@ def to_decimal(value: object) -> Decimal | None:
         text = text.replace(",", ".")
 
     try:
-        return Decimal(text)
+        return _finito(Decimal(text))
     except InvalidOperation:
         return None
+
+
+def _finito(valor: Decimal) -> Decimal | None:
+    """NaN and infinity are not numbers we can store."""
+    return valor if valor.is_finite() else None
 
 
 def to_date(value: object) -> date | None:
@@ -248,9 +267,26 @@ def extract_row(row: tuple, column_map: dict) -> dict:
             return None
         return row[index]
 
+    erros: list[str] = []
+
+    def numero(field_name: str) -> Decimal | None:
+        # A filled cell that is not a number is an ERROR of the line, not an
+        # empty value: silently saving "no price" hid typos and swapped columns.
+        bruto = cell(field_name)
+        valor = to_decimal(bruto)
+        coluna = (column_map.get(field_name) or 0) + 1
+        if valor is None and to_text(bruto) is not None:
+            erros.append(
+                f"coluna {coluna} ({field_name}): \u00ab{to_text(bruto)}\u00bb nao e um numero"
+            )
+        elif valor is not None and valor < 0 and field_name in CAMPOS_NAO_NEGATIVOS:
+            erros.append(f"coluna {coluna} ({field_name}): valor negativo ({valor})")
+        return valor
+
     descricao = to_text(cell("descricao")) or to_text(cell("descricao_phc"))
 
     return {
+        "_erros": erros,
         "ref_le": to_text(cell("ref_le")),
         "referencia_fornecedor": to_text(cell("referencia_fornecedor")),
         "descricao": descricao,
@@ -259,14 +295,14 @@ def extract_row(row: tuple, column_map: dict) -> dict:
         "coresp_orla_0_4": to_text(cell("coresp_orla_0_4")),
         "coresp_orla_1_0": to_text(cell("coresp_orla_1_0")),
         "unidade": to_text(cell("unidade")),
-        "preco_tabela": to_decimal(cell("preco_tabela")),
-        "desconto": to_decimal(cell("desconto")),
-        "margem": to_decimal(cell("margem")),
-        "desperdicio_percentagem": to_decimal(cell("desperdicio_percentagem")),
-        "preco_liquido": to_decimal(cell("preco_liquido")),
-        "comprimento": to_decimal(cell("comprimento")),
-        "largura": to_decimal(cell("largura")),
-        "espessura": to_decimal(cell("espessura")),
+        "preco_tabela": numero("preco_tabela"),
+        "desconto": numero("desconto"),
+        "margem": numero("margem"),
+        "desperdicio_percentagem": numero("desperdicio_percentagem"),
+        "preco_liquido": numero("preco_liquido"),
+        "comprimento": numero("comprimento"),
+        "largura": numero("largura"),
+        "espessura": numero("espessura"),
         "fornecedor": to_text(cell("fornecedor")),
         # Optional columns (absent in older copies of the workbook).
         "tipo_preco": to_text(cell("tipo_preco")),
@@ -314,48 +350,126 @@ def build_linhas_excel(headers: list, linhas_numeradas: list) -> list:
     return linhas
 
 
-def run_import(service, headers: list, data_rows: list, dry_run: bool) -> ImportSummary:
+def colunas_obrigatorias_em_falta(headers: list) -> list[str]:
+    """Names of the mandatory columns that the header line does not have."""
+    column_map = build_column_map(headers)
+    em_falta = []
+    for campo, nome in COLUNAS_OBRIGATORIAS.items():
+        tem = column_map.get(campo) is not None
+        if campo == "descricao":
+            tem = tem or column_map.get("descricao_phc") is not None
+        if not tem:
+            em_falta.append(nome)
+    return em_falta
+
+
+def run_import(
+    service,
+    headers: list,
+    data_rows: list,
+    dry_run: bool,
+    numeros_linha: list | None = None,
+) -> ImportSummary:
     """Create or update raw materials from the rows, using ref_le as key.
 
     tipo_martelo and familia_martelo are intentionally left empty in this phase,
     for a later cleanup/mapping phase.
+
+    ``numeros_linha`` are the real Excel line numbers of ``data_rows`` (from
+    ``read_rows_numeradas``), so each error can point at the line to fix.
+
+    Everything is saved with ONE commit at the end: if the import breaks half
+    way (database error or any exception), nothing stays saved. Lines with
+    errors are skipped and reported; the good ones are saved.
     """
     summary = ImportSummary()
     column_map = build_column_map(headers)
+    linhas_por_ref: dict[str, list[str]] = {}
 
-    for row in data_rows:
-        summary.total += 1
-        values = extract_row(row, column_map)
-        ref_le = values["ref_le"]
+    # shortcut: o servico faz commit em cada criar/editar; aqui troca-se esse
+    # commit por flush e faz-se um so no fim. Se o servico ganhar ``commit=False``,
+    # usar isso em vez desta troca.
+    session = getattr(service, "session", None)
+    commit_real = getattr(session, "commit", None)
+    adiar_commit = not dry_run and commit_real is not None
+    if adiar_commit:
+        session.commit = session.flush
 
-        if not ref_le:
-            summary.ignoradas_sem_ref_le += 1
-            continue
+    try:
+        for posicao, row in enumerate(data_rows):
+            summary.total += 1
+            values = extract_row(row, column_map)
+            ref_le = values["ref_le"]
+            if numeros_linha is not None:
+                linha = f"linha {numeros_linha[posicao]}"
+            else:
+                linha = f"linha de dados {posicao + 1}"
 
-        if not values["descricao"]:
-            summary.erros += 1
-            summary.avisos.append(f"ref_le {ref_le}: sem descricao, linha ignorada")
-            continue
-
-        try:
-            existing = service.obter_por_ref_le(ref_le)
-
-            if dry_run:
-                if existing is not None:
-                    summary.atualizadas += 1
-                else:
-                    summary.criadas += 1
+            if not ref_le:
+                summary.ignoradas_sem_ref_le += 1
                 continue
 
-            if existing is not None:
-                service.editar_materia_prima(existing.id, _editar_data(values, existing))
-                summary.atualizadas += 1
-            else:
-                service.criar_materia_prima(_criar_data(values))
-                summary.criadas += 1
-        except (ValueError, SQLAlchemyError) as error:
-            summary.erros += 1
-            summary.avisos.append(f"ref_le {ref_le}: {error}")
+            linhas_por_ref.setdefault(ref_le.strip().upper(), []).append(linha)
+
+            if not values["descricao"]:
+                summary.erros += 1
+                summary.avisos.append(
+                    f"{linha}, ref_le {ref_le}: sem descricao, linha ignorada"
+                )
+                continue
+
+            if values["_erros"]:
+                summary.erros += 1
+                summary.avisos.append(
+                    f"{linha}, ref_le {ref_le}: "
+                    + "; ".join(values["_erros"])
+                    + " - linha ignorada"
+                )
+                continue
+
+            try:
+                existing = service.obter_por_ref_le(ref_le)
+
+                if dry_run:
+                    if existing is not None:
+                        summary.atualizadas += 1
+                    else:
+                        summary.criadas += 1
+                    continue
+
+                if existing is not None:
+                    service.editar_materia_prima(
+                        existing.id, _editar_data(values, existing)
+                    )
+                    summary.atualizadas += 1
+                else:
+                    service.criar_materia_prima(_criar_data(values))
+                    summary.criadas += 1
+            except ValueError as error:
+                summary.erros += 1
+                summary.avisos.append(f"{linha}, ref_le {ref_le}: {error}")
+            except SQLAlchemyError as error:
+                raise RuntimeError(
+                    f"Importacao cancelada na {linha} (ref_le {ref_le}): "
+                    f"nada foi gravado. Motivo: {error}"
+                ) from error
+
+        if adiar_commit:
+            commit_real()
+    except BaseException:
+        if adiar_commit:
+            session.rollback()
+        raise
+    finally:
+        if adiar_commit:
+            session.commit = commit_real
+
+    for ref, linhas in linhas_por_ref.items():
+        if len(linhas) > 1:
+            summary.avisos.append(
+                f"AVISO: ref_le {ref} repetida no ficheiro ({', '.join(linhas)}); "
+                "ficou a valer a ultima"
+            )
 
     return summary
 
@@ -421,18 +535,34 @@ def read_rows_numeradas(path: str | Path) -> tuple[list, list]:
     verification report asks to fix "linha 93".
     """
     openpyxl = _require_openpyxl()
-    workbook = openpyxl.load_workbook(path, read_only=True, data_only=True)
+    from zipfile import BadZipFile
+
+    from openpyxl.utils.exceptions import InvalidFileException
+
+    try:
+        workbook = openpyxl.load_workbook(path, read_only=True, data_only=True)
+    except (BadZipFile, InvalidFileException) as error:
+        raise RuntimeError(
+            "O ficheiro n\u00e3o \u00e9 um Excel v\u00e1lido (.xlsx/.xlsm)."
+        ) from error
     try:
         worksheet = workbook.worksheets[0]
         all_rows = [tuple(row) for row in worksheet.iter_rows(values_only=True)]
     finally:
         workbook.close()
 
-    if not all_rows:
-        return [], []
-
     header_index = detect_header_row(all_rows[:HEADER_SCAN_LIMIT])
-    headers = [to_text(cell) or "" for cell in all_rows[header_index]]
+    headers = (
+        [to_text(cell) or "" for cell in all_rows[header_index]] if all_rows else []
+    )
+    em_falta = colunas_obrigatorias_em_falta(headers)
+    if em_falta:
+        raise RuntimeError(
+            "O Excel n\u00e3o tem a(s) coluna(s) obrigat\u00f3ria(s): "
+            + ", ".join(em_falta)
+            + f". O cabe\u00e7alho foi procurado nas linhas 1 a {HEADER_SCAN_LIMIT} "
+            f"(usada a linha {header_index + 1}). Nada foi importado."
+        )
     linhas_numeradas = [
         # +1 because Excel lines are 1-based and the header is itself a line.
         (index + 1, row)
@@ -581,7 +711,7 @@ def main(argv: list | None = None) -> int:
             return 1
 
         try:
-            headers, data_rows = read_rows(resolution.path)
+            headers, linhas_numeradas = read_rows_numeradas(resolution.path)
         except RuntimeError as error:
             print(str(error))
             return 1
@@ -598,7 +728,17 @@ def main(argv: list | None = None) -> int:
             )
             return 1
 
-        summary = run_import(service, headers, data_rows, args.dry_run)
+        try:
+            summary = run_import(
+                service,
+                headers,
+                [row for _, row in linhas_numeradas],
+                args.dry_run,
+                numeros_linha=[numero for numero, _ in linhas_numeradas],
+            )
+        except RuntimeError as error:
+            print(str(error))
+            return 1
 
     print(f"Ficheiro: {resolution.path}")
     print_summary(summary, args.dry_run)

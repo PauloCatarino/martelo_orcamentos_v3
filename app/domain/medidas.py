@@ -12,6 +12,8 @@ import ast
 import re
 from decimal import Decimal, InvalidOperation
 
+from app.domain.numeros import tirar_pontos_de_milhar
+
 # Item variable aliases accepted in a measure expression.
 VARIAVEIS_ITEM = (
     "H",
@@ -77,7 +79,8 @@ def normalizar_numero(valor) -> Decimal | None:
         return numero if numero.is_finite() else None
 
     if isinstance(valor, str):
-        texto = valor.strip().replace(" ", "").replace(",", ".")
+        # «2.484,55» (como a app mostra os preços) lê-se 2484,55.
+        texto = tirar_pontos_de_milhar(valor.strip().replace(" ", "")).replace(",", ".")
         if not texto:
             return None
         try:

@@ -48,7 +48,9 @@ def calcular_custo_rasgo_cnc(
     ml = calcular_comprimento_rasgo_ml(comp_real, larg_real, rasgo_qt_comp, rasgo_qt_larg)
     if ml is None:
         return None, MOTIVO_SEM_DADOS
-    qt = normalizar_numero(qt_total) or Decimal("1")
+    qt = normalizar_numero(qt_total)
+    if qt is None:
+        qt = Decimal("1")
     return ml * qt * preco, None
 
 
@@ -69,7 +71,9 @@ def calcular_custo_furacao(
     furos = normalizar_numero(furos_por_unidade)
     if furos is None or furos <= 0:
         return None, MOTIVO_SEM_DADOS
-    qt = normalizar_numero(qt_total) or Decimal("1")
+    qt = normalizar_numero(qt_total)
+    if qt is None:
+        qt = Decimal("1")
     return furos * qt * preco, None
 
 
@@ -88,7 +92,9 @@ def calcular_custo_revestimento_faces(
     faces = normalizar_numero(num_faces)
     if area is None or faces is None or faces <= 0:
         return None, MOTIVO_SEM_DADOS
-    qt = normalizar_numero(qt_total) or Decimal("1")
+    qt = normalizar_numero(qt_total)
+    if qt is None:
+        qt = Decimal("1")
     return area * faces * qt * preco, None
 
 

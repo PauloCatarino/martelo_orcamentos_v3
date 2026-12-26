@@ -85,7 +85,11 @@ from app.domain.custeio_simplificado import (
     ORLAGEM_SIMPLIFICADA_LASER,
     ORLAGEM_SIMPLIFICADA_PUR,
 )
-from app.domain.numeros import formatar_percentagem
+from app.domain.numeros import (
+    formatar_percentagem,
+    mensagem_milhar_ambiguo,
+    milhar_ambiguo,
+)
 from app.domain.peca_funcao_types import PECA_FUNCAO_LABELS
 from app.domain.peca_biblioteca import texto_biblioteca_peca
 from app.domain.peca_types import COMPOSTA
@@ -96,6 +100,7 @@ from app.repositories.orcamento_item_custeio_linha_repository import (
 )
 from app.repositories.orcamento_item_repository import OrcamentoItemResumo
 from app.services.orcamento_item_custeio_linha_service import (
+    NAO_MEXER,
     ClipboardCusteio,
     EntradasCusteioInvalidas,
     ErroEntradaCusteio,
@@ -4586,13 +4591,10 @@ class OrcamentoItemCusteioPage(QWidget):
         item = self.table.item(row, column)
         novo_valor = item.text().strip() if item is not None else ""
 
-        valores = {
-            "qt_mod": linha.qt_mod,
-            "qt_und": linha.qt_und,
-            "comp": linha.comp,
-            "larg": linha.larg,
-            "esp": linha.esp,
-        }
+        # Só o campo editado segue para o serviço; os outros ficam como estão
+        # na base (e não como o ecrã os mostrava ao carregar: outro colega
+        # pode tê-los mudado entretanto).
+        valores = dict.fromkeys(("qt_mod", "qt_und", "comp", "larg", "esp"), NAO_MEXER)
         descricao = None
         descricao_livre = None
         if header == "Descrição livre":
@@ -4610,6 +4612,10 @@ class OrcamentoItemCusteioPage(QWidget):
             valores[self.EDITABLE_COLUMNS[header]] = novo_valor
 
         try:
+            # «2.400» escrito à mão: não se adivinha se é 2400 ou 2,4. Só aqui
+            # (o que o utilizador escreve); o configurador manda «366.667» a sério.
+            if header != "Descrição livre" and milhar_ambiguo(novo_valor):
+                raise ValueError(f"{header}: {mensagem_milhar_ambiguo(novo_valor)}")
             with SessionLocal() as session:
                 service = OrcamentoItemCusteioLinhaService(session)
                 # Fast inline edit: save only this line; the costs (full pipeline)
@@ -5116,17 +5122,21 @@ class OrcamentoItemCusteioPage(QWidget):
             with SessionLocal() as session:
                 service = OrcamentoItemCusteioLinhaService(session)
                 for linha, celulas in destinos:
-                    valores = {"comp": linha.comp, "larg": linha.larg}
+                    valores = {"comp": NAO_MEXER, "larg": NAO_MEXER}
                     for indice, campo in enumerate(alvos):
                         if indice < len(celulas) and celulas[indice]:
+                            if milhar_ambiguo(celulas[indice]):
+                                raise ValueError(
+                                    mensagem_milhar_ambiguo(celulas[indice])
+                                )
                             valores[campo.lower()] = celulas[indice]
                     service.atualizar_medidas_linha(
                         linha.id,
-                        qt_mod=linha.qt_mod,
-                        qt_und=linha.qt_und,
+                        qt_mod=NAO_MEXER,
+                        qt_und=NAO_MEXER,
                         comp=valores["comp"],
                         larg=valores["larg"],
-                        esp=linha.esp,
+                        esp=NAO_MEXER,
                         propagar_item=False,
                         commit=False,
                     )

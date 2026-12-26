@@ -27,7 +27,12 @@ from app.core import diario_bordo
 from app.core.session import app_session
 from app.db.session import SessionLocal
 from app.domain.item_types import SUPLEMENTO, get_item_type_label
-from app.domain.numeros import formatar_percentagem, parse_decimal_humano
+from app.domain.numeros import (
+    formatar_percentagem,
+    mensagem_milhar_ambiguo,
+    milhar_ambiguo,
+    parse_decimal_humano,
+)
 from app.domain.precos import (
     BlocosCusto,
     MargensOrcamento,
@@ -346,19 +351,22 @@ class OrcamentoItemsPage(QWidget):
         try:
             with SessionLocal() as session:
                 item_service = OrcamentoItemService(session)
-                # Versão em trabalho: os preços acompanham o custeio já gravado nas
-                # linhas (leve, sem recalcular a pipeline), quer o item venha do
-                # configurador 3D quer tenha sido custeado à mão na tabela.
-                # Versão enviada ou bloqueada: mostra exatamente os preços gravados.
+                # Decisão do Paulo (26-12-2026): abrir a lista nunca mexe nos
+                # preços gravados. Se o custeio foi alterado desde o último
+                # cálculo, só se avisa; quem recalcula é o botão Atualizar Custos.
                 from app.services.relatorio_consumos_service import RelatorioConsumosService
                 consumos = RelatorioConsumosService(session)
-                if consumos.versao_em_trabalho(self.orcamento_versao_id):
-                    item_service.aplicar_precos_da_versao(self.orcamento_versao_id)
-                elif consumos.custeio_desatualizado(self.orcamento_versao_id):
-                    self.status_label.setText(
-                        "Versão enviada ou bloqueada · preços gravados mantidos. "
-                        "Use Atualizar Custos apenas se pretender recalcular."
-                    )
+                if consumos.custeio_desatualizado(self.orcamento_versao_id):
+                    if consumos.versao_em_trabalho(self.orcamento_versao_id):
+                        self.status_label.setText(
+                            "Custos por atualizar · o custeio foi alterado desde o "
+                            "último cálculo. Carregue em Atualizar Custos."
+                        )
+                    else:
+                        self.status_label.setText(
+                            "Versão enviada ou bloqueada · preços gravados mantidos. "
+                            "Use Atualizar Custos apenas se pretender recalcular."
+                        )
                 items = item_service.list_items_com_suplementos_by_versao(
                     self.orcamento_versao_id
                 )
@@ -1196,10 +1204,16 @@ class OrcamentoItemsPage(QWidget):
         texto = cell.text().strip() if cell is not None else ""
 
         try:
+            if milhar_ambiguo(texto):
+                raise ValueError(mensagem_milhar_ambiguo(texto))
             ajuste = parse_decimal_humano(texto)
-        except ValueError:
+        except ValueError as error:
             ajuste = None
-            mensagem = "Ajuste inválido: use um número (ex.: -5 ou 12,50)."
+            mensagem = (
+                f"Ajuste não gravado: {error}"
+                if milhar_ambiguo(texto)
+                else "Ajuste inválido: use um número (ex.: -5 ou 12,50)."
+            )
         else:
             ajuste = ajuste if ajuste is not None else Decimal("0")
             mensagem = None

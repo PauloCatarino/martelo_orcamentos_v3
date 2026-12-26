@@ -74,12 +74,13 @@ def test_acabamento_dialog_formata_euro_e_percentagem() -> None:
 
     fmt_desp = inspect.getsource(CusteioLinhaAcabamentoDialog._format_desp)
     assert "formatar_percentagem" in fmt_desp
-    assert "normalize_percentagem_humana" in fmt_desp
+    # Decisão do Paulo de 26-12-2026; base real sem valores entre 0 e 1: o desperdício
+    # mostra-se e grava-se tal e qual (0,5 fica 0,5), sem adivinhar frações.
+    assert "normalize_percentagem_humana" not in fmt_desp
 
-    # On save the price is parsed via parse_decimal_humano (strips "€"/",") and the
-    # waste is normalized to a human percentage (0.01 -> 1).
     parse_desp = inspect.getsource(CusteioLinhaAcabamentoDialog._parse_desp)
-    assert "normalize_percentagem_humana" in parse_desp
+    assert "normalize_percentagem_humana" not in parse_desp
+    assert "_parse_decimal" in parse_desp
 
 
 def test_acabamento_dialog_filtra_familia_acabamento() -> None:

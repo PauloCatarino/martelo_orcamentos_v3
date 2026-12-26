@@ -120,7 +120,7 @@ def _to_decimal(value: Any) -> Decimal | None:
         return None
 
     if isinstance(value, Decimal):
-        return value
+        return value if value.is_finite() else None
 
     if isinstance(value, str):
         value = value.strip()
@@ -129,9 +129,12 @@ def _to_decimal(value: Any) -> Decimal | None:
         value = value.replace(",", ".")
 
     try:
-        return Decimal(str(value))
+        number = Decimal(str(value))
     except (InvalidOperation, ValueError):
         return None
+
+    # Infinito e NaN não se mostram: o ``quantize`` rebentava com eles.
+    return number if number.is_finite() else None
 
 
 def _format_decimal_trimmed(value: Decimal) -> str:

@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import re
 
+from app.domain.numeros import tirar_pontos_de_milhar
+
 # One clipboard cell must be a plain number: digits with an optional single
 # decimal separator (dot or comma). Anything else (letters, symbols, formulas)
 # invalidates the block so it can never corrupt the costing maths.
-_CELULA_NUMERICA = re.compile(r"^\d{1,7}([.,]\d{1,4})?$")
+_CELULA_NUMERICA = re.compile(r"^(\d{1,7}([.,]\d{1,4})?|\d{1,3}(\.\d{3})+,\d{1,4})$")
 
 
 def parse_bloco_medidas_excel(texto: str | None) -> list[tuple[str, ...]] | None:
@@ -35,6 +37,8 @@ def parse_bloco_medidas_excel(texto: str | None) -> list[tuple[str, ...]] | None
             valor = celula.strip()
             if valor and not _CELULA_NUMERICA.match(valor):
                 return None
-            celulas.append(valor.replace(",", "."))
+            # «2.484,5» vem com os pontos de milhares do Excel: tiram-se. Um
+            # «2.400» (ambíguo) segue como está e é recusado ao gravar a medida.
+            celulas.append(tirar_pontos_de_milhar(valor).replace(",", "."))
         resultado.append(tuple(celulas))
     return resultado if resultado else None

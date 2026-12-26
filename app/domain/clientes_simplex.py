@@ -16,6 +16,11 @@ Sem DB nem Qt, para ser testável isolado.
 
 from __future__ import annotations
 
+import re
+
+#: O que o Windows recusa num nome de pasta (e tabs / quebras de linha).
+_PROIBIDOS_NO_SIMPLEX = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
+
 #: Limite do nome da encomenda iMos (iX Organizer).
 MAX_NOME_ENC_IMOS = 30
 #: ``NNNN_VV_AA_`` = 11 caracteres antes do nome do cliente.
@@ -72,6 +77,15 @@ def validar_simplex(
             f"Encurte o nome abreviado no {origem} e volte a sincronizar/pesquisar. "
             f"O nome da encomenda iMos é NNNN_VV_AA_<nome abreviado> e não pode "
             f"passar dos {MAX_NOME_ENC_IMOS} caracteres."
+        )
+
+    proibidos = sorted(set(_PROIBIDOS_NO_SIMPLEX.findall(texto)))
+    if proibidos:
+        lista = " ".join("(tab ou quebra de linha)" if c < " " else c for c in proibidos)
+        return (
+            f"O nome abreviado{identificacao} tem caracteres que não podem "
+            f"entrar no nome de uma pasta: {lista}\n\n{texto}\n\n"
+            f"Corrija o nome abreviado no {origem} e volte a sincronizar/pesquisar."
         )
 
     return None

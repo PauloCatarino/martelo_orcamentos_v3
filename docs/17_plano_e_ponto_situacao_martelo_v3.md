@@ -6429,3 +6429,197 @@ Testar sem criar nada:
 4. **Verificar de novo**. Esperado: a linha da base mantém-se, com «ligação confirmada».
 5. **Criar no IMOS**. Esperado: a pergunta começa por «Base de dados: …». Responder **Não**: nada é criado.
 6. Num portátil, ou com o Windows a 125% ou 150%, abrir a mesma janela. Esperado: **Criar no IMOS** e **Fechar** à vista.
+
+## Correções da auditoria geral (27-12-2026)
+
+Correções feitas depois da auditoria geral de 26-12-2026 (antes da 1.0.45): contas do custeio, vários utilizadores ao mesmo
+tempo, entradas e pastas, e melhorias baratas do configurador 3D («3D 12.16a»). Os números são os dos achados da auditoria.
+**Leva a migração 126** (alarga as duas colunas do desperdício das linhas de custeio; não apaga nada): tem de ser aplicada antes
+de se usar este código, senão o login mostra «A base de dados ainda não foi atualizada para esta versão».
+
+Decisões do Paulo de 26-12: abrir «Itens» ou «Custeio» com custos por atualizar só avisa (substitui a de 14-12); no custeio o
+desperdício é sempre percentagem (0,5 = 0,5 %).
+
+Nada disto foi visto na aplicação a correr: os guiões abaixo são para o Paulo testar.
+
+### Grupo B — Vários utilizadores: ficheiros partilhados, versão e ligação (achados 8, 9, 10, 11)
+
+Testes vizinhos: `429 passed`. Ficheiros novos: `app/services/ficheiro_partilhado.py`, `tests/test_auditoria_concorrencia_ficheiros.py`, `tests/test_auditoria_versao_base.py`.
+
+| Achado | O que mudou |
+|---|---|
+| 8 | Equivalências e «Decisões»: se o ficheiro existe e a leitura falha, **não se grava**; aparece aviso na linha de estado. |
+| 9 | Ao gravar a lista (da obra e geral), o programa confere se outro colega gravou entretanto; se sim, **recusa** e diz quem e a que horas. |
+| 9 | Trinco: validade de 12 h passa a **2 h**, renovada em cada gravação; botão **«Tomar a edição»** com confirmação. Se não se conseguir trancar, abre só para ver. |
+| 9 | Ficheiro temporário com o nome do PC e do processo. |
+| 10 | No login, aviso se a versão do programa não bate com a da base (não bloqueia). |
+| 11 | Tempos-limite na ligação à base: 10 s a ligar, 120 s a ler e a escrever. |
+
+**Limites a saber**
+- «Tomar a edição» na lista geral: a janela fecha e é preciso reabrir para editar.
+- A conferência «alguém gravou entretanto» é por janela aberta; o ecrã das listas arquivadas, se ler o mesmo ficheiro, refresca a marca.
+- O arquivo do V2 (`app/services/v2_arquivo_service.py:217`) ficou sem tempos-limite.
+- Os cliques dos botões novos não têm teste automático; só o serviço por baixo.
+
+#### Guiões de teste
+**8 — Equivalências**
+1. Produção → abrir uma obra → Lista Material Integrada → Ferragens → botão direito numa ferragem → «Trocar por equivalente» → escolher um artigo.
+2. Esperado: a troca fica feita; a linha de estado diz «Trocada: …».
+3. Abrir `_LISTA_GERAL\EQUIVALENCIAS_FERRAGENS.json`: os pares antigos continuam lá e há mais um.
+
+**9 — Dois PCs na mesma lista**
+1. PC 1 e PC 2: abrir a Lista Material Integrada da mesma obra. No PC 2, na caixa «Lista em uso», escolher «Tomar a edição» e confirmar.
+2. PC 2: mudar uma célula e Gravar. Esperado: grava.
+3. PC 1: mudar outra célula e Gravar. Esperado: aviso «A lista foi gravada por … às … depois de a abrir. Não foi gravada por cima.»
+4. PC 1: fechar e reabrir. Esperado: vê-se a alteração do PC 2.
+5. Repetir em Ferragens → «Lista geral» → «Gravar a lista geral».
+
+**9 — Trinco**
+1. PC 1: abrir a lista de uma obra e deixá-la aberta.
+2. PC 2: abrir a mesma. Esperado: caixa «Lista em uso» com três botões com tooltip: «Abrir só para ver», «Tomar a edição», «Cancelar».
+3. Lista geral: com o PC 1 a editar, abrir no PC 2. Esperado: abre só para ver, com o botão «Tomar a edição» no rodapé. Carregar → confirmar → a janela fecha → reabrir: já se pode editar.
+
+**10 — Aviso de versão** (na base de desenvolvimento)
+1. Entrar no Martelo normalmente. Esperado: nenhum aviso.
+2. Na `martelo_v3_dev`: anotar `SELECT version_num FROM alembic_version`, mudar para `20270101_999`, entrar. Esperado: «Este computador tem uma versão antiga do Martelo (x.y.z). Atualize antes de trabalhar.» e o Martelo abre.
+3. Mudar para uma revisão antiga e entrar. Esperado: «A base de dados ainda não foi atualizada para esta versão. Fale com o Paulo.»
+4. Repor o valor anotado.
+
+**11 — Tempos-limite**
+1. Uso normal (entrar, abrir orçamento, «Atualizar Custos»): tudo igual.
+2. Com o Martelo aberto, desligar o cabo de rede e abrir um menu. Esperado: erro ao fim de, no máximo, 2 minutos, em vez de «Não responde» sem fim.
+
+
+### Grupo C — Entradas e pastas (achados 16, 19, 23 e pequenos)
+
+Testes vizinhos: `494 passed`. Ficheiros novos: `app/ui/helpers/abrir_link.py`, `tests/test_auditoria_nome_cliente_pasta.py`, `tests/test_auditoria_eliminar_obra.py`, `tests/test_auditoria_importacoes.py`, `tests/test_auditoria_pequenos.py`.
+
+| Achado | O que mudou |
+|---|---|
+| 16 | O nome do cliente é limpo antes de entrar no nome da pasta (`\ / : * ? " < > |`, tabs e quebras de linha passam a `_`). 16 nomes normais dão exatamente o mesmo de antes (teste). |
+| 16 | O nome abreviado com esses caracteres passa a ser recusado com mensagem, em Novo Processo e Clientes. |
+| 19 | Eliminar obra: primeiro sai o registo, só depois a pasta. A confirmação diz quantas ocorrências (tickets) se perdem. |
+| 23 | Importador de matérias-primas: pára se faltar a coluna da referência, descrição ou preço; célula que não é número é erro da linha; negativos são erro; referência repetida dá aviso; um só commit no fim; ficheiro que não é Excel tem mensagem clara. |
+| 23 | Preços dos catálogos: «1e3», «12mm», «0x10» deixam de virar preço. |
+| 32 | Link da matéria-prima só abre páginas web (`http`/`https`). |
+| 30 | Formatadores não rebentam com números infinitos; regras de quantidade com mais de 500 caracteres dão mensagem em vez de erro. |
+
+**Para o Paulo validar**
+1. `Casa & Jardim Lda.` passa a `CASA_&_JARDIM_LDA` (sem o ponto final). O Windows já cortava esse ponto ao criar a pasta, por isso a pasta no disco é a mesma.
+2. Eliminar obra: se a pasta tiver um nome inesperado, o registo sai e a pasta fica, com aviso (antes não saía nada).
+3. Importador: as linhas com erro são saltadas e as boas gravam-se. Se preferires «um erro cancela tudo», é dizer.
+4. Catálogos: «7.94 €/m2» ou «1,5 EUR» numa célula de preço passam a ficar vazios. **Conferir as tabelas reais dos fornecedores antes da próxima importação.**
+5. Não feito: escapar o `_` na pesquisa (hoje `JF_VIVA` também encontra «JF VIVA», o que até dá jeito).
+
+#### Guiões de teste
+**16 — Nome do cliente na pasta**
+1. Clientes → «Clientes Temporários» → criar um cliente com nome abreviado `TESTE/AUD`. Esperado: aviso de caracteres que não podem entrar no nome de uma pasta.
+2. Abrir um orçamento antigo de um cliente normal (ex.: JF_VIVA) → «Abrir pasta». Esperado: abre a mesma pasta de sempre.
+
+**19 — Eliminar obra** (com uma obra de teste)
+1. Produção → escolher a obra → Ocorrências → registar 2 tickets.
+2. Produção → «Eliminar» → «Pasta e registo» → Sim. Esperado: a confirmação final diz «ATENÇÃO: esta obra tem 2 ocorrência(s) (tickets)…».
+3. Numa obra sem tickets, a confirmação não fala de ocorrências.
+4. Abrir um Excel da pasta de outra obra de teste e eliminar «Pasta e registo». Esperado: «O registo da obra foi eliminado, mas a pasta NÃO foi apagada e continua no servidor: …».
+
+**23 — Importador de matérias-primas** (linha de comandos, sempre com `--dry-run`)
+1. Cópia do Excel sem a coluna PRECO_TABELA. Esperado: «O Excel não tem a(s) coluna(s) obrigatória(s): PRECO_TABELA…».
+2. Cópia com um preço `abc`, um comprimento `-100` e uma Ref_LE repetida. Esperado: erros por linha e aviso da referência repetida.
+3. Um `.txt` com o nome mudado para `.xlsx`. Esperado: «O ficheiro não é um Excel válido (.xlsx/.xlsm).»
+
+**Link da matéria-prima**
+1. Matérias-Primas → editar um material → Link: `C:\Windows\System32\calc.exe` → «Abrir». Esperado: não abre; «Só se abrem páginas web…».
+2. Link `www.egger.com` → «Abrir». Esperado: abre o navegador.
+
+**Regras de quantidade**
+1. Colar uma expressão com mais de 500 caracteres. Esperado: «Expressão demasiado longa (máximo 500 caracteres)».
+2. `CEIL(COMP/500)` continua a dar 4 para COMP = 2000.
+
+
+### Grupo D — Configurador 3D, revisão «3D 12.16a»
+
+Verificado: ensaio do ecrã (`tests/ensaio_configurador_qt.py`) OK; `161 passed` nos testes do configurador; sintaxe dos JS conferida.
+Ficheiros: `app/ui/assets/configurador/app.js`, `martelo.js`, `index.html`; `docs/CONFIGURADOR_3D_CODEX.md` (secção nova); `tests/ensaio_configurador_qt.py`.
+
+| Melhoria | O que mudou |
+|---|---|
+| Modo cliente | Botão «Modo cliente» em cima, à direita, e tecla **F9**. Esconde custo, margens, linhas de custeio, referências e preços de compra; fica só o preço. Desligado por omissão. |
+| Botões no canto do 3D | «Portas abertas / fechadas», «Cotas», «↶» e «↷» (anular e refazer) no canto de cima, à esquerda, do desenho. |
+| 2.º móvel encostado | «+ Artigo» e «Colar artigo» nascem encostados ao último, na mesma parede e elevação (antes a 300 mm). |
+| Total em «Todos» | Quando há artigos por gravar, aparece «há N artigos por atualizar» e o total fica esbatido. |
+
+**Limites a saber**
+- **Ninguém viu ainda os botões num ecrã verdadeiro**: o ensaio corre sem janela. Ver se o grupo do canto tapa alguma cota.
+- O modo cliente **não fica guardado**: ao reabrir a janela volta a desligado. Guardar por PC pede uma ação nova na ponte Python.
+- No modo cliente, dois materiais com a mesma descrição ficam iguais nas listas (a referência sai).
+- No separador «Variantes» fica à vista a «Estimativa local · total» (é um total de venda estimado). Diz se a queres escondida.
+- Os itens já gravados que entram num rascunho pela primeira vez continuam a 300 mm uns dos outros.
+- **A fonte `SIMULADOR_3D\src\` não foi tocada.** Depois do teu OK, copiam-se os 3 ficheiros (o `index.html` à mão, 6 sítios) para as duas árvores voltarem a ficar iguais.
+
+#### Guiões de teste
+Entrada: Orçamentos → abrir o 261226_02 → Itens → «Configurar 3D» → «Abrir projeto completo». No cabeçalho deve ler-se «3D 12.16a».
+
+**Modo cliente**
+1. Clicar no separador de um artigo e esperar pelo preço. Em baixo vê-se Peças, Ferragens, Custo, Margens, Linhas e «Conferir peças».
+2. Clicar em «Modo cliente» ou carregar em F9. O botão fica vermelho.
+3. Esperado: em baixo só o preço (e «Total × N» se a quantidade for maior que 1). Desaparecem «Custeio e peças ›», «Comparar / versão» e «Verificar orçamento 3D».
+4. Clicar numa porta: as listas mostram só o nome do material ou da ferragem, sem «FER…» nem euros.
+5. F9 outra vez: volta tudo.
+
+**Portas, cotas, anular e refazer**
+1. No canto de cima, à esquerda, do desenho há 4 botões pequenos.
+2. «Portas abertas»: as portas fecham e o botão passa a «Portas fechadas». Outra vez: abrem.
+3. «Cotas»: as medidas desaparecem; outra vez: voltam.
+4. Mudar a «Largura L» de 1000 para 1200 → «↶»: volta a 1000 → «↷»: volta a 1200. O mesmo com Ctrl+Z e Ctrl+Y.
+
+**Segundo móvel encostado**
+1. «+ Artigo» duas vezes e depois «Todos». Esperado: os dois encostados, sem intervalo (vê-se bem na «Planta»).
+2. Com um artigo suspenso (Elevação 400), «+ Artigo» cria o novo também a 400.
+
+**Total em «Todos»**
+1. Com artigos novos por gravar, clicar em «Todos». Esperado: «Total gravado · … · por atualizar», valor mais apagado e «há 2 artigos por atualizar».
+2. «Criar / atualizar todos» e confirmar: o aviso desaparece.
+
+
+### Grupo A — Erros de contas e custeio (achados 1, 2, 3, 4, 5, 6, 15, 18)
+
+Testes vizinhos (213 ficheiros): `2131 passed` (a única falha era a constante da revisão, já subida para a 126).
+Ficheiros novos: `alembic/versions/20261226_126_alargar_desperdicio_custeio.py`, `tests/test_auditoria_custeio_contas.py` (34 testes).
+
+| Achado | O que mudou |
+|---|---|
+| 1 | QT 0 deixa de cobrar furação, rasgo, revestimento e operação manual. QT vazia continua a valer 1. |
+| 2 | No custeio o desperdício é **sempre percentagem**: 0,5 = 0,5 % (antes era lido como 50 %). Vale para o cálculo, para o diálogo do acabamento e para a cópia da matéria-prima para a linha e para o ValueSet. O importador do Excel mantém a regra antiga, de propósito. |
+| 3 | As duas colunas do desperdício passam a aguentar a placa inteira (`Numeric(12,4)`). **Migração 126 nova, por aplicar pelo Paulo.** |
+| 4 | Trocar o material de uma linha Não-Stock esquece o desperdício guardado do material antigo. Mudar só o preço mantém-no. |
+| 5 | Editar uma célula do custeio (ou colar do Excel) grava só o campo editado. |
+| 6 | Abrir «Itens» ou «Custeio» **só avisa** «Custos por atualizar»; recalcula no botão. |
+| 15 | «2.484,55» passa a ser lido como 2484,55. «2.400» é **recusado** com «Escreva 2400 ou 2,4» na coluna «Ajuste» dos Itens, nas células QT/Comp/Larg/Esp do custeio e no colar do Excel. |
+| 18 | «Atualizar» de um item faz um só commit; se falhar a meio, o item fica como estava. |
+
+**Efeitos a saber**
+- Achado 6: depois de mexer no custeio de um item, a lista de Itens mostra os preços antigos e «Custos por atualizar» até se carregar em «Atualizar Custos». Antes atualizava sozinha. Nota-se sobretudo com itens do configurador 3D.
+- Achado 15: o diálogo «Novo Item» e os diálogos de material e ValueSet continuam a ler «2.400» como 2,4 (preenchem os próprios campos com ponto; corrigir pede mexer nisso primeiro).
+- 4 testes antigos, que fixavam o «recalcula ao abrir» de 14-12, foram ajustados à decisão de 26-12 (`test_recalculo_ao_abrir.py` ×2, `test_orcamento_items_page_import.py`, `test_relatorios_sem_recalcular.py`).
+- Nada disto foi visto na aplicação a correr; a migração 126 não foi aplicada em nenhuma base.
+
+#### Guiões de teste
+**1 — QT 0.** Orçamento → item → Custeio do item. Numa peça com furação ou rasgo, pôr «QT und» = 0 e «Atualizar». Esperado: o custo de produção dessa linha fica 0. Repetir numa operação manual de 30 min: tempo e custo ficam 0.
+
+**2 — Placa Não-Stock quase cheia.** Item com uma peça grande (ex.: 2400 × 2400 em placa 2800×2070 a 10 €/m², desperdício 0). Relatórios → marcar a placa como Não-Stock → «Atualizar Custos». Esperado: custo da placa 57,96 € (antes 93,60 €); repetir o «Atualizar» dá o mesmo.
+
+**3 — Placa Não-Stock com peça pequena** (depois da migração 126). Item com uma só peça de 200×250 em placa 2800×2070 a 30 €/m², placa Não-Stock → «Atualizar Custos». Esperado: sem erro; custo da placa 173,88 €.
+
+**4 — Trocar o material.** Linha com a placa A (10 %) marcada Não-Stock → «Atualizar Custos». Trocar o material para a placa B (15 %, normal) → «Atualizar Custos». Esperado: a linha fica com 15 %.
+
+**5 — Dois colegas no mesmo item.** Abrir o mesmo item em dois PCs. PC 1: Comp da linha 5 de 2000 para 2400. PC 2, sem recarregar: Larg da mesma linha para 500. Recarregar nos dois. Esperado: Comp = 2400 e Larg = 500.
+
+**6 — Só avisar ao abrir.** Orçamento em trabalho → custeio de um item → mudar uma quantidade → voltar a Itens. Esperado: os preços não mudam; a linha de estado diz «Custos por atualizar · …». Abrir «Custeio»: abre logo, com o mesmo aviso. «Atualizar Custos»: recalcula e o aviso desaparece.
+
+**15 — Números com ponto.** Itens → coluna «Ajuste»: `-1.000` + Enter → não grava; «… tanto pode ser -1000 como -1. Escreva -1000 ou -1.» `-1.000,00` → grava −1000 €. Custeio do item → Comp: `2.400` → recusa; `12.5` ou `12,5` → aceita.
+
+**18 — Um commit por item.** Não se vê no ecrã. «Atualizar Custos» num orçamento grande tem de dar os mesmos totais de antes.
+
+**Nota sobre o achado 2.** A regra mudou em todo o custeio. 12 testes antigos que fixavam «0,20 quer dizer 20 %» foram ajustados (7 em `test_custos.py`, 4 em `test_orcamento_item_custeio_linha_service.py`, 1 em `test_custeio_linha_acabamento_dialog_import.py`), cada um com a nota da decisão de 26-12. Guião: no custeio de um item, numa linha de placa com 1 m² a 10 €/m², escrever 0,5 no desperdício → o custo da matéria-prima passa a 10,05 € (antes 15,00 €).
+
+**Margem e desconto ficaram como estavam** (um valor abaixo de 1 ainda é lido como fração ao copiar da matéria-prima). Contei na base real, só leitura: em margens e descontos há **um único** valor entre 0 e 1, numa `margem_lucro_pct` de uma versão de orçamento; nas matérias-primas e nos ValueSets, nenhum. Fica para o Paulo decidir se quer a mesma regra aí.

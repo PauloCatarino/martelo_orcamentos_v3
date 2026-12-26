@@ -16,6 +16,10 @@
   };
   const eur = v => (v || 0).toLocaleString("pt-PT", {minimumFractionDigits: 2, maximumFractionDigits: 2}) + " €";
   const mm = v => Math.round(v).toLocaleString("pt-PT");
+  // modo cliente (classe «modo-cliente» no body): o ecrã não mostra custos, preços de compra nem referências ao lado deles.
+  // O que é só de dentro leva a classe «so-interno» (escondida por CSS); textos de listas usam cliente().
+  const cliente = () => document.body.classList.contains("modo-cliente");
+  const interno = e => { e.classList.add("so-interno"); return e; };
   const {clone, clamp, T, MP, CAT} = Model;
   const KEY = "martelo-sim3d-v3";
   const tName = t => (T[t] || {}).n || t;
@@ -1472,12 +1476,12 @@
   function refOpts(tipoMp, first) {
     const list = tipoMp === "PLACAS" ? Model.boardsAll() : Model.mpByTipo(tipoMp);
     const o = {}; if (first) Object.assign(o, first);
-    list.forEach(r => { const S = MP[r]; o[r] = `${r} · ${S.d}${S.preco ? ` · ${S.preco.toFixed(2)} €/${(S.un || "").toLowerCase()}` : " · sem preço"}`; });
+    list.forEach(r => { o[r] = mpLine(r); });
     return o;
   }
   // Lista curta (o que o orçamento já usa) + «Procurar nas Matérias-Primas…». O que se encontra fica na lista deste orçamento.
   const okTipo = (r, tipoMp) => !!MP[r] && (tipoMp === "PLACAS" ? MP[r].fam === "PLACAS" : !tipoMp || MP[r].tipo === tipoMp);
-  const mpLine = r => { const S = MP[r]; return S ? `${r} · ${S.d}${S.preco ? ` · ${S.preco.toFixed(2)} €/${(S.un || "").toLowerCase()}` : " · sem preço"}` : r + " (não existe)"; };
+  const mpLine = r => { const S = MP[r]; return S ? (cliente() ? S.d : `${r} · ${S.d}${S.preco ? ` · ${S.preco.toFixed(2)} €/${(S.un || "").toLowerCase()}` : " · sem preço"}`) : r + " (não existe)"; };
   function usedRefs(tipoMp) {
     const out = new Set(), add = v => { if (typeof v === "string" && v[0] !== "=" && okTipo(v, tipoMp)) out.add(v); };
     [CAT.valueset, P.vs].forEach(o => Object.values(o || {}).forEach(add));
@@ -1572,7 +1576,7 @@
       const hit = pool.filter(r => { const t = norm(`${r} ${MP[r].d} ${MP[r].tipo || ""} ${MP[r].fam || ""} ${MP[r].esp ? MP[r].esp + "MM" : ""}`); return toks.every(k => t.includes(k)); });
       res.innerHTML = ""; info.textContent = `${hit.length} de ${pool.length} referências` + (hit.length > 60 ? " · a mostrar as primeiras 60: escreva mais para afinar" : "");
       hit.slice(0, 60).forEach(r => res.append(h("button", {class: "mprow", onclick: () => { mpDlg.close(); pick(r); }}, h("b", {}, r), h("span", {}, MP[r].d),
-        h("small", {}, (MP[r].tipo || MP[r].fam || "") + (MP[r].preco ? ` · ${MP[r].preco.toFixed(2)} €/${(MP[r].un || "").toLowerCase()}` : " · sem preço")))));
+        h("small", {}, (MP[r].tipo || MP[r].fam || "") + (cliente() ? "" : MP[r].preco ? ` · ${MP[r].preco.toFixed(2)} €/${(MP[r].un || "").toLowerCase()}` : " · sem preço")))));
       if (!hit.length) res.append(h("p", {class: "muted"}, "Nada encontrado. Experimente menos palavras ou ligue «todas as Matérias-Primas»."));
     };
     inp.addEventListener("input", run); allCb.addEventListener("change", run);
@@ -2031,7 +2035,7 @@
     if(m){
       const top=Model.findMod(P,m.id)?.top;
       if(top && !top.objeto && window.MARTELO_CFG?.conferirSelecionado)
-        box.append(btn("Conferir peças",()=>window.MARTELO_CFG.conferirSelecionado(top),"ghost","Comparar o desenho com a simulação de "+top.name));
+        box.append(btn("Conferir peças",()=>window.MARTELO_CFG.conferirSelecionado(top),"ghost so-interno","Comparar o desenho com a simulação de "+top.name));
       const ajustes=orlasInset(m);
       if(ajustes.length) box.append(btn("Aplicar orlas da costa inset ("+ajustes.length+")",
         ()=>change(()=>aplicarOrlasInset(m)),"ghost",ajustes.map(x=>x.v.n).join(" · ")));
@@ -2526,7 +2530,7 @@
           field("Acabamento",selectBox(ar.cor,{Natural:"Alumínio natural",Preto:"Preto mate",Branco:"Branco"},v=>ar.cor=v)),
           field("Vidro",selectBox(ar.vidro,{Incolor:"Transparente",Fume:"Fumado",Espelho:"Espelho"},v=>ar.vidro=v)),
           field("Descrição local",txt(ar.nome,v=>ar.nome=v.trim())),
-          field("Compra por porta sem IVA (€)",preco,"Uma unidade por folha. Se a compra já inclui os acessórios, mantenha a opção sem extras."),
+          interno(field("Compra por porta sem IVA (€)",preco,"Uma unidade por folha. Se a compra já inclui os acessórios, mantenha a opção sem extras.")),
           field("Ferragens adicionais por porta",selectBox(ar.extras||"nenhum",{nenhum:"Sem extras",dobradica:"Dobradiças",puxador:"Puxador",ambos:"Dobradiças e puxador"},v=>ar.extras=v)),
           h("small",{},parts.filter(p=>p.aro).map(p=>Math.round(p.h)+" × "+Math.round(p.w)+" mm").join(" · ")),
           h("small",{},ar.preco>0?"Confirme a cotação após mudar medidas ou opções.":"Falta o preço de compra."));
@@ -2661,7 +2665,7 @@
         }, "Referência de " + a.n);
         box.append(h("div", {class: "frow" + (ov.off ? " off" : "")},
           h("div", {class: "fn"}, h("b", {}, a.n, h("span", {class: "fq"}, ov.off ? "tirada" : cur ? ` ${Math.round(cur.q * 100) / 100} ${S ? (S.un || "").toLowerCase() : "un"}` : " 0 pela regra")),
-            h("small", {}, ov.off ? "" : S ? `${cur.ref} · ${S.d}${S.preco ? ` · ${S.preco.toFixed(2)} €` : ""}` : cur ? "sem referência" : "", !ov.off && cur && conf ? h("span", {class: "conf"}, " · a confirmar") : null,
+            h("small", {}, ov.off ? "" : S ? (cliente() ? S.d : `${cur.ref} · ${S.d}${S.preco ? ` · ${S.preco.toFixed(2)} €` : ""}`) : cur ? "sem referência" : "", !ov.off && cur && conf ? h("span", {class: "conf"}, " · a confirmar") : null,
               !ov.off && !ov.ref && cur?.regra?.startsWith("prioridade_") ? h("span", {class: "muted"}, " · ValueSet prioridade "+cur.regra.split("_")[1]) : null),
             h("span", {class: "formula"}, textoRegra)),
           rs, qi,
@@ -2701,7 +2705,7 @@
     o.acess.forEach((a, i) => {
       const mp = MP[a.ref];
       const linha = h("div", {class: "frow"}, h("div", {class: "fn"}, h("b", {}, mp ? mp.d : a.ref),
-        h("small", {}, a.ref + (mp && mp.preco ? ` · ${mp.preco.toFixed(2)} € cada` : " · sem preço nas Matérias-Primas"))));
+        interno(h("small", {}, a.ref + (mp && mp.preco ? ` · ${mp.preco.toFixed(2)} € cada` : " · sem preço nas Matérias-Primas")))));
       const ctl = h("div", {class: "row wrap"});
       if (n > 1) {
         const ops = {0: "todas as gavetas"}; for (let k = 1; k <= n; k++) ops[k] = k===1?"1 · em baixo":k===n?k+" · em cima":k+" · a contar de baixo";
@@ -2753,7 +2757,7 @@
       const mU = selMod(), refU = u.ref || (a.vs && mU && Model.vsGet(P, mU, a.vs)) || a.ref, SU = refU && MP[refU];
       box.append(h("div", {class: "frow"}, h("div", {class: "fn"}, h("b", {}, a.n), a.qtd ? h("span", {class: "formula"}, textoRegra) : null,
         h("small", {title: u.ref ? "Escolhida nesta peça" : a.vs ? "Vem do ValueSet (pode mudar aqui ao lado)" : "Referência normal desta união"},
-          SU ? `${refU} · ${SU.d}${SU.preco ? ` · ${SU.preco.toFixed(2)} €` : ""}` : refU ? refU + " (não existe nas Matérias-Primas)" : "sem referência: a confirmar",
+          SU ? (cliente() ? SU.d : `${refU} · ${SU.d}${SU.preco ? ` · ${SU.preco.toFixed(2)} €` : ""}`) : refU ? refU + " (não existe nas Matérias-Primas)" : "sem referência: a confirmar",
           !u.ref && a.vs ? " · do ValueSet" : "")), rs, qi,
         h("button", {class: "x", title: "Tirar esta união", onclick: () => change(() => o.un.splice(i, 1))}, "×")));
     });
@@ -2779,13 +2783,13 @@
     const doTampo = m.avulsas.filter(a => a.vidroJF);
     if (doTampo.length && vidros.length) {
       const atual = doTampo[0].ref, opts = {};
-      for (const r of vidros) opts[r] = MP[r].d + " · " + r + (MP[r].preco ? " · " + eur(MP[r].preco) + "/m²" : " · sem preço");
+      for (const r of vidros) opts[r] = MP[r].d + (cliente() ? "" : " · " + r + (MP[r].preco ? " · " + eur(MP[r].preco) + "/m²" : " · sem preço"));
       if (!opts[atual]) opts[atual] = ((MP[atual] || {}).d || atual) + " · " + atual;
       const sv = h("select", {"aria-label": "Tipo de vidro do tampo", title: "Vidros ao m² das Matérias-Primas. A escolha aplica-se a todos os vidros do tampo."}, ...Object.entries(opts).map(([k, v]) => h("option", {value: k, selected: k === atual ? true : null}, v)));
       sv.onchange = () => change(() => { for (const a of doTampo) a.ref = sv.value; });
       d.append(h("div", {class: "field"}, h("label", {}, "Tipo de vidro do tampo"), sv));
     }
-    m.avulsas.forEach((a, i) => d.append(h("div", {class: "frow", title: `${a.ref} · ${(MP[a.ref] || {}).d || "não existe nas Matérias-Primas"}`}, h("div", {class: "fn"}, h("b", {}, (MP[a.ref] || {}).d || a.ref), h("small", {}, a.ref)), h("span", {}, MP[a.ref] && MP[a.ref].preco ? eur(MP[a.ref].preco) : h("span", {class: "conf"}, "sem preço")),
+    m.avulsas.forEach((a, i) => d.append(h("div", {class: "frow", title: `${a.ref} · ${(MP[a.ref] || {}).d || "não existe nas Matérias-Primas"}`}, h("div", {class: "fn"}, h("b", {}, (MP[a.ref] || {}).d || a.ref), interno(h("small", {}, a.ref))), h("span", {class: "so-interno"}, MP[a.ref] && MP[a.ref].preco ? eur(MP[a.ref].preco) : h("span", {class: "conf"}, "sem preço")),
       num(a.q, v => a.q = v, {step: 0.1}), h("button", {class: "x", title: "Tirar esta ferragem solta", onclick: () => change(() => m.avulsas.splice(i, 1))}, "×"))));
     const q = h("input", {type: "number", value: 1, step: 0.1, style: "width:70px", title: "Quantidade a juntar", "aria-label": "Quantidade"});
     d.append(h("div", {class: "row"}, q, btnProcura("🔍 Procurar ferragem pela descrição…", r => change(() => m.avulsas.push({ref: r, q: +q.value || 1})))));
@@ -2801,7 +2805,7 @@
     const d = h("details", {class: "ptable", open: m.ops.length ? true : null}, h("summary", {}, `Operações manuais (${m.ops.length})`));
     d.append(h("p", {class: "muted"}, "Mão de obra, montagem ou CNC que este artigo leva a mais. Indique o tempo de UMA unidade: o Martelo multiplica pela quantidade e pela tarifa da máquina."));
     m.ops.forEach((o, i) => { const c = custoOp(o.maq, o.min, o.q); d.append(h("div", {style: "display:flex;gap:6px;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px dashed #e7ddd0;font-size:12px"},
-      h("div", {}, h("b", {}, o.d), h("small", {class: "muted", style: "display:block"}, `${o.maq} · ${o.min} min × ${o.q}` + (c != null ? ` = ${eur(c)}` : ""))),
+      h("div", {}, h("b", {}, o.d), h("small", {class: "muted", style: "display:block"}, `${o.maq} · ${o.min} min × ${o.q}` + (c != null && !cliente() ? ` = ${eur(c)}` : ""))),
       h("span", {style: "white-space:nowrap"}, btn("Editar", () => opDialog(m, o), "ghost"), h("button", {class: "x", title: "Tirar esta operação", onclick: () => change(() => m.ops.splice(i, 1))}, "×")))); });
     d.append(h("div", {class: "row"}, btn("+ Operação manual", () => opDialog(m, null))));
     if (!sub && (R.gaveteiro || R.gaveta)) {
@@ -2809,7 +2813,7 @@
       cb.addEventListener("change", () => change(() => { if (cb.checked) delete m.ops_auto; else m.ops_auto = false; }));
       const g = R.gaveteiro || {}, gv = R.gaveta || {}, cg = custoOp(g.maq, g.min, 1), cv = custoOp(gv.maq, gv.min, 1);
       d.append(h("label", {style: "display:flex;gap:6px;align-items:flex-start;margin-top:8px;font-size:12px"}, cb,
-        h("span", {}, "Montagem das gavetas automática: em cada bloco de gavetas entra «" + g.d + "» (" + g.min + " min" + (cg != null ? ", " + eur(cg) : "") + ") e «" + gv.d + "» por cada gaveta (" + gv.min + " min" + (cv != null ? ", " + eur(cv) : "") + ").")));
+        h("span", {}, "Montagem das gavetas automática: em cada bloco de gavetas entra «" + g.d + "» (" + g.min + " min" + (cg != null && !cliente() ? ", " + eur(cg) : "") + ") e «" + gv.d + "» por cada gaveta (" + gv.min + " min" + (cv != null && !cliente() ? ", " + eur(cv) : "") + ").")));
     }
     return d;
   }
@@ -2821,7 +2825,7 @@
     const iT = h("input", {type: "number", value: v.min, min: 0, step: 1, "aria-label": "Tempo por unidade"}), iQ = h("input", {type: "number", value: v.q, min: 1, step: 1, "aria-label": "Quantidade"});
     const prev = h("p", {class: "note"}), err = h("p", {class: "conf"});
     const calc = () => { const mi = +iT.value || 0, q = +iQ.value || 1, t = (maqs.find(x => x.codigo === iM.value) || {}).custo_hora;
-      prev.textContent = t == null ? `${mi} min por unidade × ${q}. O custo é calculado pelo Martelo, com a tarifa da máquina.`
+      prev.textContent = t == null || cliente() ? `${mi} min por unidade × ${q}. O custo é calculado pelo Martelo, com a tarifa da máquina.`
         : `Previsão para QT = 1: ${eur(mi * t / 60)}  (${mi} min/un × ${eur(t)}/h ÷ 60)` + (q !== 1 ? `  ·  Total para QT ${q}: ${eur(mi * q * t / 60)}` : ""); };
     [iM, iT, iQ].forEach(e => e.addEventListener("input", calc)); calc();
     const guarda = () => {
@@ -2867,7 +2871,7 @@
   function diversasEditor(m) {
     const DV = Model.CAT.diversas; if (!DV || !MP[DV.ref]) return null;
     const cent = m.div != null ? +m.div : +DV.cent, n = pecasDoArtigo(m), qt = Math.round(n * cent) / 100;
-    return h("details", {class: "ptable", open: true}, h("summary", {}, "Ferragens diversas (colas, parafusos, cavilhas, tampas)"),
+    return h("details", {class: "ptable so-interno", open: true}, h("summary", {}, "Ferragens diversas (colas, parafusos, cavilhas, tampas)"),
       field("Cêntimos por peça", num(cent, v => { if (v == null || +v === +DV.cent) delete m.div; else m.div = Math.max(0, +v); }, {min: 0, step: 1}),
         cent > 0 ? `${n} peças × ${cent} cênt. = ${eur(qt * (MP[DV.ref].preco || 1))} → ${qt} × «${MP[DV.ref].d}» (${DV.ref}) no custeio · conta as peças dos blocos lá dentro, uma só vez · 0 = não leva` : "0 = este artigo não leva ferragens diversas"));
   }
@@ -2949,6 +2953,9 @@
     document.querySelectorAll("[data-pick]").forEach(b => b.classList.toggle("on", b.dataset.pick === ui.pick));
     $("#t-wire").classList.toggle("on", ui.wire); $("#t-iso").classList.toggle("on", !!ui.isolate); $("#t-ver").classList.toggle("on", !!anyHidden());
     $("#t-undo").disabled = !hist.length; $("#t-redo").disabled = !redo.length;
+    $("#c-undo").disabled = !hist.length; $("#c-redo").disabled = !redo.length; $("#c-cotas").classList.toggle("on", ui.cotas);
+    $("#c-portas").textContent = ui.doorMode === "open" ? "Portas abertas" : ui.doorMode === "hidden" ? "Sem portas" : "Portas fechadas"; $("#c-portas").classList.toggle("on", ui.doorMode === "open");
+    $("#t-cliente").classList.toggle("on", cliente());
     $("#ptitle").textContent = P.title; $("#pclient").textContent = P.client;
   }
 
@@ -2973,6 +2980,18 @@
   $("#t-zonas").onclick = () => { if(ui.view==="plan") ui.zonasPlanta=!ui.zonasPlanta; else ui.zonas = !ui.zonas; render(); };
   $("#t-snap").onclick = () => { ui.snap = !ui.snap; renderTop(); toast(ui.snap ? "Grelha de 32 mm ligada" : "Grelha desligada (posições ao mm)"); };
   $("#t-undo").onclick = undo; $("#t-redo").onclick = redoIt;
+  // botões fixos no canto do 3D: chamam o que a faixa de cima e o teclado já fazem
+  $("#c-undo").onclick = undo; $("#c-redo").onclick = redoIt; $("#c-cotas").onclick = () => $("#t-cotas").click();
+  $("#c-portas").onclick = () => { ui.doorMode = ui.doorMode === "open" ? "closed" : "open"; render(); };
+  // modo cliente: fica guardado como as larguras das colunas (memória local da página, quando existe)
+  function modoCliente(on) {
+    document.body.classList.toggle("modo-cliente", on);
+    try { if (on) localStorage.setItem("cfg3d_cliente", "1"); else localStorage.removeItem("cfg3d_cliente"); } catch (e) { /* sem memória local */ }
+    render(); toast(on ? "Modo cliente ligado: só o preço (F9 desliga)" : "Modo cliente desligado: custos e margens à vista");
+  }
+  $("#t-cliente").onclick = () => modoCliente(!cliente());
+  addEventListener("keydown", e => { if (e.key === "F9") { e.preventDefault(); modoCliente(!cliente()); } }, true);
+  try { if (localStorage.getItem("cfg3d_cliente")) document.body.classList.add("modo-cliente"); } catch (e) { /* sem memória local */ }
   $("#t-fronts").onclick = () => { ui.hideFronts = !ui.hideFronts; render(); toast(ui.hideFronts ? "Frentes de gaveta escondidas: vê-se a caixa da gaveta" : "Frentes de gaveta à vista"); };
   $("#t-vs").onclick = showVS; $("#t-rot").onclick = rotateSel;
   $("#t-wire").onclick = () => { ui.wire = !ui.wire; render(); toast(ui.wire ? "Só linhas: vê-se o interior (W)" : "Peças cheias"); };

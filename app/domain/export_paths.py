@@ -13,9 +13,12 @@ orçamento reutiliza-se uma subpasta existente que já comece por
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 _CLIENTE_FALLBACK = "CLIENTE"
+#: Caracteres que o Windows recusa num nome de pasta, mais espaços em branco.
+_PROIBIDOS_NA_PASTA = re.compile(r'[\\/:*?"<>|\s\x00-\x1f]')
 
 
 def simplificar_cliente(nome_simplex: str | None, nome: str | None) -> str:
@@ -23,9 +26,16 @@ def simplificar_cliente(nome_simplex: str | None, nome: str | None) -> str:
 
     Usa ``nome_simplex`` se preenchido, senão ``nome``, senão ``"CLIENTE"``;
     o resultado vem em maiúsculas e com os espaços trocados por ``_``.
+
+    O que o Windows não aceita num nome de pasta (``\\ / : * ? " < > |``, tabs,
+    quebras de linha) também passa a ``_`` — a mesma limpeza das pastas da
+    Produção (``producao_pastas_service._sanitize_folder_name``) — e as pontas
+    ficam sem pontos nem ``_``: senão ``a/b`` criava pasta dentro de pasta e
+    ``..\\..\\fora`` saía do sítio.
     """
     bruto = (nome_simplex or "").strip() or (nome or "").strip() or _CLIENTE_FALLBACK
-    return bruto.upper().replace(" ", "_")
+    limpo = _PROIBIDOS_NA_PASTA.sub("_", bruto.upper()).strip("._")
+    return limpo or _CLIENTE_FALLBACK
 
 
 def nome_pasta_orcamento(

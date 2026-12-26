@@ -2289,14 +2289,17 @@ class ListaMaterialIntegradaDialog(QDialog):
             else:
                 self._mp_refs.setdefault(r["ref_phc"], {"descricao": r["descricao"],
                                                         "preco": r["preco"], "imagem": ""})
-        if ficheiro is not None:
-            lmi.registar_equivalencia(ficheiro, g, r)   # para todos os colegas
+        # para todos os colegas; False = o ficheiro existe mas não se leu, ou não se gravou
+        sem_registo = ficheiro is not None and lmi.registar_equivalencia(ficheiro, g, r) is False
         self._marcar_alterada()
         self._depois_de_acrescentar([nova["chave"]])
         self.status_label.setText(
             f"Trocada: {g.get('ref_phc') or 'sem Ref'} «{g.get('descricao', '')}» → "
             f"{nova['ref_phc'] or 'sem Ref'} «{nova['descricao']}». A antiga ficou riscada "
-            "(«mostrar removidas»). Ctrl+Z desfaz.")
+            "(«mostrar removidas»). Ctrl+Z desfaz."
+            + (f" ATENÇÃO: não foi possível ler {ficheiro.name}; nada foi gravado nas "
+               "equivalências dos colegas (a troca nesta obra ficou feita). Tente outra vez."
+               if sem_registo else ""))
 
     def _desfazer_troca_ferragem(self, g: dict | None) -> None:
         if self.lista is None or self.so_ver or not (g or {}).get("trocada_de"):
@@ -2753,17 +2756,12 @@ class ListaMaterialIntegradaDialog(QDialog):
         """Abre a lista (ou cria-a na 1.ª vez) e lê o iMos. False = não abriu."""
         outro = lmi.quem_esta_a_editar(self.caminho)
         if outro:
-            resposta = QMessageBox.question(
-                self, "Lista em uso",
-                f"A lista desta obra está aberta para editar por {outro.get('quem')} "
-                f"(PC {outro.get('pc')}, desde {outro.get('desde')}).\n\n"
-                "Para não se perderem alterações, só uma pessoa edita de cada vez.\n\n"
-                "Sim = abrir só para ver.   Não = cancelar.",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            )
-            if resposta != QMessageBox.StandardButton.Yes:
+            from app.ui.widgets.lista_material_ferragens import perguntar_lista_em_uso  # noqa: PLC0415
+
+            resposta = perguntar_lista_em_uso(self, outro)
+            if resposta is None:
                 return False
-            self.so_ver = True
+            self.so_ver = resposta != "tomar"
         try:
             self.lista = lmi.ler_lista(self.caminho)
         except (OSError, ValueError) as erro:
@@ -2771,7 +2769,11 @@ class ListaMaterialIntegradaDialog(QDialog):
                                  f"Não foi possível ler a lista gravada:\n{erro}")
             return False
         if not self.so_ver:
-            lmi.trancar(self.caminho)
+            try:
+                lmi.trancar(self.caminho)
+            except OSError as erro:   # sem trinco não há edição: fica só para ver
+                self.so_ver = True
+                self._motivo_so_ver = f"não foi possível escrever na pasta da lista ({erro})."
         self._carregar_streamlit()
         self._carregar_ordem()
         leitura = self._ler_imos()
@@ -2794,7 +2796,13 @@ class ListaMaterialIntegradaDialog(QDialog):
             self.lista["avisos_sutado"] = self._sutados
             lmi.ignorar_sutados(self.lista, self._sutados_ignorados)
             if not self.so_ver:
-                lmi.gravar_lista(self.caminho, self.lista)
+                try:
+                    lmi.gravar_lista(self.caminho, self.lista)
+                except OSError as erro:
+                    QMessageBox.warning(self, "Lista Material Integrada",
+                                        f"Não foi possível gravar a lista:\n{erro}")
+                    lmi.destrancar(self.caminho)
+                    return False
             self._avisar_maquinas()
             # As ferramentas (rasgos, agrupar) analisam-se logo, para não ficarem esquecidas.
             QTimer.singleShot(300, lambda: self._depois_de_importar(reaplicar=False))
@@ -3411,7 +3419,15 @@ class ListaMaterialIntegradaDialog(QDialog):
             lmi.arrumar_novas(self.lista, self.ordem)
             lmi.renumerar_ids(self.lista)
         lmi.limpar_formulas(self.lista)
-        lmi.gravar_lista(self.caminho, self.lista, copia_anterior=True)
+        try:
+            lmi.gravar_lista(self.caminho, self.lista, copia_anterior=True)
+        except OSError as erro:
+            self.alterada = True
+            QMessageBox.warning(self, "Atualizar do iMos",
+                                f"Não foi possível gravar a lista:\n{erro}")
+            self.status_label.setText(
+                "A lista foi atualizada do iMos no ecrã, mas NÃO ficou gravada.")
+            return
         self._marcar_gravada()
         self.alterada = False
         self.status_label.setText(
@@ -3536,7 +3552,8 @@ class ListaMaterialIntegradaDialog(QDialog):
                   self.cutrite_btn, *self.fase_botoes.values()):
             w.setEnabled(False)
         self.status_label.setText(
-            "Aberta só para ver: outra pessoa está a editar esta lista."
+            "Aberta só para ver: "
+            + getattr(self, "_motivo_so_ver", "outra pessoa está a editar esta lista.")
         )
 
     # ---- encher --------------------------------------------------------------
@@ -5428,7 +5445,9 @@ class ListaMaterialIntegradaDialog(QDialog):
 
             codigos = " ".join(sorted(codigos_do_texto(material))) or material
             QGuiApplication.clipboard().setText(codigos)
-            QDesktopServices.openUrl(QUrl(link))
+            from app.ui.helpers.abrir_link import abrir_link_web  # noqa: PLC0415
+
+            abrir_link_web(link)
             self.status_label.setText(
                 f"Aberto no navegador: {link}. O código «{codigos}» ficou copiado: se a pesquisa "
                 "não o mostrar logo, cole-o (Ctrl+V) no campo Procurar do site. Guarde a imagem e "

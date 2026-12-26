@@ -31,7 +31,7 @@ from app.models import (
 from app.services.def_modulo_categoria_service import DefModuloCategoriaService
 
 
-REVISAO_ESPERADA = "20260729_68"
+from app.services.versoes_postos import REVISAO_ESPERADA  # noqa: E402,F401 (uma só fonte)
 
 
 @dataclass(frozen=True)

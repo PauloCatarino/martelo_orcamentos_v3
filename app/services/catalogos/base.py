@@ -25,6 +25,7 @@ estivesse tudo bem.
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 import unicodedata
 from collections.abc import Iterable, Sequence
@@ -159,17 +160,17 @@ def numero(valor: object) -> Decimal | None:
     if valor is None or isinstance(valor, bool):
         return None
     if isinstance(valor, Decimal):
-        return valor
+        return valor if valor.is_finite() else None
     if isinstance(valor, int):
         return Decimal(valor)
     if isinstance(valor, float):
-        return Decimal(str(valor))
+        # NaN e infinito não são preços.
+        return Decimal(str(valor)) if math.isfinite(valor) else None
 
-    limpo = str(valor).strip()
-    if not limpo:
-        return None
-    limpo = re.sub(r"[^\d,.\-]", "", limpo)
-    if not limpo or limpo in {"-", ".", ","}:
+    # Só se tiram espaços, «€» e «%». Qualquer outra letra quer dizer que a
+    # célula não é um preço: antes «1e3» dava 13, «12mm» dava 12 e «0x10» 10.
+    limpo = re.sub(r"[\s€%]", "", str(valor))
+    if not re.fullmatch(r"-?[\d.,]+", limpo) or limpo.lstrip("-") in {".", ","}:
         return None
     # 1.234,56 -> 1234.56 ; 7,94 -> 7.94 ; 1,234.56 -> 1234.56
     if "," in limpo and "." in limpo:

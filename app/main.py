@@ -140,8 +140,13 @@ def main() -> int:
             return 0
 
         app_session.set_current_user(login_window.authenticated_user)
-        from app.services.versoes_postos import registar_login
+        from app.services.versoes_postos import aviso_versao, registar_login, revisao_da_base
         registar_login(app_session.current_user.id)
+        # Programa e base de versões diferentes: avisa-se, mas não se impede de entrar.
+        aviso = aviso_versao(revisao_da_base())
+        if aviso:
+            from PySide6.QtWidgets import QMessageBox
+            QMessageBox.warning(None, "Versão do Martelo", aviso)
         diario_bordo.definir_utilizador(
             getattr(login_window.authenticated_user, "username", None)
             or getattr(login_window.authenticated_user, "nome", None)

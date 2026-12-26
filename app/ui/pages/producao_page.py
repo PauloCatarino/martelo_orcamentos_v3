@@ -118,6 +118,7 @@ from app.services.producao_service import (
     criar_nova_versao,
     criar_processo_externo,
     dados_encomenda_phc,
+    PastaNaoApagadaError,
     eliminar_processo_completo,
     gerar_nome_enc_imos_ix,
     gerar_nome_plano_cut_rite,
@@ -3762,6 +3763,15 @@ class ProducaoPage(QWidget):
             if resposta != QMessageBox.StandardButton.Yes:
                 return
 
+        ocorrencias = 0
+        if apagar_registo:
+            try:
+                with SessionLocal() as session:
+                    ocorrencias = contar_ocorrencias(session, processo.id)
+            except SQLAlchemyError as error:
+                QMessageBox.warning(self, "Eliminar obra", str(error))
+                return
+
         resposta = QMessageBox.question(
             self,
             "Confirmação final",
@@ -3770,6 +3780,7 @@ class ProducaoPage(QWidget):
                 apagar_registo=apagar_registo,
                 apagar_pasta=apagar_pasta,
                 caminho_pasta=caminho_texto,
+                ocorrencias=ocorrencias,
             ),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
@@ -3785,6 +3796,12 @@ class ProducaoPage(QWidget):
                     apagar_registo=apagar_registo,
                     apagar_pasta=apagar_pasta,
                 )
+        except PastaNaoApagadaError as error:
+            # O registo já saiu da base; só a pasta ficou.
+            QMessageBox.warning(self, "Eliminar obra", str(error))
+            self.carregar_processos(selecionar_id=None)
+            self.status_label.setText("Registo eliminado. A pasta NÃO foi apagada.")
+            return
         except (PermissionError, OSError, ValueError) as error:
             if apagar_pasta:
                 QMessageBox.warning(
@@ -3859,12 +3876,21 @@ class ProducaoPage(QWidget):
         apagar_registo: bool,
         apagar_pasta: bool,
         caminho_pasta: str,
+        ocorrencias: int = 0,
     ) -> str:
         codigo = self._format_value(processo.codigo_processo)
+        # As ocorrências (tickets) vão com o registo: dizer quantas se perdem.
+        aviso_tickets = ""
+        if apagar_registo and ocorrencias > 0:
+            aviso_tickets = (
+                f"\n\nATENÇÃO: esta obra tem {ocorrencias} ocorrência(s) (tickets) "
+                "registada(s). São apagadas com o registo e não se recuperam."
+            )
         if apagar_registo and apagar_pasta:
             return (
                 f"Eliminar permanentemente a pasta e o registo da obra {codigo}?\n\n"
                 f"Pasta:\n{caminho_pasta}"
+                f"{aviso_tickets}"
             )
         if apagar_pasta:
             return (
@@ -3875,6 +3901,7 @@ class ProducaoPage(QWidget):
         return (
             f"Eliminar só o registo na BD da obra {codigo}?\n\n"
             "A pasta no servidor será mantida."
+            f"{aviso_tickets}"
         )
 
     @staticmethod

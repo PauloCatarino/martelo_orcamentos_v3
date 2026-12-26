@@ -203,11 +203,9 @@ def test_orcamento_items_page_preserva_precos_ao_carregar() -> None:
     from app.ui.pages.orcamento_items_page import OrcamentoItemsPage
 
     source = inspect.getsource(OrcamentoItemsPage.carregar_items)
-    # Versão em trabalho: os preços acompanham o custeio gravado. Versão enviada
-    # ou bloqueada: ficam os preços gravados e só há aviso (14-12-2026).
-    antes, depois = source.split("versao_em_trabalho", 1)
-    assert "aplicar_precos_da_versao" not in antes
-    assert "aplicar_precos_da_versao" in depois
+    # Abrir a lista nunca mexe nos preços gravados: com custos por atualizar só
+    # há aviso, em qualquer versão (decisão do Paulo, 26-12-2026).
+    assert "aplicar_precos_da_versao" not in source
     assert "custeio_desatualizado" in source
 
 

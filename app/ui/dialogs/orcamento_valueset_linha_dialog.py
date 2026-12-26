@@ -527,7 +527,7 @@ class OrcamentoValuesetLinhaDialog(QDialog):
             self.unidade_input.setText(materia.unidade or "")
             self.desperdicio_input.setText(
                 self._format_decimal(
-                    normalize_percentagem_humana(materia.desperdicio_percentagem)
+                    materia.desperdicio_percentagem
                 )
             )
             self.tipo_mp_input.setText(tipo_materia_prima(materia) or "")

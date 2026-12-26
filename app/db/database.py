@@ -31,8 +31,23 @@ def criar_engine(user: str, password: str) -> Engine:
     por sessao — nao se guarda em cache nem se partilha, ao contrario do
     ``get_engine``.
     """
+    url = settings.database_url_para(user, password)
     return create_engine(
-        settings.database_url_para(user, password),
+        url,
         pool_pre_ping=True,
         future=True,
+        connect_args=tempos_limite(url),
     )
+
+
+def tempos_limite(url: str) -> dict:
+    """Tempos-limite da ligacao da app (segundos), so' para o PyMySQL.
+
+    Sem eles, se o PC da base reiniciar a meio de uma consulta o Martelo fica
+    «Nao responde» ate' o Windows desistir da ligacao. 120 s na leitura deixa
+    passar as esperas de bloqueio do MySQL (50 s). Outros drivers (o SQLite
+    dos testes) nao conhecem estes argumentos e rebentavam.
+    """
+    if not str(url).startswith("mysql+pymysql"):
+        return {}
+    return {"connect_timeout": 10, "read_timeout": 120, "write_timeout": 120}

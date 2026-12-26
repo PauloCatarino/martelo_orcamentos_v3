@@ -116,7 +116,7 @@ from app.domain.materia_prima_snapshot import (
     precos_orlas_m2,
     tipo_materia_prima,
 )
-from app.domain.numeros import normalize_percentagem_humana, validar_decimal
+from app.domain.numeros import validar_decimal
 from app.domain.orlas import calcular_orlas_detalhe
 from app.domain.peca_types import COMPOSTA
 from app.domain.peca_funcao_types import PORTA, PORTA_CORRER, normalize_peca_funcao
@@ -605,6 +605,11 @@ class ErroEntradaCusteio:
     mensagem: str
 
 
+#: Passa-se ao ``atualizar_medidas_linha`` num campo que não foi editado
+#: (``None`` já quer dizer "vazio", por isso não serve para isto).
+NAO_MEXER = object()
+
+
 class EntradasCusteioInvalidas(ValueError):
     """Raised when a costing pipeline would run over invalid line inputs."""
 
@@ -618,6 +623,16 @@ class EntradasCusteioInvalidas(ValueError):
 
 class OrcamentoItemCusteioLinhaService:
     """Application service for OrcamentoItemCusteioLinha workflows."""
+
+    # Só fica True enquanto o ``recalcular_item_completo`` corre: as passagens
+    # fazem flush e o item é gravado de uma vez no fim (tudo ou nada por item).
+    _commits_adiados = False
+
+    def _commit(self) -> None:
+        if self._commits_adiados:
+            self.session.flush()
+        else:
+            self.session.commit()
 
     def __init__(self, session: Session) -> None:
         self.session = session
@@ -732,7 +747,7 @@ class OrcamentoItemCusteioLinhaService:
                 **self._campos_atualizacao_raiz(raiz, peca),
             )
             if _commit:
-                self.session.commit()
+                self._commit()
             return AtualizacaoBibliotecaResult(
                 linha_raiz_id=raiz.id,
                 peca_codigo=peca.codigo,
@@ -791,7 +806,7 @@ class OrcamentoItemCusteioLinhaService:
             ordem_final = ordem_mantida + ids_criados
         self.repository.reordenar_linhas(ordem_final)
         if _commit:
-            self.session.commit()
+            self._commit()
 
         return AtualizacaoBibliotecaResult(
             linha_raiz_id=raiz.id,
@@ -819,7 +834,7 @@ class OrcamentoItemCusteioLinhaService:
             )
             for raiz_id in raizes
         ]
-        self.session.commit()
+        self._commit()
         return AtualizacaoBibliotecaLoteResult(
             pecas_atualizadas=len(resultados),
             associados_removidos=sum(r.associados_removidos for r in resultados),
@@ -927,7 +942,7 @@ class OrcamentoItemCusteioLinhaService:
             return 0
 
         eliminadas = self.repository.delete_linhas(ids)
-        self.session.commit()
+        self._commit()
 
         return eliminadas
 
@@ -960,9 +975,10 @@ class OrcamentoItemCusteioLinhaService:
             "descricao_no_orcamento": materia.descricao,
             "unidade": materia.unidade,
             "preco_liquido": materia.preco_liquido,
-            "desperdicio_percentagem": normalize_percentagem_humana(
-                materia.desperdicio_percentagem
-            ),
+            "desperdicio_percentagem": materia.desperdicio_percentagem,
+            # Material novo: o desperdício guardado do material ANTIGO (placa
+            # Não-Stock) não pode voltar a ser reposto por cima deste.
+            "desperdicio_percentagem_original": None,
             "tipo_materia_prima": tipo_materia_prima(materia),
             "familia_materia_prima": familia_materia_prima(materia),
             "coresp_orla_0_4": coresp_orla_0_4(materia),
@@ -986,7 +1002,7 @@ class OrcamentoItemCusteioLinhaService:
             fields["esp"] = esp_texto
 
         result = self.repository.update_linha(id=linha_id, **fields)
-        self.session.commit()
+        self._commit()
 
         return result
 
@@ -1002,12 +1018,18 @@ class OrcamentoItemCusteioLinhaService:
 
         fields = {field: dados.get(field) for field in MATERIAL_FIELDS if field in dados}
         self._validar_dados_material_local(fields)
+        # Um desperdício escrito à mão substitui o guardado da placa Não-Stock;
+        # se não foi mexido (o diálogo devolve a % da placa inteira), o guardado fica.
+        if "desperdicio_percentagem" in fields and normalizar_numero(
+            fields["desperdicio_percentagem"]
+        ) != normalizar_numero(linha.desperdicio_percentagem):
+            fields["desperdicio_percentagem_original"] = None
         fields["origem_material"] = "EDITADO_LOCALMENTE"
         fields["material_editado_localmente"] = True
         fields["editado_localmente"] = True
 
         result = self.repository.update_linha(id=linha_id, **fields)
-        self.session.commit()
+        self._commit()
 
         return result
 
@@ -1022,6 +1044,7 @@ class OrcamentoItemCusteioLinhaService:
         self._validar_linha_aceita_material(linha)
 
         fields = {field: None for field in MATERIAL_FIELDS}
+        fields["desperdicio_percentagem_original"] = None
         fields["materia_prima_id"] = None
         fields["ref_materia_prima"] = None
         fields["descricao_materia_prima"] = None
@@ -1030,7 +1053,7 @@ class OrcamentoItemCusteioLinhaService:
         fields["editado_localmente"] = True
 
         result = self.repository.update_linha(id=linha_id, **fields)
-        self.session.commit()
+        self._commit()
 
         return result
 
@@ -1088,7 +1111,7 @@ class OrcamentoItemCusteioLinhaService:
             self.repository.update_linha(id=custeio_id, **fields)
             atualizadas += 1
 
-        self.session.commit()
+        self._commit()
 
         return atualizadas
 
@@ -1233,7 +1256,7 @@ class OrcamentoItemCusteioLinhaService:
             self.repository.update_linha(id=custeio_id, **fields)
             atualizadas += 1
 
-        self.session.commit()
+        self._commit()
 
         return atualizadas
 
@@ -1247,6 +1270,7 @@ class OrcamentoItemCusteioLinhaService:
             "unidade": vs_linha.unidade,
             "preco_liquido": vs_linha.preco_liquido,
             "desperdicio_percentagem": vs_linha.desperdicio_percentagem,
+            "desperdicio_percentagem_original": None,
             "tipo_materia_prima": vs_linha.tipo_materia_prima,
             "familia_materia_prima": vs_linha.familia_materia_prima,
             "coresp_orla_0_4": vs_linha.coresp_orla_0_4,
@@ -1361,7 +1385,7 @@ class OrcamentoItemCusteioLinhaService:
                 fields["observacoes"] = observacoes
             if fields:
                 self.repository.update_linha(id=linha.id, **fields)
-        self.session.commit()
+        self._commit()
         return aplicadas
 
     def aplicar_opcao_valueset_na_linha(
@@ -1397,7 +1421,7 @@ class OrcamentoItemCusteioLinhaService:
         fields["editado_localmente"] = True
 
         result = self.repository.update_linha(id=custeio_linha_id, **fields)
-        self.session.commit()
+        self._commit()
 
         return result
 
@@ -1449,7 +1473,7 @@ class OrcamentoItemCusteioLinhaService:
             self.repository.update_linha(id=linha.id, **fields)
             atualizadas += 1
 
-        self.session.commit()
+        self._commit()
 
         return atualizadas
 
@@ -1477,7 +1501,7 @@ class OrcamentoItemCusteioLinhaService:
                 atualizadas += 1
 
         if commit:
-            self.session.commit()
+            self._commit()
         else:
             self.session.flush()
 
@@ -1535,7 +1559,7 @@ class OrcamentoItemCusteioLinhaService:
             if fields:
                 self.repository.update_linha(id=linha.id, **fields)
 
-        self.session.commit()
+        self._commit()
 
         return RegrasQuantidadeResult(
             processadas=processadas, calculadas=calculadas, ignoradas=ignoradas
@@ -1581,7 +1605,7 @@ class OrcamentoItemCusteioLinhaService:
             )
             repostas += 1
 
-        self.session.commit()
+        self._commit()
 
         return repostas
 
@@ -1864,7 +1888,7 @@ class OrcamentoItemCusteioLinhaService:
             self.repository.update_linha(id=linha.id, **fields)
             atualizadas += 1
 
-        self.session.commit()
+        self._commit()
 
         return atualizadas
 
@@ -1964,7 +1988,7 @@ class OrcamentoItemCusteioLinhaService:
 
             self.repository.update_linha(id=linha.id, **fields)
 
-        self.session.commit()
+        self._commit()
 
         return CustoMateriaPrimaResult(
             processadas=processadas, calculadas=calculadas, ignoradas=ignoradas
@@ -2010,7 +2034,7 @@ class OrcamentoItemCusteioLinhaService:
 
             self.repository.update_linha(id=linha.id, **fields)
 
-        self.session.commit()
+        self._commit()
 
         return CustoFerragemResult(
             processadas=processadas, calculadas=calculadas, ignoradas=ignoradas
@@ -2070,7 +2094,7 @@ class OrcamentoItemCusteioLinhaService:
 
             self.repository.update_linha(id=linha.id, **fields)
 
-        self.session.commit()
+        self._commit()
 
         return CustoMlResult(
             processadas=processadas, calculadas=calculadas, ignoradas=ignoradas
@@ -2098,7 +2122,7 @@ class OrcamentoItemCusteioLinhaService:
             total = self._custo_total_da_linha(linha)
             self.repository.update_linha(id=linha.id, custo_total=total)
 
-        self.session.commit()
+        self._commit()
 
         return CustoTotalResult(processadas=processadas, ignoradas=ignoradas)
 
@@ -2126,24 +2150,34 @@ class OrcamentoItemCusteioLinhaService:
         # exatamente igual: os objetos não estão sequer no mapa de identidade
         # da sessão. Resolver isto a sério é mexer no repositório, e não se faz
         # à pressa no código que calcula os preços.
+        # Um só commit por item em vez de um por passagem: uma falha a meio já
+        # não deixa o item com medidas novas e custos velhos.
         self.garantir_entradas_validas_do_item(orcamento_item_id)
-        self.recalcular_medidas_do_item(orcamento_item_id)
-        if self.analisar_perfis_do_item(orcamento_item_id):
+        self._commits_adiados = True
+        try:
             self.recalcular_medidas_do_item(orcamento_item_id)
-        self.aplicar_regras_quantidade_do_item(orcamento_item_id)
-        self.recalcular_quantidades_do_item(orcamento_item_id)
-        self.aplicar_acabamentos_do_item(orcamento_item_id)
-        self.recalcular_areas_acabamento_do_item(orcamento_item_id)
-        self.recalcular_orlas_do_item(orcamento_item_id)
-        self.recalcular_custo_materia_prima_do_item(orcamento_item_id)
-        self.recalcular_custos_ferragens_do_item(orcamento_item_id)
-        self.recalcular_custos_ml_do_item(orcamento_item_id)
-        self.recalcular_custo_acabamento_do_item(orcamento_item_id)
-        self.aplicar_operacoes_do_item(orcamento_item_id)
-        self.recalcular_custos_producao_do_item(orcamento_item_id)
-        self.recalcular_opcoes_simplificado_do_item(orcamento_item_id)
-        self.recalcular_tempos_producao_do_item(orcamento_item_id)
-        self.recalcular_custo_total_do_item(orcamento_item_id)
+            if self.analisar_perfis_do_item(orcamento_item_id):
+                self.recalcular_medidas_do_item(orcamento_item_id)
+            self.aplicar_regras_quantidade_do_item(orcamento_item_id)
+            self.recalcular_quantidades_do_item(orcamento_item_id)
+            self.aplicar_acabamentos_do_item(orcamento_item_id)
+            self.recalcular_areas_acabamento_do_item(orcamento_item_id)
+            self.recalcular_orlas_do_item(orcamento_item_id)
+            self.recalcular_custo_materia_prima_do_item(orcamento_item_id)
+            self.recalcular_custos_ferragens_do_item(orcamento_item_id)
+            self.recalcular_custos_ml_do_item(orcamento_item_id)
+            self.recalcular_custo_acabamento_do_item(orcamento_item_id)
+            self.aplicar_operacoes_do_item(orcamento_item_id)
+            self.recalcular_custos_producao_do_item(orcamento_item_id)
+            self.recalcular_opcoes_simplificado_do_item(orcamento_item_id)
+            self.recalcular_tempos_producao_do_item(orcamento_item_id)
+            self.recalcular_custo_total_do_item(orcamento_item_id)
+        except Exception:
+            self.session.rollback()
+            raise
+        finally:
+            self._commits_adiados = False
+        self.session.commit()
 
     def _quantidade_pecas_simplificado(self, orcamento_item_id: int) -> Decimal:
         """Total active pieces of this item; it deliberately never crosses items."""
@@ -2386,7 +2420,7 @@ class OrcamentoItemCusteioLinhaService:
 
             self.repository.update_linha(id=linha.id, **fields)
 
-        self.session.commit()
+        self._commit()
 
         return AcabamentoResult(
             processadas=processadas, aplicadas=aplicadas, ignoradas=ignoradas
@@ -2479,7 +2513,7 @@ class OrcamentoItemCusteioLinhaService:
 
             self.repository.update_linha(id=linha.id, **fields)
 
-        self.session.commit()
+        self._commit()
 
         return AreasAcabamentoResult(
             processadas=processadas, calculadas=calculadas, ignoradas=ignoradas
@@ -2528,7 +2562,7 @@ class OrcamentoItemCusteioLinhaService:
 
             self.repository.update_linha(id=linha.id, **fields)
 
-        self.session.commit()
+        self._commit()
 
         return CustoAcabamentoResult(
             processadas=processadas, calculadas=calculadas, ignoradas=ignoradas
@@ -2584,7 +2618,7 @@ class OrcamentoItemCusteioLinhaService:
 
             self.repository.update_linha(id=linha.id, **fields)
 
-        self.session.commit()
+        self._commit()
 
         return OperacoesResult(
             processadas=processadas, aplicadas=aplicadas, ignoradas=ignoradas
@@ -2974,7 +3008,7 @@ class OrcamentoItemCusteioLinhaService:
 
             self.repository.update_linha(id=linha.id, **fields)
 
-        self.session.commit()
+        self._commit()
 
         return TemposProducaoResult(
             processadas=processadas, calculadas=calculadas, ignoradas=ignoradas
@@ -3648,7 +3682,7 @@ class OrcamentoItemCusteioLinhaService:
 
             self.repository.update_linha(id=linha.id, **fields)
 
-        self.session.commit()
+        self._commit()
 
         return CustoProducaoResult(
             processadas=processadas, calculadas=calculadas, ignoradas=ignoradas
@@ -4144,6 +4178,7 @@ class OrcamentoItemCusteioLinhaService:
         total = normalizar_numero(linha.tempo_manual)
         if total is None:
             return None
+        # É um divisor: quantidade em falta ou a zero conta como 1 (nunca dividir por 0).
         qt = normalizar_numero(linha.quantidade) or Decimal("1")
         return total / qt
 
@@ -4170,7 +4205,9 @@ class OrcamentoItemCusteioLinhaService:
         custo_hora = self._custo_hora_maquina(maquina, usar_serie)
 
         minutos_unitarios = self._minutos_unitarios_da_linha(linha)
-        qt = normalizar_numero(linha.quantidade) or Decimal("1")
+        qt = normalizar_numero(linha.quantidade)
+        if qt is None:
+            qt = Decimal("1")
         tempo_total = (
             minutos_unitarios * qt if minutos_unitarios is not None else linha.tempo_manual
         )
@@ -4308,7 +4345,7 @@ class OrcamentoItemCusteioLinhaService:
         fields["editado_localmente"] = True
 
         self.repository.update_linha(id=linha_id, **fields)
-        self.session.commit()
+        self._commit()
 
         item_id = linha.orcamento_item_id
         self.recalcular_areas_acabamento_do_item(item_id)
@@ -4351,7 +4388,7 @@ class OrcamentoItemCusteioLinhaService:
             )
 
         self.repository.update_linha(id=linha_id, **fields)
-        self.session.commit()
+        self._commit()
 
         return self.repository.get_by_id(linha_id)
 
@@ -4391,7 +4428,7 @@ class OrcamentoItemCusteioLinhaService:
         self.repository.update_linha(
             id=linha_id, custo_total=self._custo_total_da_linha(linha_atualizada)
         )
-        self.session.commit()
+        self._commit()
 
         return self.repository.get_by_id(linha_id)
 
@@ -4490,7 +4527,7 @@ class OrcamentoItemCusteioLinhaService:
         )
         fields = self._calcular_medidas_fields(linha, contexto, qt_total)
         result = self.repository.update_linha(id=linha_id, **fields)
-        self.session.commit()
+        self._commit()
 
         return result
 
@@ -4522,6 +4559,20 @@ class OrcamentoItemCusteioLinhaService:
         linha = self.repository.get_by_id(linha_id)
         if linha is None:
             return None
+
+        # NAO_MEXER mantém o que está na base AGORA (e não o que o ecrã de quem
+        # chama mostrava quando carregou): editar uma célula nunca regrava as
+        # outras quatro com valores velhos.
+        if qt_mod is NAO_MEXER:
+            qt_mod = linha.qt_mod
+        if qt_und is NAO_MEXER:
+            qt_und = linha.qt_und
+        if comp is NAO_MEXER:
+            comp = linha.comp
+        if larg is NAO_MEXER:
+            larg = linha.larg
+        if esp is NAO_MEXER:
+            esp = linha.esp
 
         larg = self._atualizar_largura_padrao_porta_ao_mudar_quantidade(
             linha, qt_und, larg
@@ -4678,7 +4729,7 @@ class OrcamentoItemCusteioLinhaService:
             "custo_total": custo_total,
         }
         self.repository.update_linha(id=linha.id, **fields)
-        self.session.commit()
+        self._commit()
 
         return self.repository.get_by_id(linha.id)
 
@@ -4727,7 +4778,7 @@ class OrcamentoItemCusteioLinhaService:
             nova_ordem = outras_ids + [result.id]
 
         self.repository.reordenar_linhas(nova_ordem)
-        self.session.commit()
+        self._commit()
 
         return self.repository.get_by_id(result.id)
 
@@ -4774,7 +4825,7 @@ class OrcamentoItemCusteioLinhaService:
             nova_ordem = outras_ids + [separador.id]
 
         self.repository.reordenar_linhas(nova_ordem)
-        self.session.commit()
+        self._commit()
 
         return self.repository.get_by_id(separador.id)
 
@@ -4965,7 +5016,7 @@ class OrcamentoItemCusteioLinhaService:
             origem = [oid for oid in clipboard.origem_ids if oid not in novos_ids]
             cortadas = self.repository.delete_linhas(origem)
 
-        self.session.commit()
+        self._commit()
 
         return ColarCusteioResult(inseridas=len(novos_ids), cortadas=cortadas)
 
@@ -5049,7 +5100,7 @@ class OrcamentoItemCusteioLinhaService:
         )
         if apos_linha_id is not None:
             self._posicionar_linha_apos(item_id, result.id, apos_linha_id)
-        self.session.commit()
+        self._commit()
 
         return result
 
@@ -5139,7 +5190,7 @@ class OrcamentoItemCusteioLinhaService:
             ),
             tipo_producao=tipo_efetivo,
         )
-        self.session.commit()
+        self._commit()
 
         return self.repository.get_by_id(linha_id)
 
@@ -5336,7 +5387,7 @@ class OrcamentoItemCusteioLinhaService:
                     )
             criadas += 1
 
-        self.session.commit()
+        self._commit()
 
         return AdicionarPecasResult(
             criadas=criadas,
@@ -5526,7 +5577,7 @@ class OrcamentoItemCusteioLinhaService:
             if linha.id not in ids_antes
         )
 
-        self.session.commit()
+        self._commit()
 
         return InserirModuloResult(
             modulo_codigo=modulo.codigo,
@@ -6860,7 +6911,7 @@ class OrcamentoItemCusteioLinhaService:
         """Create one cost line (manual or with a given type)."""
         fields = self._build_fields(data)
         result = self.repository.create_linha(**fields)
-        self.session.commit()
+        self._commit()
 
         return result
 
@@ -6870,7 +6921,7 @@ class OrcamentoItemCusteioLinhaService:
         """Edit one cost line."""
         fields = self._build_fields(data)
         result = self.repository.update_linha(id=id, **fields)
-        self.session.commit()
+        self._commit()
 
         return result
 
@@ -6878,7 +6929,7 @@ class OrcamentoItemCusteioLinhaService:
         """Deactivate one cost line."""
         deactivated = self.repository.deactivate_linha(id)
         if deactivated:
-            self.session.commit()
+            self._commit()
 
         return deactivated
 
@@ -6886,7 +6937,7 @@ class OrcamentoItemCusteioLinhaService:
         """Reactivate one cost line."""
         activated = self.repository.activate_linha(id)
         if activated:
-            self.session.commit()
+            self._commit()
 
         return activated
 

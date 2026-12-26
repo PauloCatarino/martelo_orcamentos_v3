@@ -11,7 +11,6 @@ from __future__ import annotations
 from decimal import Decimal
 
 from app.domain.medidas import normalizar_numero
-from app.domain.numeros import normalize_percentagem_humana
 
 AVISO_MP_DADOS_INCOMPLETOS = "Custo MP não calculado: área ou preço em falta."
 AVISO_FERRAGEM_DADOS_INCOMPLETOS = (
@@ -50,13 +49,14 @@ def eh_unidade_ml(unidade) -> bool:
 
 
 def desperdicio_para_fracao(desperdicio_percentagem) -> Decimal:
-    """Normalize a waste value to a fraction (0.10 = 10%).
+    """Passar o desperdício guardado (sempre percentagem) a fração: 10 -> 0,10.
 
-    Accepts a fraction (0.10) or a human percentage (10) and returns the
-    fraction, never double-converting:
-    None/empty -> 0; 0.10 -> 0.10; 10 -> 0.10; 100 -> 1.00.
+    Decisão do Paulo (26-12-2026): no custeio o valor é SEMPRE percentagem,
+    0,5 = 0,5 %. Já não se adivinha que «abaixo de 1 é fração» (a base real
+    não tem valores entre 0 e 1); essa adivinha fica só na importação do Excel.
+    Vazio -> 0; 0,5 -> 0,005; 10 -> 0,10; 100 -> 1.
     """
-    humana = normalize_percentagem_humana(normalizar_numero(desperdicio_percentagem))
+    humana = normalizar_numero(desperdicio_percentagem)
     if humana is None:
         return Decimal("0")
 
@@ -64,7 +64,7 @@ def desperdicio_para_fracao(desperdicio_percentagem) -> Decimal:
 
 
 def fator_desperdicio(desperdicio_percentagem) -> Decimal:
-    """Return the waste multiplier (1 + fraction), accepting fraction or human %."""
+    """Return the waste multiplier (1 + percentage / 100)."""
     return Decimal("1") + desperdicio_para_fracao(desperdicio_percentagem)
 
 

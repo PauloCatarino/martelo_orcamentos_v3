@@ -1021,7 +1021,7 @@ class MateriasPrimasPage(QWidget):
                 formatar_percentagem(normalize_percentagem_humana(materia.desconto)),
                 formatar_percentagem(normalize_percentagem_humana(materia.margem)),
                 formatar_percentagem(
-                    normalize_percentagem_humana(materia.desperdicio_percentagem)
+                    materia.desperdicio_percentagem
                 ),
                 self._texto_preco(materia),
                 self._texto_data_preco(materia),

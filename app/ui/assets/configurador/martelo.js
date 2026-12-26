@@ -233,17 +233,17 @@
         h("p",{},"Comparação dos desenhos gravados com os padrões atuais e propostos. Quantidades incluídas. Os rascunhos locais ficam de fora."),
         h("div",{style:"display:flex;gap:24px;flex-wrap:wrap;padding:12px 0"},
           h("b",{},calculadas.length+" de "+plano.linhas.length+" itens simulados · "+linhas.length+" com diferença"),
-          !!calculadas.length && h("b",{},"Variação de custo "+diferenca(ca,cb)),
+          !!calculadas.length && h("b",{class:"so-interno"},"Variação de custo "+diferenca(ca,cb)),
           !!calculadas.length && h("b",{},"Variação de preço "+diferenca(pa,pb))));
       const lista=h("details",{open:true},h("summary",{},"Prioridades a alterar"));
       for(const c of plano.alteracoes) lista.append(h("div",{},c.chave.replaceAll("_"," ")+" · "+c.antes+" → "+c.depois+(c.local?" · edição local":"")));
       dlg.append(lista);
       if(calculadas.length) {
         const tabela=h("table",{class:"mt-t",style:"width:100%;margin:12px 0;font-variant-numeric:tabular-nums"},
-          h("tr",{},...["Item","Qt.","Custo atual","Proposto","Dif. custo","Preço atual","Proposto","Dif. preço"].map(t=>h("th",{},t))));
+          h("tr",{},...["Item","Qt.","Custo atual","Proposto","Dif. custo","Preço atual","Proposto","Dif. preço"].map((t,i)=>h("th",{class:i>1&&i<5?"so-interno":""},t))));
         function linha(nome,qt,[a,b,c,d],total=false) {
           tabela.append(h("tr",{},...[nome,qt,eur(a),eur(b),diferenca(a,b),eur(c),eur(d),diferenca(c,d)].map((t,i)=>
-            h(total?"th":"td",{style:"text-align:"+(i?"right;white-space:nowrap":"left")},t))));
+            h(total?"th":"td",{class:i>1&&i<5?"so-interno":"",style:"text-align:"+(i?"right;white-space:nowrap":"left")},t))));
         }
         for(const l of [...linhas,...calculadas.filter(l=>!mudouNoImpacto(l))]) {
           linha(l.nome+(l.led?" · LED":""),l.qt,l.valores);
@@ -652,7 +652,7 @@
     campo("Máquina para os rasgos","maq",[["","Escolher máquina…"],...MAQ.filter(x=>x.custo_hora>0).map(x=>[x.codigo,x.codigo+" · "+x.nome])]);
     campo("Rasgo de calha (min/m)","minCalha");
     campo("Rasgo de fio (min/m)","minFio");
-    campo("Cavidade por sensor (€ de custo)","cavidade");
+    { const cav=campo("Cavidade por sensor (€ de custo)","cavidade"); cav.classList.add("so-interno"); cav.previousSibling.classList.add("so-interno"); }
     const erro=h("p",{style:"color:#962a1a"});
     const aplicar=()=>{
       op.separado=op.modo==="sim"; op.autoTrafo=autoTrafo;
@@ -1398,9 +1398,9 @@
     } catch(e) { gravar3d.textContent="Por gravar · Tentar de novo"; diz(e.message); }
     finally { gravar3d.disabled=false; }
   }},"Gravar dados e 3D");
-  const row = h("div", {id: "mt-row"}, bVoltar, tabs, estado, gravar3d, h("button",{title:"Compare linhas e preços ou duplique a versão gravada. A cópia não inclui alterações só em rascunho.",onclick:compararVersao},"Comparar / versão"), h("button",{title:"Simula todos os artigos e assinala diferenças de custeio, referências e quantidades sem alterar o orçamento.",onclick:()=>correr(false,true)},"Verificar orçamento 3D"), bPreco, bCriar, bTodos);
+  const row = h("div", {id: "mt-row"}, bVoltar, tabs, estado, gravar3d, h("button",{class:"so-interno",title:"Compare linhas e preços ou duplique a versão gravada. A cópia não inclui alterações só em rascunho.",onclick:compararVersao},"Comparar / versão"), h("button",{class:"so-interno",title:"Simula todos os artigos e assinala diferenças de custeio, referências e quantidades sem alterar o orçamento.",onclick:()=>correr(false,true)},"Verificar orçamento 3D"), bPreco, bCriar, bTodos);
   document.querySelector("header").after(row);
-  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.15p";
+  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.16a";
   const diz = t => { estado.textContent = t; estado.title = t; if (B) B.dizer(t); };
 
   const artigoDe = id => S.P.modules.find(m => m.id === id);
@@ -1412,7 +1412,8 @@
   function novoArtigo(nome, H, L, P, qt, extra) {
     const m = M.artigo({name: nome, w: Math.round(L), h: Math.round(H), d: Math.round(P), qty: qt || 1});
     Object.assign(m, extra || {});
-    const fs = S.P.modules.map(M.foot); m.x = fs.length ? Math.max(...fs.map(g => g.x + g.w)) + 300 : 0;
+    const fim = g => { const f = M.foot(g); return f.x + f.w; }, ult = S.P.modules.reduce((a, g) => !a || fim(g) > fim(a) ? g : a, null);
+    if (ult) { m.x = fim(ult); m.z = M.foot(ult).z; m.elev = ult.elev || 0; }
     S.P.modules.push(m); return m;
   }
   function proximoNome() {
@@ -1493,6 +1494,7 @@
       bCriar.title=bTodos.title=bloqueio;
       bTodos.style.display="none";
     }
+    bCriar.classList.toggle("so-interno", bCriar.textContent==="Rever custeio protegido"); // abre a comparação de custos
     bPreco.textContent = m ? `Preço de ${m.name}` : "Preço de todos";
   }
   function refDescrita(l) {
@@ -2284,9 +2286,9 @@
     diz(semGravacao ? "Nenhum item atualizado. Custeio mantido." : `${parcial ? "Resultado parcial" : criou ? "Gravado" : "Preço do Martelo"}: ${eur(total)}`);
     const corpo = document.querySelector("#modal-body"); corpo.innerHTML = "";
     document.querySelector("#modal-title").textContent = (semGravacao ? "Custeio mantido" : parcial ? "Resultado parcial" : criou ? "Gravado no Martelo" : "Preço do Martelo") + " · " + CODIGO;
-    const t = h("table", {class: "mt-t"}, h("tr", {}, h("th", {}, "Artigo"), h("th", {}, "A × L × P"), h("th", {}, "Linhas"), h("th", {class: "n"}, "Preço unit."), h("th", {}, "Notas")));
+    const t = h("table", {class: "mt-t"}, h("tr", {}, h("th", {}, "Artigo"), h("th", {}, "A × L × P"), h("th", {class: "so-interno"}, "Linhas"), h("th", {class: "n"}, "Preço unit."), h("th", {}, "Notas")));
     linhas.forEach(l => t.append(h("tr", {},
-      h("td", {}, h("b", {}, l.m.name), l.m.qty > 1 ? ` × ${l.m.qty}` : ""), h("td", {}, `${l.m.h} × ${l.m.w} × ${l.m.d}`), h("td", {}, l.n || ""),
+      h("td", {}, h("b", {}, l.m.name), l.m.qty > 1 ? ` × ${l.m.qty}` : ""), h("td", {}, `${l.m.h} × ${l.m.w} × ${l.m.d}`), h("td", {class: "so-interno"}, l.n || ""),
       h("td", {class: "n"}, l.erro || l.ignorada ? "—" : eur(l.preco)),
       h("td", {}, l.led ? h("div",{},"+ LED separado "+eur(l.led.preco)+"/un") : null, l.erro ? h("div", {class: "mt-er"}, "Não deu: " + l.erro) : null, l.nota ? h("div", {class: "mt-ok"}, l.nota) : null,
         (l.semMat || []).length ? h("div", {class: "mt-av"}, "Sem material no ValueSet: " + l.semMat.join(", ")) : null,
@@ -2294,12 +2296,12 @@
     corpo.append(h("p", {class: "muted"}, semGravacao ? "Nenhum item atualizado. Os preços gravados foram mantidos." : parcial ? "Verifique os artigos não concluídos antes de usar este subtotal." : criou ? "Ficaram como itens normais no orçamento. Pode continuar no custeio do Martelo." : "É o preço do custeio verdadeiro, com os materiais do orçamento. Nada foi gravado."),
       t, ...(opcionais ? [h("p",{},"Opções LED em separado: " + eur(opcionais) + " · Com LED: " + eur(total+opcionais))] : []), h("p", {}, h("b", {}, semGravacao ? "" : (parcial ? "Subtotal dos concluídos: " : "Total dos desenhos: ") + eur(total))));
     for (const l of linhas) if (l.detalhe) {
-      const det=h("details",{},h("summary",{},l.m.name+" · linhas do custeio do Martelo"));
+      const det=h("details",{class:"so-interno"},h("summary",{},l.m.name+" · linhas do custeio do Martelo"));
       const tab=h("table",{class:"mt-t"},h("tr",{},...["Linha","Referência e descrição","Qt.","Un.","Custo"].map(v=>h("th",{},v))));
       for (const x of l.detalhe) tab.append(h("tr",{}, ...[x.nome || x.cod,refDescrita(x),x.qt ?? "",x.un || "",eur(x.custo)].map(v=>h("td",{},String(v)))));
       det.append(tab); corpo.append(det);
       if (l.led) {
-        const luz=h("details",{},h("summary",{},"Opção LED · "+l.m.name));
+        const luz=h("details",{class:"so-interno"},h("summary",{},"Opção LED · "+l.m.name));
         for (const x of l.led.linhas) luz.append(h("p",{},[x.nome,refDescrita(x),x.qt,x.un,eur(x.custo)].join(" ")));
         corpo.append(luz);
       }
@@ -2386,15 +2388,15 @@
   }
   function poeDetalhe(m, r) {
     elDet.innerHTML = ""; if (!r) return;
-    elDet.append(h("button",{class:"btn small",style:"flex-shrink:0",onclick:()=>abrirConferencia(m,r)},"Conferir peças"));
+    elDet.append(h("button",{class:"btn small so-interno",style:"flex-shrink:0",title:"Compara as peças e ferragens do desenho com a simulação do custeio",onclick:()=>abrirConferencia(m,r)},"Conferir peças"));
     const soma = tipos => r.linhas.filter(l => tipos.includes(l.tipo)).reduce((s, l) => s + (l.custo || 0), 0);
     const pecas = soma(["PECA"]), ferr = soma(["FERRAGEM", "ACESSORIO"]), outros = Math.max(0, (r.custo || 0) - pecas - ferr), marg = (r.preco || 0) - (r.custo || 0);
-    const q = m.qty || 1, cel = (rot, val, tit) => h("div", {title: tit || ""}, h("small", {}, rot), h("b", {}, val));
+    const q = m.qty || 1, cel = (rot, val, tit, cls = "so-interno") => h("div", {title: tit || "", class: cls}, h("small", {}, rot), h("b", {}, val));
     elDet.append(...[cel("Peças", eur(pecas), "Custo das linhas de peça no custeio (placa, orlas e o que a peça leva)"), cel("Ferragens", eur(ferr), "Custo das linhas de ferragem e acessórios"),
       outros > 0.005 ? cel("Outros", eur(outros), "Operações, mão de obra e outras linhas") : null,
       cel("Custo", eur(r.custo), "Custo produzido do item"), cel(`Margens (${r.custo ? Math.round(marg / r.custo * 100) : 0} %)`, eur(marg), "Preço menos custo: margens e custos administrativos do orçamento"),
       cel("Linhas", String(r.linhas.length), "Linhas de custeio que o item vai ter"),
-      q > 1 ? cel(`Total × ${q}`, eur((r.preco || 0) * q), "Preço unitário vezes a quantidade") : null].filter(Boolean));
+      q > 1 ? cel(`Total × ${q}`, eur((r.preco || 0) * q), "Preço unitário vezes a quantidade", "") : null].filter(Boolean));
   }
   { const lb = document.querySelector(".price .lbl b"); if (lb) lb.textContent = "Preço do custeio do Martelo"; }
   let pT = null, pN = 0;
@@ -2405,8 +2407,11 @@
     const m = S.P.modules.find(x=>x===alvo) || artigoDe(ativo) || escolhido || (S.P.modules.length === 1 ? S.P.modules[0] : null), n = ++pN;
     if (!m) { // «Todos» sem nenhum artigo escolhido: a soma do que já se sabe
       const tot = ITENS.reduce((s,it)=>s+(it.preco || 0)*(it.qt || 1),0);
+      const falta = pendentes().length;
       elDet.innerHTML = ""; elDet.append(h("div", {}, h("small", {}, "Itens"), h("b", {}, String(S.P.modules.length + semDesenho().length))));
-      return poePreco("Total gravado · inclui opções LED", tot, false);
+      if (falta) elDet.append(h("div", {id: "mt-falta", title: "Artigos novos ou alterados desde a última gravação: o total gravado ainda não os conta. Use «Preço de todos» para ver o total de hoje ou «Criar / atualizar todos» para gravar."},
+        h("small", {}, "Total desatualizado"), h("b", {style: "color:#ffd28a"}, falta === 1 ? "há 1 artigo por atualizar" : `há ${falta} artigos por atualizar`)));
+      return poePreco("Total gravado · inclui opções LED" + (falta ? " · por atualizar" : ""), tot, !!falta);
     }
     elDet.replaceChildren();
     if (soDesenho(m)) return poePreco(`${m.name} · só desenho, fora do custeio`, null, false);
@@ -2423,7 +2428,7 @@
         const diferenca=anterior!=null && Math.abs(anterior-r.led.preco)>=0.005;
         elDet.append(h("div",{},h("small",{},diferenca ? "LED gravado "+eur(anterior) : "LED separado / un"),h("b",{},eur(r.led.preco))));
       }
-      if(pendentes.length) elDet.prepend(h("button",{class:"btn small",id:"mt-rever",
+      if(pendentes.length) elDet.prepend(h("button",{class:"btn small so-interno",id:"mt-rever",title:"Abre as diferenças entre o desenho e o custeio para rever",
         style:"background:#fff0d6;color:#7e3600;flex-shrink:0",
         onclick:()=>reverAvisos(m,pendentes)},"⚠ Rever ("+pendentes.length+")"));
       const gravado = m.martelo && m.martelo.item_id ? m.martelo.preco : null;

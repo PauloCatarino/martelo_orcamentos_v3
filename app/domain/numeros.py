@@ -2,7 +2,39 @@
 
 from __future__ import annotations
 
+import re
 from decimal import Decimal, InvalidOperation
+
+# «2.484,55»: com ponto E vírgula, os pontos são de milhares e a vírgula é decimal.
+_MILHARES_COM_VIRGULA = re.compile(r"^[+-]?\d{1,3}(\.\d{3})+,\d+$")
+# «2.400», «-1.000»: só um ponto e exatamente 3 algarismos a seguir. Tanto pode
+# ser 2400 (como a app mostra os preços) como 2,4. «0.400» não é ambíguo.
+_MILHAR_AMBIGUO = re.compile(r"^[+-]?[1-9]\d{0,2}\.\d{3}$")
+
+
+def _limpar(texto: str) -> str:
+    return texto.strip().replace(" ", "").replace("€", "").replace("%", "")
+
+
+def tirar_pontos_de_milhar(texto: str) -> str:
+    """«2.484,55» -> «2484,55»; qualquer outro texto fica como está."""
+    return texto.replace(".", "") if _MILHARES_COM_VIRGULA.match(texto) else texto
+
+
+def milhar_ambiguo(texto) -> bool:
+    """Se o texto é do tipo «2.400»: não se sabe se é 2400 ou 2,4."""
+    return isinstance(texto, str) and bool(_MILHAR_AMBIGUO.match(_limpar(texto)))
+
+
+def mensagem_milhar_ambiguo(texto: str) -> str:
+    """A mensagem a mostrar quando se recusa um «2.400»."""
+    limpo = _limpar(texto)
+    inteiro = limpo.replace(".", "")
+    decimal = format(Decimal(limpo).normalize(), "f").replace(".", ",")
+    return (
+        f"«{limpo}» tanto pode ser {inteiro} como {decimal}. "
+        f"Escreva {inteiro} ou {decimal}."
+    )
 
 
 def parse_decimal_humano(texto: str | None) -> Decimal | None:
@@ -17,13 +49,7 @@ def parse_decimal_humano(texto: str | None) -> Decimal | None:
     if texto is None:
         return None
 
-    normalized = (
-        texto.strip()
-        .replace(" ", "")
-        .replace("€", "")
-        .replace("%", "")
-        .replace(",", ".")
-    )
+    normalized = tirar_pontos_de_milhar(_limpar(texto)).replace(",", ".")
     if not normalized:
         return None
 

@@ -353,7 +353,7 @@ class MateriaPrimaPickerDialog(QDialog):
                 formatar_percentagem(normalize_percentagem_humana(materia.desconto)),
                 format_currency(materia.preco_liquido),
                 formatar_percentagem(
-                    normalize_percentagem_humana(materia.desperdicio_percentagem)
+                    materia.desperdicio_percentagem
                 ),
                 tipo_materia_prima(materia) or "",
                 familia_materia_prima(materia) or "",

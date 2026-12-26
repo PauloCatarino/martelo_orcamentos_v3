@@ -94,9 +94,9 @@ class RelatorioConsumosService:
     def versao_em_trabalho(self, orcamento_versao_id: int) -> bool:
         """Diz se a versão ainda está por enviar e sem bloqueio.
 
-        Só nestas é que abrir a lista de Itens ou o separador Custeio recalcula
-        sozinho quando o custeio foi editado. Numa versão já enviada ou
-        bloqueada, consultar nunca mexe nos preços gravados.
+        Serve para escolher o aviso da lista de Itens e do separador Custeio
+        quando o custeio foi editado. Desde 26-12-2026 consultar nunca
+        recalcula nem mexe nos preços gravados, em nenhuma versão: só o botão.
         """
         from app.domain.orcamento_estados import ESTADOS_POR_ENVIAR
 

@@ -6,7 +6,45 @@ from sqlalchemy import inspect, text
 from app.config.versao import VERSAO_APLICACAO
 from app.domain.versoes_instalador import ha_versao_mais_recente
 
-BUILD = "20261218-3D12.15p"
+BUILD = "20261226-3D12.16a"
+
+# A última migração do alembic que este código conhece. O instalador não leva a pasta
+# ``alembic``, por isso fica escrita aqui; ``tests/test_auditoria_versao_base.py`` falha se
+# alguém criar uma migração nova e se esquecer de subir este valor.
+REVISAO_ESPERADA = "20261226_126"
+
+
+def _numero(revisao):
+    try:
+        return int(str(revisao).rsplit("_", 1)[-1])
+    except ValueError:
+        return None
+
+
+def aviso_versao(revisao_base, esperada=REVISAO_ESPERADA, versao=VERSAO_APLICACAO):
+    """Texto a mostrar no login quando o programa e a base não são da mesma versão; None
+    quando são (ou quando não se conseguiu ler a revisão da base: não se assusta ninguém)."""
+    if not revisao_base or revisao_base == esperada:
+        return None
+    base, programa = _numero(revisao_base), _numero(esperada)
+    if base is not None and programa is not None and base > programa:
+        return (f"Este computador tem uma versão antiga do Martelo ({versao}). "
+                "Atualize antes de trabalhar.")
+    if base is not None and programa is not None and base < programa:
+        return "A base de dados ainda não foi atualizada para esta versão. Fale com o Paulo."
+    return ("O Martelo e a base de dados não são da mesma versão "
+            f"(programa {esperada}, base {revisao_base}). Fale com o Paulo.")
+
+
+def revisao_da_base():
+    """A revisão do alembic da base ligada, ou None. Nunca levanta: não pode impedir o login."""
+    from app.db.session import SessionLocal
+    try:
+        with SessionLocal() as db:
+            return db.execute(text("SELECT version_num FROM alembic_version")).scalar()
+    except Exception as erro:
+        logging.getLogger(__name__).warning("Revisão da base indisponível (%s)", type(erro).__name__)
+        return None
 
 
 def instalada_windows():

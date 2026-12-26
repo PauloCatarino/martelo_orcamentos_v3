@@ -3190,6 +3190,7 @@ def test_aplicar_materia_prima_preenche_esp(monkeypatch) -> None:
 
 
 def test_aplicar_materia_prima_copia_desperdicio_e_orlas(monkeypatch) -> None:
+    # Decisão do Paulo de 26-12-2026; base real sem valores entre 0 e 1.
     service, _ = _service(monkeypatch)
     _FakeRepository.by_id = _resumo(id=5, tipo_linha="PECA")
     _FakeMateriaPrimaRepository.materia = _materia(
@@ -3206,7 +3207,7 @@ def test_aplicar_materia_prima_copia_desperdicio_e_orlas(monkeypatch) -> None:
     service.aplicar_materia_prima_na_linha(5, 7)
 
     payload = _FakeRepository.updated_payload
-    assert payload["desperdicio_percentagem"] == Decimal("10")  # normalized to human
+    assert payload["desperdicio_percentagem"] == Decimal("0.10")  # copiado tal e qual
     assert payload["coresp_orla_0_4"] == "ORL0002"
     assert payload["coresp_orla_1_0"] == "ORL0003"
     assert payload["tipo_materia_prima"] == "AGLOMERADO"
@@ -3225,6 +3226,7 @@ def test_aplicar_valueset_atualiza_esp(monkeypatch) -> None:
 
 
 def test_recalcular_custo_mp_m2(monkeypatch) -> None:
+    # Decisão do Paulo de 26-12-2026; base real sem valores entre 0 e 1.
     service, _ = _service(monkeypatch)
     _FakeRepository.active_rows = [
         _resumo(
@@ -3234,7 +3236,7 @@ def test_recalcular_custo_mp_m2(monkeypatch) -> None:
             area_m2=Decimal("0.5"),
             quantidade=Decimal("6"),
             preco_liquido=Decimal("10"),
-            desperdicio_percentagem=Decimal("0.20"),
+            desperdicio_percentagem=Decimal("20"),
         ),
     ]
 
@@ -3429,6 +3431,7 @@ def test_recalcular_custo_mp_preserva_observacao_de_orla(monkeypatch) -> None:
 
 
 def test_recalcular_ferragens_und(monkeypatch) -> None:
+    # Decisão do Paulo de 26-12-2026; base real sem valores entre 0 e 1.
     service, _ = _service(monkeypatch)
     _FakeRepository.active_rows = [
         _resumo(
@@ -3437,7 +3440,7 @@ def test_recalcular_ferragens_und(monkeypatch) -> None:
             unidade="UND",
             quantidade=Decimal("5"),
             preco_liquido=Decimal("2.53"),
-            desperdicio_percentagem=Decimal("0.02"),
+            desperdicio_percentagem=Decimal("2"),
         ),
     ]
 
@@ -3566,6 +3569,7 @@ def test_suporte_central_limiar_exato(monkeypatch, comprimento, esperado):
 
 
 def test_custo_ferragem_preenche_para_und_e_ml(monkeypatch) -> None:
+    # Decisão do Paulo de 26-12-2026; base real sem valores entre 0 e 1.
     # PART A.1: in the Atualizar order (ferragens UND, then ML) a UND line keeps
     # its hardware cost and an ML line ends with its ML cost — never None.
     service, _ = _service(monkeypatch)
@@ -3577,7 +3581,7 @@ def test_custo_ferragem_preenche_para_und_e_ml(monkeypatch) -> None:
             unidade="UND",
             quantidade=Decimal("5"),
             preco_liquido=Decimal("2.53"),
-            desperdicio_percentagem=Decimal("0.02"),
+            desperdicio_percentagem=Decimal("2"),
         ),
     ]
     service.recalcular_custos_ferragens_do_item(30)

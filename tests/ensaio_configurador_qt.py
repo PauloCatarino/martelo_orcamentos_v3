@@ -1621,6 +1621,72 @@ ensaio = """
    verificar(guardar3d.textContent.startsWith("Por gravar"),"gravação automática falhada sem sinal no botão");
    window.falhaGravar=false;guardar3d.click();await espera();
    verificar(guardar3d.textContent.includes("Gravado"),"gravar depois da falha "+guardar3d.textContent);
+   // 12.16a · modo cliente, botões no canto do 3D, anular / refazer à vista, 2.º artigo encostado e aviso em «Todos»
+   {
+     document.querySelectorAll("dialog[open]").forEach(d=>d.close());
+     const q=x=>document.querySelector(x), visivel=e=>!!e && getComputedStyle(e).display!=="none";
+     const tecla=k=>window.dispatchEvent(new KeyboardEvent("keydown",{key:k,bubbles:true}));
+     const separador=nome=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.firstChild.textContent===nome);
+     verificar(["#t-cliente","#c-portas","#c-cotas","#c-undo","#c-redo"].every(x=>q(x)?.title.length>10),"botões novos com explicação");
+     verificar(q("header .tag").textContent.includes("3D 12.16a"),"marca de revisão "+q("header .tag").textContent);
+     { // os botões do canto ficam no canto de cima, à esquerda, do 3D (o ensaio não tem tamanho de janela para conferir mais)
+       const a=q(".canto").getBoundingClientRect(), v=q("#viewport").getBoundingClientRect();
+       verificar(q(".canto").parentElement.id==="viewport" && a.left-v.left===10 && a.top-v.top===10,"lugar dos botões do canto "+JSON.stringify([a,v]));
+     }
+     // canto do 3D: portas e cotas
+     s.ui.doorMode="open";s.render();
+     verificar(q("#c-portas").textContent==="Portas abertas" && q("#c-portas").classList.contains("on"),"botão das portas mostra o estado");
+     q("#c-portas").click();
+     verificar(s.ui.doorMode==="closed" && q("#c-portas").textContent==="Portas fechadas" && q('[data-doors="closed"]').classList.contains("on"),"fechar as portas no canto");
+     q("#c-portas").click();
+     verificar(s.ui.doorMode==="open","abrir as portas no canto");
+     const cotas=s.ui.cotas; q("#c-cotas").click();
+     verificar(s.ui.cotas===!cotas && q("#c-cotas").classList.contains("on")===!cotas && q("#t-cotas").classList.contains("on")===!cotas,"cotas no canto");
+     q("#c-cotas").click();
+     // 2.º artigo encostado ao último, com o mesmo afastamento da parede e a mesma elevação
+     const primeiro=s.P.modules[0]; primeiro.x=400; primeiro.z=120; primeiro.elev=250;
+     const mais=()=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.textContent==="+ Artigo").click();
+     mais(); await espera();
+     const segundo=s.P.modules[1];
+     verificar(s.P.modules.length===2 && segundo.x===400+primeiro.w && segundo.z===120 && segundo.elev===250,"2.º artigo encostado "+JSON.stringify([segundo.x,segundo.z,segundo.elev,primeiro.w]));
+     mais(); await espera();
+     verificar(s.P.modules[2].x===segundo.x+segundo.w && s.P.modules[2].elev===250,"3.º artigo encostado ao 2.º "+s.P.modules[2].x);
+     // modo cliente: a barra de baixo fica só com o preço
+     separador(segundo.name).click();
+     for(let i=0;i<40 && !q("#mt-det").innerText.includes("Custo");i++) await espera();
+     segundo.qty=2; separador(segundo.name).click();
+     for(let i=0;i<40 && !q("#mt-det").innerText.includes("Total × 2");i++) await espera();
+     const barra=()=>q("#mt-det").innerText;
+     verificar(/Custo/.test(barra()) && /Margens/.test(barra()) && /Total × 2/.test(barra()) && visivel(q("#cost-btn")),"barra normal com custo e margens "+barra());
+     verificar(!document.body.classList.contains("modo-cliente") && !q("#t-cliente").classList.contains("on"),"modo cliente desligado por omissão");
+     q("#t-cliente").click();
+     verificar(document.body.classList.contains("modo-cliente") && q("#t-cliente").classList.contains("on") && localStorage.getItem("cfg3d_cliente")==="1","modo cliente ligado");
+     verificar(!/Custo|Margens|Peças|Ferragens|Linhas|Conferir/.test(barra()) && /Total × 2/.test(barra()),"barra do modo cliente "+barra());
+     verificar(q("#mt-preco b").textContent.includes("100,00") && visivel(q("#mt-preco")),"preço à vista no modo cliente "+q("#mt-preco").textContent);
+     verificar(!visivel(q("#cost-btn")) && [...document.querySelectorAll("#mt-row > button")].filter(b=>/Comparar|Verificar/.test(b.textContent)).every(b=>!visivel(b)),"conferências de custeio escondidas");
+     verificar(![...document.querySelectorAll("#inspector button")].some(b=>b.textContent==="Conferir peças" && visivel(b)),"«Conferir peças» escondido no painel");
+     const linhaMP=()=>{s.searchMP("",()=>{},true,"teste");const d=q("#mpdlg"),t=d.innerText;d.close();return t;};
+     verificar(linhaMP().includes("FER0017") && !linhaMP().includes("€"),"pesquisa de matérias-primas sem preço de compra "+linhaMP().slice(0,200));
+     // «Todos»: o total é o gravado e há artigos por atualizar
+     separador("Todos").click(); await espera();
+     verificar(visivel(q("#mt-falta")) && /há [0-9]+ artigos por atualizar/.test(q("#mt-falta").textContent) && q("#mt-preco").textContent.includes("Total gravado"),"aviso em Todos "+q("#mt-det").textContent+q("#mt-preco").textContent);
+     tecla("F9");
+     verificar(!document.body.classList.contains("modo-cliente") && !localStorage.getItem("cfg3d_cliente") && visivel(q("#cost-btn")),"F9 desliga o modo cliente");
+     verificar(linhaMP().includes("€"),"pesquisa de matérias-primas volta a mostrar o preço");
+     // anular / refazer no canto do 3D e no teclado
+     const largura=s.P.modules[0].w;
+     s.change(()=>{s.P.modules[0].w=largura+10;});
+     verificar(!q("#c-undo").disabled && q("#c-redo").disabled,"anular disponível depois de uma alteração");
+     q("#c-undo").click();
+     verificar(s.P.modules[0].w===largura && !q("#c-redo").disabled,"anular no canto "+s.P.modules[0].w);
+     q("#c-redo").click();
+     verificar(s.P.modules[0].w===largura+10,"refazer no canto");
+     document.activeElement?.blur();
+     window.dispatchEvent(new KeyboardEvent("keydown",{key:"z",ctrlKey:true,bubbles:true}));
+     verificar(s.P.modules[0].w===largura,"Ctrl+Z");
+     window.dispatchEvent(new KeyboardEvent("keydown",{key:"y",ctrlKey:true,bubbles:true}));
+     verificar(s.P.modules[0].w===largura+10,"Ctrl+Y");
+   }
    window.testeVS="OK";
  })().catch(e=>window.testeVS=e.stack);
  if (window.amostraReal) {

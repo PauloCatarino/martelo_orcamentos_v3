@@ -216,7 +216,8 @@ def test_separador_custeio_so_recalcula_quando_o_custeio_mexeu() -> None:
     from app.ui.pages.orcamento_custeio_page import OrcamentoCusteioPage
 
     fonte = inspect.getsource(OrcamentoCusteioPage.carregar)
-    assert "recalcular_versao_se_necessario" in fonte
+    assert "recalcular_versao_se_necessario" not in fonte
+    assert "custeio_desatualizado" in fonte
     assert "forcar" in fonte
 
 

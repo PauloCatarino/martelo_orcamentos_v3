@@ -78,6 +78,9 @@ main{flex:1;display:grid;grid-template-columns:var(--lw,290px) minmax(0,1fr) var
 #hint{position:absolute;top:10px;left:50%;transform:translate(-50%,-8px);background:#2b241fe8;color:#fff;border-radius:8px;padding:6px 12px;font-size:12px;opacity:0;transition:.2s;pointer-events:none}
 #hint.show{opacity:1;transform:translate(-50%,0)}
 .zoom{position:absolute;right:10px;bottom:10px}
+.canto{position:absolute;left:10px;top:10px;z-index:30}
+body.modo-cliente .so-interno{display:none!important}
+#t-cliente.on{background:var(--red);color:#fff;border-color:var(--red)}
 /* inspetor */
 #inspector{padding:12px;overflow:auto;flex:1}
 .crumbs{font-size:12px;color:var(--mut);margin-bottom:8px;line-height:1.9}.crumbs a{color:var(--red);cursor:pointer}
@@ -168,6 +171,7 @@ dialog::backdrop{background:#2b241f66}
   <div class="logo"><i>//</i>martelo<span>.</span></div>
   <div class="ptitle"><b id="ptitle"></b><small id="pclient"></small></div>
   <span class="tag">● Simulador de ensaio · não mexe no Martelo</span>
+  <button class="hbtn" id="t-cliente" title="Esconde custos, margens, referências e linhas de custeio; fica só o preço (F9)">Modo cliente</button>
   <button class="hbtn" id="help" title="Como usar o rato, o teclado e os painéis">? Ajuda e atalhos</button>
 </header>
 <main>
@@ -189,6 +193,7 @@ dialog::backdrop{background:#2b241f66}
     <div id="viewport" tabindex="0">
       <div id="warn"></div>
       <div id="hint"></div>
+      <div class="grp canto"><button id="c-portas" title="Abrir ou fechar as portas no desenho, para mostrar o interior (O). Não mexe no orçamento">Portas abertas</button><button id="c-cotas" title="Mostrar ou esconder as medidas no desenho">Cotas</button><button id="c-undo" title="Anular a última alteração (Ctrl+Z)">↶</button><button id="c-redo" title="Refazer o que foi anulado (Ctrl+Y)">↷</button></div>
       <div class="grp zoom"><button id="t-zout" title="Afastar (roda do rato)">−</button><button id="t-fit" title="Enquadrar (F)">⤢</button><button id="t-zin" title="Aproximar (roda do rato)">+</button></div>
     </div>
   </section>
@@ -196,9 +201,9 @@ dialog::backdrop{background:#2b241f66}
 </main>
 <section class="price">
   <div class="lbl"><b>Estimativa ao vivo</b><small id="price-sub"></small></div>
-  <div id="price-parts"></div>
+  <div id="price-parts" class="so-interno"></div>
   <div class="tot"><span id="delta" class="delta"></span><small>Total estimado s/ IVA</small><b id="total">—</b></div>
-  <button class="btn" id="cost-btn" title="Abre a lista de peças, ferragens e operações com os custos, artigo a artigo">Custeio e peças ›</button>
+  <button class="btn so-interno" id="cost-btn" title="Abre a lista de peças, ferragens e operações com os custos, artigo a artigo">Custeio e peças ›</button>
 </section>
 <div id="toast"></div>
 <dialog id="modal"><div class="dhead"><h2 id="modal-title"></h2><button class="hbtn" id="modal-close">Fechar</button></div><div class="dbody" id="modal-body"></div></dialog>
@@ -224,6 +229,7 @@ dialog::backdrop{background:#2b241f66}
 <li><kbd>↑</kbd><kbd>↓</kbd> mover a peça 32 mm (<kbd>Shift</kbd> = 1 mm)</li>
 <li><kbd>R</kbd> rodar o artigo · <kbd>W</kbd> linhas · <kbd>I</kbd> isolar · <kbd>H</kbd> esconder a peça · <kbd>G</kbd> esconder as frentes de gaveta · <kbd>O</kbd> abrir/fechar portas</li>
 <li><kbd>1</kbd> 3D · <kbd>2</kbd> frente · <kbd>3</kbd> planta · <kbd>F</kbd> enquadrar</li>
+<li><kbd>F9</kbd> modo cliente: esconde custos, margens e referências; fica só o preço</li>
 </ul>
 <h4>Para experimentar</h4><ul>
 <li>Biblioteca › <b>Roupeiro por zonas</b>: caixa com um bloco de gavetas em baixo e um bloco de 2 portas em cima, cada um na sua zona.</li>

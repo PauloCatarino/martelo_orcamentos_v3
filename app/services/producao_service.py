@@ -1013,6 +1013,10 @@ def eliminar_processo(session: Session, proc_id: int) -> None:
     session.delete(processo)
 
 
+class PastaNaoApagadaError(OSError):
+    """O registo já foi eliminado, mas a pasta da obra ficou no servidor."""
+
+
 def eliminar_processo_completo(
     session: Session,
     *,
@@ -1020,7 +1024,12 @@ def eliminar_processo_completo(
     apagar_registo: bool,
     apagar_pasta: bool,
 ) -> None:
-    """Delete the selected production process folder and/or database record."""
+    """Delete the selected production process folder and/or database record.
+
+    Primeiro o registo (com commit), só depois a pasta: apagar uma pasta não
+    tem volta, por isso só se toca nela quando a base já confirmou. Se a pasta
+    não sair, o registo já saiu e levanta-se ``PastaNaoApagadaError``.
+    """
     if not apagar_registo and not apagar_pasta:
         raise ValueError("Escolha o registo, a pasta, ou ambos para eliminar.")
 
@@ -1028,14 +1037,22 @@ def eliminar_processo_completo(
     if processo is None:
         raise ValueError("Processo de producao nao encontrado.")
 
-    if apagar_pasta:
-        caminho = caminho_versao_de_processo(session, processo)
-        eliminar_pasta_versao(session, caminho, nome_esperado=caminho.name)
+    caminho = caminho_versao_de_processo(session, processo) if apagar_pasta else None
 
     if apagar_registo:
         eliminar_processo(session, processo_id)
+        session.commit()
 
-    session.commit()
+    if caminho is not None:
+        try:
+            eliminar_pasta_versao(session, caminho, nome_esperado=caminho.name)
+        except (OSError, ValueError) as erro:
+            if not apagar_registo:
+                raise
+            raise PastaNaoApagadaError(
+                "O registo da obra foi eliminado, mas a pasta NÃO foi apagada "
+                f"e continua no servidor:\n{caminho}\n\nMotivo: {erro}"
+            ) from erro
 
 
 def campos_editaveis(data: dict) -> dict:

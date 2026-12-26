@@ -166,13 +166,12 @@ class OrcamentoCusteioPage(QWidget):
         self.carregar()
 
     def carregar(self, forcar: bool = False) -> None:
-        """Carregar as linhas de custeio, recalculando só quando o custeio foi editado.
+        """Carregar as linhas de custeio SEM recalcular; só o botão recalcula.
 
-        Numa versão ainda em trabalho, se alguém mexeu no custeio desde o último
-        recálculo (à mão na tabela ou pelo configurador 3D), os custos são
-        recalculados ao abrir. Numa versão já enviada ou bloqueada a consulta
-        mantém os preços gravados e só avisa; o botão "Atualizar" recalcula
-        sempre.
+        Decisão do Paulo (26-12-2026): abrir o separador nunca recalcula
+        sozinho. Se alguém mexeu no custeio desde o último recálculo (à mão na
+        tabela ou pelo configurador 3D), a linha de estado avisa que os custos
+        estão por atualizar; o botão "Atualizar" (``forcar``) recalcula sempre.
         """
         self.status_label.clear()
 
@@ -181,15 +180,17 @@ class OrcamentoCusteioPage(QWidget):
                 relatorio = RelatorioConsumosService(session)
                 if forcar:
                     relatorio.recalcular_versao(self.orcamento_versao_id)
-                elif relatorio.versao_em_trabalho(self.orcamento_versao_id):
-                    relatorio.recalcular_versao_se_necessario(
-                        self.orcamento_versao_id
-                    )
                 elif relatorio.custeio_desatualizado(self.orcamento_versao_id):
-                    self.status_label.setText(
-                        "Versão enviada ou bloqueada · preços gravados mantidos. "
-                        "Atualizar recalcula os custos."
-                    )
+                    if relatorio.versao_em_trabalho(self.orcamento_versao_id):
+                        self.status_label.setText(
+                            "Custos por atualizar · o custeio foi alterado desde "
+                            "o último cálculo. Carregue em Atualizar para recalcular."
+                        )
+                    else:
+                        self.status_label.setText(
+                            "Versão enviada ou bloqueada · preços gravados mantidos. "
+                            "Atualizar recalcula os custos."
+                        )
                 items = OrcamentoItemService(session).list_items_by_versao(
                     self.orcamento_versao_id
                 )
