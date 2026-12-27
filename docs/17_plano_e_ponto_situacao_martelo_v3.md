@@ -6874,3 +6874,43 @@ Verificado: ensaio do ecrã e quatro casos só com o motor. Não verificado: jan
 7. «Preço de …». Esperado: o divisor com o comprimento do troço inclinado e a linha «CORTE SUTADO CNC 5 EIXOS».
 8. Escrever 0. Esperado: volta tudo ao que era (mesmo preço).
 9. Escrever 60 numa zona de baixo com pouca altura. Esperado: erro «Divisor em ângulo: 60° é demais para a zona de baixo…» e o divisor fica direito.
+
+## 28-12-2026 — Configurador 3D, revisão «3D 12.18c»: recuos da zona, ângulo do divisor em «Dividir esta zona», «Desenhar» abre só o volume
+
+Pedidos do Paulo. Ficheiros: `app/ui/assets/configurador/model.js` (`recuar`, `lay`, `divide`, `joinGroup`), `app.js`
+(`recuosZona`, `campoAngulo`, `divideLeaf`, painel «Zona»), `martelo.js` (`no`, `vincular`, marca),
+`app/services/versoes_postos.py`, `tests/ensaio_configurador_qt.py`, `tests/test_configurador_traducao.py`.
+
+| Pedido | O que mudou |
+|---|---|
+| Recuos de zona (como no imos) | Com uma zona escolhida, a secção «Recuos da zona» tem 6 campos: Esquerda / Direita, Cima / Baixo, Frente / Trás. −50 = a zona fica 50 mm mais pequena desse lado; o lado oposto não mexe. Não é mover. |
+| Custeio dos recuos | As peças de dentro da zona vão com as medidas da zona encolhida (no custeio a zona vai como uma divisão virtual com a faixa vazia). |
+| Divisor em ângulo: não se via | «Dividir esta zona» → sentido «═ Horizontal» → campo «Ângulo (°)». E no painel da zona de um grupo em altura: «Ângulo do divisor do grupo (°)». |
+| «Desenhar» num item novo | O configurador abre só o volume com as medidas do item, sem laterais, teto, fundo e costas. |
+
+Verificado: ensaio do ecrã, teste Python do tradutor e painel dos recuos visto no navegador. Não verificado: janela do
+Martelo, custeio na base real.
+
+### Guião de teste (Paulo)
+
+**A · Recuos da zona**
+1. Confirmar «3D 12.18c» no topo do configurador.
+2. «+ Artigo» → no painel da direita «Caixa sem rodapé» → medidas 2400 × 1000 × 600 → «Dividir em colunas: 2». Clicar na zona da esquerda e pôr-lhe uma prateleira.
+3. No painel «Zona», descer até «Recuos da zona» (fica antes de «Dividir esta zona»). Em «Direita» escrever −50. Esperado: a caixa vermelha da zona fica 50 mm mais estreita do lado direito (fica um vazio de 50 mm até à divisória); a prateleira encurta 50 mm; o lado esquerdo não mexe; a zona da direita e a divisória ficam iguais.
+4. Em «Cima» escrever −50. Esperado: o cimo da zona desce 50 mm; o fundo fica onde está (a prateleira não muda de altura).
+5. Em «Trás» escrever −30 e em «Frente» −20. Esperado: a prateleira fica 50 mm menos funda, afastada 30 mm das costas.
+6. Em «Esquerda» escrever 30 (positivo). Esperado: o campo volta a 0 e nada muda (a zona não cresce para fora).
+7. «Preço de …». Esperado: a prateleira com o comprimento 50 mm mais curto (passo 3) e a largura cerca de 50 mm menor (passo 5).
+8. Ctrl+Z. Esperado: desfaz o último recuo. Botão «Repor recuos». Esperado: a zona volta ao tamanho todo e o preço volta ao inicial.
+9. Na zona da direita, «Módulo nesta zona» → escolher um bloco de 2 portas. Clicar no módulo: por baixo de «Mover o módulo» está «Recuos da zona». «Direita» −50 e «Cima» −60. Esperado: o módulo fica 50 mm mais estreito e 60 mm mais baixo (as peças dele encolhem), encostado à esquerda e em baixo. Comparar com «Mover o módulo → Direita (+) / esquerda (−)» −50: aí o módulo desloca-se inteiro e não muda de medidas.
+10. Com recuos numa zona, «Dividir» essa zona em «1:1». Esperado: as duas zonas novas ficam dentro do espaço já recuado. Clicar numa → «Abrir o grupo (divisor) ›»: os recuos estão no painel «Grupo de zonas».
+
+**B · Divisor em ângulo**
+1. Roupeiro 2400 × 1000 × 600. Clicar numa zona. Em «Dividir esta zona» escolher «═ Horizontal». Esperado: aparece o campo «Ângulo (°)» por baixo de «Tipo de divisor» (com «‖ Vertical» ou «⤢ Profundidade» não aparece).
+2. «Tipo de divisor»: Prateleira fixa. «Ângulo (°)»: 15. «Divisão linear»: 1:400mm. «Dividir». Esperado: a prateleira fixa fica inclinada, a descer para a direita, e o que está na zona de baixo é cortado por ela.
+3. Fica escolhida a zona de baixo. No painel «Zona», por baixo de «Divisor do grupo (tipo)», está «Ângulo do divisor do grupo (°)» com 15. Escrever −15. Esperado: passa a descer para a esquerda. Escrever 0. Esperado: divisor direito.
+
+**C · «Desenhar» num item novo**
+1. Orçamento → ecrã «Pedido e materiais» → juntar um item novo com medidas (ex.: 2400 × 1000 × 600) → botão «Desenhar» da linha.
+2. Esperado: o configurador abre com o volume vazio (só o tracejado com as medidas), sem laterais, teto, fundo nem costas. No painel da direita estão «Caixa completa» e «Caixa sem rodapé» para pôr as peças de uma vez.
+3. Abrir um item que já tinha desenho. Esperado: abre como estava.

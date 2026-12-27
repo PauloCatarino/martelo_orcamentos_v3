@@ -1209,3 +1209,53 @@ zonas. **Invariante:** sem ângulo (ou 0) nada muda — peças, custeio e JSON i
   paralelogramo, divisória cortada, zona de cima com aviso, custeio, ângulo negativo, ângulo a mais, 0 repõe tudo) e
   4 casos corridos em Node só com o motor (teto como divisor com módulo por baixo; virtual; com gaveta; junto com
   contorno). **Não visto:** a janela verdadeira do Martelo.
+
+## 3D 12.18c (Claude, 28-12-2026) — Recuos da zona; ângulo do divisor em «Dividir esta zona»; «Desenhar» abre só o volume
+
+**1 · Recuos da zona** (os «recuos de zona» do imos). Não é mover: a zona fica mais pequena do lado indicado e o lado
+oposto não mexe. É o mesmo que uma divisão virtual com uma faixa vazia desse lado, sem criar zonas.
+- **Dados.** `node.rec = {x0, x1, y0, y1, z0, z1}` (mm, **sempre ≤ 0**; só as chaves com valor) em qualquer nó da
+  árvore de zonas (folha ou grupo): `x0` esquerda, `x1` direita, `y0` baixo, `y1` cima, `z0` trás, `z1` frente.
+  Negativo recua, como nas «Arestas» das peças. Positivo não é aceite (a zona não cresce para fora: obrigava a
+  encurtar as peças à volta).
+- **Motor (`model.js`).** `recuar(r, rec)` no início de `lay`: encolhe o retângulo da zona antes de tudo o resto, por
+  isso as peças do interior, as divisões filhas, o módulo metido na zona (`laySub`), `leaves` e `nodes[id].r` (caixa
+  vermelha, tracejado, cotas) usam já a zona encolhida. Do lado recuado as folgas das portas sobrepostas (`r.o`)
+  ficam como na zona de dentro de uma divisão virtual. `divide` passa os recuos da folha para o grupo que a
+  substitui e `joinGroup` devolve-os à zona junta. Copiar / colar zona e a biblioteca levam `rec` (vai no nó).
+- **Custeio (`martelo.js`, `no`).** O tradutor Python (`configurador_traducao.py`) refaz as medidas das zonas pela
+  árvore, não pelo desenho: sem isto as prateleiras iam com a largura da zona inteira. Por isso a zona com recuos vai
+  embrulhada em divisões `VIRTUAL` com a faixa em mm (`<id>_rx` largura, `<id>_ry` altura, `<id>_rz` profundidade,
+  contada da frente). **Sem alterações no Python.** Os blocos em zonas já iam com as medidas desenhadas.
+- **Painel (`app.js`, `recuosZona`).** Secção «Recuos da zona» com 6 campos em 3 pares (Esquerda / Direita, Cima /
+  Baixo, Frente / Trás), nota e botão «Repor recuos». Aparece no painel «Zona» (antes de «Dividir esta zona»), no
+  painel do módulo metido numa zona (por baixo de «Mover o módulo») e no painel «Grupo de zonas».
+- **Limites.** Recuo maior do que a zona: a zona fica a 0 (não se desenha nada lá dentro) e o custeio pode recusar a
+  divisão. Ao colar uma zona noutra, valem os recuos da zona copiada (os da zona de destino perdem-se). «Dividir em
+  colunas» (1–4) do painel do artigo refaz a raiz e tira os recuos dela.
+
+**2 · Ângulo do divisor onde o Paulo o procurou.** O campo da 12.18b só estava no painel «Grupo de zonas». Agora:
+- «Dividir esta zona», com o sentido «═ Horizontal»: campo «Ângulo (°)» (`ui.div.ang`, 0 por defeito); o «Dividir» (e os
+  atalhos 1:1, 1:1:1…) põe-no em `node.ang` do grupo criado e o campo volta a 0.
+- Painel «Zona», quando a zona pertence a um grupo horizontal: «Ângulo do divisor do grupo (°)», por baixo de
+  «Divisor do grupo (tipo)». É o mesmo `node.ang` do painel «Grupo de zonas» (`campoAngulo`, um só código).
+- O motor não mudou: valem os limites da 12.18b (só a zona de baixo é cortada).
+
+**3 · «Desenhar» num item sem desenho abre só o volume.** `vincular` (`martelo.js`) deixou de pôr
+`estrutura: M.caixa({rod: 0})` (2 laterais, teto, fundo, costas): o artigo nasce com `estrutura: []`, só com as
+medidas do item. Apanha os dois caminhos que criam o artigo de um item editável sem desenho: abrir o configurador
+com `?item=<id>` (botão «Desenhar» do ecrã «Pedido e materiais») e clicar no separador «sem desenho 3D». **Não
+mudou:** itens com desenho gravado, «+ Artigo» e «Desenhar de novo no 3D» (já eram só o volume), modelos da
+biblioteca, comando rápido, leitura IA (`novoArtigo` com `pedido`). Commit separado, para se poder reverter sozinho.
+Atenção: um item aberto assim e gravado sem lhe pôr peças vai para o custeio sem peças de estrutura.
+
+- **Revisão:** «3D 12.18c» e `BUILD` 20261228-3D12.18c.
+- Testes: ensaio do ecrã — bloco «12.18c» dos recuos (painel, direita = divisão virtual `1:50mm`, positivo recusado,
+  cima / baixo / frente / trás, árvore do custeio, dividir e juntar, anular, repor, módulo na zona), bloco do ângulo
+  (campo só no sentido horizontal, «Dividir» com 15°, campo do grupo no painel da zona, 0 repõe) e o artigo do item
+  13 sem peças; `tests/test_configurador_traducao.py::test_recuos_da_zona_vao_como_divisoes_virtuais`.
+  **Não visto:** a janela verdadeira do Martelo nem um custeio na base real.
+- **Ensaio lento (não é destes blocos):** nesta máquina o ensaio demorou entre 1 min 46 s e 4 min 50 s (limite: 300 s).
+  Medido: os blocos «12.18c» gastam meio segundo; o tempo vai-se antes, nos blocos antigos que usam `espera()`
+  (temporizador): quando a máquina está mais lenta passam do 1.º minuto e cada um custa 60 s. Por resolver: trocar
+  esses `espera()` por `cede()` ou subir o limite.
