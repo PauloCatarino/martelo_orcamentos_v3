@@ -105,6 +105,7 @@
     if(m.canto?.painel) linhas.push("Canto cego "+(m.canto.lado==="E"?"esquerdo":"direito")+" · painel de canto "+m.canto.largura+" mm");
     else if(m.canto) linhas.push("Canto cego "+(m.canto.lado==="E"?"esquerdo":"direito")+
       " · zona cega "+m.canto.largura+" mm"+pecas("remate_v").filter(o=>o.canto).map(o=>" · remate "+o.p.lr+" mm").join(""));
+    { const pf = M.perfil(m), hs = (pf || []).map(q => q[1]); if (pf) linhas.push("Roupeiro sutado: altura de " + Math.round(Math.max(...hs)) + " a " + Math.round(Math.min(...hs)) + " mm"); }
     if (corpo) linhas.push("Interiores " + MPd(corpo,p=>!frente(p)&&!porFora(p)));
     for(const ar of new Set(parts.filter(p=>p.aro).map(p=>p.aro)))
       linhas.push([ar.nome,"aro "+ar.perfil,ar.cor,"vidro "+ar.vidro].join(" · "));
@@ -914,7 +915,7 @@
           Object.values(grupos).forEach(g => junta(lista, cod, {...extra, qt: g.q, comp: g.c, larg: g.l}));
         } else if (o.tipo === "portas") {
           const portas = layout.parts.filter(p => p.role === "door" && p.inst === o.id && p.cut), grupos = {};
-          portas.forEach(p => { const k = Math.round(p.cut.L) + "x" + Math.round(p.cut.W); (grupos[k] = grupos[k] || {c: Math.round(p.cut.L), l: Math.round(p.cut.W), q: 0}).q++; });
+          portas.forEach(p => { const k = Math.round(p.cut.L) + "x" + Math.round(p.cut.W) + (p.poly ? "s" : ""); (grupos[k] = grupos[k] || {c: Math.round(p.cut.L), l: Math.round(p.cut.W), q: 0}).q++; });
           Object.values(grupos).forEach(g => junta(lista, cod || "PORTA_SIMPLES+DOBRADICA+PUXADOR", {...extra, qt: g.q, comp: g.c, larg: g.l}));
         } else if (o.tipo === "gavetas_ext") {
           const fr = layout.parts.filter(p => p.role === "front" && p.inst === o.id && p.cut);
@@ -1041,6 +1042,11 @@
           const p = layout.parts.find(x => x.inst === o.id && x.cut);
           junta(lista, cod, {...extra, qt: 1, comp: p ? Math.round(p.cut.L) : undefined, larg: p ? Math.round(p.cut.W) : undefined});
         }
+        else if (cod && layout.parts.some(x => x.inst === o.id && x.cut && x.rc)) {
+          const grupos = {};
+          layout.parts.filter(p => p.inst === o.id && p.cut).forEach(p => { const k = Math.round(p.cut.L) + "x" + Math.round(p.cut.W); (grupos[k] = grupos[k] || {c: Math.round(p.cut.L), l: Math.round(p.cut.W), q: 0}).q++; });
+          Object.values(grupos).forEach(g => junta(lista, cod, {...extra, qt: g.q, comp: g.c, larg: g.l}));
+        }
         else if (cod) { const p = acab(cod) && layout.parts.find(x => x.inst === o.id && x.cut); junta(lista, cod, {...extra, qt: 1, ...(p ? {comp: Math.round(p.cut.L), larg: Math.round(p.cut.W)} : {})}); }
         else fora(t ? t.n : o.tipo);
       }
@@ -1076,7 +1082,9 @@
       const divisao = node.kids.map((_, i) => { const z = node.sizes[i]; return z ? (z < 0.5 ? "0" : r1(z) + "mm") : String((node.ratio || [])[i] || 1); }).join(":");
       if (divisor !== "VIRTUAL") node.kids.slice(0, -1).forEach((_, i) => {
         const sx = (node.sx || {})[i] || {}, tp = TIPO_DIV[divisor], v = variante({orla: sx.orla, vm: sx.vm,p:sx.p}, tp);
-        const pid = v && id(v.cod); if (pid) divisores[node.id + ":" + i] = {peca_id: pid, trocas: trocasDe({id: node.id + ":" + i, mat:sx.mat, ferr: sx.ferr, un: sx.un}, m, layout.parts)};
+        const rc = layout.parts.find(p => p.rc && p.cut && p.sel && p.sel.type === "sep" && p.sel.node === node.id && p.sel.index === i);
+        const pid = v && id(v.cod); if (pid) divisores[node.id + ":" + i] = {peca_id: pid, trocas: trocasDe({id: node.id + ":" + i, mat:sx.mat, ferr: sx.ferr, un: sx.un}, m, layout.parts),
+          ...(rc ? {comp: Math.round(rc.cut.L), larg: Math.round(rc.cut.W)} : {})};
       });
       return {id: node.id, sentido: {v: "V", h: "H", d: "P"}[node.dir], divisao, divisor, filhos: node.kids.map(k => no(k, layout))};
     }
@@ -1114,6 +1122,7 @@
       const conta = {}; let ng = 0;
       for (const it of folha.items || []) {
         const t = T[it.tipo];
+        if (L.sutado?.fora.includes(it.id)) continue; // roupeiro sutado: peça toda fora do contorno (não se desenha; há aviso)
         soltasDe(it, pecas, {zona: z}, 1, variante(it, it.tipo) || null);
         if (it.tipo === "gaveta_int") ng++;
         if (it.tipo === "prateleira" || it.tipo === "sapateira") {
@@ -1124,7 +1133,7 @@
             else avisos.push("Sapateira sem régua. Confirme as medidas da zona.");
           }
           const v = variante(it, "prateleira"), tr = trocasDe(it, m, partes);
-          if (it.tipo==="sapateira" || it.parcial || acab(v.cod)) { const p = partes.find(x => x.sel && x.sel.item === it.id && x.cut && !x.batente); junta(pecas, v.cod, {zona: z, qt: 1, orlaPrevista:p?.cut.o, comp: p ? Math.round(p.cut.L) : "LM", larg: p ? Math.round(p.cut.W) : "PM", trocas: tr}); }
+          if (it.tipo==="sapateira" || it.parcial || acab(v.cod) || partes.some(x => x.rc && x.cut && x.sel && x.sel.item === it.id)) { const p = partes.find(x => x.sel && x.sel.item === it.id && x.cut && !x.batente); junta(pecas, v.cod, {zona: z, qt: 1, orlaPrevista:p?.cut.o, comp: p ? Math.round(p.cut.L) : "LM", larg: p ? Math.round(p.cut.W) : "PM", trocas: tr}); }
           else if (tr) junta(pecas, v.cod, {zona: z, qt: 1, trocas: tr}); // ferragem escolhida (ou da regra): vai sozinha, com a troca
           else conta[v.cod] = (conta[v.cod] || 0) + 1;
         }
@@ -1132,7 +1141,7 @@
           if(it.p.ref && M.MP[it.p.ref]) solta(pecas,it.p.ref,{zona:z,qt:1});
           else avisos.push("Varão extraível sem referência válida. Reveja as Matérias-Primas.");
         }
-        else if (it.tipo === "varao") junta(pecas, "VARAO+SUPORTES", {zona: z, qt: 1, comp: "LM", trocas: trocasDe(it, m, partes)});
+        else if (it.tipo === "varao") junta(pecas, "VARAO+SUPORTES", {zona: z, qt: 1, comp: (rc => rc ? Math.round(rc.w) : "LM")(partes.find(x => x.rc && x.kind === "varao" && x.sel && x.sel.item === it.id)), trocas: trocasDe(it, m, partes)});
         else if (it.tipo === "gaveta_int" && it.p.caixa === "C") {
           const frente = partes.find(p=>p.inst===it.id && p.tipo==="gaveta_int" && p.cut);
           if(frente) gavetaCorrer(pecas,{zona:z},it,m,partes,[frente],comCorredica(trocasDe(it, m, partes),frente));
@@ -1158,6 +1167,8 @@
       junta(estrutura, "CALHA_LED", {qt: 1, comp: Math.round(p.w) + 20});
       avisos.push("Fita LED: só entrou a calha; transformador, cabos e sensor juntam-se no custeio (módulo «SISTEMA ILUMINACAO LED»)");
     }
+    { const sut = partes.reduce((n, p) => n + (p.sut || 0), 0) / 1000;
+      if (sut > 0) opera(undefined, {d: "CORTE SUTADO CNC 5 EIXOS · " + sut.toFixed(2).replace(".", ",") + " m", maq: "CNC_5_EIXOS", min: Math.round(sut * M.MIN_CORTE_SUTADO * 100) / 100}, 1); }
     const ledOp = sisLed?.op, luz = sisLed?.plano;
     if (sisLed?.padrao) avisos.push("LED · sistema por defeito em item LED separado (calha, sensor, transformador e cabos). A calha não entra no custeio do móvel. Confirme em «Configurar sistema LED»");
     if (luz && !ledOp.separado) { estrutura.push(...luz.estrutura); operacoes.push(...luz.operacoes); }
@@ -1400,7 +1411,7 @@
   }},"Gravar dados e 3D");
   const row = h("div", {id: "mt-row"}, bVoltar, tabs, estado, gravar3d, h("button",{class:"so-interno",title:"Compare linhas e preços ou duplique a versão gravada. A cópia não inclui alterações só em rascunho.",onclick:compararVersao},"Comparar / versão"), h("button",{class:"so-interno",title:"Simula todos os artigos e assinala diferenças de custeio, referências e quantidades sem alterar o orçamento.",onclick:()=>correr(false,true)},"Verificar orçamento 3D"), bPreco, bCriar, bTodos);
   document.querySelector("header").after(row);
-  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.16b";
+  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.17a";
   const diz = t => { estado.textContent = t; estado.title = t; if (B) B.dizer(t); };
 
   const artigoDe = id => S.P.modules.find(m => m.id === id);

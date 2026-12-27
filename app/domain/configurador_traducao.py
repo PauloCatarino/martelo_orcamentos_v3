@@ -175,7 +175,9 @@ def artigo_de_configuracao(config: dict) -> dict[str, Any]:
             comp, larg = cx.altura, cx.profundidade
         else:  # painel em profundidade: altura × largura
             comp, larg = cx.altura, cx.largura
-        pecas.append(_peca({"u": _u("d", divisor.zona_id, divisor.indice), **escolha}, CORPO, comp=_limpo(comp), larg=_limpo(larg)))
+        # Roupeiro sutado: a divisória ou prateleira recortada pelo contorno traz a medida desenhada, e essa manda.
+        medidas = {"comp": escolha.get("comp") or _limpo(comp), "larg": escolha.get("larg") or _limpo(larg)}
+        pecas.append(_peca({"u": _u("d", divisor.zona_id, divisor.indice), **escolha}, CORPO, **medidas))
 
     ordem = {zona.id: indice for indice, zona in enumerate(resolucao.zonas)}
     com_pecas = sorted({str(peca["zona"]) for peca in pecas_zona if str(peca["zona"]) in ordem}, key=ordem.__getitem__)

@@ -319,3 +319,71 @@ def test_operacao_manual_fica_na_divisao_da_sua_zona() -> None:
 def test_operacao_manual_invalida(operacao: dict, mensagem: str) -> None:
     with pytest.raises(ConfiguracaoInvalida, match=mensagem):
         artigo_de_configuracao(_config(5, operacoes=[operacao]))
+
+
+# ---------- roupeiro sutado (3D 12.17a): as medidas desenhadas mandam e soma-se o corte na CNC de 5 eixos ----------
+
+
+def _config_sutado(peca_id: int) -> dict:
+    """O roupeiro de `_config` com o contorno 2500 → 1000: lateral baixa, divisória recortada e 4,2 m de corte sutado."""
+    return _config(
+        peca_id,
+        estrutura=[
+            {"u": "e1", "peca_id": peca_id, "qt": 1, "comp": "HM", "larg": "PM"},  # lateral do lado alto: como sempre
+            {"u": "e2", "peca_id": peca_id, "qt": 1, "comp": 1019, "larg": 578},  # lateral do lado baixo: a medida desenhada
+        ],
+        divisores={"g:0": {"peca_id": peca_id, "comp": 1612, "larg": 578}},
+        operacoes=[{"u": "o1", "descricao": "CORTE SUTADO CNC 5 EIXOS · 4,20 m", "maquina": "CNC_5_EIXOS", "minutos": 12.6, "qt": 1}],
+        desenho={"contorno": {"vista": "frente", "pts": [[0, 2500], [1000, 1000]]}},
+    )  # fmt: skip
+
+
+def test_sutado_a_medida_desenhada_do_divisor_manda() -> None:
+    artigo = artigo_de_configuracao(_config_sutado(5))
+
+    lateral_alta, lateral_baixa, divisoria = artigo["pecas"][:3]
+    assert (lateral_alta["comp"], lateral_alta["larg"]) == ("HM", "PM")
+    assert (lateral_baixa["comp"], lateral_baixa["larg"]) == (1019, 578)
+    assert (divisoria["u"], divisoria["comp"], divisoria["larg"]) == ("d-g-0", 1612, 578)
+    assert artigo["ops"] == [
+        {"u": "o1", "mod": CORPO, "descricao": "CORTE SUTADO CNC 5 EIXOS · 4,20 m", "maquina": "CNC_5_EIXOS", "minutos": 12.6, "qt": 1}
+    ]  # fmt: skip
+
+
+def test_sem_contorno_o_divisor_continua_com_a_medida_da_zona() -> None:
+    """Invariante: sem medidas desenhadas no divisor (artigo sem contorno) a tradução é a de sempre."""
+    com, sem = _config_sutado(5), _config(5)
+    com["divisores"] = {"g:0": {"peca_id": 5}}
+
+    divisoria = artigo_de_configuracao(com)["pecas"][2]
+
+    assert (divisoria["comp"], divisoria["larg"]) == (2362, 578)
+    assert divisoria == artigo_de_configuracao(sem)["pecas"][1]
+
+
+def test_sutado_no_custeio_medidas_e_minutos_de_corte(base) -> None:  # noqa: F811
+    from app.models.def_maquina import DefMaquina
+
+    with Session(base.engine) as s:
+        s.add(DefMaquina(codigo="CNC_5_EIXOS", nome="CNC 5 Eixos", tipo="MANUAL", custo_hora=Decimal("60"), ativo=True))
+        s.commit()
+    servico = OrcamentoPassosService(base.engine)
+    direito = servico.criar(base.versao, artigo_de_configuracao(_config(base.peca)))
+    sutado = servico.criar(base.versao, artigo_de_configuracao(_config_sutado(base.peca)))
+
+    with Session(base.engine) as s:
+        linhas = _linhas(s, sutado.item_id)
+        assert [(l[0], l[2], l[3], l[5]) for l in linhas if l[0] == "PECA"] == [
+            ("PECA", Decimal("2500"), Decimal("600"), Decimal("1")),
+            ("PECA", Decimal("1019"), Decimal("578"), Decimal("1")),
+            ("PECA", Decimal("1612"), Decimal("578"), Decimal("1")),
+            ("PECA", Decimal("471.5"), Decimal("578"), Decimal("3")),
+        ]
+        corte = [l for l in OrcamentoItemCusteioLinhaService(s).repository.list_active_by_orcamento_item(sutado.item_id)
+                 if l.tipo_linha == "OPERACAO_MANUAL"]  # fmt: skip
+        assert len(corte) == 1 and "CORTE SUTADO" in (corte[0].descricao or "")
+        assert corte[0].minutos_unitarios == Decimal("12.6")
+        assert corte[0].custo_total == Decimal("12.6")  # 12,6 min a 60 €/h da máquina de teste
+        # o artigo direito não leva a operação nem as medidas recortadas
+        assert not [l for l in _linhas(s, direito.item_id) if l[0] == "OPERACAO_MANUAL"]
+    assert not [a for a in sutado.avisos if "CORTE SUTADO" in a]

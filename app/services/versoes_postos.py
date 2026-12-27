@@ -6,7 +6,7 @@ from sqlalchemy import inspect, text
 from app.config.versao import VERSAO_APLICACAO
 from app.domain.versoes_instalador import ha_versao_mais_recente
 
-BUILD = "20261227-3D12.16b"
+BUILD = "20261227-3D12.17a"
 
 # A última migração do alembic que este código conhece. O instalador não leva a pasta
 # ``alembic``, por isso fica escrita aqui; ``tests/test_auditoria_versao_base.py`` falha se

@@ -6682,3 +6682,52 @@ Entrada: Orçamentos → abrir o 261226_02 → Itens → «Configurar 3D» → �
 7. Com um lembrete ativo (por exemplo, portas sem puxador), clicar em «Criar … no Martelo» (ou «Atualizar …»). Esperado: janela «Falta alguma coisa?» com a lista e os botões «Voltar» e «Continuar mesmo assim». «Voltar»: nada é gravado e em cima lê-se «Nada gravado: reveja o desenho.». Repetir e «Continuar mesmo assim»: segue como antes (nome do item, preço, confirmação).
 8. Gravar um item com um lembrete (por exemplo sem puxador). Fechar o 3D → Relatórios → «Exportar Desenhos 3D». Esperado: pergunta «Desenhos 3D — falta alguma coisa?» com a lista. «Voltar»: não cria PDF e a linha de estado diz «Desenhos 3D: PDF não gerado (voltou para rever os desenhos).». Repetir e «Continuar mesmo assim»: o PDF é criado.
 9. Num orçamento sem lembretes, «Exportar Desenhos 3D» cria o PDF sem perguntar nada.
+
+## 27-12-2026 — Configurador 3D, revisão «3D 12.17a»: roupeiros sutados vistos de frente
+
+Roupeiros por baixo de escadas ou com o teto inclinado de um lado ao outro. Detalhe técnico em `docs/CONFIGURADOR_3D_CODEX.md` (secção «3D 12.17a»).
+Ficheiros: `app/ui/assets/configurador/model.js`, `view3d.js`, `app.js`, `martelo.js`; `app/domain/configurador_traducao.py`; `app/services/versoes_postos.py`; `tests/ensaio_configurador_qt.py`; `tests/test_configurador_traducao.py`.
+
+| Pedido | O que mudou |
+|---|---|
+| Forma do volume | Botão «Forma do volume (sutado)…» no painel do artigo: desenha-se a linha de cima do volume, vista de frente (clicar na linha cria um ponto; arrastar ou escrever a medida). |
+| Peças | O teto acompanha a rampa; laterais e divisórias ficam com a altura que a rampa dá; costas e portas ficam com o canto de cima cortado em ângulo; prateleiras e varões encurtam. |
+| Avisos | O que não cabe por baixo da rampa, porta com as dobradiças do lado mais baixo, portas de correr (não suportadas), rodateto. |
+| Custeio | A peça recortada vai com a medida do retângulo que a envolve e soma-se «CORTE SUTADO CNC 5 EIXOS», a 3 minutos por metro, na máquina `CNC_5_EIXOS`. |
+
+**Limites a saber**
+- Um artigo sem sutamento fica exatamente como era (desenho, peças, custeio).
+- Só a linha de cima se edita; o chão e os dois lados ficam direitos. Um sutamento por artigo.
+- Gavetas e acessórios não são recortados: se não cabem, aparece um aviso de erro.
+- Rodateto e guarnições não acompanham a rampa.
+- **A confirmar:** contam como corte sutado o topo em ângulo das laterais e divisórias, as pontas do teto em rampa e as arestas inclinadas das portas e das costas. As prateleiras encurtadas não contam.
+- A tarifa é a da máquina `CNC_5_EIXOS` (Configurações → Máquinas). Sem essa máquina, a linha do corte não entra e fica um aviso.
+- A fonte `SIMULADOR_3D\src\` não foi tocada: copia-se depois do OK.
+- **Não visto:** a janela verdadeira do Martelo, o editor com o rato verdadeiro e o PDF «Desenhos 3D».
+
+#### Guiões de teste
+Entrada: Orçamentos → abrir o 261226_02 → Itens → «Configurar 3D» → «Abrir projeto completo». No cabeçalho deve ler-se «3D 12.17a».
+
+**0 — Nada muda sem sutamento**
+1. Abrir um artigo que já existe e clicar em «Preço de …». Esperado: o mesmo preço de antes desta revisão; nenhum aviso novo.
+
+**1 — Criar o sutamento**
+1. Biblioteca → inserir um roupeiro de 3 portas e 3 colunas. Clicar no artigo. No painel da direita: «Altura A» 2400, «Largura L» 1500.
+2. Por baixo de «Quantidade / Elevação», clicar em «Forma do volume (sutado)…». Esperado: janela «Forma do volume (sutado) · vista de frente» com o retângulo do artigo, a linha de cima a vermelho e uma lista com «Canto esquerdo» e «Canto direito».
+3. Na lista, em «Canto direito», escrever 900 na «Altura (mm)» e carregar em Tab. Esperado: o desenho passa a uma rampa; por cima da linha lê-se o comprimento e o ângulo (cerca de 2121 mm · 45,0°); em baixo «Sutado: altura de 2400 a 900 mm.».
+4. Clicar a meio da linha vermelha. Esperado: aparece um ponto novo («Ponto 1») na lista. Arrastá-lo com o rato: a posição e a altura mudam ao milímetro. Clicar no «×» desse ponto: sai.
+5. «OK». Esperado: o roupeiro fica em rampa no 3D: lateral direita baixa, divisórias cada uma com a sua altura, teto inclinado, costas e 3 portas com o canto de cima cortado. No painel, ao lado do botão: «Sutado: altura de 2400 a 900 mm».
+6. Botão «Frente» (vista de frente) e «Fechadas». Esperado: as 3 portas desenham a rampa.
+7. Ctrl+Z. Esperado: volta o retângulo, tal como estava. Ctrl+Y: volta o sutado.
+
+**2 — Avisos**
+1. Com o roupeiro sutado, abrir a pastilha dos avisos (em baixo, à esquerda). Esperado: «Porta 3 sutada com as dobradiças do lado mais baixo…» e, se havia prateleiras ou varões altos nas colunas baixas, «… fica fora do contorno: não se desenha nem entra no custeio…».
+2. Pôr uma gaveta interior alta na coluna da direita (a 700 mm). Esperado: aviso vermelho «Gaveta não cabe por baixo da rampa…». Tirar a gaveta: o aviso sai.
+
+**3 — Custeio**
+1. «Preço de …». Esperado: nas linhas do custeio, a lateral direita com cerca de 919 mm de comprimento; 3 linhas de portas, cada uma com a sua altura; o teto com cerca de 2068 mm; e uma linha de operação manual «CORTE SUTADO CNC 5 EIXOS · 7,03 m» na máquina CNC de 5 eixos, com 21,08 minutos (metros × 3). Os metros mudam com o interior e as portas do modelo.
+2. «Criar … no Martelo». Esperado: o item fica com a linha «- Roupeiro sutado: altura de 2400 a 900 mm» na descrição. Fechar e voltar a abrir o 3D: o artigo continua sutado.
+3. Voltar à janela «Forma do volume (sutado)…», «Repor retângulo», «OK», «Atualizar …». Esperado: o preço volta ao do roupeiro direito e a linha do corte sutado desaparece.
+
+**4 — PDF**
+1. Relatórios → «Exportar Desenhos 3D». Esperado: o roupeiro sutado aparece em rampa, com portas fechadas e abertas.

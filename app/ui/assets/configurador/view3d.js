@@ -319,7 +319,7 @@ class View3D {
           }
           const ng = p.holes && p.holes.length ? this.notched(p) : null; // placa atravessada por um pilar / viga
           if (ng && !ng.geo) continue;
-          mesh = new THREE.Mesh(ng ? ng.geo : new THREE.BoxGeometry(W, H, D), m0);
+          mesh = new THREE.Mesh(ng ? ng.geo : p.poly ? this.sutada(p) : new THREE.BoxGeometry(W, H, D), m0);
           // A textura IVIS tem o veio no eixo V. Projetar pelas medidas de corte.
           if(p.cut && p.eixos && !p.aro && !ui.wire) {
             const {position,uv}=mesh.geometry.attributes;
@@ -354,6 +354,7 @@ class View3D {
             mesh.geometry.translate(0,0,D/2-2*S);
           }
           mesh.position.set((p.x + p.w / 2) * S, (p.y + p.h / 2) * S, (p.z + p.d / 2) * S);
+          if (p.rotZ) mesh.rotation.z = p.rotZ; // teto em rampa (roupeiro sutado)
           // puxador
           const isPux = x => x.grupo === "puxador" || x.tipo_mp === "PUXADOR" || (Model.MP[x.ref] || {}).tipo === "PUXADOR";
           const frontal = p.role === "door" || (p.slide && (p.role === "front" || p.tipo === "gaveta_int"));
@@ -410,10 +411,12 @@ class View3D {
           }
           // dobradiças: discos cinzentos do lado das dobradiças (quantidade da regra)
           const dob = p.role === "door" && p.door && !p.door.sliding && (p.hw || []).find(x => x.grupo === "dobradica");
+          // porta sutada: as dobradiças repartem-se pela altura do lado delas
+          const hx0 = p.door && p.door.hinge === "L" ? p.x : p.x + p.w, Hd = dob && p.poly ? (Math.max(...p.poly.filter(v => Math.abs(v[0] - hx0) < 1).map(v => v[1])) - p.y) * S : H;
           if (dob) for (let i = 0; i < Math.round(dob.q); i++) {
             const c = new THREE.Mesh(new THREE.CylinderGeometry(0.0175, 0.0175, 0.004, 18), this.material("", "rail"));
             c.rotation.x = Math.PI / 2; const n = Math.round(dob.q);
-            c.position.set((p.door.hinge === "L" ? -1 : 1) * (W / 2 - 0.03), -H / 2 + 0.1 + i * (H - 0.2) / Math.max(1, n - 1), -D / 2 - 0.002);
+            c.position.set((p.door.hinge === "L" ? -1 : 1) * (W / 2 - 0.03), -H / 2 + 0.1 + i * (Hd - 0.2) / Math.max(1, n - 1), -D / 2 - 0.002);
             mesh.add(c);
           }
           // Distribuição indicativa por lado, com a quantidade da peça.
@@ -597,6 +600,13 @@ class View3D {
         if (l.ticks) for (const p of [l.a, l.b]) seg([p[0] + l.ticks[0], p[1] + l.ticks[1], p[2] + l.ticks[2]], [p[0] - l.ticks[0], p[1] - l.ticks[1], p[2] - l.ticks[2]]);
       }
     }
+  }
+
+  // peça de frente recortada pelo contorno do volume (roupeiro sutado): o polígono esticado na espessura
+  sutada(p) {
+    const S = this.S, cx = p.x + p.w / 2, cy = p.y + p.h / 2;
+    const forma = new THREE.Shape(p.poly.map(([x, y]) => new THREE.Vector2((x - cx) * S, (y - cy) * S)));
+    return new THREE.ExtrudeGeometry(forma, {depth: p.d * S, bevelEnabled: false}).translate(0, 0, -p.d * S / 2);
   }
 
   // placa com recorte (pilar / viga): a placa menos os buracos, só para o desenho. Devolve a malha e as linhas do contorno
