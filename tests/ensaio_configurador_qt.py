@@ -1702,33 +1702,61 @@ ensaio = """
      verificar(!s.P.modules.length && q("#inicio"),"anular volta ao ecrã de entrada");
      cartoes().at(-1).click();
      verificar(s.P.modules.length===1 && !s.P.modules[0].estrutura.length && !q("#inicio"),"móvel vazio");
-     // 2 · interiores prontos: uma coluna, anular, todas as colunas; portas e estrutura ficam
+     // 2 · interiores prontos: 5 cartões; uma coluna, anular, todas as colunas; bloco de gavetas da biblioteca; portas e estrutura ficam
      let r3=mk("roupeiro_3v"); s.P.modules=[r3]; s.sel={type:"module",mod:r3.id}; s.render();
-     const estrutura=JSON.stringify(r3.estrutura), itens=()=>s.P.modules[0].root.kids.map(k=>k.items.map(i=>i.tipo).join("+"));
-     verificar(["Só prateleiras","Maleiro + varão","2 varões","Varão + gavetas","Prateleiras + gavetas"].every(n=>cartaoInt(n)?.title.length>10 && cartaoInt(n).querySelector("svg")),"cartões dos interiores");
+     const estrutura=JSON.stringify(r3.estrutura), itens=()=>s.P.modules[0].root.kids.map(k=>k.kids?"bloco":k.items.map(i=>i.tipo).join("+"));
+     const NOMES=["Só prateleiras","Maleiro + varão + 2 prateleiras","2 varões + 2 prateleiras","Maleiro + varão + bloco 3 gavetas","Prateleiras + bloco 3 gavetas"];
+     const cartoesInt=()=>[...document.querySelectorAll("#inspector .intcard")];
+     verificar(cartoesInt().map(b=>b.getAttribute("aria-label")).join("|")===NOMES.join("|") && cartoesInt().every(b=>b.title.length>10 && b.querySelector("svg")),"os 5 cartões dos interiores, por ordem "+cartoesInt().map(b=>b.textContent));
      const antes3=itens().join("|");
-     cartaoInt("2 varões").click();
+     cartaoInt(NOMES[2]).click();
      verificar(itens().join("|")===antes3 && q("#toast").textContent.includes("3 colunas"),"com 3 colunas e nenhuma escolhida, pede para escolher");
      s.sel={type:"leaf",mod:r3.id,leaf:r3.root.kids[1].id}; s.render();
-     cartaoInt("2 varões").click();
+     // sem o modelo do gaveteiro na biblioteca, os cartões com bloco ficam apagados e não mexem no desenho
+     verificar(cartaoInt(NOMES[3]).classList.contains("off") && cartaoInt(NOMES[4]).classList.contains("off") && !cartaoInt(NOMES[0]).classList.contains("off"),"cartões com bloco apagados sem o modelo");
+     cartaoInt(NOMES[3]).click();
+     verificar(itens().join("|")===antes3 && q("#toast").textContent.includes("BLOCO_3_GVT_INT"),"sem o modelo, avisa e não mexe "+q("#toast").textContent);
+     cartaoInt(NOMES[2]).click();
      verificar(itens()[1]==="prateleira+varao+prateleira+varao" && itens()[0]==="prateleira+varao" && JSON.stringify(s.P.modules[0].estrutura)===estrutura,"interior só na coluna escolhida "+itens());
      q("#t-undo").click();
      verificar(itens().join("|")===antes3,"anular o interior "+itens());
      q("#t-redo").click();
      verificar(itens()[1]==="prateleira+varao+prateleira+varao","refazer o interior");
+     r3=s.P.modules[0]; s.sel={type:"leaf",mod:r3.id,leaf:r3.root.kids[0].id}; s.render(); cartaoInt(NOMES[1]).click();
+     { const a=s.P.modules[0].root.kids[0].items, alto=s.leafById(s.P.modules[0].root.kids[0].id).h;
+       verificar(a.map(i=>i.tipo+"@"+i.y).join()===["prateleira@"+(alto-380),"varao@"+(alto-450),"prateleira@600","prateleira@300"].join(),"maleiro, varão e 2 prateleiras em baixo "+a.map(i=>i.tipo+"@"+i.y)); }
+     // o gaveteiro vem da biblioteca do utilizador (pelo nome): volume com recuo da frente e, lá dentro, o caixote com 3 gavetas
+     const caixote=Model.artigo({name:"Zona com peças",w:800,h:610,d:525,estrutura:[Model.inst("lateral",{lado:"E"}),Model.inst("lateral",{lado:"D"}),Model.inst("teto"),Model.inst("fundo"),Model.inst("gavetas_ext",{n:3,alt:190})]});
+     const gaveteiro=Model.artigo({name:"BLOCO_3_GVT_INT",w:800,h:610,d:600,root:{id:Model.uid("v"),dir:"d",virt:true,sizes:[75,null],ratio:[1,1],adj:{},kids:[Model.leaf([]),Object.assign(Model.leaf([]),{sub:caixote})]}});
+     s.lib=[...s.lib.filter(x=>!x.fab),{id:"Lgvt",code:"MOD-901",n:"BLOCO_3_GVT_INT",cat:"Blocos para zonas",m:s.copiaParaLib(gaveteiro,"BLOCO_3_GVT_INT")}];
      r3=s.P.modules[0]; s.sel={type:"module",mod:r3.id}; s.render();
+     verificar(!cartaoInt(NOMES[3]).classList.contains("off") && cartaoInt(NOMES[3]).title.includes("BLOCO_3_GVT_INT"),"cartões com bloco ativos com o modelo na biblioteca");
+     const antesBloco=JSON.stringify(s.P.modules[0].root), passos=()=>q("#t-undo").disabled;
      [...document.querySelectorAll("#inspector label.inc")].find(l=>l.textContent.includes("Aplicar a todas as colunas")).querySelector("input").click();
-     cartaoInt("Varão + gavetas").click();
-     verificar(itens().every(t=>t==="gaveta_int+gaveta_int+gaveta_int+prateleira+varao") && JSON.stringify(s.P.modules[0].estrutura)===estrutura,"todas as colunas "+itens());
-     s.ui.intTodas=false;
+     cartaoInt(NOMES[3]).click();
+     const colunas=()=>s.P.modules[0].root.kids;
+     verificar(colunas().every(k=>k.dir==="h" && k.virt && k.pronto && k.sizes[0]===610 && k.sizes[1]===null && k.kids[0].sub?.libId==="Lgvt" && JSON.stringify(k.kids[0].sub).includes("gavetas_ext") &&
+       k.kids[0].sub.root.sizes[0]===75 && k.kids[1].items.map(i=>i.tipo).join("+")==="prateleira+varao") && JSON.stringify(s.P.modules[0].estrutura)===estrutura,"bloco de gavetas em todas as colunas "+JSON.stringify(colunas()).slice(0,400));
+     { const lf=s.leafById(colunas()[1].kids[1].id), sub=s.layouts.find(l=>l.m===colunas()[1].kids[0].sub);
+       verificar(lf && Math.abs(lf.h-(2487-610))<1 && sub && Math.abs(sub.m.h-610)<1 && Math.abs(sub.m.w-lf.w)<1 && colunas()[1].kids[1].items[0].y===Math.round(lf.h-380),"alturas: bloco 610 e o resto por cima "+JSON.stringify([lf?.h,sub?.m.h,sub?.m.w,lf?.w]));
+       verificar(s.colunasDe(s.P.modules[0]).length===3 && !s.faltas().some(x=>x.text.includes("coluna vazia")),"coluna com bloco conta como uma e não é vazia "+s.faltas().map(x=>x.text)); }
+     q("#t-undo").click();
+     verificar(JSON.stringify(s.P.modules[0].root)===antesBloco,"um só passo de anular para as 3 colunas");
+     q("#t-redo").click(); s.ui.intTodas=false;
+     // voltar a escolher um interior com o bloco escolhido: troca a coluna inteira, sem deixar o bloco antigo
+     const idColuna=colunas()[2].id;
+     s.sel={type:"module",mod:colunas()[2].kids[0].sub.id}; s.render(); cartaoInt(NOMES[4]).click();
+     verificar(colunas()[2].id===idColuna && colunas()[2].kids.length===2 && colunas()[2].kids[0].sub.libId==="Lgvt" && colunas()[2].kids[1].items.length>=2 && colunas()[2].kids[1].items.every(i=>i.tipo==="prateleira") && colunas()[1].kids[1].items.length===2,"prateleiras + bloco só nessa coluna "+JSON.stringify(colunas()[2]).slice(0,300));
+     s.sel={type:"leaf",mod:s.P.modules[0].id,leaf:colunas()[2].kids[1].id}; s.render(); cartaoInt(NOMES[0]).click();
+     verificar(colunas()[2].id===idColuna && !colunas()[2].kids && !colunas()[2].pronto && colunas()[2].items.every(i=>i.tipo==="prateleira") && JSON.stringify(s.P.modules[0].estrutura)===estrutura,"só prateleiras tira o bloco "+JSON.stringify(colunas()[2]).slice(0,300));
      { // coluna já dividida por uma prateleira: sai o interior todo, a zona e os ajustes dela ficam; gavetas exteriores não são coluna
        const m=mk("roupeiro"); s.P.modules=[m]; s.render();
        s.ui.shelfSplit=true; s.addItem("prateleira",m.root.id,1200);
        const a=s.P.modules[0], id=a.root.id; a.root.adj={x0:5};
        verificar(a.root.kids && s.colunasDe(a).length===1,"coluna com prateleira a dividir");
-       s.sel={type:"leaf",mod:a.id,leaf:a.root.kids[1].id}; s.render(); cartaoInt("Maleiro + varão").click();
+       s.sel={type:"leaf",mod:a.id,leaf:a.root.kids[1].id}; s.render(); cartaoInt(NOMES[2]).click();
        const b=s.P.modules[0].root;
-       verificar(!b.kids && b.id===id && b.adj.x0===5 && b.items.map(i=>i.tipo).join("+")==="prateleira+varao","interior substituído, zona mantida "+JSON.stringify(b));
+       verificar(!b.kids && b.id===id && b.adj.x0===5 && b.items.map(i=>i.tipo).join("+")==="prateleira+varao+prateleira+varao","interior substituído, zona mantida "+JSON.stringify(b));
        const z=mk("zonas"); s.P.modules=[z]; s.sel={type:"module",mod:z.id}; s.render();
        s.ui.intTodas=true; s.aplicarInterior("prat"); s.ui.intTodas=false;
        const subs=s.P.modules[0].root.kids.map(k=>k.sub);

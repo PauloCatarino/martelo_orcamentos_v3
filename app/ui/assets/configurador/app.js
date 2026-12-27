@@ -649,38 +649,50 @@
     return wrap;
   }
 
+  // «bloco»: em baixo entra o módulo gaveteiro da biblioteca, numa zona só dele; «make» dá o que fica por cima.
+  // «soVao»: só nos botões «Encher o vão» (peças soltas na zona escolhida); não tem cartão nos «Interiores prontos».
   const PRESETS = {
     prat: {n: "Só prateleiras", make: H => { const n = Math.max(1, Math.round(H / 360) - 1); return Array.from({length: n}, (_, i) => ["prateleira", Math.round(H * (i + 1) / (n + 1)) - 9]); }},
-    longa: {n: "Maleiro + varão", make: H => [["prateleira", H - 380], ["varao", H - 450]]},
-    dupla: {n: "2 varões", make: H => [["prateleira", H - 380], ["varao", H - 450], ["prateleira", Math.round(H / 2) - 50], ["varao", Math.round(H / 2) - 120]]},
-    vgav: {n: "Varão + gavetas", make: H => [["gaveta_int", 0], ["gaveta_int", 190], ["gaveta_int", 380], ["prateleira", H - 380], ["varao", H - 450]]},
-    gav: {n: "Prateleiras + gavetas", make: H => [["gaveta_int", 0], ["gaveta_int", 190], ["gaveta_int", 380], ...(n => Array.from({length: n}, (_, i) => ["prateleira", 600 + Math.round((H - 600) * (i + 1) / (n + 1))]))(Math.max(0, Math.round((H - 600) / 360)))]},
-    sapatos: {n: "Sapatos", make: H => Array.from({length: Math.max(1, Math.floor((H - 100) / 220))}, (_, i) => ["sapateira", 60 + i * 220])},
+    longa: {n: "Maleiro + varão + 2 prateleiras", make: H => [["prateleira", H - 380], ["varao", H - 450], ["prateleira", 600], ["prateleira", 300]]},
+    dupla: {n: "2 varões + 2 prateleiras", make: H => [["prateleira", H - 380], ["varao", H - 450], ["prateleira", Math.round(H / 2) - 50], ["varao", Math.round(H / 2) - 120]]},
+    mgav: {n: "Maleiro + varão + bloco 3 gavetas", bloco: true, make: H => [["prateleira", H - 380], ["varao", H - 450]]},
+    pgav: {n: "Prateleiras + bloco 3 gavetas", bloco: true, make: H => PRESETS.prat.make(H)},
+    gav: {n: "Gavetas soltas + prateleiras", soVao: true, make: H => [["gaveta_int", 0], ["gaveta_int", 190], ["gaveta_int", 380], ...(n => Array.from({length: n}, (_, i) => ["prateleira", 600 + Math.round((H - 600) * (i + 1) / (n + 1))]))(Math.max(0, Math.round((H - 600) / 360)))]},
+    sapatos: {n: "Sapatos", soVao: true, make: H => Array.from({length: Math.max(1, Math.floor((H - 100) / 220))}, (_, i) => ["sapateira", 60 + i * 220])},
   };
   function fillLeaf(lf, key) {
     const list = PRESETS[key].make(lf.h).filter(([t, y]) => y >= 0 && y + probeH(t) <= lf.h);
     lf.node.items = list.map(([t, y]) => Model.item(t, Math.round(y)));
   }
   // ---------- Interiores prontos por coluna ----------
-  // Coluna = zona onde cabe um interior: uma zona simples, ou uma zona já dividida só por prateleiras (conta inteira).
+  // O gaveteiro (laterais, teto, fundo e 3 gavetas, recuado da frente) é um modelo da biblioteca do utilizador: não há
+  // modelo de fábrica. Procura-se pelo nome, porque o id muda de biblioteca para biblioteca.
+  const BLOCO_GAVETAS = "BLOCO_3_GVT_INT";
+  const blocoGavetas = () => lib.find(L => !L.oculto && L.m && semAcento(L.n).trim().replace(/\s+/g, "_") === BLOCO_GAVETAS);
+  // Coluna = zona onde cabe um interior: uma zona simples, uma zona já dividida só por prateleiras (conta inteira), ou
+  // uma coluna que já levou um interior pronto com bloco de gavetas (marca «pronto»: conta inteira, com o bloco).
   // Divisões verticais, em profundidade e virtuais percorrem-se por dentro, tal como os módulos metidos em zonas.
   // Ficam de fora o que não é caixote normal (módulo do Martelo, objeto, canto cego) e as zonas tapadas por gavetas exteriores.
   function colunasDe(m, node = m.root, out = []) {
     if (m.mmod || m.objeto || m.maquina || m.canto) return out;
+    if (node.kids && node.pronto) { out.push({m, node}); return out; }
     if (!node.kids) { if (node.sub) colunasDe(node.sub, node.sub.root, out); else if (leafById(node.id)) out.push({m, node}); return out; }
     let simples = true; Model.walk(node, n => { if (n.sub || n.virt || (n.kids && n.dir !== "h") || ["teto", "fundo"].includes(n.pt)) simples = false; });
     if (simples) out.push({m, node}); else node.kids.forEach(k => colunasDe(m, k, out));
     return out;
   }
-  // a coluna onde está a seleção; com um artigo ou um grupo escolhido, as colunas que ele tem
+  // a coluna onde está a seleção (mesmo dentro do bloco de gavetas dela); com um artigo ou um grupo escolhido, as colunas que ele tem
   function colunasSel() {
     const m = selMod(); if (!m) return [];
     const id = sel.leaf || sel.node, f = id && Model.findNode(m, id), no = f ? f.node : m.root;
-    const dentro = colunasDe(modOf(topId(m.id))).find(c => c.m === m && Model.findNode({root: c.node}, no.id));
+    const temDentro = node => { let r = false; Model.walk(node, n => { if (n.sub && (n.sub === m || temDentro(n.sub.root))) r = true; }); return r; };
+    const dentro = colunasDe(modOf(topId(m.id))).find(c => (c.m === m && Model.findNode({root: c.node}, no.id)) || temDentro(c.node));
     return dentro ? [dentro] : colunasDe(m, no);
   }
   function aplicarInterior(key) {
     const m = selMod(); if (!m) return toast("Escolha primeiro um artigo");
+    const pr = PRESETS[key], B = pr.bloco && blocoGavetas(), hb = B ? B.m.h : 0;
+    if (pr.bloco && !B) return toast(`Falta na sua Biblioteca o modelo «${BLOCO_GAVETAS}» (bloco de 3 gavetas interiores): grave-o ou importe-o com esse nome`);
     const top = modOf(topId(m.id));
     const cols = (ui.intTodas ? colunasDe(top) : colunasSel()).map(c => ({...c, r: (zoneInfo(c.m, c.node.id) || {}).r})).filter(c => c.r); // medidas do desenho, antes de mexer
     if (!cols.length) return toast("Aqui não há nenhuma coluna onde caiba um interior pronto");
@@ -688,34 +700,46 @@
     let fora = 0;
     change(() => {
       for (const {node, r} of cols) {
-        const lista = PRESETS[key].make(r.h).filter(([t, y]) => y >= 0 && y + probeH(t) <= r.h), cabe = lista.filter(([t]) => fits(t, r).ok);
+        const alto = r.h - hb; // o que sobra por cima do bloco de gavetas
+        if (B && alto < 300) { fora++; continue; } // coluna baixa de mais para o bloco: fica como estava
+        const lista = pr.make(alto).filter(([t, y]) => y >= 0 && y + probeH(t) <= alto), cabe = lista.filter(([t]) => fits(t, {...r, h: alto}).ok);
         if (cabe.length < lista.length) fora++;
-        // só o interior: a zona fica (com os ajustes dela), as prateleiras que a dividiam saem
-        for (const k of ["kids", "dir", "sizes", "ratio", "pt", "sx", "virt", "distribGav", "passoPrat", "folgaGavetas"]) delete node[k];
-        node.items = cabe.map(([t, y]) => Model.item(t, Math.round(y)));
+        // só o interior: a zona fica (com os ajustes dela); sai o que a dividia e o que tinha dentro
+        for (const k of ["kids", "items", "dir", "sizes", "ratio", "pt", "sx", "virt", "pronto", "distribGav", "passoPrat", "folgaGavetas"]) delete node[k];
+        const itens = cabe.map(([t, y]) => Model.item(t, Math.round(y)));
+        if (!B) { node.items = itens; continue; }
+        // bloco da biblioteca metido numa zona, como em «Módulo nesta zona»: divisão virtual «<altura do bloco>mm:1»
+        const sub = Object.assign(clone(B.m), {libId: B.id}), baixo = Model.leaf([]);
+        Model.reid(sub); Model.migrate({modules: [sub]});
+        if (sub.adaptarVao == null) Model.adaptarModelo(P, sub, true);
+        Model.putSub(baixo, sub);
+        Object.assign(node, {dir: "h", virt: true, pronto: true, sizes: [hb, null], ratio: [1, 1], adj: node.adj || {}, kids: [baixo, Model.leaf(itens)]});
       }
-      sel = cols.length === 1 ? {type: "leaf", mod: cols[0].m.id, leaf: cols[0].node.id} : {type: "module", mod: top.id};
+      const c = cols[0];
+      sel = cols.length > 1 ? {type: "module", mod: top.id} : {type: "leaf", mod: c.m.id, leaf: (c.node.kids ? c.node.kids[1] : c.node).id};
     });
-    toast(`«${PRESETS[key].n}» ${cols.length === 1 ? "nesta coluna" : "em " + cols.length + " colunas"}` + (fora ? ` · em ${fora} ficaram de fora peças que não cabem` : "") + " (Ctrl+Z desfaz)");
+    toast(`«${pr.n}» ${cols.length === 1 ? "nesta coluna" : "em " + cols.length + " colunas"}` + (fora ? ` · em ${fora} não coube tudo` : "") + " (Ctrl+Z desfaz)");
   }
   function svgInterior(key) {
-    const H = 2200, W = 34, A = 46, y = v => (A - 1 - v / H * (A - 2)).toFixed(1);
+    const pr = PRESETS[key], hb = pr.bloco ? 610 : 0, H = 2200, W = 34, A = 46, y = v => (A - 1 - v / H * (A - 2)).toFixed(1);
     let s = `<svg viewBox="0 0 ${W} ${A}" width="${W}" height="${A}"><rect x=".5" y=".5" width="${W - 1}" height="${A - 1}" fill="#fff" stroke="#6b5847"/>`;
-    for (const [t, v] of PRESETS[key].make(H)) {
-      if (t === "gaveta_int") s += `<rect x="3" y="${y(v + 170)}" width="${W - 6}" height="${(170 / H * (A - 2)).toFixed(1)}" fill="#e9dfd2" stroke="#6b5847" stroke-width=".6"/>`;
-      else s += `<line x1="${t === "varao" ? 3 : 1}" x2="${W - (t === "varao" ? 3 : 1)}" y1="${y(v)}" y2="${y(v)}" stroke="${t === "varao" ? "#b3382c" : "#6b5847"}" stroke-width="${t === "varao" ? 1.6 : 1.1}"/>`;
-    }
+    if (hb) for (let i = 0; i < 3; i++) s += `<rect x="3" y="${y((i + 1) * hb / 3)}" width="${W - 6}" height="${(hb / 3 / H * (A - 2)).toFixed(1)}" fill="#e9dfd2" stroke="#6b5847" stroke-width=".6"/>`;
+    for (const [t, v] of pr.make(H - hb))
+      s += `<line x1="${t === "varao" ? 3 : 1}" x2="${W - (t === "varao" ? 3 : 1)}" y1="${y(v + hb)}" y2="${y(v + hb)}" stroke="${t === "varao" ? "#b3382c" : "#6b5847"}" stroke-width="${t === "varao" ? 1.6 : 1.1}"/>`;
     return s + "</svg>";
   }
   function painelInteriores() {
-    const cols = colunasSel(), todas = colunasDe(modOf(topId(selMod().id))).length;
+    const cols = colunasSel(), todas = colunasDe(modOf(topId(selMod().id))).length, B = blocoGavetas();
     const cb = h("input", {type: "checkbox", checked: ui.intTodas ? true : null, onchange: () => { ui.intTodas = cb.checked; renderInspector(); }});
     const onde = ui.intTodas ? `Um clique põe o interior nas ${todas} colunas deste artigo.`
       : cols.length === 1 ? "Um clique põe o interior na coluna escolhida."
       : cols.length ? `Este artigo tem ${cols.length} colunas: clique dentro de uma no desenho para a escolher, ou marque a opção de baixo.` : "Aqui não há colunas onde caiba um interior pronto.";
+    const dicaDe = pr => !pr.bloco ? `Põe «${pr.n}» na coluna escolhida e tira o interior que lá estava (Ctrl+Z desfaz)`
+      : B ? `Divide a coluna em duas zonas: em baixo entra o módulo «${B.n}» da sua biblioteca (${mm(B.m.h)} mm de altura), por cima o resto. Tira o interior que lá estava (Ctrl+Z desfaz)`
+      : `Precisa do modelo «${BLOCO_GAVETAS}» (bloco de 3 gavetas interiores) na sua Biblioteca`;
     return [h("h4", {}, "Interiores prontos"),
       h("p", {class: "muted"}, onde + " Se a coluna já tiver interior, é substituído; portas, frentes e ajustes ficam."),
-      h("div", {class: "intgrid"}, ...Object.entries(PRESETS).map(([k, pr]) => h("button", {class: "intcard", "aria-label": pr.n, title: `Põe «${pr.n}» na coluna escolhida e tira o interior que lá estava (Ctrl+Z desfaz)`, html: svgInterior(k), onclick: () => aplicarInterior(k)}, pr.n))),
+      h("div", {class: "intgrid"}, ...Object.entries(PRESETS).filter(([, pr]) => !pr.soVao).map(([k, pr]) => h("button", {class: "intcard" + (pr.bloco && !B ? " off" : ""), "aria-label": pr.n, title: dicaDe(pr), html: svgInterior(k), onclick: () => aplicarInterior(k)}, pr.n))),
       h("label", {class: "inc", title: "Com isto ligado, o interior entra em todas as colunas do artigo de uma vez (as tapadas por gavetas exteriores ficam como estão)"}, cb, " Aplicar a todas as colunas")];
   }
   // ---------- «Falta alguma coisa?»: lembretes do desenho, nunca bloqueiam ----------
@@ -1508,7 +1532,7 @@
       }
       body.append(h("div", {class: "sec-title", style: "margin-top:14px"}, "Encher o vão"));
       const row = h("div", {class: "chips"});
-      for (const [k, pr] of Object.entries(PRESETS)) row.append(h("button", {class: "chip", onclick: () => { if (!lf) return toast("Escolha primeiro um vão"); change(() => fillLeaf(lf, k)); }}, pr.n));
+      for (const [k, pr] of Object.entries(PRESETS)) if (!pr.bloco) row.append(h("button", {class: "chip", onclick: () => { if (!lf) return toast("Escolha primeiro um vão"); change(() => fillLeaf(lf, k)); }}, pr.n));
       body.append(row);
       body.append(h("p", {class: "muted"}, "O catálogo (medidas por fórmula, material, ferragens e regras) está em catalogo_pecas.json: é a mesma fonte que a skill do Martelo vai usar."));
     }

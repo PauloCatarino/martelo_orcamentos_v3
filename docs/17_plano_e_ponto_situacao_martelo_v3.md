@@ -6634,7 +6634,7 @@ Ficheiros: `app/ui/assets/configurador/app.js`, `martelo.js`, `index.html`; `app
 |---|---|
 | Botões do canto | Saíram «Portas abertas», «Cotas», ↶ e ↷ do canto do desenho. Ficam os da faixa de cima (também no modo cliente). |
 | Ecrã de entrada | Orçamento sem artigos: «Começar por um modelo», com até 9 modelos da biblioteca (os seus primeiro) e «Móvel vazio». |
-| Interiores prontos | Cartões «Só prateleiras», «Maleiro + varão», «2 varões», «Varão + gavetas», «Prateleiras + gavetas», «Sapatos»: um clique põe o interior na coluna; «Aplicar a todas as colunas». |
+| Interiores prontos | 5 cartões: «Só prateleiras», «Maleiro + varão + 2 prateleiras», «2 varões + 2 prateleiras», «Maleiro + varão + bloco 3 gavetas», «Prateleiras + bloco 3 gavetas»: um clique põe o interior na coluna; «Aplicar a todas as colunas». Nos dois últimos, em baixo entra o módulo `BLOCO_3_GVT_INT` da Biblioteca (610 mm), numa zona só dele. |
 | «Falta alguma coisa?» | Lembretes: porta sem puxador, roupeiro de abrir sem rodapé, coluna vazia, caixote sem frentes nem interior. Pastilha azul em baixo, à esquerda, e pergunta antes de criar / atualizar e antes do PDF «Desenhos 3D». |
 
 **Limites a saber**
@@ -6661,13 +6661,16 @@ Entrada: Orçamentos → abrir o 261226_02 → Itens → «Configurar 3D» → �
 5. Com o painel à vista, «Ver a biblioteca toda ›». Esperado: abre o separador «Biblioteca», à esquerda.
 
 **2 — Interiores prontos**
-1. Biblioteca → inserir um roupeiro de 3 colunas (ou «+ Artigo» e «Dividir em colunas: 3»). Clicar no artigo. À direita, por baixo de «Interior», há «Interiores prontos» com 6 cartões.
-2. Clicar em «2 varões» sem escolher coluna. Esperado: nada muda e aparece «Há 3 colunas: clique dentro de uma no desenho, ou marque «Aplicar a todas as colunas»».
-3. Clicar dentro da coluna do meio (modo «Zona», ou clicar até a zona ficar escolhida). Clicar em «2 varões». Esperado: só essa coluna fica com maleiro, varão, prateleira a meio e 2.º varão; as outras colunas e as portas não mudam.
+1. Biblioteca → inserir um roupeiro de 3 colunas (ou «+ Artigo» e «Dividir em colunas: 3»). Clicar no artigo. À direita, por baixo de «Interior», há «Interiores prontos» com 5 cartões, por esta ordem: «Só prateleiras», «Maleiro + varão + 2 prateleiras», «2 varões + 2 prateleiras», «Maleiro + varão + bloco 3 gavetas», «Prateleiras + bloco 3 gavetas» (já não há «Sapatos»).
+2. Clicar em «2 varões + 2 prateleiras» sem escolher coluna. Esperado: nada muda e aparece «Há 3 colunas: clique dentro de uma no desenho, ou marque «Aplicar a todas as colunas»».
+3. Clicar dentro da coluna do meio (modo «Zona», ou clicar até a zona ficar escolhida). Clicar em «2 varões + 2 prateleiras». Esperado: só essa coluna fica com maleiro, varão, prateleira a meio e 2.º varão; as outras colunas e as portas não mudam.
 4. Ctrl+Z: a coluna volta ao que era. Ctrl+Y: volta a ter os 2 varões.
-5. Clicar no artigo, marcar «Aplicar a todas as colunas» e clicar em «Varão + gavetas». Esperado: as 3 colunas ficam com 3 gavetas interiores, maleiro e varão. Desmarcar a caixa no fim.
-6. Num roupeiro montado com um módulo da biblioteca por coluna (com portas): clicar no módulo de uma coluna e em «Só prateleiras». Esperado: só o interior desse módulo muda; as portas do módulo ficam.
-7. «Preço de …». Esperado: o preço reflete o interior novo, como se as peças tivessem sido postas uma a uma.
+5. Na coluna da esquerda, «Maleiro + varão + 2 prateleiras». Esperado: maleiro e varão em cima e 2 prateleiras em baixo (a 300 e a 600 mm do chão da coluna).
+6. Passar o rato pelo cartão «Maleiro + varão + bloco 3 gavetas». Esperado: a dica diz «…entra o módulo «BLOCO_3_GVT_INT» da sua biblioteca (610 mm de altura)…». Se a Biblioteca não tiver esse modelo, os dois cartões com bloco aparecem apagados e o clique só avisa.
+7. Clicar no artigo, marcar «Aplicar a todas as colunas» e clicar em «Maleiro + varão + bloco 3 gavetas». Esperado: cada coluna fica com o gaveteiro em baixo (laterais, teto, fundo, 3 gavetas, recuado 75 mm da frente, 610 mm de altura, à largura da coluna) e maleiro + varão por cima; as portas não mudam. Um só Ctrl+Z desfaz as 3 colunas. Desmarcar a caixa no fim.
+8. Clicar numa coluna (na zona de cima ou no próprio gaveteiro) e em «Prateleiras + bloco 3 gavetas». Esperado: só essa coluna muda: gaveteiro em baixo (um só, não dois) e prateleiras por cima. Depois «Só prateleiras»: o gaveteiro sai e a coluna fica só com prateleiras.
+9. Num roupeiro montado com um módulo da biblioteca por coluna (com portas): clicar no módulo de uma coluna e em «Só prateleiras». Esperado: só o interior desse módulo muda; as portas do módulo ficam.
+10. «Preço de …». Esperado: o preço reflete o interior novo, como se as peças tivessem sido postas uma a uma.
 
 **3 — «Falta alguma coisa?»**
 1. Roupeiro de 2 portas completo (com rodapé, puxador e interior). Esperado: em baixo, à esquerda, só a pastilha dos avisos; não há pastilha azul.
