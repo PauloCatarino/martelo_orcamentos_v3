@@ -6848,3 +6848,29 @@ Guião de teste (Paulo):
 8. Pôr uma gaveta interior na coluna da direita. Esperado: erro «Gaveta não cabe à frente da parede em ângulo…» se a parede lhe passar por cima; tirar a gaveta.
 9. Num roupeiro de portas de correr, dar-lhe a mesma forma em «Cima». Esperado: não aparece o erro das portas de correr.
 10. Voltar ao editor e clicar em «Frente». Esperado: pede um segundo clique (só há um sutamento por artigo). Passar o rato por «Cima · frente»: apagado, «na próxima fase». Ctrl+Z repõe.
+
+## 27-12-2026 — Configurador 3D, revisão «3D 12.18b»: divisor de zona em ângulo (versão mínima)
+
+Pedido do Paulo: dividir uma zona com ângulo, como no imos («Tipo de definição: Ângulo»). Ficheiros:
+`app/ui/assets/configurador/model.js` (`lay`, `layout`, `sutar`), `app.js` (`grupoPanel`), `martelo.js` (marca),
+`app/services/versoes_postos.py`, `tests/ensaio_configurador_qt.py`.
+
+| Pedido | O que mudou |
+|---|---|
+| Divisor com ângulo | Numa divisão em altura, o painel «Grupo de zonas» tem o campo «Ângulo do divisor (°)». O divisor (prateleira, teto, fundo ou virtual) fica inclinado na largura e as peças da zona de baixo são cortadas por ele. |
+| Custeio | A aresta em ângulo entra em «CORTE SUTADO CNC 5 EIXOS» (3 min por metro); o divisor paga a medida desenhada. |
+| O que NÃO faz | A zona de cima continua com o chão direito (aviso se tiver peças). Não se junta com a forma do volume na mesma peça (erro). Só divisão em altura. |
+
+Verificado: ensaio do ecrã e quatro casos só com o motor. Não verificado: janela do Martelo.
+
+### Guião de teste (Paulo)
+
+1. Confirmar «3D 12.18b» no topo do configurador.
+2. Roupeiro de 2 portas, 2400 × 1000 × 600. Clicar numa zona → dividir em altura (prateleira fixa) com «1:400mm».
+3. Clicar numa das duas zonas → no painel da direita, botão «Abrir o grupo (divisor) ›» → painel «Grupo de zonas». Em «Ângulo do divisor (°)» escrever 20. Esperado: a prateleira fixa desce para a direita, a partir de onde estava à esquerda; tudo o que está na zona de baixo fica cortado por baixo dela.
+4. Escrever −20. Esperado: desce para a esquerda.
+5. «Tipo de divisor»: «Teto (topo)». Esperado: a peça inclinada passa a ser um teto. «Virtual»: não há peça, mas a zona de baixo continua cortada.
+6. Pôr uma prateleira na zona de cima. Esperado: aviso «A zona por cima do divisor em ângulo continua com o chão direito…».
+7. «Preço de …». Esperado: o divisor com o comprimento do troço inclinado e a linha «CORTE SUTADO CNC 5 EIXOS».
+8. Escrever 0. Esperado: volta tudo ao que era (mesmo preço).
+9. Escrever 60 numa zona de baixo com pouca altura. Esperado: erro «Divisor em ângulo: 60° é demais para a zona de baixo…» e o divisor fica direito.

@@ -1158,11 +1158,54 @@ também ao tirar o módulo da zona, ao copiar e em `reid`.
   ferragens (suportes, dobradiças) não mudam. Miniaturas e a vista «Planta» das zonas continuam retangulares.
 - **Por fazer:** frente em ângulo; copiar os `.js` para a `SIMULADOR_3D\src\` depois do OK do Paulo.
 
-- O tempo-limite do `tests/ensaio_configurador_qt.py` passou de 120 s para 300 s: neste PC, com o imos e o Martelo
-  abertos, o ensaio demorou cerca de 205 s (antes 70 s). Não é das alterações (a mesma demora antes e depois).
+- **Ensaio do ecrã, armadilha dos temporizadores:** a página do ensaio não tem janela e, passado cerca de um minuto,
+  o Chromium só acorda os `setTimeout` encadeados de minuto a minuto. Cada `await espera()` posto no fim do ensaio
+  custava 60 s (o ensaio passou de 70 s para 205 s e depois para 10 minutos). Os blocos novos cedem a vez com
+  `cede()` (um `MessageChannel`, sem temporizador): o ensaio todo demora cerca de 90 s. O tempo-limite ficou em 300 s
+  (era 120 s), por margem. **Quem juntar blocos ao fim do ensaio deve usar `cede()`, não `espera()`.**
 - **Revisão:** «3D 12.18a» e `BUILD` 20261227-3D12.18a.
 - Testes: ensaio do ecrã — costa onset / inset e lateral de 2.º nível no teto inclinado (bloco «12.18a»); campo
   «Cima (+)», posição das peças + 80 mm, custeio igual, repor (bloco «12.15k»); vista de cima (segundo bloco
   «12.18a»): invariante, editor, laterais, teto e fundo, costas por troço, portas iguais, divisória e prateleiras,
   malhas do 3D, caixa do volume, custeio e descrição, gaveta que não cabe, portas de correr, costa onset, anular,
   módulo dentro de uma zona. **Não visto:** a janela verdadeira do Martelo e o PDF «Desenhos 3D».
+
+## 3D 12.18b (Claude, 27-12-2026) — Divisor de zona em ângulo (divisão horizontal), versão mínima
+
+Pedido do Paulo: no imos a divisão linear de uma zona pode ter «Tipo de definição: Ângulo» (o plano divisor fica
+inclinado). Aqui as zonas são caixas e continuam a ser: esta é a forma mais simples que cabe sem refazer o motor de
+zonas. **Invariante:** sem ângulo (ou 0) nada muda — peças, custeio e JSON iguais (ensaio Qt).
+
+- **Dados.** `node.ang` (graus, de −60 a 60) no nó de uma divisão **horizontal** (`dir: "h"`), ao lado de `pt` e
+  `virt`: vale para os divisores desse grupo. Positivo = o divisor desce para a direita; negativo = desce para a
+  esquerda. O lado alto fica onde o divisor direito estava.
+- **Motor (`model.js`).** Em `lay`, ao fechar cada zona de uma divisão com ângulo, guarda-se em `planos` o que foi
+  posto na zona de BAIXO (as peças do artigo criadas nessa zona e as listas dos módulos lá dentro) e a peça do
+  divisor. No fim do `layout`, antes do sutado do artigo, cada plano corre a mesma função `sutar` com um perfil de
+  dois pontos e três opções novas: `o.so` (só estas peças), `o.plano` (a peça que acompanha o plano: o divisor) e
+  `o.H` (a altura do lado alto).
+  - O divisor (prateleira fixa ou amovível, teto, fundo) fica em paralelogramo, com as pontas a prumo; medida =
+    comprimento do troço + espessura × tangente; corte sutado = as duas pontas × a profundidade.
+  - As peças da zona de baixo ficam cortadas por baixo do divisor (bisel / canto cortado, como no sutado). Num módulo
+    dentro dessa zona, o teto acompanha o plano. Divisor «Virtual»: não há peça, só o corte.
+  - Gavetas e acessórios que o plano atravessa: erro «… não cabe por baixo da rampa».
+  - `L.sutado` passa a existir também nestes artigos (avisos, `fora`, `corte`), somado ao do contorno se houver.
+- **Painel (`app.js`, `grupoPanel`).** Campo «Ângulo do divisor (°)» no painel «Grupo de zonas», por baixo de «Tipo
+  de divisor», só nas divisões em altura.
+- **Custeio.** Sem código novo: o divisor vai com a medida desenhada (`divisores["zona:i"]`), as peças cortadas com
+  o retângulo que as envolve, e as arestas em ângulo entram em «CORTE SUTADO CNC 5 EIXOS» (3 min por metro).
+- **Limites (com aviso em vez de desenho errado).**
+  - A zona de CIMA continua com o chão direito, à altura do lado alto: fica uma cunha vazia entre ela e o divisor.
+    Se tiver peças, sai o aviso «A zona por cima do divisor em ângulo continua com o chão direito…».
+  - Ângulo que desce mais do que a altura da zona de baixo menos 50 mm: erro e o divisor fica direito.
+  - Uma peça só leva um corte: divisor em ângulo junto com a forma do volume (sutado), ou dois divisores em ângulo
+    sobre a mesma peça, dá erro «… já foi cortada por um divisor em ângulo…» e fica só o primeiro corte.
+  - Só divisão horizontal, inclinada na largura. Divisões verticais / em profundidade e inclinação para trás: não.
+  - As caixas das zonas no 3D (escolhida, realce) continuam retangulares. As portas do artigo não mudam.
+  - O campo só existe no painel «Grupo de zonas» (não nos atalhos de dividir).
+- **Diferença para o imos:** lá as duas zonas ficam limitadas pelo plano e pode escolher-se a face inclinada. Aqui só
+  a zona de baixo é cortada. Para as duas zonas a sério é preciso zonas não retangulares no motor (por fazer).
+- **Revisão:** «3D 12.18b» e `BUILD` 20261227-3D12.18b. Testes: bloco «12.18b» do ensaio do ecrã (campo, divisor em
+  paralelogramo, divisória cortada, zona de cima com aviso, custeio, ângulo negativo, ângulo a mais, 0 repõe tudo) e
+  4 casos corridos em Node só com o motor (teto como divisor com módulo por baixo; virtual; com gaveta; junto com
+  contorno). **Não visto:** a janela verdadeira do Martelo.

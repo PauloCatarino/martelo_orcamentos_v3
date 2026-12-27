@@ -829,7 +829,7 @@ const Model = (() => {
     const {U, E, pts} = g, {Y0, kInt} = o, avisos = [], vistos = new Set(), DIM = {x: "w", y: "h", z: "d"}, UW = DIM[U], EW = DIM[E];
     // V = a medida que o perfil limita: a altura (y) ou, visto de cima, a profundidade contada da FRENTE (z ao contrário).
     // v0de(p) = onde a peça começa nessa medida; abs(v) = a coordenada do desenho; poeV = põe a peça entre v0 e v0 + ext.
-    const cima = g.V === "z", V = cima ? "z" : "y", VW = DIM[V], H = cima ? m.d : m.h, B = cima ? (o.Z0 || 0) + m.d : Y0;
+    const cima = g.V === "z", V = cima ? "z" : "y", VW = DIM[V], H = o.H != null ? o.H : cima ? m.d : m.h, B = cima ? (o.Z0 || 0) + m.d : Y0;
     const v0de = p => cima ? B - p.z - p.d : p.y - B, abs = v => cima ? B - v : B + v;
     const poeV = (p, v0, ext) => { if (cima) p.z = B - v0 - ext; else p.y = B + v0; p[VW] = ext; };
     const tampa = cima ? "costas" : "teto", NAO_CABE = cima ? " não cabe à frente da parede em ângulo: mude a profundidade ou tire a peça" : " não cabe por baixo da rampa: mude a altura ou tire a peça";
@@ -850,10 +850,12 @@ const Model = (() => {
     const dono = mods[li] || m, posDe = p => ((dono.estrutura.find(i => i.id === p.inst) || {}).p || {}).pos;
     const toca = p => !li || Math.min(...[p[U], ...us.filter(v => v > p[U] && v < p[U] + p[UW]), p[U] + p[UW]].map(P)) < v0de(p) + p[VW] - 0.05;
     // visto de cima quem acompanha a parede são as costas (uma por troço), como o teto acompanha a rampa
-    const segue = p => p.mod === dono.id && p.cut && toca(p) && (cima ? p.tipo === "costas" && p.role === "back" : (p.tipo === "teto" && p.role !== "fixshelf") || p.tipo === "rodateto" || (/^guarnicao/.test(p.tipo) && posDe(p) === "C"));
+    // o.so / o.plano / o.H: corte por um divisor de zona em ângulo — só as peças de o.so (as da zona de baixo); quem
+    // acompanha o plano é a peça do divisor (o.plano); o.H = a altura do divisor no lado alto
+    const segue = p => o.so && !li ? p === o.plano : !p.segue && p.mod === dono.id && p.cut && toca(p) && (cima ? p.tipo === "costas" && p.role === "back" : (p.tipo === "teto" && p.role !== "fixshelf") || p.tipo === "rodateto" || (/^guarnicao/.test(p.tipo) && posDe(p) === "C"));
     for (const t of topo.filter(segue)) {
       const a = t[U], b = a + t[UW], e = t[VW], k = Math.max(0, H - (v0de(t) + e));
-      if (t.tipo === tampa) kL[li] = Math.max(kL[li], k + e);
+      if (t.tipo === tampa || t === o.plano) kL[li] = Math.max(kL[li], k + e);
       if (t.tipo !== tampa && t.eixos[0] !== U) { // peça atravessada ao perfil (rodateto do lado, num sutado de frente): só desce
         const y = Y0 + Math.min(P(a), P(b)) - k - e; if (Math.abs(y - t.y) > 0.05) { t.y = y; t.rc = true; } t.segue = true; continue;
       }
@@ -873,7 +875,7 @@ const Model = (() => {
     }
     });
     for (const [li, parts] of listas.entries()) for (const p of parts) {
-      if (p.segue || p.kind === "none" || p.role === "void" || !(p.w > 0) || !(p.h > 0)) continue;
+      if (p.segue || p.kind === "none" || p.role === "void" || !(p.w > 0) || !(p.h > 0) || (o.so && !li && !o.so.has(p))) continue;
       const u0 = p[U], u1 = u0 + p[UW], y0 = v0de(p), y1 = y0 + p[VW], k = Math.max(0, Math.min(H - y1, kL[li]));
       // visto de cima, o pé de trás não se corta: chega-se à frente até caber (só desenho)
       if (cima && p.kind === "pe") { const livre = Math.min(P(u0), P(u1)) - 20; if (y1 > livre) p.z += y1 - livre; continue; }
@@ -881,6 +883,7 @@ const Model = (() => {
       // varão, LED e (de lado) portas não levam bisel: conta só onde cabem com a altura toda
       const r = cortaRet(pts, k, u0, u1, placa ? y0 : y1 - 1, y1);
       if (r === "inteiro") continue;
+      if (p.poly) { avisa("erro", p.name + " já foi cortada por um divisor em ângulo: um segundo corte na mesma peça (outro divisor ou a forma do volume) não é suportado", p.sel); continue; }
       const fora = () => {
         if (p.role === "item" && p.item && !p.slide && (p.cut || p.kind === "varao" || p.kind === "led")) { p.fora = true; avisa("aviso", p.name + " fica fora do contorno: não se desenha nem entra no custeio. Tire a peça ou mude a altura", p.sel); }
         else avisa("erro", (p.slide ? "Gaveta" : p.name) + NAO_CABE, p.sel);
@@ -919,7 +922,7 @@ const Model = (() => {
 
   function layout(p, m, env) {
     env = env || {};
-    const parts = [], leaves = [], nodes = {}, errs = [], tops = [], subs = [];
+    const parts = [], leaves = [], nodes = {}, errs = [], tops = [], subs = [], planos = [];
     // Painéis que seguem as medidas do artigo (superiores de lavandaria): travessas atrás da costa e fundo de acabamento.
     for(const o of m.estrutura) if(o.tipo==="painel" && o.segue) {
       if(o.segue==="fundoAcab") Object.assign(o.p,{dim_c:m.w,dim_l:m.d,x:0,y:-19,z:0});
@@ -1453,8 +1456,11 @@ const Model = (() => {
         else if (dir === "h") { if (i) { o.b = sepT / 2; o.nb = true; } if (i < n - 1) { o.t = sepT / 2; o.nt = true; } cr = {...r, y: pos, h: size, o}; } // nb / nt: há outra zona por baixo / por cima
         else cr = {...r, z: zOf(pos, size), d: size, o};
         if (depth === 0 && dir === "v") tops.push(cr);
+        const n0 = parts.length, s0 = subs.length;
         lay(k, cr, depth + 1);
         pos += size;
+        // divisor em ângulo (node.ang): guarda-se o que está na zona de BAIXO, para o cortar no fim do layout
+        if (i < n - 1 && dir === "h" && +node.ang) planos.push({node, i, r, at: pos, size, sepT, n1: parts.length, alvo: parts.slice(n0), listas: subs.slice(s0)});
         if (i < n - 1) {
           if (sepT) {
             const sel = {type: "sep", mod: m.id, node: node.id, index: i}, adj = (node.adj || {})[i] || {};
@@ -1469,6 +1475,9 @@ const Model = (() => {
             else piece(so, "divisao_p", {LM: r.w, HM: r.h}, () => [r.x, r.y, zOf(at, sepT)], {role: "divider", sel, key: "dp" + node.id + i, adj});
           }
           pos += sepT;
+          // a peça do divisor (e a fita LED / o varão por baixo dela), acabados de criar
+          const pl = planos[planos.length - 1];
+          if (pl && pl.node === node && pl.i === i) { const novas = parts.slice(pl.n1); pl.peca = novas.find(q => q.sel && q.sel.type === "sep" && q.cut) || null; pl.alvo.push(...novas.filter(q => q !== pl.peca)); }
         }
       });
     }
@@ -1626,7 +1635,22 @@ const Model = (() => {
       :m.maquina?{x:X+xi0,y:Y0+yF,z:Z0,w:xi1-xi0,h:yT-yF,d:CD}:null;
     // roupeiro sutado: o perfil é do artigo de fora e recorta também as peças dos módulos lá dentro
     const pf = isSub ? null : perfilAbs(m, X, Z0);
-    const sutado = pf ? sutar(m, pf, [parts, ...subs.map(s => s.L.parts)], {Y0, Z0, kInt: pf.V === "z" ? zi0 : m.h - yT, subs}) : null;
+    // Divisor de zona em ângulo (node.ang, em graus; só na divisão horizontal): o divisor fica inclinado na largura e
+    // as peças da zona de BAIXO são cortadas por ele, com a maquinaria do sutado. Positivo = desce para a direita;
+    // negativo = desce para a esquerda (o lado alto fica onde estava). A zona de cima continua com o chão direito.
+    const angulos = [];
+    for (const pl of planos) {
+      const a = clamp(+pl.node.ang, -60, 60), desce = Math.tan(Math.abs(a) * Math.PI / 180) * pl.r.w, topo = pl.at + pl.sepT, x0 = X + pl.r.x, x1 = x0 + pl.r.w;
+      const selG = {type: "grupo", mod: m.id, node: pl.node.id};
+      if (desce > pl.size - 50) { errs.push("Divisor em ângulo: " + a + "° é demais para a zona de baixo (" + Math.round(pl.size) + " mm de altura, desce " + Math.round(desce) + " mm). Fica direito"); continue; }
+      const res = sutar(m, {U: "x", E: "z", pts: a > 0 ? [[x0, topo], [x1, topo - desce]] : [[x0, topo - desce], [x1, topo]]}, [parts, ...pl.listas.map(s => s.L.parts)], {Y0, kInt: 0, subs: pl.listas, H: topo, so: new Set(pl.alvo), plano: pl.peca});
+      const cima = pl.node.kids[pl.i + 1];
+      if (cima.kids || cima.sub || (cima.items || []).length) res.avisos.push({level: "aviso", text: "A zona por cima do divisor em ângulo continua com o chão direito: as peças dela não acompanham o ângulo", sel: selG});
+      angulos.push(res);
+    }
+    const sutadoArt = pf ? sutar(m, pf, [parts, ...subs.map(s => s.L.parts)], {Y0, Z0, kInt: pf.V === "z" ? zi0 : m.h - yT, subs}) : null;
+    const sutado = !angulos.length ? sutadoArt : {avisos: [...angulos, sutadoArt || {avisos: []}].flatMap(x => x.avisos), fora: [...angulos, sutadoArt || {fora: []}].flatMap(x => x.fora), k: sutadoArt ? sutadoArt.k : 0,
+      corte: [parts, ...subs.map(s => s.L.parts)].flat().reduce((n, q) => n + (q.sut || 0), 0)};
     return {sutado, tanque,maquina,problemasGavetas,notasGavetas, alturaGavetas: fyT - fyB, alturaInterior:yT-yF, parts, leaves, nodes, tops, rect, cd: CD, errs, S, subs, box: {bx0, bx1, yTop, BASE, zi0}};
   }
   // lista plana: artigos do projeto e os que estão dentro de zonas

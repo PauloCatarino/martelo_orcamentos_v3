@@ -1850,6 +1850,12 @@
     box.append(field(`Divisão linear (${DIRN[node.dir]})`, txt(Model.divExpr(node), v => { if (single(v)) joinNow(m, node); else if (!Model.redivide(m, node.id, v)) toast("Divisão inválida. Exemplos: 1:1 · 500mm:1 · 1:2:1 · 1 = voltar a uma só zona"); }),
       "1 = parte do espaço que sobra · mm = medida fixa · 0 = encostado · só «1» = desfazer a divisão"));
     box.append(field("Tipo de divisor", selectBox(node.virt ? "virt" : node.dir === "h" && PT_H.includes(node.pt) ? node.pt : "fixa", DIVT[node.dir], v => { node.virt = v === "virt"; if (PT_H.includes(v)) node.pt = v; else delete node.pt; })));
+    if (node.dir === "h") {
+      // divisor em ângulo (como o «Tipo de definição: Ângulo» da divisão linear do imos)
+      const iA = num(node.ang || 0, v => { v = clamp(Math.round((v || 0) * 10) / 10, -60, 60); if (v) node.ang = v; else delete node.ang; }, {allowEmpty: true, step: 1});
+      iA.title = "Inclina o divisor na largura, em graus (de −60 a 60). Positivo = desce para a direita; negativo = desce para a esquerda; 0 ou vazio = direito. As peças da zona de baixo são cortadas pelo divisor e a aresta em ângulo entra no corte sutado da CNC de 5 eixos. A zona de cima continua com o chão direito";
+      box.append(field("Ângulo do divisor (°)", iA, node.ang ? "em ângulo · corta a zona de baixo" : "0 = direito"));
+    }
     box.append(h("h4", {}, "Zonas deste grupo"));
     node.kids.forEach((k, i) => {
       const zero = node.sizes[i] && node.sizes[i] < 0.5, que = k.kids ? `dividida (${DIRI[k.dir]} ${Model.divExpr(k)})` : k.sub ? `bloco «${k.sub.name}»` : (k.items || []).length ? `${k.items.length} peça(s)` : "vazia";

@@ -1630,7 +1630,7 @@ ensaio = """
      const tecla=k=>window.dispatchEvent(new KeyboardEvent("keydown",{key:k,bubbles:true}));
      const separador=nome=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.firstChild.textContent===nome);
      verificar(q("#t-cliente")?.title.length>10,"botão do modo cliente com explicação");
-     verificar(q("header .tag").textContent.includes("3D 12.18a"),"marca de revisão "+q("header .tag").textContent);
+     verificar(q("header .tag").textContent.includes("3D 12.18b"),"marca de revisão "+q("header .tag").textContent);
      // 2.º artigo encostado ao último, com o mesmo afastamento da parede e a mesma elevação
      const primeiro=s.P.modules[0]; primeiro.x=400; primeiro.z=120; primeiro.elev=250;
      const mais=()=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.textContent==="+ Artigo").click();
@@ -2111,6 +2111,49 @@ ensaio = """
          verificar(cs.length===1 && cs[0].segue && cs[0].poly && cs[0].polyEixo==="y" && perto((cs[0].poly[2][1]-cs[0].poly[3][1])/(cs[0].poly[2][0]-cs[0].poly[3][0]),0.25,0.01) && tt.poly?.length===4 && tt.sut>900
            && !s.layouts[0].L.sutado.avisos.some(a=>a.level==="erro"),"módulo numa zona com a parede em ângulo "+JSON.stringify([cs.map(p=>p.poly),tt?.poly,s.layouts[0].L.sutado.avisos]));
        }
+     }
+     // 12.18b · divisor de zona em ÂNGULO (divisão horizontal, como no imos): o divisor fica inclinado na largura e as
+     // peças da zona de baixo são cortadas por ele; a zona de cima continua direita (com aviso); 0 = tudo como antes
+     {
+       document.querySelectorAll("dialog[open]").forEach(d=>d.close());
+       const perto=(a,b,t=1)=>Math.abs(a-b)<=t;
+       const novo=Model.TEMPLATES.vazio.make(); Object.assign(novo,{name:"DIV_ANG",h:2400,w:1000,d:600,x:0}); novo.estrutura=Model.caixa({portas:0});
+       novo.root={id:"g_ang",dir:"h",pt:"teto",sizes:[1800,null],ratio:[1,1],adj:{},kids:[{id:"ga",dir:"v",sizes:[null,null],ratio:[1,1],adj:{},kids:[{id:"ga1",items:[Model.item("prateleira",800)]},{id:"ga2",items:[]}]},{id:"gb",items:[Model.item("prateleira",200)]}]};
+       c.ids(new Proxy({}, {get:(_,k)=>k}));
+       s.P.modules=[novo]; s.sel={type:"grupo",mod:novo.id,node:"g_ang"}; s.limpaHistorico(); s.render(); await cede();
+       const M0=()=>s.P.modules[0], pecas=()=>s.layouts.filter(l=>l.top===M0()).flatMap(l=>l.L.parts);
+       const retrato=()=>JSON.stringify(pecas().map(p=>[p.key,p.x,p.y,p.z,p.w,p.h,p.d,p.cut,p.poly,p.sut,p.rc]));
+       const semDesenho=()=>JSON.stringify({...c.configDe(M0()).config,desenho:null});
+       const divisor=()=>pecas().find(p=>p.sel?.type==="sep" && p.sel.node==="g_ang" && p.cut);
+       const pecas0=retrato(), cfg0=semDesenho(), d0=divisor(), topo0=d0.y+d0.h;
+       verificar(s.layouts[0].L.sutado===null && !pecas().some(p=>p.poly || p.rc || p.sut),"divisão direita com peças cortadas");
+       const campo=()=>[...document.querySelectorAll("#inspector .fld")].find(f=>f.textContent.startsWith("Ângulo do divisor"))?.querySelector("input");
+       verificar(campo()?.title.includes("desce para a direita") && +campo().value===0,"campo do ângulo do divisor");
+       campo().value="20"; campo().dispatchEvent(new Event("change")); s.render(); await cede();
+       {
+         const L=s.layouts[0].L, ps=pecas(), dv=divisor(), parede=ps.find(p=>p.role==="divider" && p.sel.node==="ga"), tan=Math.tan(20*Math.PI/180);
+         // o divisor: paralelogramo que desce para a direita a partir de onde estava; pontas em ângulo = corte sutado
+         verificar(M0().root.ang===20 && dv?.segue && dv.rc && dv.poly?.length===4 && perto((dv.poly[1][1]-dv.poly[0][1])/(dv.poly[1][0]-dv.poly[0][0]),-tan,0.01) && perto(Math.max(...dv.poly.map(v=>v[1])),topo0,0.5)
+           && perto(dv.sut,2*dv.d) && perto(dv.cut.L,Math.hypot(dv.w,dv.w*tan)+dv.cut.T*tan,1.5),"divisor em ângulo "+JSON.stringify([dv?.poly,dv?.sut,dv?.cut,topo0]));
+         // zona de baixo: a divisória fica cortada por baixo do divisor; zona de cima: a prateleira não muda e há aviso
+         const limite=topo0-(parede.x-dv.x)*tan-dv.cut.T; // a face mais alta da divisória, por baixo do divisor
+         verificar(parede.rc && parede.poly && perto(parede.sut,parede.d) && perto(parede.y+parede.h,limite),"divisória cortada pelo divisor em ângulo "+JSON.stringify([parede.poly,parede.sut,limite]));
+         const cima=ps.find(p=>p.tipo==="prateleira" && p.role==="item" && p.y>topo0);
+         verificar(cima && !cima.rc && !cima.poly && s.warns.some(w=>w.text.includes("zona por cima do divisor em ângulo")),"zona de cima direita, com aviso "+s.warns.map(w=>w.text).join(" | "));
+         // custeio: o divisor vai com a medida desenhada; uma operação com toda a aresta em ângulo
+         const cfg=c.configDe(M0()).config, metros=ps.reduce((n,p)=>n+(p.sut||0),0)/1000, op=cfg.operacoes.filter(o=>/^CORTE SUTADO CNC 5 EIXOS/.test(o.descricao));
+         verificar(op.length===1 && metros>1 && perto(op[0].minutos,metros*3,0.01) && perto(L.sutado.corte/1000,metros,0.001) && JSON.stringify(cfg).includes('"comp":'+Math.round(dv.cut.L)),"custeio do divisor em ângulo "+JSON.stringify([op,metros,Math.round(dv.cut.L),cfg.divisores]));
+         // negativo: desce para a esquerda; ângulo a mais para a zona: fica direito, com erro
+         const neg=JSON.parse(JSON.stringify(M0())); neg.root.ang=-20;
+         const dn=Model.layout(s.P,neg).parts.find(p=>p.sel?.type==="sep" && p.sel.node==="g_ang" && p.cut);
+         verificar(perto((dn.poly[1][1]-dn.poly[0][1])/(dn.poly[1][0]-dn.poly[0][0]),tan,0.01) && perto(Math.max(...dn.poly.map(v=>v[1])),topo0,0.5),"ângulo negativo desce para a esquerda "+JSON.stringify(dn.poly));
+         neg.root.ang=45; neg.root.sizes=[300,null];
+         const LD=Model.layout(s.P,neg);
+         verificar(LD.errs.some(e=>e.includes("Divisor em ângulo")) && !LD.parts.some(p=>p.poly),"ângulo a mais para a zona de baixo "+LD.errs.join(" | "));
+       }
+       // 0 = volta a ser a divisão direita de sempre (peças e custeio iguais)
+       campo().value="0"; campo().dispatchEvent(new Event("change")); s.render(); await cede();
+       verificar(!("ang" in M0().root) && retrato()===pecas0 && semDesenho()===cfg0,"ângulo 0 não repôs a divisão direita");
      }
      c.ids({});
    }
