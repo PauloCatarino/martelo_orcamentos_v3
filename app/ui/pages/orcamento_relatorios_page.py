@@ -1119,11 +1119,42 @@ class OrcamentoRelatoriosPage(QWidget):
 
         self.exportar_desenhos_3d_button.setEnabled(False)
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        self._captura_3d = Captura3D(self.orcamento_versao_id, itens, self)
+        self._captura_3d = Captura3D(
+            self.orcamento_versao_id, itens, self, confirmar=self._confirmar_faltas_3d
+        )
         self._captura_3d.progresso.connect(self.status_label.setText)
         self._captura_3d.terminou.connect(self._desenhos_3d_prontos)
         self._captura_3d.falhou.connect(self._desenhos_3d_falharam)
+        self._captura_3d.cancelou.connect(self._desenhos_3d_cancelados)
         self._captura_3d.comecar()
+
+    def _confirmar_faltas_3d(self, faltas: list[str]) -> bool:
+        """Lembretes «Falta alguma coisa?» dos desenhos gravados: avisa, não bloqueia."""
+        QApplication.restoreOverrideCursor()
+        try:
+            dialog = QMessageBox(self)
+            dialog.setWindowTitle("Desenhos 3D — falta alguma coisa?")
+            dialog.setIcon(QMessageBox.Icon.Question)
+            dialog.setText(
+                "Os desenhos gravados têm lembretes por ver:\n\n"
+                + "\n".join(f"• {falta}" for falta in faltas[:15])
+                + (f"\n… e mais {len(faltas) - 15}." if len(faltas) > 15 else "")
+            )
+            continuar = dialog.addButton(
+                "Continuar mesmo assim", QMessageBox.ButtonRole.AcceptRole
+            )
+            continuar.setToolTip("Gera o PDF com os desenhos como estão")
+            voltar = dialog.addButton("Voltar", QMessageBox.ButtonRole.RejectRole)
+            voltar.setToolTip("Não gera o PDF: reveja os desenhos no «Configurar 3D»")
+            dialog.setDefaultButton(voltar)
+            dialog.exec()
+            return dialog.clickedButton() is continuar
+        finally:
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+
+    def _desenhos_3d_cancelados(self) -> None:
+        self._fim_captura_3d()
+        self.status_label.setText("Desenhos 3D: PDF não gerado (voltou para rever os desenhos).")
 
     def _fim_captura_3d(self) -> None:
         QApplication.restoreOverrideCursor()

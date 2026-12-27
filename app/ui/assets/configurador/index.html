@@ -78,7 +78,14 @@ main{flex:1;display:grid;grid-template-columns:var(--lw,290px) minmax(0,1fr) var
 #hint{position:absolute;top:10px;left:50%;transform:translate(-50%,-8px);background:#2b241fe8;color:#fff;border-radius:8px;padding:6px 12px;font-size:12px;opacity:0;transition:.2s;pointer-events:none}
 #hint.show{opacity:1;transform:translate(-50%,0)}
 .zoom{position:absolute;right:10px;bottom:10px}
-.canto{position:absolute;left:10px;top:10px;z-index:30}
+#inicio{position:absolute;inset:0;z-index:20;overflow:auto;padding:22px 26px 60px;background:#f6f2ecf2}
+#inicio h2{margin:0 0 4px;font-size:20px}#inicio .libgrid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;max-width:900px;margin-top:12px}
+#inicio .libcard{cursor:pointer;padding:10px}#inicio .libcard .thumb{height:78px;display:grid;place-items:center}#inicio .libcard b{font-size:12.5px}#inicio .libcard b,#inicio .libcard small{white-space:normal}
+.intgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:6px 0}
+.intcard{border:1px solid var(--line);border-radius:9px;background:#fff;padding:6px 3px;text-align:center;font-size:11px;line-height:1.2}
+.intcard:hover{border-color:var(--red)}.intcard svg{display:block;margin:0 auto 3px}
+.wchip.lemb{background:#5f86ad;margin-left:6px}
+.wlist.fl{display:none!important}#warn.openf .wlist.fl{display:block!important}
 body.modo-cliente .so-interno{display:none!important}
 #t-cliente.on{background:var(--red);color:#fff;border-color:var(--red)}
 /* inspetor */
@@ -193,7 +200,6 @@ dialog::backdrop{background:#2b241f66}
     <div id="viewport" tabindex="0">
       <div id="warn"></div>
       <div id="hint"></div>
-      <div class="grp canto"><button id="c-portas" title="Abrir ou fechar as portas no desenho, para mostrar o interior (O). Não mexe no orçamento">Portas abertas</button><button id="c-cotas" title="Mostrar ou esconder as medidas no desenho">Cotas</button><button id="c-undo" title="Anular a última alteração (Ctrl+Z)">↶</button><button id="c-redo" title="Refazer o que foi anulado (Ctrl+Y)">↷</button></div>
       <div class="grp zoom"><button id="t-zout" title="Afastar (roda do rato)">−</button><button id="t-fit" title="Enquadrar (F)">⤢</button><button id="t-zin" title="Aproximar (roda do rato)">+</button></div>
     </div>
   </section>

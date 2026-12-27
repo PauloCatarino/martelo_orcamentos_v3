@@ -266,7 +266,7 @@
     });
   }
   const isHidden = p => ui.hidden.has(p.key) || ui.hideCat.has(catOf(p));
-  function render() { if (ui.isolate && !P.modules.some(m => m.id === ui.isolate)) ui.isolate = null; compute(); build3d(); renderLeft(); renderInspector(); renderPrice(); renderWarnings(); renderTop(); if (ui.modalFn && $("#modal").open) ui.modalFn(); }
+  function render() { if (ui.isolate && !P.modules.some(m => m.id === ui.isolate)) ui.isolate = null; compute(); build3d(); renderLeft(); renderInspector(); renderPrice(); renderWarnings(); renderInicio(); renderTop(); if (ui.modalFn && $("#modal").open) ui.modalFn(); }
   function renderLive(extra) { compute(); build3d(extra); renderPrice(); }
 
   // ---------- Números das zonas (só para ver) ----------
@@ -650,15 +650,103 @@
   }
 
   const PRESETS = {
-    longa: {n: "Roupa longa", make: H => [["prateleira", H - 380], ["varao", H - 450]]},
-    dupla: {n: "Roupa curta dupla", make: H => [["prateleira", H - 380], ["varao", H - 450], ["prateleira", Math.round(H / 2) - 50], ["varao", Math.round(H / 2) - 120]]},
-    prat: {n: "Prateleiras", make: H => { const n = Math.max(1, Math.round(H / 360) - 1); return Array.from({length: n}, (_, i) => ["prateleira", Math.round(H * (i + 1) / (n + 1)) - 9]); }},
-    gav: {n: "Gavetas + prateleiras", make: H => [["gaveta_int", 0], ["gaveta_int", 190], ["gaveta_int", 380], ...(n => Array.from({length: n}, (_, i) => ["prateleira", 600 + Math.round((H - 600) * (i + 1) / (n + 1))]))(Math.max(0, Math.round((H - 600) / 360)))]},
+    prat: {n: "Só prateleiras", make: H => { const n = Math.max(1, Math.round(H / 360) - 1); return Array.from({length: n}, (_, i) => ["prateleira", Math.round(H * (i + 1) / (n + 1)) - 9]); }},
+    longa: {n: "Maleiro + varão", make: H => [["prateleira", H - 380], ["varao", H - 450]]},
+    dupla: {n: "2 varões", make: H => [["prateleira", H - 380], ["varao", H - 450], ["prateleira", Math.round(H / 2) - 50], ["varao", Math.round(H / 2) - 120]]},
+    vgav: {n: "Varão + gavetas", make: H => [["gaveta_int", 0], ["gaveta_int", 190], ["gaveta_int", 380], ["prateleira", H - 380], ["varao", H - 450]]},
+    gav: {n: "Prateleiras + gavetas", make: H => [["gaveta_int", 0], ["gaveta_int", 190], ["gaveta_int", 380], ...(n => Array.from({length: n}, (_, i) => ["prateleira", 600 + Math.round((H - 600) * (i + 1) / (n + 1))]))(Math.max(0, Math.round((H - 600) / 360)))]},
     sapatos: {n: "Sapatos", make: H => Array.from({length: Math.max(1, Math.floor((H - 100) / 220))}, (_, i) => ["sapateira", 60 + i * 220])},
   };
   function fillLeaf(lf, key) {
     const list = PRESETS[key].make(lf.h).filter(([t, y]) => y >= 0 && y + probeH(t) <= lf.h);
     lf.node.items = list.map(([t, y]) => Model.item(t, Math.round(y)));
+  }
+  // ---------- Interiores prontos por coluna ----------
+  // Coluna = zona onde cabe um interior: uma zona simples, ou uma zona já dividida só por prateleiras (conta inteira).
+  // Divisões verticais, em profundidade e virtuais percorrem-se por dentro, tal como os módulos metidos em zonas.
+  // Ficam de fora o que não é caixote normal (módulo do Martelo, objeto, canto cego) e as zonas tapadas por gavetas exteriores.
+  function colunasDe(m, node = m.root, out = []) {
+    if (m.mmod || m.objeto || m.maquina || m.canto) return out;
+    if (!node.kids) { if (node.sub) colunasDe(node.sub, node.sub.root, out); else if (leafById(node.id)) out.push({m, node}); return out; }
+    let simples = true; Model.walk(node, n => { if (n.sub || n.virt || (n.kids && n.dir !== "h") || ["teto", "fundo"].includes(n.pt)) simples = false; });
+    if (simples) out.push({m, node}); else node.kids.forEach(k => colunasDe(m, k, out));
+    return out;
+  }
+  // a coluna onde está a seleção; com um artigo ou um grupo escolhido, as colunas que ele tem
+  function colunasSel() {
+    const m = selMod(); if (!m) return [];
+    const id = sel.leaf || sel.node, f = id && Model.findNode(m, id), no = f ? f.node : m.root;
+    const dentro = colunasDe(modOf(topId(m.id))).find(c => c.m === m && Model.findNode({root: c.node}, no.id));
+    return dentro ? [dentro] : colunasDe(m, no);
+  }
+  function aplicarInterior(key) {
+    const m = selMod(); if (!m) return toast("Escolha primeiro um artigo");
+    const top = modOf(topId(m.id));
+    const cols = (ui.intTodas ? colunasDe(top) : colunasSel()).map(c => ({...c, r: (zoneInfo(c.m, c.node.id) || {}).r})).filter(c => c.r); // medidas do desenho, antes de mexer
+    if (!cols.length) return toast("Aqui não há nenhuma coluna onde caiba um interior pronto");
+    if (cols.length > 1 && !ui.intTodas) return toast(`Há ${cols.length} colunas: clique dentro de uma no desenho, ou marque «Aplicar a todas as colunas»`);
+    let fora = 0;
+    change(() => {
+      for (const {node, r} of cols) {
+        const lista = PRESETS[key].make(r.h).filter(([t, y]) => y >= 0 && y + probeH(t) <= r.h), cabe = lista.filter(([t]) => fits(t, r).ok);
+        if (cabe.length < lista.length) fora++;
+        // só o interior: a zona fica (com os ajustes dela), as prateleiras que a dividiam saem
+        for (const k of ["kids", "dir", "sizes", "ratio", "pt", "sx", "virt", "distribGav", "passoPrat", "folgaGavetas"]) delete node[k];
+        node.items = cabe.map(([t, y]) => Model.item(t, Math.round(y)));
+      }
+      sel = cols.length === 1 ? {type: "leaf", mod: cols[0].m.id, leaf: cols[0].node.id} : {type: "module", mod: top.id};
+    });
+    toast(`«${PRESETS[key].n}» ${cols.length === 1 ? "nesta coluna" : "em " + cols.length + " colunas"}` + (fora ? ` · em ${fora} ficaram de fora peças que não cabem` : "") + " (Ctrl+Z desfaz)");
+  }
+  function svgInterior(key) {
+    const H = 2200, W = 34, A = 46, y = v => (A - 1 - v / H * (A - 2)).toFixed(1);
+    let s = `<svg viewBox="0 0 ${W} ${A}" width="${W}" height="${A}"><rect x=".5" y=".5" width="${W - 1}" height="${A - 1}" fill="#fff" stroke="#6b5847"/>`;
+    for (const [t, v] of PRESETS[key].make(H)) {
+      if (t === "gaveta_int") s += `<rect x="3" y="${y(v + 170)}" width="${W - 6}" height="${(170 / H * (A - 2)).toFixed(1)}" fill="#e9dfd2" stroke="#6b5847" stroke-width=".6"/>`;
+      else s += `<line x1="${t === "varao" ? 3 : 1}" x2="${W - (t === "varao" ? 3 : 1)}" y1="${y(v)}" y2="${y(v)}" stroke="${t === "varao" ? "#b3382c" : "#6b5847"}" stroke-width="${t === "varao" ? 1.6 : 1.1}"/>`;
+    }
+    return s + "</svg>";
+  }
+  function painelInteriores() {
+    const cols = colunasSel(), todas = colunasDe(modOf(topId(selMod().id))).length;
+    const cb = h("input", {type: "checkbox", checked: ui.intTodas ? true : null, onchange: () => { ui.intTodas = cb.checked; renderInspector(); }});
+    const onde = ui.intTodas ? `Um clique põe o interior nas ${todas} colunas deste artigo.`
+      : cols.length === 1 ? "Um clique põe o interior na coluna escolhida."
+      : cols.length ? `Este artigo tem ${cols.length} colunas: clique dentro de uma no desenho para a escolher, ou marque a opção de baixo.` : "Aqui não há colunas onde caiba um interior pronto.";
+    return [h("h4", {}, "Interiores prontos"),
+      h("p", {class: "muted"}, onde + " Se a coluna já tiver interior, é substituído; portas, frentes e ajustes ficam."),
+      h("div", {class: "intgrid"}, ...Object.entries(PRESETS).map(([k, pr]) => h("button", {class: "intcard", "aria-label": pr.n, title: `Põe «${pr.n}» na coluna escolhida e tira o interior que lá estava (Ctrl+Z desfaz)`, html: svgInterior(k), onclick: () => aplicarInterior(k)}, pr.n))),
+      h("label", {class: "inc", title: "Com isto ligado, o interior entra em todas as colunas do artigo de uma vez (as tapadas por gavetas exteriores ficam como estão)"}, cb, " Aplicar a todas as colunas")];
+  }
+  // ---------- «Falta alguma coisa?»: lembretes do desenho, nunca bloqueiam ----------
+  function faltas(mods) {
+    const out = [], portaAbrir = o => o.tipo === "portas" && !o.como && !o.cego;
+    for (const top of mods || P.modules) {
+      if (top.objeto || top.mmod) continue;
+      const fl = layouts.filter(l => l.top === top); if (!fl.length) continue;
+      const pecas = fl.flatMap(l => l.m.estrutura), tem = t => pecas.some(o => o.tipo === t), sm = {type: "module", mod: top.id};
+      // porta de abrir sem puxador: tic-tac e «J» fresado são puxadores; portas de aro (perfil) e de correr não entram
+      for (const {m, L} of fl) for (const o of m.estrutura.filter(o => portaAbrir(o) && !o.aro)) {
+        const sem = L.parts.filter(p => p.inst === o.id && p.role === "door" && p.w > 0 && !(p.hw || []).some(x => x.grupo === "puxador" || x.uniao === "puxador")).length;
+        if (sem) out.push({text: `${top.name}: ${sem === 1 ? "1 porta" : sem + " portas"} sem puxador`, sel: {type: "peca", mod: m.id, inst: o.id}});
+      }
+      // roupeiro de abrir (alto e pousado no chão) sem rodapé; com pés à vista é só um lembrete
+      if (pecas.some(portaAbrir) && top.h >= 1500 && !(top.elev > 0) && !tem("rodape") && !tem("rodape_pvc") && !pecas.some(o => o.tipo === "guarnicao" && o.p.pos === "B")) {
+        const pes = tem("pes") || fl.some(l => l.L.parts.some(p => p.kind === "pe" || (p.hw || []).some(x => x.grupo === "pe" || x.uniao === "pes")));
+        out.push({text: pes ? `${top.name}: sem rodapé (tem pés à vista) — só para lembrar` : `${top.name}: roupeiro de abrir sem rodapé`, sel: sm});
+      }
+      // coluna vazia atrás de portas de abrir (nichos abertos e zonas pequenas não contam)
+      for (const c of colunasDe(top)) {
+        const r = (zoneInfo(c.m, c.node.id) || {}).r;
+        if (c.m.lavandaria || c.node.kids || (c.node.items || []).length || !r || r.w < 150 || r.h < 300 || !(c.m.estrutura.some(portaAbrir) || top.estrutura.some(portaAbrir))) continue;
+        out.push({text: `${top.name}: coluna vazia (${mm(r.h)} × ${mm(r.w)} mm) — falta o interior?`, sel: {type: "leaf", mod: c.m.id, leaf: c.node.id}});
+      }
+      // caixote (2 laterais) sem frentes nem nada lá dentro
+      let interior = false; fl.forEach(l => Model.walk(l.m.root, n => { if ((n.items || []).length || (n.kids && !n.virt)) interior = true; }));
+      if (!interior && !pecas.some(o => Model.FRONT.has(o.tipo)) && fl.some(l => l.m.estrutura.filter(o => o.tipo === "lateral").length >= 2))
+        out.push({text: `${top.name}: caixote sem frentes nem interior`, sel: sm});
+    }
+    return out;
   }
 
   // ---------- Rato no 3D ----------
@@ -667,7 +755,7 @@
   addEventListener("contextmenu", e => { if (e.target.closest && e.target.closest("#ctx, #viewport")) e.preventDefault(); }, true);
   vp.addEventListener("wheel", e => { if (porCima(e)) return; e.preventDefault(); view.zoom(e.deltaY > 0 ? 1.1 : 0.9); }, {passive: false});
   // botões que vivem por cima do 3D (avisos, zoom): o clique é deles, não do desenho
-  const porCima = e => !!(e.target && e.target.closest && e.target.closest("#warn, .zoom, #hint"));
+  const porCima = e => !!(e.target && e.target.closest && e.target.closest("#warn, .zoom, #hint, #inicio"));
   vp.addEventListener("pointerdown", e => {
     if (porCima(e)) return;
     try { vp.setPointerCapture(e.pointerId); } catch (err) {}
@@ -2225,6 +2313,7 @@
         m.root = n === 1 ? Model.leaf(items) : Model.cols(n, i => i === 0 ? items : []);
         const po = m.estrutura.find(i => i.tipo === "portas"); if (po && n > 1) po.p.dist = "vao";
       }), "ghost", n === 1 ? "Um só vão (tira as divisórias; as peças do interior ficam)" : `Divide o interior em ${n} colunas iguais, com divisórias`))));
+      box.append(...painelInteriores());
       box.append(h("details", {class: "ptable"}, h("summary", {}, "ValueSet do artigo (materiais e ferragens)"), h("p", {class: "muted"}, "Vazio = herda do orçamento."), noMartelo() && !sub ? btn("Editar ou importar ValueSet", showVS, "primary") : null, vsEditor(m.vs, P.vs),
         field("Lacagem das frentes", selectBox(m.lacagem, Object.assign({"": "Sem lacagem"}, refOpts("LACAR"), ...Object.keys(MP).filter(r => /^ACB/.test(r)).map(r => ({[r]: mpName(r)}))), v => m.lacagem = v))));
       box.append(avulsasEditor(m));
@@ -2244,6 +2333,7 @@
       const lf = leafById(sel.leaf); if (!lf) return;
       const f = Model.findNode(m, lf.id), par = f.parent, DIRN = {v: "largura", h: "altura", d: "profundidade"};
       box.append(h("h3", {}, "Zona"), h("p", {class: "muted"}, `A × L × P: ${dims3(lf)} mm (interior: HM × LM × PM)`));
+      box.append(...painelInteriores());
       if (par) {
         box.append(h("div", {class: "row wrap"}, h("span", {class: "muted"}, par.dir === "d" ? "Zonas deste grupo (frente → trás):" : par.dir === "h" ? "Zonas deste grupo (baixo → cima):" : "Zonas deste grupo (esq. → dir.):"),
           ...par.kids.map((k, i) => par.sizes[i] && par.sizes[i] < 0.5 ? h("span", {class: "muted", title: "zona «0»: encostada"}, "0") : btn(String(i + 1), () => { const n = firstLeaf(k); sel = n.sub ? {type: "module", mod: n.sub.id} : {type: "leaf", mod: m.id, leaf: n.id}; render(); }, i === f.index ? "primary" : "ghost"))));
@@ -2283,8 +2373,6 @@
       ls.addEventListener("change", () => { if (/^p:/.test(ls.value)) moveIntoZone(modOf(ls.value.slice(2)), lf); else if (ls.value) insertInZone(makers[ls.value](), lf); });
       box.append(ls, h("p", {class: "muted"}, "O módulo toma as medidas da zona (ex.: bloco de gavetas, bloco de 2 portas). Também pode arrastá-lo da Biblioteca para cima da zona, ou escolher um artigo do ambiente › «Meter numa zona…» e clicar aqui."));
       box.append(h("h4", {}, "Peças de estrutura nesta zona"), h("p", {class: "muted"}, isSub(m) && !f.parent ? `Esta zona é o bloco «${m.name}»: ligue ou desligue as peças dele.` : "Teto, fundo, laterais, costas, portas ou gavetas só para esta zona: ao ligar a primeira, a zona passa a ser um bloco com as suas próprias peças."), zoneSlots(m, f));
-      box.append(h("h4", {}, "Encher automaticamente"));
-      box.append(h("div", {class: "chips"}, ...Object.entries(PRESETS).map(([k, pr]) => h("button", {class: "chip", onclick: () => change(() => fillLeaf(lf, k))}, pr.n))));
       box.append(h("h4", {}, "Peças nesta zona", h("button", {class: "cfg", title: "Escolher as peças que aparecem aqui", onclick: () => { ui.cfgChips = !ui.cfgChips; renderInspector(); }}, "⚙ configurar")));
       const its = [...lf.node.items].sort((a, b) => b.y - a.y);
       if (!its.length) box.append(h("p", {class: "muted"}, "Vazia. Arraste peças da aba «Peças» ou use os botões abaixo."));
@@ -2944,7 +3032,33 @@
     const list = h("div", {class: "wlist"});
     warns.forEach(x => list.append(h("div", {class: "witem " + x.level, onclick: () => { if (x.sel) { sel = x.sel; render(); } }},
       h("span", {}, x.text), x.fix ? h("button", {class: "btn small", onclick: ev => { ev.stopPropagation(); runFix(x.fix); }}, x.fix.label) : null)));
+    // segunda pastilha, ao lado: lembretes «Falta alguma coisa?» (só aparece quando há algum)
+    const fa = faltas();
+    if (fa.length) w.append(h("button", {class: "wchip lemb", title: "Lembretes do desenho: coisas que costumam fazer falta (puxador, rodapé, interior). Não bloqueiam nada. Clique para ver a lista", onclick: () => w.classList.toggle("openf")}, `Falta alguma coisa? (${fa.length})`));
+    else w.classList.remove("openf");
     w.append(list);
+    if (fa.length) w.append(h("div", {class: "wlist fl"}, ...fa.map(x => h("div", {class: "witem info", title: "Clique para escolher no desenho", onclick: () => { sel = x.sel; render(); }}, h("span", {}, x.text)))));
+  }
+  // ---------- Ecrã de entrada: projeto sem artigos ----------
+  // Cartões com modelos da biblioteca que já existe (primeiro os do utilizador, depois os de fábrica) e o «Móvel vazio».
+  // Um clique cria o artigo como o cartão da Biblioteca. Desaparece quando há artigos.
+  function renderInicio() {
+    let box = $("#inicio");
+    if (P.modules.length) { if (box) box.remove(); return; }
+    if (!box) { box = h("div", {id: "inicio"}); vp.append(box); }
+    box.innerHTML = "";
+    const daLib = L => ({n: L.n, m: L.m, make: () => Object.assign(clone(L.m), {libId: L.id})});
+    const meus = lib.filter(L => !L.oculto && !L.fab);
+    const modelos = [...meus.filter(L => L.cat === "Roupeiros"), ...meus.filter(L => L.cat !== "Roupeiros")].map(daLib)
+      .concat(NA_BIBLIOTECA.filter(k => k !== "vazio" && Model.TEMPLATES[k]).map(k => ({n: Model.TEMPLATES[k].n, m: Model.TEMPLATES[k].make(), make: Model.TEMPLATES[k].make})),
+        lib.filter(L => !L.oculto && L.fab).map(daLib)).slice(0, 9);
+    const cartao = (t, nome, medidas) => h("button", {class: "libcard", "aria-label": nome, title: `Cria um artigo a partir de «${nome}». Depois muda-se tudo: medidas, portas e interior`,
+      onclick: () => insertModule(t.make(), null)}, h("div", {class: "thumb", html: svgFront(t.m, 110, 78)}), h("b", {}, nome), h("small", {}, medidas));
+    box.append(h("h2", {}, "Começar por um modelo"),
+      h("p", {class: "muted"}, "Este orçamento ainda não tem artigos. Escolha um modelo: entra com estas medidas e depois muda-se tudo. ",
+        btn("Ver a biblioteca toda ›", () => { ui.left = "lib"; renderLeft(); }, "ghost", "Abre o separador «Biblioteca», à esquerda, com todos os modelos e a pesquisa")),
+      h("div", {class: "libgrid"}, ...modelos.map(t => cartao(t, t.n, "A × L × P: " + dims3(t.m) + " mm")),
+        cartao({m: Model.TEMPLATES.vazio.make(), make: Model.TEMPLATES.vazio.make}, "Móvel vazio", "para construir peça a peça")));
   }
   function renderTop() {
     document.querySelectorAll("[data-view]").forEach(b => b.classList.toggle("on", b.dataset.view === ui.view));
@@ -2953,8 +3067,6 @@
     document.querySelectorAll("[data-pick]").forEach(b => b.classList.toggle("on", b.dataset.pick === ui.pick));
     $("#t-wire").classList.toggle("on", ui.wire); $("#t-iso").classList.toggle("on", !!ui.isolate); $("#t-ver").classList.toggle("on", !!anyHidden());
     $("#t-undo").disabled = !hist.length; $("#t-redo").disabled = !redo.length;
-    $("#c-undo").disabled = !hist.length; $("#c-redo").disabled = !redo.length; $("#c-cotas").classList.toggle("on", ui.cotas);
-    $("#c-portas").textContent = ui.doorMode === "open" ? "Portas abertas" : ui.doorMode === "hidden" ? "Sem portas" : "Portas fechadas"; $("#c-portas").classList.toggle("on", ui.doorMode === "open");
     $("#t-cliente").classList.toggle("on", cliente());
     $("#ptitle").textContent = P.title; $("#pclient").textContent = P.client;
   }
@@ -2980,9 +3092,6 @@
   $("#t-zonas").onclick = () => { if(ui.view==="plan") ui.zonasPlanta=!ui.zonasPlanta; else ui.zonas = !ui.zonas; render(); };
   $("#t-snap").onclick = () => { ui.snap = !ui.snap; renderTop(); toast(ui.snap ? "Grelha de 32 mm ligada" : "Grelha desligada (posições ao mm)"); };
   $("#t-undo").onclick = undo; $("#t-redo").onclick = redoIt;
-  // botões fixos no canto do 3D: chamam o que a faixa de cima e o teclado já fazem
-  $("#c-undo").onclick = undo; $("#c-redo").onclick = redoIt; $("#c-cotas").onclick = () => $("#t-cotas").click();
-  $("#c-portas").onclick = () => { ui.doorMode = ui.doorMode === "open" ? "closed" : "open"; render(); };
   // modo cliente: fica guardado como as larguras das colunas (memória local da página, quando existe)
   function modoCliente(on) {
     document.body.classList.toggle("modo-cliente", on);
@@ -3012,5 +3121,5 @@
     get P() { return P; }, set P(v) { P = Model.migrate(v); sel = null; }, get sel() { return sel; }, set sel(v) { sel = v; }, get layouts() { return layouts; }, get cost() { return costNow; }, get warns() { return warns; }, get lib() { return lib; }, set lib(v) { lib = Array.isArray(v) ? v : []; semearLib(); },
     change, refPicker, copiaParaLib, limpaHistorico() { hist = []; redo = []; },
     variantesDaVersao(id) { variants = load(KEY + "-var-" + id) || []; versaoVar = "-" + id; },
-    view, render, renderLeft, Model, pecasDoArtigo, target, partsOf, addItem, addStruct, divideLeaf, insertInZone, insertModule, leafById, ui, moveIntoZone, extractSub, openCtx, clickAt, copyZone, pasteZone, joinZones, searchMP};
+    view, render, renderLeft, Model, faltas, colunasDe, aplicarInterior, pecasDoArtigo, target, partsOf, addItem, addStruct, divideLeaf, insertInZone, insertModule, leafById, ui, moveIntoZone, extractSub, openCtx, clickAt, copyZone, pasteZone, joinZones, searchMP};
 })();

@@ -1360,7 +1360,7 @@
       abrirConferencia(m,r);
     }catch(e){diz("Não foi possível conferir as peças. "+e.message);}
   }
-  window.MARTELO_CFG = {conferirSelecionado,abrirConferencia,abrirFicha, compararLinhas, conferirGavetas, transferir, proximoNome, gruposLed, sugestaoLed, candidatosIA, medirLed, planoLed, opcoesLed, editor, textura, custos: () => correr(false), configDe, descricaoAuto, descricaoMista, ligaRegras, fotos, pronto: false, ids: mapa => { IDS = mapa; }, vs: mapa => { ORC_VS = mapa || {}; }, mods: lista => { MODS = lista || []; }, maquinas: lista => { if (lista) MAQ = lista; return MAQ; }};
+  window.MARTELO_CFG = {conferirSelecionado,abrirConferencia,abrirFicha, compararLinhas, conferirGavetas, transferir, proximoNome, gruposLed, sugestaoLed, candidatosIA, medirLed, planoLed, opcoesLed, editor, textura, custos: () => correr(false), configDe, descricaoAuto, descricaoMista, ligaRegras, fotos, faltas: ids => S.faltas(ids ? S.P.modules.filter(m => ids.includes(m.martelo?.item_id)) : null).map(x => x.text), pronto: false, ids: mapa => { IDS = mapa; }, vs: mapa => { ORC_VS = mapa || {}; }, mods: lista => { MODS = lista || []; }, maquinas: lista => { if (lista) MAQ = lista; return MAQ; }};
   if (!(window.qt && window.QWebChannel)) return; // fora do Martelo (HTML aberto à mão): só fica a tradução, para testes
 
   // ---------- ecrã ----------
@@ -1400,7 +1400,7 @@
   }},"Gravar dados e 3D");
   const row = h("div", {id: "mt-row"}, bVoltar, tabs, estado, gravar3d, h("button",{class:"so-interno",title:"Compare linhas e preços ou duplique a versão gravada. A cópia não inclui alterações só em rascunho.",onclick:compararVersao},"Comparar / versão"), h("button",{class:"so-interno",title:"Simula todos os artigos e assinala diferenças de custeio, referências e quantidades sem alterar o orçamento.",onclick:()=>correr(false,true)},"Verificar orçamento 3D"), bPreco, bCriar, bTodos);
   document.querySelector("header").after(row);
-  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.16a";
+  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.16b";
   const diz = t => { estado.textContent = t; estado.title = t; if (B) B.dizer(t); };
 
   const artigoDe = id => S.P.modules.find(m => m.id === id);
@@ -2139,12 +2139,12 @@
     d.onclose=()=>d.remove();
     document.body.append(d);d.showModal();
   }
-  function confirma(texto, sim) {
+  function confirma(texto, sim, nao) {
     return new Promise(ok => {
       const d = h("dialog", {style: "max-width:520px;border:0;border-radius:14px;padding:18px;box-shadow:0 20px 60px #0004"});
       const fecha = v => { d.close(); d.remove(); ok(v); };
       d.append(Array.isArray(texto) ? listaAvisos(texto[0],texto.slice(1)) : h("p", {}, texto), h("div", {class: "row", style: "justify-content:flex-end;gap:8px"},
-        h("button", {class: "btn small ghost", onclick: () => fecha(false)}, "Cancelar"), h("button", {class: "btn small primary", onclick: () => fecha(true)}, sim || "Sim")));
+        h("button", {class: "btn small ghost", onclick: () => fecha(false)}, nao || "Cancelar"), h("button", {class: "btn small primary", onclick: () => fecha(true)}, sim || "Sim")));
       d.oncancel = e => { e.preventDefault(); fecha(false); };
       document.body.append(d); d.showModal();
     });
@@ -2175,6 +2175,11 @@
     const mods = (selecao || (um ? [um] : S.P.modules)).filter(x => !soDesenho(x));
     if (!window.MARTELO_CFG.pronto || bPreco.disabled) return;
     if (!mods.length && (criar || !todos || !semDesenho().length)) return diz("Ainda não há artigos: use «+ Artigo» ou a aba Biblioteca");
+    // «Falta alguma coisa?»: lembretes do desenho antes de gravar; não bloqueiam
+    if (criar) {
+      const fa = S.faltas(mods).map(x => x.text);
+      if (fa.length && !await confirma(["Falta alguma coisa?", ...fa], "Continuar mesmo assim", "Voltar")) { diz("Nada gravado: reveja o desenho."); return false; }
+    }
     bPreco.disabled = bCriar.disabled = bTodos.disabled = bVoltar.disabled = true;
     const linhas = [];
     for (const m of mods) {

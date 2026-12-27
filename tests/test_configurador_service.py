@@ -958,3 +958,26 @@ def test_montagem_3d_resolve_associados_e_orlas_por_variante(base):
         db.flush()
         fixa = regras_montagem(db)["PRAT_TESTE"]["suporte"]
         assert float(fixa["expr"]) == 1 and fixa["porTopo"]
+
+
+def test_desenhos_3d_perguntam_pelos_lembretes_do_desenho() -> None:
+    from PySide6.QtCore import QObject
+
+    from app.ui.dialogs import desenhos_3d_captura as captura
+
+    def correr(texto, resposta):
+        passos, vistos = [], []
+        c = captura.Captura3D.__new__(captura.Captura3D)
+        QObject.__init__(c)
+        c._acabou = False
+        c._confirmar = lambda faltas: vistos.append(faltas) or resposta
+        c._fechar = lambda: passos.append("fechar")
+        c._seguinte = passos.append
+        c.cancelou.connect(lambda: passos.append("cancelou"))
+        c._recebeu_faltas(texto)
+        return passos, vistos
+
+    assert correr("[]", False) == ([0], [])  # sem lembretes: nem pergunta
+    assert correr("lixo", False) == ([0], [])
+    assert correr('["RP_01: 1 porta sem puxador"]', True) == ([0], [["RP_01: 1 porta sem puxador"]])
+    assert correr('["RP_01: 1 porta sem puxador"]', False)[0] == ["fechar", "cancelou"]

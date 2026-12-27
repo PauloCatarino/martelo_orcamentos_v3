@@ -46,10 +46,15 @@ class Captura3D(QObject):
     #: id do item -> {"fechado": png, "aberto": png}
     terminou = Signal(object)  # (object: num Signal(dict) as chaves inteiras perdiam-se)
     falhou = Signal(str)
+    cancelou = Signal()
     progresso = Signal(str)
 
-    def __init__(self, orcamento_versao_id: int, itens: list[tuple[int, str]], parent=None) -> None:
+    def __init__(
+        self, orcamento_versao_id: int, itens: list[tuple[int, str]], parent=None, confirmar=None
+    ) -> None:
+        """``confirmar(lista) -> bool``: perguntado se o desenho tiver lembretes «Falta alguma coisa?»."""
         super().__init__(parent)
+        self._confirmar = confirmar
         from PySide6.QtWebChannel import QWebChannel
         from PySide6.QtWebEngineWidgets import QWebEngineView
 
@@ -96,11 +101,34 @@ class Captura3D(QObject):
                 "o desenho 3D não arrancou neste computador (gráficos 3D não disponíveis)."
             )
         if resposta is True:
-            return self._seguinte(0)
+            return self._ver_faltas()
         self._tentativas += 1
         if self._tentativas > _TENTATIVAS:
             return self._falhar("o configurador 3D demorou demasiado a abrir.")
         QTimer.singleShot(_ESPERA_MS, self._esperar_pronta)
+
+    def _ver_faltas(self) -> None:
+        """Antes das fotografias: lembretes do desenho (porta sem puxador, coluna vazia…)."""
+        if self._confirmar is None:
+            return self._seguinte(0)
+        ids = json.dumps([item_id for item_id, _nome in self._itens])
+        self.vista.page().runJavaScript(
+            "(function(){ try { return JSON.stringify(MARTELO_CFG.faltas ? MARTELO_CFG.faltas(%s) : []); }"
+            " catch (e) { return '[]'; } })()" % ids,
+            self._recebeu_faltas,
+        )
+
+    def _recebeu_faltas(self, texto) -> None:
+        if self._acabou:
+            return
+        try:
+            faltas = [str(f) for f in json.loads(texto or "[]")]
+        except (TypeError, ValueError):
+            faltas = []
+        if faltas and not self._confirmar(faltas):
+            self._fechar()
+            return self.cancelou.emit()
+        self._seguinte(0)
 
     def _seguinte(self, indice: int) -> None:
         if self._acabou:

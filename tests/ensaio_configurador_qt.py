@@ -77,6 +77,7 @@ ensaio = """
 (()=>{try {
  const s=window.SIM, c=window.MARTELO_CFG;
  if(!c?.pronto)return "Falha no arranque " + [typeof s,typeof c,document.body.innerText.slice(-350),document.querySelector("#mt-est")?.textContent];
+ const faltasReais=s.faltas; s.faltas=()=>[]; // a pergunta «Falta alguma coisa?» (12.16b) tem o seu bloco no fim; aqui não interrompe os outros
  const vinculado=s.P.modules.find(m=>m.martelo?.item_id===13);
  {
    const a=s.P.modules.find(m=>m.martelo?.item_id===91), b=s.P.modules.find(m=>m.martelo?.item_id===92);
@@ -1627,22 +1628,8 @@ ensaio = """
      const q=x=>document.querySelector(x), visivel=e=>!!e && getComputedStyle(e).display!=="none";
      const tecla=k=>window.dispatchEvent(new KeyboardEvent("keydown",{key:k,bubbles:true}));
      const separador=nome=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.firstChild.textContent===nome);
-     verificar(["#t-cliente","#c-portas","#c-cotas","#c-undo","#c-redo"].every(x=>q(x)?.title.length>10),"botões novos com explicação");
-     verificar(q("header .tag").textContent.includes("3D 12.16a"),"marca de revisão "+q("header .tag").textContent);
-     { // os botões do canto ficam no canto de cima, à esquerda, do 3D (o ensaio não tem tamanho de janela para conferir mais)
-       const a=q(".canto").getBoundingClientRect(), v=q("#viewport").getBoundingClientRect();
-       verificar(q(".canto").parentElement.id==="viewport" && a.left-v.left===10 && a.top-v.top===10,"lugar dos botões do canto "+JSON.stringify([a,v]));
-     }
-     // canto do 3D: portas e cotas
-     s.ui.doorMode="open";s.render();
-     verificar(q("#c-portas").textContent==="Portas abertas" && q("#c-portas").classList.contains("on"),"botão das portas mostra o estado");
-     q("#c-portas").click();
-     verificar(s.ui.doorMode==="closed" && q("#c-portas").textContent==="Portas fechadas" && q('[data-doors="closed"]').classList.contains("on"),"fechar as portas no canto");
-     q("#c-portas").click();
-     verificar(s.ui.doorMode==="open","abrir as portas no canto");
-     const cotas=s.ui.cotas; q("#c-cotas").click();
-     verificar(s.ui.cotas===!cotas && q("#c-cotas").classList.contains("on")===!cotas && q("#t-cotas").classList.contains("on")===!cotas,"cotas no canto");
-     q("#c-cotas").click();
+     verificar(q("#t-cliente")?.title.length>10,"botão do modo cliente com explicação");
+     verificar(q("header .tag").textContent.includes("3D 12.16b"),"marca de revisão "+q("header .tag").textContent);
      // 2.º artigo encostado ao último, com o mesmo afastamento da parede e a mesma elevação
      const primeiro=s.P.modules[0]; primeiro.x=400; primeiro.z=120; primeiro.elev=250;
      const mais=()=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.textContent==="+ Artigo").click();
@@ -1673,19 +1660,120 @@ ensaio = """
      tecla("F9");
      verificar(!document.body.classList.contains("modo-cliente") && !localStorage.getItem("cfg3d_cliente") && visivel(q("#cost-btn")),"F9 desliga o modo cliente");
      verificar(linhaMP().includes("€"),"pesquisa de matérias-primas volta a mostrar o preço");
-     // anular / refazer no canto do 3D e no teclado
+     // anular / refazer: na faixa de cima e no teclado (os botões do canto do 3D saíram na 12.16b)
      const largura=s.P.modules[0].w;
      s.change(()=>{s.P.modules[0].w=largura+10;});
-     verificar(!q("#c-undo").disabled && q("#c-redo").disabled,"anular disponível depois de uma alteração");
-     q("#c-undo").click();
-     verificar(s.P.modules[0].w===largura && !q("#c-redo").disabled,"anular no canto "+s.P.modules[0].w);
-     q("#c-redo").click();
-     verificar(s.P.modules[0].w===largura+10,"refazer no canto");
+     verificar(!q("#t-undo").disabled && q("#t-redo").disabled,"anular disponível depois de uma alteração");
+     q("#t-undo").click();
+     verificar(s.P.modules[0].w===largura && !q("#t-redo").disabled,"anular na faixa "+s.P.modules[0].w);
+     q("#t-redo").click();
+     verificar(s.P.modules[0].w===largura+10,"refazer na faixa");
      document.activeElement?.blur();
      window.dispatchEvent(new KeyboardEvent("keydown",{key:"z",ctrlKey:true,bubbles:true}));
      verificar(s.P.modules[0].w===largura,"Ctrl+Z");
      window.dispatchEvent(new KeyboardEvent("keydown",{key:"y",ctrlKey:true,bubbles:true}));
      verificar(s.P.modules[0].w===largura+10,"Ctrl+Y");
+   }
+   // 12.16b · sem botões no canto do 3D, ecrã de entrada, interiores prontos por coluna e «Falta alguma coisa?»
+   {
+     document.querySelectorAll("dialog[open]").forEach(d=>d.close());
+     const q=x=>document.querySelector(x), visivel=e=>!!e && getComputedStyle(e).display!=="none";
+     s.faltas=faltasReais;
+     const mk=k=>Model.TEMPLATES[k].make(), cartaoInt=n=>q('#inspector .intcard[aria-label="'+n+'"]');
+     // 0 · os botões do canto saíram; no modo cliente a faixa de cima continua a abrir e a fechar as portas
+     verificar(!q(".canto") && !q("#c-portas") && !q("#c-cotas") && !q("#c-undo") && !q("#c-redo"),"botões do canto retirados");
+     q("#t-cliente").click();
+     verificar(visivel(q('[data-doors="closed"]')) && visivel(q("#t-cotas")) && visivel(q("#t-undo")),"faixa de cima à vista no modo cliente");
+     q('[data-doors="closed"]').click(); verificar(s.ui.doorMode==="closed","fechar portas no modo cliente");
+     q('[data-doors="open"]').click(); verificar(s.ui.doorMode==="open","abrir portas no modo cliente");
+     q("#t-cliente").click();
+     // 1 · ecrã de entrada: só com o projeto vazio; modelos do utilizador primeiro; um clique cria o artigo
+     const antesLib=s.lib;
+     verificar(!q("#inicio"),"ecrã de entrada com artigos no projeto");
+     s.lib=[{id:"Lteste",code:"MOD-900",n:"RP_2_PORTAS_TESTE",cat:"Roupeiros",m:s.copiaParaLib(mk("roupeiro"),"RP_2_PORTAS_TESTE")}];
+     s.P.modules=[]; s.sel=null; s.render();
+     const cartoes=()=>[...document.querySelectorAll("#inicio .libcard")];
+     verificar(q("#inicio h2")?.textContent==="Começar por um modelo" && cartoes().length>=7 && cartoes().length<=10,"cartões do ecrã de entrada "+cartoes().length);
+     verificar(cartoes()[0].querySelector("b").textContent==="RP_2_PORTAS_TESTE" && cartoes()[0].querySelector("small").textContent==="A × L × P: 2600 × 1000 × 600 mm" && cartoes()[0].querySelector("svg"),"modelo do utilizador primeiro, com medidas e miniatura "+cartoes()[0].textContent);
+     verificar(cartoes().at(-1).querySelector("b").textContent==="Móvel vazio" && cartoes().every(c=>c.title.length>10),"cartão «Móvel vazio» e explicações");
+     cartoes()[0].click();
+     verificar(s.P.modules.length===1 && s.P.modules[0].libId==="Lteste" && s.P.modules[0].estrutura.some(o=>o.tipo==="portas") && !q("#inicio"),"um clique cria o artigo do modelo e o painel sai");
+     q("#t-undo").click();
+     verificar(!s.P.modules.length && q("#inicio"),"anular volta ao ecrã de entrada");
+     cartoes().at(-1).click();
+     verificar(s.P.modules.length===1 && !s.P.modules[0].estrutura.length && !q("#inicio"),"móvel vazio");
+     // 2 · interiores prontos: uma coluna, anular, todas as colunas; portas e estrutura ficam
+     let r3=mk("roupeiro_3v"); s.P.modules=[r3]; s.sel={type:"module",mod:r3.id}; s.render();
+     const estrutura=JSON.stringify(r3.estrutura), itens=()=>s.P.modules[0].root.kids.map(k=>k.items.map(i=>i.tipo).join("+"));
+     verificar(["Só prateleiras","Maleiro + varão","2 varões","Varão + gavetas","Prateleiras + gavetas"].every(n=>cartaoInt(n)?.title.length>10 && cartaoInt(n).querySelector("svg")),"cartões dos interiores");
+     const antes3=itens().join("|");
+     cartaoInt("2 varões").click();
+     verificar(itens().join("|")===antes3 && q("#toast").textContent.includes("3 colunas"),"com 3 colunas e nenhuma escolhida, pede para escolher");
+     s.sel={type:"leaf",mod:r3.id,leaf:r3.root.kids[1].id}; s.render();
+     cartaoInt("2 varões").click();
+     verificar(itens()[1]==="prateleira+varao+prateleira+varao" && itens()[0]==="prateleira+varao" && JSON.stringify(s.P.modules[0].estrutura)===estrutura,"interior só na coluna escolhida "+itens());
+     q("#t-undo").click();
+     verificar(itens().join("|")===antes3,"anular o interior "+itens());
+     q("#t-redo").click();
+     verificar(itens()[1]==="prateleira+varao+prateleira+varao","refazer o interior");
+     r3=s.P.modules[0]; s.sel={type:"module",mod:r3.id}; s.render();
+     [...document.querySelectorAll("#inspector label.inc")].find(l=>l.textContent.includes("Aplicar a todas as colunas")).querySelector("input").click();
+     cartaoInt("Varão + gavetas").click();
+     verificar(itens().every(t=>t==="gaveta_int+gaveta_int+gaveta_int+prateleira+varao") && JSON.stringify(s.P.modules[0].estrutura)===estrutura,"todas as colunas "+itens());
+     s.ui.intTodas=false;
+     { // coluna já dividida por uma prateleira: sai o interior todo, a zona e os ajustes dela ficam; gavetas exteriores não são coluna
+       const m=mk("roupeiro"); s.P.modules=[m]; s.render();
+       s.ui.shelfSplit=true; s.addItem("prateleira",m.root.id,1200);
+       const a=s.P.modules[0], id=a.root.id; a.root.adj={x0:5};
+       verificar(a.root.kids && s.colunasDe(a).length===1,"coluna com prateleira a dividir");
+       s.sel={type:"leaf",mod:a.id,leaf:a.root.kids[1].id}; s.render(); cartaoInt("Maleiro + varão").click();
+       const b=s.P.modules[0].root;
+       verificar(!b.kids && b.id===id && b.adj.x0===5 && b.items.map(i=>i.tipo).join("+")==="prateleira+varao","interior substituído, zona mantida "+JSON.stringify(b));
+       const z=mk("zonas"); s.P.modules=[z]; s.sel={type:"module",mod:z.id}; s.render();
+       s.ui.intTodas=true; s.aplicarInterior("prat"); s.ui.intTodas=false;
+       const subs=s.P.modules[0].root.kids.map(k=>k.sub);
+       verificar(subs[0].root.items.length===0 && subs[0].estrutura[0].tipo==="gavetas_ext" && subs[1].root.items.every(i=>i.tipo==="prateleira") && subs[1].estrutura[0].tipo==="portas","blocos em zonas "+JSON.stringify(subs.map(x=>x.root.items.length)));
+     }
+     // 3 · «Falta alguma coisa?»: lembretes sem falsos alarmes
+     const faltas=()=>{s.render();return s.faltas().map(x=>x.text.replace(/^[^:]+: /,""));};
+     const rp=mk("roupeiro"), porta=rp.estrutura.find(o=>o.tipo==="portas"); rp.name="RP_FALTAS";
+     s.P.modules=[rp]; s.sel={type:"module",mod:rp.id};
+     verificar(!faltas().length && !q("#warn .lemb"),"roupeiro completo sem lembretes "+faltas());
+     porta.ferr.puxador={off:true};
+     verificar(faltas().join()==="2 portas sem puxador" && q("#warn .lemb")?.textContent==="Falta alguma coisa? (1)" && q("#warn .lemb").title.length>10,"porta sem puxador "+faltas());
+     q("#warn .lemb").click();
+     verificar(q("#warn").classList.contains("openf") && visivel(q("#warn .wlist.fl")) && q("#warn .wlist.fl").textContent.includes("sem puxador"),"lista dos lembretes");
+     porta.ferr.puxador={ref:"FER0103"}; verificar(!faltas().length,"puxador «J» fresado conta "+faltas());
+     porta.ferr.puxador={ref:"FER0105"}; verificar(!faltas().length,"tic-tac conta "+faltas());
+     const rodape=rp.estrutura.find(o=>o.tipo==="rodape"); rp.estrutura=rp.estrutura.filter(o=>o!==rodape);
+     verificar(faltas().join()==="roupeiro de abrir sem rodapé","sem rodapé "+faltas());
+     rp.estrutura.push(Model.inst("pes",{alt:100}));
+     verificar(faltas().join()==="sem rodapé (tem pés à vista) — só para lembrar","pés à vista "+faltas());
+     rp.estrutura=rp.estrutura.filter(o=>o.tipo!=="pes").concat([rodape]); rp.root.items=[];
+     verificar(faltas().length===1 && faltas()[0].startsWith("coluna vazia"),"coluna vazia "+faltas());
+     rp.estrutura=rp.estrutura.filter(o=>o.tipo!=="portas");
+     verificar(faltas().join()==="caixote sem frentes nem interior","sem frentes nem interior "+faltas());
+     rp.root.items=[Model.item("prateleira",900)];
+     verificar(!faltas().length,"roupeiro sem portas é legítimo "+faltas());
+     s.P.modules=[mk("estante"),mk("roupeiro_gav"),mk("inferior_gav"),mk("superior"),mk("lavandaria")];
+     verificar(!faltas().length,"modelos de fábrica completos sem lembretes "+faltas());
+     // antes de «Criar no Martelo»: lista com «Voltar» (nada grava) e «Continuar mesmo assim»
+     const semPux=mk("roupeiro"); semPux.name="RP_SEM_PUX"; semPux.estrutura.find(o=>o.tipo==="portas").ferr.puxador={off:true};
+     s.P.modules=[semPux]; s.sel={type:"module",mod:semPux.id}; s.render(); await espera();
+     verificar(c.faltas().join()==="RP_SEM_PUX: 2 portas sem puxador" && !c.faltas([987654]).length,"lembretes para o PDF dos desenhos "+c.faltas());
+     const criar=q("#mt-row button.p"), dialogo=()=>[...document.querySelectorAll("dialog[open]")].find(d=>d.textContent.includes("Falta alguma coisa?"));
+     window.gravouItem=false; criar.disabled=false; criar.click();
+     for(let i=0;i<30 && !dialogo();i++) await espera();
+     verificar(dialogo()?.textContent.includes("2 portas sem puxador") && ["Voltar","Continuar mesmo assim"].every(t=>[...dialogo().querySelectorAll("button")].some(b=>b.textContent===t)),"pergunta antes de criar "+criar.textContent+" · "+q("#mt-est")?.textContent);
+     [...dialogo().querySelectorAll("button")].find(b=>b.textContent==="Voltar").click(); await espera();
+     verificar(!dialogo() && !window.gravouItem && q("#mt-est").textContent.includes("Nada gravado") && !criar.disabled,"«Voltar» não grava "+q("#mt-est").textContent);
+     criar.click();
+     for(let i=0;i<30 && !dialogo();i++) await espera();
+     [...dialogo().querySelectorAll("button")].find(b=>b.textContent==="Continuar mesmo assim").click();
+     await espera();
+     verificar(!dialogo() && (criar.disabled || q("dialog[open]") || window.gravouItem),"«Continuar mesmo assim» segue para a gravação "+q("#mt-est").textContent);
+     document.querySelectorAll("dialog[open]").forEach(d=>d.close());
+     s.lib=antesLib;
    }
    window.testeVS="OK";
  })().catch(e=>window.testeVS=e.stack);

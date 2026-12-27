@@ -6623,3 +6623,59 @@ Ficheiros novos: `alembic/versions/20261226_126_alargar_desperdicio_custeio.py`,
 **Nota sobre o achado 2.** A regra mudou em todo o custeio. 12 testes antigos que fixavam «0,20 quer dizer 20 %» foram ajustados (7 em `test_custos.py`, 4 em `test_orcamento_item_custeio_linha_service.py`, 1 em `test_custeio_linha_acabamento_dialog_import.py`), cada um com a nota da decisão de 26-12. Guião: no custeio de um item, numa linha de placa com 1 m² a 10 €/m², escrever 0,5 no desperdício → o custo da matéria-prima passa a 10,05 € (antes 15,00 €).
 
 **Margem e desconto ficaram como estavam** (um valor abaixo de 1 ainda é lido como fração ao copiar da matéria-prima). Contei na base real, só leitura: em margens e descontos há **um único** valor entre 0 e 1, numa `margem_lucro_pct` de uma versão de orçamento; nas matérias-primas e nos ValueSets, nenhum. Fica para o Paulo decidir se quer a mesma regra aí.
+
+
+## 27-12-2026 — Configurador 3D, revisão «3D 12.16b»
+
+Pedidos do Paulo depois de ver a 12.16a. Só ecrã: custeio, preços e desenhos gravados ficam como estavam. Detalhe técnico em `docs/CONFIGURADOR_3D_CODEX.md` (secção «3D 12.16b»).
+Ficheiros: `app/ui/assets/configurador/app.js`, `martelo.js`, `index.html`; `app/ui/dialogs/desenhos_3d_captura.py`; `app/ui/pages/orcamento_relatorios_page.py`; `app/services/versoes_postos.py`; `tests/ensaio_configurador_qt.py`; `tests/test_configurador_service.py`.
+
+| Pedido | O que mudou |
+|---|---|
+| Botões do canto | Saíram «Portas abertas», «Cotas», ↶ e ↷ do canto do desenho. Ficam os da faixa de cima (também no modo cliente). |
+| Ecrã de entrada | Orçamento sem artigos: «Começar por um modelo», com até 9 modelos da biblioteca (os seus primeiro) e «Móvel vazio». |
+| Interiores prontos | Cartões «Só prateleiras», «Maleiro + varão», «2 varões», «Varão + gavetas», «Prateleiras + gavetas», «Sapatos»: um clique põe o interior na coluna; «Aplicar a todas as colunas». |
+| «Falta alguma coisa?» | Lembretes: porta sem puxador, roupeiro de abrir sem rodapé, coluna vazia, caixote sem frentes nem interior. Pastilha azul em baixo, à esquerda, e pergunta antes de criar / atualizar e antes do PDF «Desenhos 3D». |
+
+**Limites a saber**
+- O interior pronto **substitui tudo o que está na coluna**, incluindo a fita LED e as prateleiras fixas que a dividiam. Portas, frentes, laterais e ajustes ficam. Ctrl+Z desfaz.
+- As alturas são as de fábrica (maleiro a 380 mm do topo, varão 70 mm abaixo, gavetas de 190 em 190 mm): acertam-se depois à mão.
+- «Sem rodapé» só avisa em artigos com portas de abrir, com 1500 mm ou mais de altura e pousados no chão. «Coluna vazia» só avisa atrás de portas de abrir.
+- No PDF «Desenhos 3D» contam os desenhos **gravados** nos itens, não o rascunho.
+- A fonte `SIMULADOR_3D\src\` não foi tocada: copia-se depois do OK.
+- Visto num navegador fora do Martelo (ecrã de entrada, cartões e pastilha). **Não visto:** a janela do Martelo e a pergunta dos Relatórios.
+
+#### Guiões de teste
+Entrada: Orçamentos → abrir o 261226_02 → Itens → «Configurar 3D» → «Abrir projeto completo». No cabeçalho deve ler-se «3D 12.16b».
+
+**0 — Botões do canto**
+1. Olhar para o canto de cima, à esquerda, do desenho. Esperado: não há botões.
+2. Na faixa por cima do desenho: «Fechadas» fecha as portas, «Abertas» abre; «Cotas» esconde e mostra as medidas; ↶ e ↷ anulam e refazem.
+3. Carregar em F9 (modo cliente). Esperado: a faixa de cima continua lá e os mesmos botões funcionam. F9 outra vez para sair.
+
+**1 — Ecrã de entrada**
+1. Abrir o «Configurar 3D» num orçamento sem itens (ou num orçamento de testes novo). Esperado: na área do desenho, «Começar por um modelo», com cartões (desenho, nome e «A × L × P: … mm»); os seus modelos aparecem primeiro; o último cartão é «Móvel vazio».
+2. Clicar num modelo seu (por exemplo um `RP_2_PORTAS_…`). Esperado: o artigo aparece no desenho com as medidas do modelo, o painel desaparece e à esquerda há 1 artigo.
+3. Ctrl+Z. Esperado: o artigo sai e o painel volta.
+4. Clicar em «Móvel vazio». Esperado: um volume vazio de 2400 × 1000 × 600.
+5. Com o painel à vista, «Ver a biblioteca toda ›». Esperado: abre o separador «Biblioteca», à esquerda.
+
+**2 — Interiores prontos**
+1. Biblioteca → inserir um roupeiro de 3 colunas (ou «+ Artigo» e «Dividir em colunas: 3»). Clicar no artigo. À direita, por baixo de «Interior», há «Interiores prontos» com 6 cartões.
+2. Clicar em «2 varões» sem escolher coluna. Esperado: nada muda e aparece «Há 3 colunas: clique dentro de uma no desenho, ou marque «Aplicar a todas as colunas»».
+3. Clicar dentro da coluna do meio (modo «Zona», ou clicar até a zona ficar escolhida). Clicar em «2 varões». Esperado: só essa coluna fica com maleiro, varão, prateleira a meio e 2.º varão; as outras colunas e as portas não mudam.
+4. Ctrl+Z: a coluna volta ao que era. Ctrl+Y: volta a ter os 2 varões.
+5. Clicar no artigo, marcar «Aplicar a todas as colunas» e clicar em «Varão + gavetas». Esperado: as 3 colunas ficam com 3 gavetas interiores, maleiro e varão. Desmarcar a caixa no fim.
+6. Num roupeiro montado com um módulo da biblioteca por coluna (com portas): clicar no módulo de uma coluna e em «Só prateleiras». Esperado: só o interior desse módulo muda; as portas do módulo ficam.
+7. «Preço de …». Esperado: o preço reflete o interior novo, como se as peças tivessem sido postas uma a uma.
+
+**3 — «Falta alguma coisa?»**
+1. Roupeiro de 2 portas completo (com rodapé, puxador e interior). Esperado: em baixo, à esquerda, só a pastilha dos avisos; não há pastilha azul.
+2. Clicar nas portas → nas ferragens, desligar o puxador. Esperado: pastilha azul «Falta alguma coisa? (1)»; clicar nela mostra «… : 2 portas sem puxador»; clicar na linha escolhe as portas.
+3. Voltar a ligar o puxador e escolher o tic-tac ou o «J» fresado. Esperado: o lembrete desaparece.
+4. Janela «Peças do artigo» → desligar o rodapé. Esperado: «… : roupeiro de abrir sem rodapé». Ligar «Pés». Esperado: passa a «… : sem rodapé (tem pés à vista) — só para lembrar». Voltar a ligar o rodapé.
+5. Escolher a zona e apagar as peças do interior (Del). Esperado: «… : coluna vazia (… × … mm) — falta o interior?».
+6. Tirar as portas. Esperado: «… : caixote sem frentes nem interior». Pôr uma prateleira. Esperado: sem lembretes (roupeiro sem portas é normal).
+7. Com um lembrete ativo (por exemplo, portas sem puxador), clicar em «Criar … no Martelo» (ou «Atualizar …»). Esperado: janela «Falta alguma coisa?» com a lista e os botões «Voltar» e «Continuar mesmo assim». «Voltar»: nada é gravado e em cima lê-se «Nada gravado: reveja o desenho.». Repetir e «Continuar mesmo assim»: segue como antes (nome do item, preço, confirmação).
+8. Gravar um item com um lembrete (por exemplo sem puxador). Fechar o 3D → Relatórios → «Exportar Desenhos 3D». Esperado: pergunta «Desenhos 3D — falta alguma coisa?» com a lista. «Voltar»: não cria PDF e a linha de estado diz «Desenhos 3D: PDF não gerado (voltou para rever os desenhos).». Repetir e «Continuar mesmo assim»: o PDF é criado.
+9. Num orçamento sem lembretes, «Exportar Desenhos 3D» cria o PDF sem perguntar nada.
