@@ -103,6 +103,9 @@ class Zona:
     divisao: str | None = None
     divisor: str = DIVISOR_VIRTUAL
     filhos: list["Zona"] = field(default_factory=list)
+    # Recuos da zona para FORA (3D 12.18d): mm a somar à caixa em cada lado
+    # (x0 esquerda, x1 direita, y0 baixo, y1 cima, z0 trás, z1 frente). Os vizinhos não mudam.
+    crescer: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -243,6 +246,8 @@ def resolver_zonas(raiz: Zona, caixa: Caixa, espessura_divisor=19) -> Resolucao:
     divisores: list[DivisorResolvido] = []
 
     def percorrer(zona: Zona, cx: Caixa) -> None:
+        if zona.crescer:
+            cx = _crescida(cx, zona.crescer)
         if not zona.filhos:
             if cx.largura > _ZERO and cx.altura > _ZERO and cx.profundidade > _ZERO:
                 zonas.append(ZonaResolvida(zona.id, cx))
@@ -272,6 +277,25 @@ def resolver_zonas(raiz: Zona, caixa: Caixa, espessura_divisor=19) -> Resolucao:
     return Resolucao(tuple(zonas), tuple(divisores))
 
 
+def _crescida(cx: Caixa, crescer: dict) -> Caixa:
+    """A caixa aumentada para fora, lado a lado (valores negativos ou ilegíveis não contam)."""
+
+    def mm(lado: str) -> Decimal:
+        try:
+            return max(_ZERO, _decimal(crescer.get(lado) or 0))
+        except DivisaoInvalida:
+            return _ZERO
+
+    return Caixa(
+        cx.x - mm("x0"),
+        cx.y - mm("y0"),
+        cx.z - mm("z0"),
+        cx.largura + mm("x0") + mm("x1"),
+        cx.altura + mm("y0") + mm("y1"),
+        cx.profundidade + mm("z0") + mm("z1"),
+    )
+
+
 def _fatia(cx: Caixa, sentido: str, inicio: Decimal, tamanho: Decimal) -> Caixa:
     """Parte da caixa a ``inicio`` mm do princípio do sentido, com ``tamanho`` mm."""
     if sentido == VERTICAL:
@@ -290,4 +314,5 @@ def zona_de_dict(dados: dict) -> Zona:
         divisao=dados.get("divisao"),
         divisor=dados.get("divisor") or DIVISOR_VIRTUAL,
         filhos=[zona_de_dict(f) for f in dados.get("filhos") or []],
+        crescer=dados.get("crescer") if isinstance(dados.get("crescer"), dict) else None,
     )

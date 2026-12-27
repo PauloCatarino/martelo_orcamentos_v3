@@ -601,10 +601,10 @@ const Model = (() => {
   // ---------- Geometria ----------
   const AX = {x: 0, y: 1, z: 2};
   function boxFrom(eixos, C, Lg, E) { const s = [0, 0, 0]; s[AX[eixos[0]]] = C; s[AX[eixos[1]]] = Lg; s[AX[eixos[2]]] = E; return s; }
-  // Recuos da zona (node.rec = {x0, x1, y0, y1, z0, z1}, mm, sempre <= 0): o espaco util da zona encolhe desse lado, como uma
+  // Recuos da zona (node.rec = {x0, x1, y0, y1, z0, z1}, mm; negativo recua, positivo aumenta): com negativo o espaco util da zona encolhe desse lado, como uma
   // divisao virtual com uma faixa vazia, sem criar zonas. x0 = esquerda, x1 = direita, y0 = baixo, y1 = cima, z0 = tras, z1 = frente.
   function recuar(r, rec) {
-    const v = k => Math.max(0, -(+rec[k] || 0));
+    const v = k => -(+rec[k] || 0); // > 0 recua para dentro; < 0 a zona cresce para fora desse lado (os vizinhos nao mudam)
     const x0 = Math.min(v("x0"), r.w), x1 = Math.min(v("x1"), r.w - x0), y0 = Math.min(v("y0"), r.h), y1 = Math.min(v("y1"), r.h - y0), z0 = Math.min(v("z0"), r.d), z1 = Math.min(v("z1"), r.d - z0);
     const o = {...r.o}; // do lado recuado a zona deixa de tocar na peca de fora (igual a zona de dentro de uma divisao virtual)
     if (x0) o.l = 0; if (x1) o.r = 0; if (y0) { o.b = 0; o.nb = true; } if (y1) { o.t = 0; o.nt = true; }

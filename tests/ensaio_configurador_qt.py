@@ -2188,9 +2188,16 @@ ensaio = """
          verificar(arv.sentido==="V" && arv.divisao==="1:50mm" && arv.divisor==="VIRTUAL" && arv.filhos.length===2 && arv.filhos[0].id==="za","recuo no custeio "+JSON.stringify(arv));
          verificar(semIds(pecas())===semIds(Model.layout(s.P,igual).parts),"recuo à direita diferente da divisão virtual 1:50mm");
        }
-       // positivo não é aceite (a zona não cresce para fora): fica sem recuo desse lado
+       // 12.18d · positivo = cresce para fora desse lado (aqui com o recuo de −50 à direita): no custeio a faixa virtual
+       // fica e a zona leva «crescer»; 0 tira-o
        await poe("Esquerda",30);
-       verificar(!("x0" in M0().root.kids[0].rec) && perto(zona()[0],z0[0]),"recuo positivo aceite");
+       {
+         const z=zona(), arv=c.configDe(M0()).config.arvore.filhos[0];
+         verificar(M0().root.kids[0].rec.x0===30 && perto(z[0],z0[0]-30) && perto(z[3],z0[3]-50+30) && fora()===fora0
+           && arv.divisao==="1:50mm" && JSON.stringify(arv.filhos[0])===JSON.stringify({id:"za",crescer:{x0:30}}),"recuo positivo à esquerda "+JSON.stringify([z0,z,arv]));
+       }
+       await poe("Esquerda",0);
+       verificar(!("x0" in M0().root.kids[0].rec) && perto(zona()[0],z0[0]),"recuo a 0 não tirou o aumento");
        // cima −50: o cimo desce 50 e o fundo fica; baixo, frente e trás
        await poe("Cima",-50);
        verificar(perto(zona()[1],z0[1]) && perto(zona()[4],z0[4]-50),"recuo em cima "+JSON.stringify(zona()));
@@ -2210,6 +2217,28 @@ ensaio = """
        s.sel={type:"leaf",mod:M0().id,leaf:"za"}; s.render(); await cede();
        [...document.querySelectorAll("#inspector button")].find(b=>b.textContent==="Repor recuos").click(); await cede();
        verificar(!("rec" in M0().root.kids[0]) && retrato()===pecas0 && semDesenho()===cfg0,"repor recuos não repôs o artigo");
+       // 12.18d · RECUOS PARA FORA: +50 = a zona cresce 50 mm desse lado; o lado oposto, a zona vizinha e as peças à
+       // volta ficam; as peças de dentro acompanham; no custeio a zona leva «crescer» (o tradutor aumenta a caixa)
+       {
+         const prat=()=>pecas().find(p=>p.sel?.leaf==="za" && p.tipo==="prateleira"), p0=prat(), w0=p0.w, d0=p0.d, zx0=p0.z;
+         verificar(cp("Direita").title.includes("cresce 50 mm para fora") && !cp("Direita").max,"tooltip dos recuos para fora "+cp("Direita").title);
+         await poe("Direita",50);
+         verificar(M0().root.kids[0].rec?.x1===50 && perto(zona()[0],z0[0]) && perto(zona()[3],z0[3]+50) && perto(prat().w,w0+50) && perto(prat().x,p0.x) && fora()===fora0,"recuo +50 à direita "+JSON.stringify([z0,zona(),w0,prat().w]));
+         verificar(JSON.stringify(c.configDe(M0()).config.arvore.filhos[0])===JSON.stringify({id:"za",crescer:{x1:50}}),"recuo +50 no custeio "+JSON.stringify(c.configDe(M0()).config.arvore));
+         await poe("Cima",50);
+         verificar(perto(zona()[1],z0[1]) && perto(zona()[4],z0[4]+50),"recuo +50 em cima "+JSON.stringify(zona()));
+         await poe("Baixo",40); await poe("Trás",30); await poe("Frente",20);
+         {
+           const z=zona();
+           verificar(perto(z[1],z0[1]-40) && perto(z[4],z0[4]+90) && perto(z[2],z0[2]-30) && perto(z[5],z0[5]+50) && perto(prat().d,d0+50) && perto(prat().z,zx0-30) && fora()===fora0,"recuos para fora em baixo, atrás e à frente "+JSON.stringify([z0,z,d0,prat().d]));
+           verificar(JSON.stringify(c.configDe(M0()).config.arvore.filhos[0])===JSON.stringify({id:"za",crescer:{x1:50,y0:40,y1:50,z0:30,z1:20}}),"recuos para fora no custeio "+JSON.stringify(c.configDe(M0()).config.arvore.filhos[0]));
+         }
+         // o limite é o de «Mover o módulo»: ±3000
+         await poe("Esquerda",9999);
+         verificar(M0().root.kids[0].rec.x0===3000,"limite dos recuos "+JSON.stringify(M0().root.kids[0].rec));
+         [...document.querySelectorAll("#inspector button")].find(b=>b.textContent==="Repor recuos").click(); await cede();
+         verificar(!("rec" in M0().root.kids[0]) && retrato()===pecas0 && semDesenho()===cfg0,"repor os recuos para fora não repôs o artigo");
+       }
        // módulo dentro da zona: encolhe com ela (as medidas dele são as da zona), sem sair do sítio do lado oposto
        {
          const sub=M0().root.kids[1].sub=Model.artigo({name:"MOD_REC",estrutura:Model.caixa({portas:1})}); M0().root.kids[1].items=[];
@@ -2220,6 +2249,11 @@ ensaio = """
          verificar(M0().root.kids[1].rec?.x1===-50 && perto(S0().x,m0[0]) && perto(S0().w,m0[2]-50) && perto(S0().elev,m0[1]) && perto(S0().h,m0[3]-60)
            && lat.length===2 && lat.every(p=>perto(p.h,S0().h,80) && p.h<m0[3]-59)
            && JSON.stringify(pecas().filter(p=>p.sel?.leaf==="za").map(p=>[p.x,p.y,p.z,p.w,p.h,p.d]))===za0,"módulo na zona com recuos "+JSON.stringify([m0,S0().x,S0().elev,S0().w,S0().h,lat.map(p=>p.h)]));
+         // 12.18d · para fora: o módulo cresce com a zona (largura e altura), sem sair do sítio do lado oposto
+         await poe("Direita",50); await poe("Cima",60);
+         const lat2=pecas().filter(p=>p.tipo==="lateral" && p.mod===S0().id);
+         verificar(perto(S0().x,m0[0]) && perto(S0().w,m0[2]+50) && perto(S0().elev,m0[1]) && perto(S0().h,m0[3]+60) && lat2.every(p=>p.h>m0[3]-20)
+           && JSON.stringify(pecas().filter(p=>p.sel?.leaf==="za").map(p=>[p.x,p.y,p.z,p.w,p.h,p.d]))===za0,"módulo na zona com recuos para fora "+JSON.stringify([m0,S0().x,S0().elev,S0().w,S0().h,lat2.map(p=>p.h)]));
        }
      }
      // 12.18c · o ÂNGULO do divisor também está em «Dividir esta zona» (só no sentido Horizontal) e no painel da zona
@@ -2309,7 +2343,7 @@ with TemporaryDirectory() as tmp:
         })()""",lambda v:page.load(url) if v else app.exit(4)))
     pagina_pedido.loadFinished.connect(validar_pedido)
     pagina_pedido.setHtml(entrada,QUrl.fromLocalFile(str(passos/"passos.html")))
-    QTimer.singleShot(300000, lambda: app.exit(2))
+    QTimer.singleShot(900000, lambda: app.exit(2))  # 15 min: com a maquina ocupada o ensaio passa dos 5
     codigo = app.exec()
     del pagina_pedido
     del page

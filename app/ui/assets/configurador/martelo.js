@@ -1072,6 +1072,8 @@
     // divisões VIRTUAIS com a faixa vazia desse lado (em largura, altura e profundidade), à volta da zona.
     function no(node, layout) {
       let z = noSem(node, layout); const rec = node.rec; if (!rec) return z;
+      // positivos (a zona cresce para fora): não há divisão que aumente, por isso vão em «crescer» e o tradutor aumenta a caixa da zona
+      { const c = {}; for (const k of ["x0", "x1", "y0", "y1", "z0", "z1"]) if (+rec[k] > 0) c[k] = +rec[k]; if (Object.keys(c).length) z.crescer = c; }
       const v = k => Math.max(0, -(+rec[k] || 0));
       const faixa = (sentido, antes, depois, tag) => {
         if (!antes && !depois) return;

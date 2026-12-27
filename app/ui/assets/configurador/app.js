@@ -1851,20 +1851,20 @@
     return field(rotulo, iA, node.ang ? "em ângulo · corta a zona de baixo" : "0 = direito");
   }
   // Recuos da zona (os «recuos de zona» do imos): a zona fica mais pequena do lado indicado e o resto não muda.
-  // Não é mover: o lado oposto fica onde está. Guardam-se em node.rec (mm, sempre negativos).
+  // Não é mover: o lado oposto fica onde está. Guardam-se em node.rec (mm; negativo recua, positivo aumenta para fora).
   function recuosZona(box, node) {
     const rec = node.rec || {};
     const cp = (k, nome, lado) => {
-      const i = num(rec[k] || 0, v => { v = clamp(Math.round(v || 0), -3000, 0); const r = {...(node.rec || {})}; if (v) r[k] = v; else delete r[k]; if (Object.keys(r).length) node.rec = r; else delete node.rec; }, {allowEmpty: true, step: 10, max: 0});
-      i.title = `Recuo da zona ${lado}, em mm, com sinal negativo: −50 = a zona fica 50 mm mais pequena desse lado e o lado oposto não mexe (igual a uma divisão virtual com 50 mm vazios). 0 ou vazio = sem recuo. Valores positivos não são aceites (a zona não cresce para fora)`;
-      return field(nome, i, "mm · negativo recua");
+      const i = num(rec[k] || 0, v => { v = clamp(Math.round(v || 0), -3000, 3000); const r = {...(node.rec || {})}; if (v) r[k] = v; else delete r[k]; if (Object.keys(r).length) node.rec = r; else delete node.rec; }, {allowEmpty: true, step: 10});
+      i.title = `Recuo da zona ${lado}, em mm (de −3000 a 3000). Negativo recua: −50 = a zona fica 50 mm mais pequena desse lado (igual a uma divisão virtual com 50 mm vazios). Positivo aumenta: +50 = a zona cresce 50 mm para fora desse lado. O lado oposto não mexe. 0 ou vazio = sem recuo. Ao crescer, as zonas vizinhas e as peças à volta não são encurtadas: se a zona entrar numa peça, é preciso acertá-la à mão`;
+      return field(nome, i, "mm · − recua · + aumenta");
     };
     box.append(h("h4", {}, "Recuos da zona"),
       h("div", {class: "grid2"}, cp("x0", "Esquerda", "do lado esquerdo"), cp("x1", "Direita", "do lado direito")),
       h("div", {class: "grid2"}, cp("y1", "Cima", "em cima"), cp("y0", "Baixo", "em baixo")),
       h("div", {class: "grid2"}, cp("z1", "Frente", "à frente"), cp("z0", "Trás", "atrás")),
-      h("p", {class: "note"}, "A zona encolhe do lado indicado (ex.: Direita −50 = 50 mm mais estreita; Cima −50 = o cimo desce 50 e o fundo fica). O que está dentro acompanha; as zonas vizinhas e as peças à volta não mudam. É diferente de «Mover o módulo», que só muda a posição sem mudar as medidas."));
-    if (node.rec) box.append(h("div", {class: "row"}, btn("Repor recuos", () => change(() => { delete node.rec; }), "ghost", "Tira os seis recuos: a zona volta ao tamanho todo")));
+      h("p", {class: "note"}, "Negativo recua, positivo aumenta (ex.: Direita −50 = 50 mm mais estreita; Direita +50 = 50 mm mais larga, para fora; Cima −50 = o cimo desce 50 e o fundo fica). O que está dentro acompanha; as zonas vizinhas e as peças à volta não mudam (ao crescer, a zona pode entrar numa peça vizinha). É diferente de «Mover o módulo», que só muda a posição sem mudar as medidas."));
+    if (node.rec) box.append(h("div", {class: "row"}, btn("Repor recuos", () => change(() => { delete node.rec; }), "ghost", "Tira os seis recuos: a zona volta ao tamanho que tinha")));
   }
   // painel de um grupo de zonas: o divisor, as medidas de cada zona e a entrada em cada uma
   function grupoPanel(box, m, L) {

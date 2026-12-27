@@ -137,6 +137,27 @@ def test_recuos_da_zona_vao_como_divisoes_virtuais() -> None:
     assert artigo["pecas"][1] == {"u": "d-g-0", "mod": CORPO, "peca_id": 5, "comp": 2362, "larg": 578}  # o divisor do grupo não muda
 
 
+def test_recuos_para_fora_aumentam_a_zona() -> None:
+    """3D 12.18d: recuo positivo = a zona cresce para fora («crescer» no nó); a zona vizinha e o divisor não mudam."""
+    config = _config(5)
+    config["pecas"].append({"u": "p2", "zona": "b", "peca_id": 5})
+    config["arvore"]["filhos"][0] = {"id": "a", "crescer": {"x1": 50, "y1": 60, "z0": 30, "x0": -10, "z1": "abc"}}
+
+    artigo = artigo_de_configuracao(config)
+
+    # negativos e valores ilegíveis não contam (os recuos para dentro vão como divisões virtuais)
+    assert artigo["zonas"][1] == {"u": "z-a", "nome": "Zona 1", "comp": 2422, "larg": 521.5, "esp": 608}
+    assert artigo["zonas"][2] == {"u": "z-b", "nome": "Zona 2", "comp": 2362, "larg": 471.5, "esp": 578}
+    assert artigo["pecas"][1] == {"u": "d-g-0", "mod": CORPO, "peca_id": 5, "comp": 2362, "larg": 578}
+
+    # no mesmo eixo: recua 50 à esquerda (divisão virtual) e cresce 50 à direita = a mesma largura
+    config["arvore"]["filhos"][0] = {
+        "id": "a_rx", "sentido": "V", "divisao": "50mm:1", "divisor": "VIRTUAL",
+        "filhos": [{"id": "a_rx0"}, {"id": "a", "crescer": {"x1": 50}}],
+    }  # fmt: skip
+    assert artigo_de_configuracao(config)["zonas"][1]["larg"] == 471.5
+
+
 @pytest.mark.parametrize(
     ("mudanca", "mensagem"),
     [
