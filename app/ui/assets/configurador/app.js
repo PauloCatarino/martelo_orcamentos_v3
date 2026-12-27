@@ -2272,8 +2272,8 @@
         box.append(h("div", {class: "grid3"}, field("Quantidade", num(m.qty, v => m.qty = Math.max(1, Math.round(v)))), field("Elevação", num(m.elev, v => m.elev = clamp(v, 0, 2500)), "suspensos")));
         if (!m.mmod && !m.objeto && !m.canto) {
           const pf = Model.perfil(m), hs = (pf || []).map(q => q[1]);
-          box.append(h("div", {class: "row wrap"}, btn("Forma do volume (sutado)…", () => formaVolume(m), pf ? "primary" : "ghost", "Roupeiro por baixo de escadas ou com o teto inclinado de um lado ao outro: desenhe a linha de cima do volume, vista de frente"),
-            pf ? h("small", {class: "muted"}, "Sutado: altura de " + Math.round(Math.max(...hs)) + " a " + Math.round(Math.min(...hs)) + " mm") : null));
+          box.append(h("div", {class: "row wrap"}, btn("Forma do volume (sutado)…", () => formaVolume(m), pf ? "primary" : "ghost", "Roupeiro por baixo de escadas ou com o teto inclinado (de um lado ao outro, ou a descer para trás num sótão): desenhe a linha de cima do volume, vista de frente ou de lado"),
+            pf ? h("small", {class: "muted"}, "Sutado" + (m.contorno.vista === "lado" ? " para trás" : "") + ": altura de " + Math.round(Math.max(...hs)) + " a " + Math.round(Math.min(...hs)) + " mm") : null));
         }
         box.append(...opcoesRapidas(m,L));
         botoesFichas(box,m);
@@ -2934,23 +2934,44 @@
     }
     return d;
   }
-  // ---------- Forma do volume (roupeiro sutado, visto de frente) ----------
-  // Parte do retângulo do artigo. Clicar na linha de cima cria um ponto; arrasta-se o ponto ou escreve-se a medida.
-  // Só a linha de cima se edita (o chão e os dois lados ficam direitos) e só com linhas retas.
+  // ---------- Forma do volume (roupeiro sutado, visto de frente ou de lado) ----------
+  // Parte do retângulo do artigo. Clicar na linha de cima cria um ponto; arrasta-se o ponto ou escreve-se a medida
+  // (posição, altura ou inclinação do troço). Só a linha de cima se edita (o chão e os lados ficam direitos), só com
+  // linhas retas e numa só vista por artigo: «Frente» (de um lado ao outro) ou «Lado» (da frente para trás).
   // «OK» grava m.contorno num só passo do anular / refazer; com as alturas todas iguais o artigo volta a ser um retângulo.
   function formaVolume(m) {
-    let pts = (Model.perfil(m) || [[0, m.h], [m.w, m.h]]).map(q => [Math.round(q[0]), Math.round(q[1])]), arrasta = null;
-    const HMAX = Math.round(m.h), LW = Math.round(m.w), W = 640, HP = 360, MG = 46, sc = Math.min((W - 2 * MG) / LW, (HP - 2 * MG) / HMAX);
+    const pf0 = Model.perfil(m), HMAX = Math.round(m.h), W = 640, HP = 360, MG = 46;
+    let vista = pf0 ? m.contorno.vista : "frente", LW, sc, arrasta = null, pedida = null;
+    const medida = () => { LW = Math.round(vista === "lado" ? m.d : m.w); sc = Math.min((W - 2 * MG) / LW, (HP - 2 * MG) / HMAX); };
+    medida();
+    let pts = (pf0 || [[0, m.h], [LW, m.h]]).map(q => [Math.round(q[0]), Math.round(q[1])]);
     const X = x => MG + x * sc, Y = y => HP - MG - y * sc;
-    const corpo = $("#modal-body"); corpo.innerHTML = ""; $("#modal-title").textContent = "Forma do volume (sutado) · vista de frente";
+    const corpo = $("#modal-body"); corpo.innerHTML = ""; $("#modal-title").textContent = "Forma do volume (sutado)";
     const tela = h("div", {id: "fv-tela", style: "touch-action:none;user-select:none", title: "Clique na linha vermelha (a de cima) para criar um ponto. Arraste um ponto para o mover, ao milímetro."});
-    const lista = h("div", {id: "fv-lista", style: "display:grid;grid-template-columns:auto 1fr 1fr auto;gap:6px 8px;align-items:center;margin:10px 0;font-size:12px"}), msg = h("small", {class: "muted", id: "fv-msg"});
+    const lista = h("div", {id: "fv-lista", style: "display:grid;grid-template-columns:auto 1fr 1fr 1fr auto;gap:6px 8px;align-items:center;margin:10px 0;font-size:12px"}), msg = h("small", {class: "muted", id: "fv-msg"});
+    const nota = h("p", {class: "note"}), vistas = h("div", {class: "seg", id: "fv-vista", style: "max-width:360px;margin-bottom:8px"});
+    const reto = () => pts.every(q => q[1] === pts[0][1]);
     const acerta = () => {
       pts.sort((a, b) => a[0] - b[0]); pts[0][0] = 0; pts[pts.length - 1][0] = LW;
       pts.forEach((q, i) => { if (i && i < pts.length - 1) q[0] = clamp(Math.round(q[0]), pts[i - 1][0] + 10, LW - 10 * (pts.length - 1 - i)); q[1] = clamp(Math.round(q[1]) || 0, 50, HMAX); });
     };
+    const mudaVista = v => {
+      if (v === vista) return;
+      // um só sutamento por artigo: outra vista substitui a forma que já estava desenhada (pede-se um segundo clique)
+      if (!reto() && pedida !== v) { pedida = v; msg.textContent = "Mudar de vista apaga a forma desenhada (só há um sutamento por artigo). Clique outra vez em «" + (v === "lado" ? "Lado" : "Frente") + "» para confirmar."; return; }
+      vista = v; medida(); pts = [[0, HMAX], [LW, HMAX]]; desenha();
+    };
     const desenha = () => {
-      acerta();
+      acerta(); pedida = null;
+      const lado = vista === "lado";
+      vistas.innerHTML = "";
+      vistas.append(
+        h("button", {class: lado ? "" : "on", "data-vista": "frente", title: "Roupeiro por baixo de escadas, ou com o teto inclinado de um lado ao outro: a linha de cima vista de frente", onclick: () => mudaVista("frente")}, "Frente"),
+        h("button", {class: lado ? "on" : "", "data-vista": "lado", title: "Sótão com o teto a descer para trás: a linha de cima vista de lado, da frente (à esquerda) para as costas (à direita). A frente do móvel continua a ser um retângulo", onclick: () => mudaVista("lado")}, "Lado"),
+        h("button", {"data-vista": "cima", disabled: true, title: "Vista de cima (parede em ângulo): na próxima fase"}, "Cima"));
+      nota.textContent = (lado ? "Linha de cima do volume, vista de lado: a frente do móvel fica à esquerda e as costas à direita. O teto acompanha a rampa; laterais e divisórias são recortadas, as costas ficam mais baixas e as portas continuam retangulares."
+        : "Linha de cima do volume, vista de frente. O teto e o rodateto acompanham a rampa; laterais, divisórias, costas e portas são recortadas.")
+        + " O chão e os lados ficam direitos. A altura máxima é a do artigo (" + HMAX + " mm): para subir, mude primeiro a «Altura A».";
       const poli = [[0, 0], [LW, 0], ...[...pts].reverse()].map(q => X(q[0]) + "," + Y(q[1])).join(" ");
       let s = `<svg viewBox="0 0 ${W} ${HP}" width="100%" style="max-width:${W}px;display:block;margin:auto;background:#fbf8f3;border:1px solid #e0d6c8;border-radius:8px">` +
         `<rect x="${X(0)}" y="${Y(HMAX)}" width="${LW * sc}" height="${HMAX * sc}" fill="none" stroke="#b9ab99" stroke-dasharray="4 3"/>` +
@@ -2963,21 +2984,26 @@
       pts.forEach((q, i) => { s += `<circle data-pt="${i}" cx="${X(q[0])}" cy="${Y(q[1])}" r="7" fill="#fff" stroke="#b0402f" stroke-width="2" style="cursor:grab"/>`; });
       s += `<text x="${X(0) - 6}" y="${Y(pts[0][1] / 2)}" text-anchor="end" font-size="11" fill="#3d332a">${pts[0][1]}</text>` +
         `<text x="${X(LW) + 6}" y="${Y(pts[pts.length - 1][1] / 2)}" font-size="11" fill="#3d332a">${pts[pts.length - 1][1]}</text>` +
-        `<text x="${X(LW / 2)}" y="${Y(0) + 16}" text-anchor="middle" font-size="11" fill="#3d332a">${LW} mm</text>`;
+        `<text x="${X(LW / 2)}" y="${Y(0) + 16}" text-anchor="middle" font-size="11" fill="#3d332a">${lado ? "frente ← " + LW + " mm (profundidade) → costas" : LW + " mm"}</text>`;
       tela.innerHTML = s + "</svg>";
       lista.innerHTML = "";
-      lista.append(h("b", {}, "Ponto"), h("b", {}, "Posição X (mm)"), h("b", {}, "Altura (mm)"), h("span", {}));
+      lista.append(h("b", {}, "Ponto"), h("b", {}, lado ? "Distância à frente (mm)" : "Posição X (mm)"), h("b", {}, "Altura (mm)"), h("b", {}, "Inclinação (°)"), h("span", {}));
       pts.forEach((q, i) => {
         const ponta = !i || i === pts.length - 1;
         const campo = (k, tip) => { const inp = h("input", {type: "number", value: q[k], step: 1, title: tip, "aria-label": tip});
           inp.addEventListener("change", () => { q[k] = +inp.value || 0; desenha(); }); return inp; };
-        const ix = campo(0, ponta ? "Os dois cantos ficam nos lados do artigo: só a altura muda" : "Distância deste ponto ao lado esquerdo do artigo, em mm");
+        const ix = campo(0, ponta ? "Os dois cantos ficam nos lados do volume: só a altura muda" : lado ? "Distância deste ponto à frente do artigo, em mm" : "Distância deste ponto ao lado esquerdo do artigo, em mm");
         ix.disabled = ponta;
-        lista.append(h("span", {}, ponta ? (i ? "Canto direito" : "Canto esquerdo") : "Ponto " + i), ix, campo(1, "Altura do volume neste ponto, a contar do chão do artigo (de 50 a " + HMAX + " mm)"),
+        // inclinação do troço que chega a este ponto: escrever o ângulo acerta a altura deste ponto
+        const tipA = "Inclinação do troço que vem do ponto anterior até este, em graus (negativa = a descer). Escrever aqui acerta a altura deste ponto";
+        const a = i ? pts[i - 1] : null, ia = h("input", {type: "number", class: "fv-ang", step: 0.1, title: tipA, "aria-label": tipA, value: a ? +(Math.atan2(q[1] - a[1], q[0] - a[0]) * 180 / Math.PI).toFixed(1) : ""});
+        if (!a) { ia.disabled = true; ia.title = "O primeiro ponto não tem troço antes dele"; }
+        else ia.addEventListener("change", () => { q[1] = a[1] + Math.tan(clamp(+ia.value || 0, -89, 89) * Math.PI / 180) * (q[0] - a[0]); desenha(); });
+        lista.append(h("span", {}, ponta ? (lado ? (i ? "Costas" : "Frente") : (i ? "Canto direito" : "Canto esquerdo")) : "Ponto " + i), ix, campo(1, "Altura do volume neste ponto, a contar do chão do artigo (de 50 a " + HMAX + " mm)"), ia,
           h("button", {class: "btn small ghost", disabled: ponta ? true : null, title: ponta ? "Os cantos não se tiram: mude-lhes a altura" : "Tirar este ponto", onclick: () => { pts.splice(i, 1); desenha(); }}, "×"));
       });
       const hs = pts.map(q => q[1]);
-      msg.textContent = hs.every(v => v === hs[0]) ? "Retângulo (sem sutamento)." : "Sutado: altura de " + Math.max(...hs) + " a " + Math.min(...hs) + " mm.";
+      msg.textContent = reto() ? "Retângulo (sem sutamento)." : "Sutado" + (lado ? " para trás" : "") + ": altura de " + Math.max(...hs) + " a " + Math.min(...hs) + " mm.";
     };
     const mm = ev => { const r = tela.firstChild.getBoundingClientRect(), k = W / r.width; return [((ev.clientX - r.left) * k - MG) / sc, (HP - MG - (ev.clientY - r.top) * k) / sc]; };
     tela.addEventListener("pointerdown", ev => {
@@ -2997,15 +3023,14 @@
     });
     for (const e of ["pointerup", "pointercancel"]) tela.addEventListener(e, () => { arrasta = null; });
     const fecha = () => $("#modal").close();
-    corpo.append(h("p", {class: "note"}, "Linha de cima do volume, vista de frente. O chão e os dois lados ficam direitos. A altura máxima é a do artigo (" + HMAX + " mm): para subir, mude primeiro a «Altura A». O teto acompanha a rampa; laterais, divisórias, costas e portas são recortadas."),
-      tela, lista, msg,
+    corpo.append(vistas, nota, tela, lista, msg,
       h("div", {class: "row wrap", style: "justify-content:flex-end;margin-top:12px"},
         btn("Repor retângulo", () => { pts = [[0, HMAX], [LW, HMAX]]; desenha(); }, "ghost", "Volta ao retângulo do artigo (tira o sutamento)"),
         btn("Cancelar", fecha, "ghost", "Fecha sem mudar o artigo"),
         btn("OK", () => { fecha(); change(() => {
           const alto = Math.max(...pts.map(q => q[1]));
           m.h = alto; // a altura do artigo é sempre a do ponto mais alto (a caixa que envolve o volume)
-          if (pts.every(q => q[1] === alto)) delete m.contorno; else m.contorno = {vista: "frente", pts: pts.map(q => [q[0], q[1]])};
+          if (pts.every(q => q[1] === alto)) delete m.contorno; else m.contorno = {vista, pts: pts.map(q => [q[0], q[1]])};
         }); }, "primary", "Aplica a forma ao artigo (um passo no anular / refazer)")));
     desenha();
     ui.modalFn = null; $("#modal").showModal();

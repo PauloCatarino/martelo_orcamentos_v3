@@ -6731,3 +6731,46 @@ Entrada: Orçamentos → abrir o 261226_02 → Itens → «Configurar 3D» → �
 
 **4 — PDF**
 1. Relatórios → «Exportar Desenhos 3D». Esperado: o roupeiro sutado aparece em rampa, com portas fechadas e abertas.
+
+## 27-12-2026 — Configurador 3D, revisão «3D 12.17b»: sutados com a forma real, bisel, rodateto em rampa e vista de lado
+
+Pedidos do Paulo depois de testar a 12.17a. Detalhe técnico em `docs/CONFIGURADOR_3D_CODEX.md` (secção «3D 12.17b»).
+Ficheiros: `app/ui/assets/configurador/model.js`, `view3d.js`, `app.js`, `martelo.js`; `app/services/versoes_postos.py`; `tests/ensaio_configurador_qt.py`.
+
+| Pedido | O que mudou |
+|---|---|
+| Volume com a forma real | A caixa vermelha do artigo, o tracejado do volume e as caixas das zonas aparecem cortados pelo contorno. |
+| Corte sutado onde as peças tocam | Laterais e divisórias com o topo em bisel; prateleiras com a ponta em ângulo; teto com as pontas a prumo contra as laterais. |
+| Rodateto | Fica paralelo ao teto (acompanha a rampa), ao alto ou deitado. Saiu o aviso «não acompanha». A guarnição de cima faz o mesmo. |
+| Editor | Seletor «Frente / Lado / Cima». «Lado» (sótão a descer para trás) funciona; «Cima» fica para a próxima fase. Campo novo «Inclinação (°)». |
+
+**Limites a saber**
+- Artigo sem sutamento: igual ao que era.
+- Um sutamento por artigo: escolher outra vista apaga a forma desenhada (pede um segundo clique).
+- Vista de lado: as portas ficam retangulares; varões que não cabem saem com aviso; gavetas não são recortadas.
+- **Mudou no custeio:** as prateleiras com a ponta em ângulo e a lateral do lado alto passam a contar como corte sutado (na 12.17a não contavam).
+- A fonte `SIMULADOR_3D\src\` não foi tocada.
+- **Não visto:** a janela verdadeira do Martelo e o PDF «Desenhos 3D».
+
+#### Guiões de teste
+Entrada: Orçamentos → abrir um orçamento de testes → Itens → «Configurar 3D» → «Abrir projeto completo». No cabeçalho deve ler-se «3D 12.17b».
+
+**1 — Forma real e bisel (vista de frente)**
+1. Biblioteca → roupeiro de 3 portas. «Altura A» 2400, «Largura L» 1500. «Forma do volume (sutado)…» → em cima está escolhido «Frente» → «Canto direito», «Altura (mm)» 900 → «OK».
+2. Clicar no artigo. Esperado: a caixa vermelha e o tracejado do volume acompanham a rampa (não é um retângulo).
+3. «Abertas» (ou esconder as portas) e aproximar o cimo de uma divisória. Esperado: o topo da divisória e das laterais está cortado em ângulo, encostado ao teto, sem degrau; a prateleira que toca na rampa tem a ponta em ângulo.
+4. Clicar dentro da coluna do meio. Esperado: a zona escolhida aparece com o canto de cima cortado pela rampa.
+
+**2 — Rodateto**
+1. Janela «Peças do artigo» → «Rodateto» › «Frente», 70 mm. Esperado: o rodateto fica inclinado, paralelo ao teto, com as pontas a prumo; não aparece nenhum aviso sobre o rodateto.
+2. Clicar no rodateto → «Deitado»: Sim. Esperado: continua a acompanhar a rampa, deitado.
+3. «Preço de …». Esperado: linha do rodateto com cerca de 2191 mm de comprimento (o troço da rampa) e 70 de largura; a linha «CORTE SUTADO CNC 5 EIXOS» sobe (as duas pontas do rodateto contam).
+
+**3 — Editor: inclinação e vista de lado**
+1. «Forma do volume (sutado)…». Na coluna «Inclinação (°)» do «Canto direito» escrever -30 e carregar em Tab. Esperado: a altura desse canto passa a 1534 mm e o desenho mostra «30,0°».
+2. Clicar em «Lado». Esperado: mensagem «Mudar de vista apaga a forma desenhada… Clique outra vez em «Lado» para confirmar.». Clicar outra vez em «Lado»: o desenho passa a um retângulo com a profundidade (600 mm) em baixo, «frente ← … → costas», e os cantos chamam-se «Frente» e «Costas».
+3. «Costas», «Altura (mm)» 1200 → «OK». Esperado: no 3D o teto desce para trás; as laterais e divisórias ficam cortadas em ângulo; as costas ficam baixas; as 3 portas continuam retangulares, com a altura toda; as prateleiras lá de cima ficam mais curtas na profundidade.
+4. Passar o rato por «Cima». Esperado: está apagado e a dica diz «na próxima fase».
+5. «Preço de …». Esperado: laterais com a altura toda (2400 e pouco) e a linha «CORTE SUTADO CNC 5 EIXOS»; ao criar o item, a descrição tem «- Roupeiro sutado para trás: altura de 2400 a 1200 mm».
+6. Num roupeiro com portas de correr, dar-lhe um sutamento de «Lado». Esperado: não aparece o erro das portas de correr. Com sutamento de «Frente» o erro aparece.
+7. Ctrl+Z repõe a forma anterior.

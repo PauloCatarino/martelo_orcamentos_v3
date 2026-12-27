@@ -1629,7 +1629,7 @@ ensaio = """
      const tecla=k=>window.dispatchEvent(new KeyboardEvent("keydown",{key:k,bubbles:true}));
      const separador=nome=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.firstChild.textContent===nome);
      verificar(q("#t-cliente")?.title.length>10,"botão do modo cliente com explicação");
-     verificar(q("header .tag").textContent.includes("3D 12.17a"),"marca de revisão "+q("header .tag").textContent);
+     verificar(q("header .tag").textContent.includes("3D 12.17b"),"marca de revisão "+q("header .tag").textContent);
      // 2.º artigo encostado ao último, com o mesmo afastamento da parede e a mesma elevação
      const primeiro=s.P.modules[0]; primeiro.x=400; primeiro.z=120; primeiro.elev=250;
      const mais=()=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.textContent==="+ Artigo").click();
@@ -1803,7 +1803,8 @@ ensaio = """
      document.querySelectorAll("dialog[open]").forEach(d=>d.close());
      s.lib=antesLib;
    }
-   // 12.17a · roupeiro sutado, visto de frente: contorno 2400 → 900 num roupeiro de 3 portas
+   // 12.17a / 12.17b · roupeiro sutado: contorno 2400 → 900 visto de frente num roupeiro de 3 portas (bisel, rodateto em rampa,
+   // caixas do volume com a forma real) e, no fim, o mesmo roupeiro sutado de lado (a descer para trás)
    {
      document.querySelectorAll("dialog[open]").forEach(d=>d.close());
      const q=x=>document.querySelector(x), perto=(a,b,t=1)=>Math.abs(a-b)<=t;
@@ -1811,10 +1812,10 @@ ensaio = """
      const idsAntes=new Proxy({}, {get:(_,k)=>k}); c.ids(idsAntes); // todas as peças «existem»: o id é o próprio código
      s.P.modules=[novo]; s.sel={type:"module",mod:novo.id}; s.limpaHistorico(); s.render(); await espera();
      const M0=()=>s.P.modules[0], pecas=()=>s.layouts.filter(l=>l.top===M0()).flatMap(l=>l.L.parts);
-     const retrato=()=>JSON.stringify(pecas().map(p=>[p.key,p.x,p.y,p.z,p.w,p.h,p.d,p.cut,p.poly,p.rotZ,p.sut,p.rc]));
+     const retrato=()=>JSON.stringify(pecas().map(p=>[p.key,p.x,p.y,p.z,p.w,p.h,p.d,p.cut,p.poly,p.ang,p.sut,p.rc]));
      const semDesenho=()=>{ const cfg=c.configDe(M0()).config; return JSON.stringify({...cfg,desenho:null}); };
      const pecas0=retrato(), cfg0=semDesenho(), avisos0=s.warns.length;
-     verificar(!pecas().some(p=>p.rc || p.poly || p.rotZ!=null || p.sut) && !JSON.parse(cfg0).operacoes.some(o=>/SUTADO/.test(o.descricao)),"artigo sem contorno com peças recortadas");
+     verificar(!pecas().some(p=>p.rc || p.poly || p.ang!=null || p.sut) && !JSON.parse(cfg0).operacoes.some(o=>/SUTADO/.test(o.descricao)),"artigo sem contorno com peças recortadas");
      // invariante: um contorno com as alturas todas iguais à do artigo é o retângulo de sempre
      M0().contorno={vista:"frente",pts:[[0,2400],[700,2400],[1500,2400]]}; s.render();
      verificar(Model.perfil(M0())===null && Model.alturaEm(M0(),700)===2400 && retrato()===pecas0 && semDesenho()===cfg0,"contorno retangular mudou o artigo");
@@ -1823,8 +1824,10 @@ ensaio = """
      const botao=()=>[...document.querySelectorAll("#inspector button")].find(b=>b.textContent.startsWith("Forma do volume"));
      verificar(botao()?.title.includes("escadas"),"botão «Forma do volume (sutado)…» com explicação");
      botao().click();
-     const lista=()=>[...document.querySelectorAll("#fv-lista input")];
-     verificar(q("#modal").open && q("#modal-title").textContent.includes("vista de frente") && lista().length===4 && lista()[0].disabled && lista()[2].disabled && lista().every(i=>i.title.length>10)
+     const lista=()=>[...document.querySelectorAll("#fv-lista input:not(.fv-ang)")], angs=()=>[...document.querySelectorAll("#fv-lista input.fv-ang")];
+     const vistas=()=>[...document.querySelectorAll("#fv-vista button")];
+     verificar(q("#modal").open && q("#modal-title").textContent.includes("Forma do volume") && vistas().length===3 && vistas()[0].classList.contains("on") && vistas()[2].disabled && vistas()[2].title.includes("próxima fase")
+       && vistas().every(b=>b.title.length>10) && angs().length===2 && angs()[0].disabled && angs().every(i=>i.title.length>10) && lista().length===4 && lista()[0].disabled && lista()[2].disabled && lista().every(i=>i.title.length>10)
        && [...document.querySelectorAll("#modal-body button")].every(b=>b.title.length>5),"janela da forma do volume "+lista().length);
      // (a página do ensaio não tem janela: os píxeis calculam-se pela escala do desenho, como faz o editor)
      const em=(x,y)=>{ const r=q("#fv-tela svg").getBoundingClientRect(), k=640/r.width, sc=Math.min(548/1500,268/2400); return {bubbles:true,clientX:r.left+(46+x*sc)/k,clientY:r.top+(314-y*sc)/k}; };
@@ -1838,6 +1841,10 @@ ensaio = """
      verificar(perto(+lista()[2].value,700) && perto(+lista()[3].value,2000) && Number.isInteger(+lista()[2].value) && Number.isInteger(+lista()[3].value),"arrastar o ponto "+lista().map(i=>i.value));
      [...document.querySelectorAll("#fv-lista button")][1].click();
      verificar(lista().length===4,"tirar o ponto");
+     // escrever a inclinação do troço acerta a altura do ponto: −45° em 1500 mm = desce 1500
+     angs()[1].value="-45"; angs()[1].dispatchEvent(new Event("change"));
+     verificar(+lista()[3].value===900 && perto(+angs()[1].value,-45,0.01),"inclinação escrita "+lista().map(i=>i.value));
+     lista()[3].value="1000"; lista()[3].dispatchEvent(new Event("change"));
      lista()[3].value="900"; lista()[3].dispatchEvent(new Event("change"));
      verificar(q("#fv-msg").textContent==="Sutado: altura de 2400 a 900 mm." && q("#fv-tela svg text").textContent.includes("°"),"cotas do contorno "+q("#fv-msg").textContent);
      [...document.querySelectorAll("#modal-body button")].find(b=>b.textContent==="OK").click(); await espera();
@@ -1845,22 +1852,39 @@ ensaio = """
      // peças recortadas
      const m=M0(), L=s.layouts.find(l=>l.m===m).L, ps=pecas(), topo=p=>p.y+p.h-m.elev;
      const latE=ps.find(p=>p.tipo==="lateral" && p.x<100), latD=ps.find(p=>p.tipo==="lateral" && p.x>1000);
-     verificar(!latE.rc && perto(topo(latE),2400) && latD.rc && perto(topo(latD),Model.alturaEm(m,latD.x)) && perto(latD.cut.L,latE.cut.L-(topo(latE)-topo(latD))) && perto(latD.sut,latD.d),
-       "laterais "+[topo(latE),topo(latD),latD.cut.L,latD.sut]);
+     // bisel: o topo das laterais é cortado pelo ângulo da rampa (polígono na espessura), também na do lado alto
+     const baixo=p=>Math.min(...p.poly.filter(v=>v[1]>p.y+1).map(v=>v[1]))-m.elev;
+     verificar(perto(topo(latE),2400) && latD.rc && perto(topo(latD),Model.alturaEm(m,latD.x)) && perto(latD.cut.L,latE.cut.L-(topo(latE)-topo(latD))) && perto(latD.sut,latD.d)
+       && [latE,latD].every(p=>p.rc && p.poly?.length===4 && p.polyEixo==="x" && perto(p.sut,p.d) && perto(topo(p)-baixo(p),p.w)) && perto(baixo(latD),900),
+       "laterais em bisel "+[topo(latE),topo(latD),latD.cut.L,latD.sut,JSON.stringify(latD.poly)]);
      const divs=ps.filter(p=>p.role==="divider").sort((a,b)=>a.x-b.x);
-     verificar(divs.length===2 && divs.every(p=>p.rc && p.sut>0) && topo(divs[0])>topo(divs[1])+400 && topo(divs[1])>topo(latD),"divisórias "+divs.map(topo));
+     verificar(divs.length===2 && divs.every(p=>p.rc && perto(p.sut,p.d) && p.poly?.length===4 && perto(topo(p)-baixo(p),p.w)) && topo(divs[0])>topo(divs[1])+400 && topo(divs[1])>topo(latD),"divisórias "+divs.map(topo));
      const portas=ps.filter(p=>p.role==="door").sort((a,b)=>a.x-b.x);
      verificar(portas.length===3 && portas.every(p=>p.poly?.length===4 && p.rc && p.sut>p.w) && portas[0].h>portas[1].h && portas[1].h>portas[2].h
        && perto(portas[2].cut.L,portas[2].h) && perto(Math.max(...portas[2].poly.map(v=>v[1])),portas[2].y+portas[2].h),"portas com polígono "+portas.map(p=>[p.h,p.sut,p.poly?.length]));
      const costas=ps.find(p=>p.tipo==="costas");
      verificar(costas.poly?.length===4 && costas.sut>1500,"costas com o canto cortado "+JSON.stringify(costas.poly));
      const tetos=ps.filter(p=>p.tipo==="teto" && p.role!=="fixshelf"), rampa=Math.hypot(L.rect.w,Model.alturaEm(m,L.rect.x)-Model.alturaEm(m,L.rect.x+L.rect.w));
-     verificar(tetos.length===1 && perto(tetos[0].w,rampa) && perto(tetos[0].cut.L,rampa) && tetos[0].rotZ<-0.7 && perto(tetos[0].sut,2*tetos[0].cut.W) && tetos[0].name.includes("rampa"),
-       "teto em rampa "+[tetos.length,tetos[0]?.w,rampa,tetos[0]?.rotZ,tetos[0]?.sut]);
+     // teto em paralelogramo: pontas a prumo contra as laterais, a mesma inclinação em cima e em baixo
+     const tt=tetos[0], esp=tt.cut.T;
+     verificar(tetos.length===1 && perto(tt.w,L.rect.w) && perto(tt.cut.L,rampa+esp,1) && tt.ang<-0.7 && perto(tt.sut,2*tt.cut.W) && tt.name.includes("rampa") && tt.poly?.length===4
+       && perto(tt.poly[0][0],tt.poly[3][0],0.01) && perto(tt.poly[1][0],tt.poly[2][0],0.01) && perto(tt.poly[3][1]-tt.poly[0][1],esp/Math.cos(tt.ang),0.1) && perto(tt.poly[3][1]-tt.poly[2][1],L.rect.w,1),
+       "teto em rampa "+[tetos.length,tt?.w,rampa,tt?.ang,tt?.sut,JSON.stringify(tt?.poly)]);
+     // prateleira que encosta à rampa: a ponta fica cortada em ângulo (bisel), mais comprida em baixo do que em cima
+     const bis=ps.find(p=>p.tipo==="prateleira" && p.role==="item" && p.poly);
+     verificar(bis && bis.rc && perto(bis.sut,bis.d) && perto(Math.max(...bis.poly.map(v=>v[0]))-bis.x,bis.w,0.01) && bis.poly.some(v=>v[1]>bis.y+bis.h-0.1 && v[0]<bis.x+bis.w-10),"prateleira em bisel "+JSON.stringify(bis?.poly));
      verificar(ps.filter(p=>p.tipo==="fundo")[0].rc!==true && L.leaves.length===3 && L.sutado.corte>0,"fundo e zonas ficam como estavam");
      // 3D: porta em polígono esticado e teto rodado
      const malhas=[]; s.view.scene.traverse(o=>{ if(o.isMesh && o.userData?.part) malhas.push(o); });
-     verificar(malhas.some(o=>o.userData.part.role==="door" && o.geometry.type==="ExtrudeGeometry") && malhas.some(o=>o.userData.part===tetos[0] && perto(o.rotation.z,tetos[0].rotZ,0.001)),"3D sem polígono ou sem teto rodado");
+     verificar(malhas.some(o=>o.userData.part.role==="door" && o.geometry.type==="ExtrudeGeometry") && [tetos[0],latD,divs[0],bis].every(x=>malhas.some(o=>o.userData.part===x && o.geometry.type==="ExtrudeGeometry" && o.rotation.z===0)),"3D sem polígono nas portas, no teto, nas laterais ou na prateleira");
+     // caixas do volume e das zonas com a forma real (seleção, tracejado): cortadas pelo contorno; artigo direito = caixa de sempre
+     { const cx=Model.caixaSutada(m,{x:m.x,y:m.elev,z:0,w:m.w,h:m.h,d:m.d},L.sutado.k), lf=L.leaves[2], cz=Model.caixaSutada(m,{x:lf.x,y:lf.y,z:lf.z,w:lf.w,h:lf.h,d:lf.d},L.sutado.k);
+       verificar(cx?.poly.length===4 && cx.polyEixo==="x" && perto(Math.min(...cx.poly.slice(2).map(v=>v[1])),m.elev+900) && cz?.poly.length===4 && cz.h<lf.h-300
+         && Model.caixaSutada({...m,contorno:null},{x:m.x,y:m.elev,z:0,w:m.w,h:m.h,d:m.d},0)===null,"caixa do volume com a forma real "+JSON.stringify([cx?.poly,cz?.poly]));
+       let riscos=0; s.view.scene.traverse(o=>{ if(o.isLineSegments && (o.material.isLineDashedMaterial || o.material.depthTest===false) && new Set([...o.geometry.attributes.position.array].filter((_,i)=>i%3===1).map(v=>Math.round(v*1000))).size>=3) riscos++; }); // caixa direita = 2 alturas; cortada = 3 ou mais
+       s.sel={type:"leaf",mod:m.id,leaf:lf.id}; s.render();
+       verificar(riscos>=2,"seleção e tracejado do volume sem a forma real "+riscos);
+       s.sel={type:"module",mod:m.id}; s.render(); }
      // avisos na pastilha: o que não cabe por baixo da rampa e as dobradiças do lado curto
      const textos=s.warns.map(w=>w.text);
      verificar(s.warns.length>avisos0 && textos.some(t=>t.includes("fora do contorno")) && L.sutado.fora.length>=3 && !ps.some(p=>L.sutado.fora.includes(p.item)) && textos.some(t=>t.includes("dobradiças do lado mais baixo")),"avisos do sutado "+textos.join(" | "));
@@ -1871,9 +1895,9 @@ ensaio = """
      const cfg=c.configDe(M0()).config, est=cfg.estrutura, P2=pecas(), metros=P2.reduce((n,p)=>n+(p.sut||0),0)/1000;
      const laterais=est.filter(e=>/^LATERAL/.test(e.peca_id)), portasC=est.filter(e=>/^PORTA/.test(e.peca_id)), tetoC=est.find(e=>/^TETO/.test(e.peca_id)), costaC=est.find(e=>/^COSTA/.test(e.peca_id));
      const latD2=P2.find(p=>p.tipo==="lateral" && p.x>1000);
-     verificar(laterais.length===2 && laterais.filter(e=>e.comp==null).length===1 && laterais.some(e=>e.comp===Math.round(latD2.cut.L) && e.larg===Math.round(latD2.cut.W)),"laterais no custeio "+JSON.stringify(laterais));
+     verificar(laterais.length===2 && laterais.every(e=>e.comp>0 && e.larg>0) && laterais.some(e=>e.comp===Math.round(latD2.cut.L) && e.larg===Math.round(latD2.cut.W)),"laterais no custeio "+JSON.stringify(laterais));
      verificar(portasC.length===3 && portasC.every(e=>e.qt===1) && new Set(portasC.map(e=>e.comp)).size===3,"portas sutadas no custeio "+JSON.stringify(portasC));
-     verificar(perto(tetoC.comp,rampa) && costaC.comp>0 && Object.values(cfg.divisores).every(d=>d.comp>0 && d.larg>0),"teto, costas e divisórias no custeio "+JSON.stringify([tetoC,costaC,cfg.divisores]));
+     verificar(perto(tetoC.comp,tetos[0].cut.L,1) && costaC.comp>0 && Object.values(cfg.divisores).every(d=>d.comp>0 && d.larg>0),"teto, costas e divisórias no custeio "+JSON.stringify([tetoC,costaC,cfg.divisores]));
      // peças do interior: a prateleira encurtada vai com a medida desenhada; as que ficaram de fora não entram
      const curta=P2.find(p=>p.tipo==="prateleira" && p.rc && p.role==="item"), nPrat=cfg.pecas.filter(e=>/^PRAT/.test(e.peca_id)).reduce((n,e)=>n+(+e.qt||1),0);
      verificar(curta && cfg.pecas.some(e=>e.comp===Math.round(curta.cut.L) && /^PRAT/.test(e.peca_id)) && nPrat===P2.filter(p=>p.tipo==="prateleira" && p.role==="item").length,"prateleiras no custeio "+nPrat+" "+JSON.stringify(cfg.pecas));
@@ -1881,6 +1905,25 @@ ensaio = """
      verificar(corte.length===1 && corte[0].maquina==="CNC_5_EIXOS" && corte[0].qt===1 && perto(corte[0].minutos,metros*3,0.01) && metros>5 && Model.MIN_CORTE_SUTADO===3
        && corte[0].descricao.includes(metros.toFixed(2).replace(".",",")+" m"),"operação do corte sutado "+JSON.stringify(corte)+" "+metros);
      verificar(cfg.descricao.includes("Roupeiro sutado: altura de 2400 a 900 mm") && cfg.desenho.contorno.vista==="frente","descrição e desenho gravado "+cfg.descricao);
+     // rodateto: acompanha a rampa (paralelo ao teto, pontas em ângulo), ao alto ou deitado; já não há aviso de «não acompanha»
+     { const rod=Model.inst("rodateto",{alt:70}); m.estrutura.push(rod); s.render();
+       const rt=()=>pecas().filter(p=>p.tipo==="rodateto"), tetoR=()=>pecas().find(p=>p.tipo==="teto" && p.role!=="fixshelf");
+       const decl=p=>(p.poly[2][1]-p.poly[3][1])/(p.poly[2][0]-p.poly[3][0]);
+       let r=rt()[0];
+       verificar(rt().length===1 && r.rc && r.poly?.length===4 && r.name.includes("rampa") && perto(decl(r),-1,0.001) && perto(decl(tetoR()),-1,0.001) && perto(r.poly[3][1],m.elev+2400,0.5)
+         && perto(r.poly[3][1]-r.poly[0][1],70/Math.cos(r.ang),0.1) && perto(r.cut.W,70) && perto(r.cut.L,Math.hypot(r.w,r.w)+70,1) && perto(r.sut,2*70/Math.cos(r.ang),0.5)
+         && perto(tetoR().poly[3][1],m.elev+Model.alturaEm(m,tetoR().x-m.x)-70,0.5) && !s.warns.some(w=>/rodateto/i.test(w.text)),"rodateto ao alto em rampa "+JSON.stringify([r?.poly,r?.cut,r?.sut,s.warns.filter(w=>/rodateto/i.test(w.text)).map(w=>w.text)]));
+       const cfgR=c.configDe(M0()).config, rodC=cfgR.estrutura.filter(e=>/^RODATETO/.test(e.peca_id)), opR=cfgR.operacoes.find(o=>/^CORTE SUTADO/.test(o.descricao));
+       verificar(rodC.length===1 && rodC[0].comp===Math.round(r.cut.L) && rodC[0].larg===70 && r.sut>0 && perto(opR.minutos,pecas().reduce((n,p)=>n+(p.sut||0),0)/1000*3,0.02),"rodateto no custeio "+JSON.stringify([rodC,opR,metros,r.sut]));
+       rod.p.deitado="S"; s.render(); r=rt()[0];
+       verificar(rt().length===1 && r.poly?.length===4 && perto(decl(r),-1,0.001) && perto(r.sut,2*r.d) && r.d>60 && perto(r.cut.L,Math.hypot(r.w,r.w)+r.cut.T,1),"rodateto deitado em rampa "+JSON.stringify([r?.poly,r?.cut,r?.sut,r?.d]));
+       m.estrutura.splice(m.estrutura.indexOf(rod),1); s.render();
+       // a guarnição de cima vive encostada ao teto: também acompanha a rampa (a frente e a aba); as outras não mudam de sítio
+       const gc=Model.inst("guarnicao",{pos:"C"}); m.estrutura.push(gc); s.render();
+       const gs=pecas().filter(p=>p.inst===gc.id && p.cut);
+       verificar(gs.length>=1 && gs.every(p=>p.poly?.length===4 && perto(decl(p),-1,0.001) && p.rc && p.sut>0) && perto(Math.max(...gs.map(p=>p.poly[3][1])),m.elev+Model.alturaEm(m,gs[0].x-m.x),0.5)
+         && c.configDe(M0()).config.estrutura.some(e=>/GUARNICAO/.test(e.peca_id) && e.comp===Math.round(gs.find(p=>p.key===gc.id).cut.L)),"guarnição de cima em rampa "+JSON.stringify(gs.map(p=>[p.tipo,p.poly,p.cut,p.sut])));
+       m.estrutura.splice(m.estrutura.indexOf(gc),1); s.render(); }
      // porta direita e porta sutada com a mesma caixa não se juntam numa linha
      { const a=portas[0], k=p=>Math.round(p.cut.L)+"x"+Math.round(p.cut.W)+(p.poly?"s":""); verificar(k(a)!==k({...a,poly:null}),"agrupamento das portas"); }
      // anular repõe o retângulo tal como estava; refazer volta ao sutado (fica no ecrã para a captura)
@@ -1888,6 +1931,60 @@ ensaio = """
      verificar(!M0().contorno && retrato()===pecas0 && semDesenho()===cfg0,"anular não repôs o artigo");
      s.redoIt(); await espera();
      verificar(M0().contorno?.pts.length===2 && pecas().some(p=>p.poly),"refazer");
+     window.fotoSutado && await window.fotoSutado("frente");
+     // ----- vista de LADO: sótão com o teto a descer para trás (2400 à frente, 1200 nas costas) -----
+     s.sel={type:"module",mod:M0().id}; s.render(); botao().click();
+     verificar(vistas()[0].classList.contains("on") && q("#fv-msg").textContent.startsWith("Sutado: altura de 2400 a 900"),"editor reabre na vista gravada");
+     // um só sutamento por artigo: mudar de vista com uma forma desenhada pede um segundo clique e substitui-a
+     vistas()[1].click();
+     verificar(vistas()[0].classList.contains("on") && q("#fv-msg").textContent.includes("Clique outra vez em «Lado»"),"mudar de vista sem confirmar "+q("#fv-msg").textContent);
+     vistas()[1].click();
+     verificar(vistas()[1].classList.contains("on") && lista().length===4 && +lista()[1].value===2400 && +lista()[2].value===600 && +lista()[3].value===2400 && q("#fv-msg").textContent.startsWith("Retângulo")
+       && [...document.querySelectorAll("#fv-lista span")].some(x=>x.textContent==="Frente") && q("#fv-lista").textContent.includes("Costas") && q("#fv-lista").textContent.includes("Distância à frente"),"vista de lado no editor "+lista().map(i=>i.value));
+     lista()[3].value="1200"; lista()[3].dispatchEvent(new Event("change"));
+     verificar(q("#fv-msg").textContent==="Sutado para trás: altura de 2400 a 1200 mm.","mensagem da vista de lado "+q("#fv-msg").textContent);
+     [...document.querySelectorAll("#modal-body button")].find(b=>b.textContent==="OK").click(); await espera();
+     verificar(JSON.stringify(M0().contorno)==='{"vista":"lado","pts":[[0,2400],[600,1200]]}' && M0().h===2400,"contorno de lado gravado "+JSON.stringify(M0().contorno));
+     {
+       const m=M0(), L=s.layouts.find(l=>l.m===m).L, ps=pecas(), topo=p=>p.y+p.h-m.elev, declive=-1200/600;
+       const lats=ps.filter(p=>p.tipo==="lateral"), divs=ps.filter(p=>p.role==="divider"), costas=ps.find(p=>p.tipo==="costas"), portas=ps.filter(p=>p.role==="door"), teto=ps.filter(p=>p.tipo==="teto" && p.role!=="fixshelf");
+       // laterais e divisórias: polígono de lado, com a aresta inclinada como corte sutado
+       verificar(lats.length===2 && [...lats,...divs].every(p=>p.rc && p.polyEixo==="z" && p.poly?.length===4 && p.sut>p.d && topo(p)>2300) && divs.length===2
+         && perto(Math.min(...lats[0].poly.slice(2).map(v=>v[1]))-m.elev,1200,1),"laterais sutadas de lado "+JSON.stringify(lats.map(p=>[p.poly,p.sut,p.polyEixo])));
+       // costas mais baixas; portas retangulares com a altura da frente; portas sem erro
+       verificar(costas.rc && topo(costas)<1300 && topo(costas)>1100 && costas.cut.W+costas.cut.L<2400+1500 ,"costas mais baixas "+[topo(costas),JSON.stringify(costas.cut)]);
+       verificar(portas.length===3 && portas.every(p=>!p.poly && !p.rc && p.h>2300),"portas retangulares na vista de lado "+portas.map(p=>[p.h,p.rc]));
+       // teto inclinado para trás, em paralelogramo esticado na largura
+       verificar(teto.length===1 && teto[0].polyEixo==="z" && teto[0].poly?.length===4 && perto(teto[0].w,L.rect.w) && perto((teto[0].poly[2][1]-teto[0].poly[3][1])/(teto[0].poly[2][0]-teto[0].poly[3][0]),-declive,0.01)
+         && perto(teto[0].sut,2*teto[0].w) && perto(teto[0].cut.W,Math.hypot(teto[0].d,teto[0].d*2)+teto[0].cut.T*2,1.5),"teto a descer para trás "+JSON.stringify([teto[0]?.poly,teto[0]?.cut,teto[0]?.sut,teto[0]?.w]));
+       // prateleiras lá em cima encurtam na profundidade (ponta de trás em bisel); as de baixo ficam inteiras
+       const prat=ps.filter(p=>p.tipo==="prateleira" && p.role==="item"), curtas=prat.filter(p=>p.rc);
+       verificar(curtas.length>0 && curtas.every(p=>p.polyEixo==="z" && p.d<prat.find(x=>!x.rc).d-1 && perto(p.z+p.d,prat.find(x=>!x.rc).z+prat.find(x=>!x.rc).d,0.5) && perto(p.sut,p.w)) && prat.some(p=>!p.rc),"prateleiras encurtadas na profundidade "+JSON.stringify(prat.map(p=>[p.y,p.d,p.rc])));
+       const malhas=[]; s.view.scene.traverse(o=>{ if(o.isMesh && o.userData?.part) malhas.push(o); });
+       const caixa3d=o=>{ o.geometry.computeBoundingBox(); const b=o.geometry.boundingBox; return [b.max.x-b.min.x,b.max.y-b.min.y,b.max.z-b.min.z].map(v=>v/s.view.S); };
+       const ml=malhas.find(o=>o.userData.part===lats[0]), bb=ml && caixa3d(ml);
+       verificar(ml && ml.geometry.type==="ExtrudeGeometry" && perto(bb[0],lats[0].w,0.5) && perto(bb[1],lats[0].h,0.5) && perto(bb[2],lats[0].d,0.5),"lateral de lado no 3D "+JSON.stringify(bb));
+       const cx=Model.caixaSutada(m,{x:m.x,y:m.elev,z:0,w:m.w,h:m.h,d:m.d},L.sutado.k);
+       verificar(cx?.polyEixo==="z" && perto(Math.min(...cx.poly.slice(2).map(v=>v[1])),m.elev+1200),"caixa do volume de lado "+JSON.stringify(cx?.poly));
+       const textos=s.warns.map(w=>w.text);
+       verificar(!textos.some(t=>/correr|dobradiças do lado/.test(t)),"avisos a mais na vista de lado "+textos.join(" | "));
+       // portas de correr: de lado não dão erro (a frente é um retângulo); de frente continuam a dar
+       const cor=Model.TEMPLATES.roupeiro_3v.make(); cor.estrutura=cor.estrutura.filter(o=>o.tipo!=="portas"); cor.estrutura.push(Model.inst("portas_correr",{}));
+       Object.assign(cor,{h:2400,x:3000,contorno:{vista:"lado",pts:[[0,2400],[600,1200]]}});
+       const erroCorrer=()=>Model.layout(s.P,cor).sutado.avisos.some(a=>a.level==="erro" && a.text.includes("Portas de correr"));
+       const temCorrer=Model.layout(s.P,cor).parts.some(p=>p.door && p.door.sliding);
+       verificar(temCorrer && !erroCorrer(),"portas de correr na vista de lado "+temCorrer);
+       cor.contorno={vista:"frente",pts:[[0,2400],[1500,900]]};
+       verificar(erroCorrer(),"portas de correr num sutado de frente têm de dar erro");
+       // custeio e descrição
+       const cfg=c.configDe(m).config, metros=ps.reduce((n,p)=>n+(p.sut||0),0)/1000, op=cfg.operacoes.filter(o=>/^CORTE SUTADO CNC 5 EIXOS/.test(o.descricao));
+       const latC=cfg.estrutura.filter(e=>/^LATERAL/.test(e.peca_id)), costaC=cfg.estrutura.find(e=>/^COSTA/.test(e.peca_id)), portasC=cfg.estrutura.filter(e=>/^PORTA/.test(e.peca_id));
+       verificar(op.length===1 && perto(op[0].minutos,metros*3,0.01) && latC.every(e=>e.comp===Math.round(lats[0].cut.L) && e.larg===Math.round(lats[0].cut.W)) && [costaC.comp,costaC.larg].includes(Math.round(topo(costas)-(costas.y-m.elev)))
+         && portasC.reduce((n,e)=>n+e.qt,0)===3 && cfg.descricao.includes("Roupeiro sutado para trás: altura de 2400 a 1200 mm") && cfg.desenho.contorno.vista==="lado","custeio da vista de lado "+JSON.stringify([op,latC,costaC,portasC,cfg.descricao]));
+     }
+     window.fotoSutado && await window.fotoSutado("lado");
+     s.undo(); await espera();
+     verificar(M0().contorno?.vista==="frente","anular a vista de lado volta ao sutado de frente");
      c.ids({});
    }
    window.testeVS="OK";

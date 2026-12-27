@@ -105,7 +105,7 @@
     if(m.canto?.painel) linhas.push("Canto cego "+(m.canto.lado==="E"?"esquerdo":"direito")+" · painel de canto "+m.canto.largura+" mm");
     else if(m.canto) linhas.push("Canto cego "+(m.canto.lado==="E"?"esquerdo":"direito")+
       " · zona cega "+m.canto.largura+" mm"+pecas("remate_v").filter(o=>o.canto).map(o=>" · remate "+o.p.lr+" mm").join(""));
-    { const pf = M.perfil(m), hs = (pf || []).map(q => q[1]); if (pf) linhas.push("Roupeiro sutado: altura de " + Math.round(Math.max(...hs)) + " a " + Math.round(Math.min(...hs)) + " mm"); }
+    { const pf = M.perfil(m), hs = (pf || []).map(q => q[1]); if (pf) linhas.push("Roupeiro sutado" + (m.contorno.vista === "lado" ? " para trás" : "") + ": altura de " + Math.round(Math.max(...hs)) + " a " + Math.round(Math.min(...hs)) + " mm"); }
     if (corpo) linhas.push("Interiores " + MPd(corpo,p=>!frente(p)&&!porFora(p)));
     for(const ar of new Set(parts.filter(p=>p.aro).map(p=>p.aro)))
       linhas.push([ar.nome,"aro "+ar.perfil,ar.cor,"vidro "+ar.vidro].join(" · "));
@@ -1039,8 +1039,8 @@
         else if (["remate_v", "lateral_acab", "rodape", "rodateto"].includes(o.tipo) && cod) {
           // remates, laterais de acabamento, rodapé e rodateto vão com a medida desenhada (largura do remate, altura do
           // rodapé…): as fórmulas da biblioteca têm medidas fixas (remate 100, rodapé 75) ou nenhuma (painel de acabamento)
-          const p = layout.parts.find(x => x.inst === o.id && x.cut);
-          junta(lista, cod, {...extra, qt: 1, comp: p ? Math.round(p.cut.L) : undefined, larg: p ? Math.round(p.cut.W) : undefined});
+          const ps = layout.parts.filter(x => x.inst === o.id && x.cut); // sutado: um rodateto por troço da rampa
+          for (const p of ps.length ? ps : [null]) junta(lista, cod, {...extra, qt: 1, comp: p ? Math.round(p.cut.L) : undefined, larg: p ? Math.round(p.cut.W) : undefined});
         }
         else if (cod && layout.parts.some(x => x.inst === o.id && x.cut && x.rc)) {
           const grupos = {};
@@ -1411,7 +1411,7 @@
   }},"Gravar dados e 3D");
   const row = h("div", {id: "mt-row"}, bVoltar, tabs, estado, gravar3d, h("button",{class:"so-interno",title:"Compare linhas e preços ou duplique a versão gravada. A cópia não inclui alterações só em rascunho.",onclick:compararVersao},"Comparar / versão"), h("button",{class:"so-interno",title:"Simula todos os artigos e assinala diferenças de custeio, referências e quantidades sem alterar o orçamento.",onclick:()=>correr(false,true)},"Verificar orçamento 3D"), bPreco, bCriar, bTodos);
   document.querySelector("header").after(row);
-  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.17a";
+  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.17b";
   const diz = t => { estado.textContent = t; estado.title = t; if (B) B.dizer(t); };
 
   const artigoDe = id => S.P.modules.find(m => m.id === id);

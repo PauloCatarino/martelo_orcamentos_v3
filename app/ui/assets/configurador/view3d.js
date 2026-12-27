@@ -354,7 +354,6 @@ class View3D {
             mesh.geometry.translate(0,0,D/2-2*S);
           }
           mesh.position.set((p.x + p.w / 2) * S, (p.y + p.h / 2) * S, (p.z + p.d / 2) * S);
-          if (p.rotZ) mesh.rotation.z = p.rotZ; // teto em rampa (roupeiro sutado)
           // puxador
           const isPux = x => x.grupo === "puxador" || x.tipo_mp === "PUXADOR" || (Model.MP[x.ref] || {}).tipo === "PUXADOR";
           const frontal = p.role === "door" || (p.slide && (p.role === "front" || p.tipo === "gaveta_int"));
@@ -506,19 +505,29 @@ class View3D {
 
   drawOverlay(layouts, ui) {
     const S = this.S, red = 0xc0392b;
+    // roupeiro sutado: as caixas do volume e das zonas mostram a forma real (cortadas pelo contorno do artigo)
+    let corta = null;
+    const caixa = (x, y, z, w, h, d) => {
+      const c = corta && Model.caixaSutada(corta.top, {x, y, z, w, h, d}, corta.k) || {x, y, z, w, h, d};
+      return {geo: c.poly ? this.sutada(c) : new THREE.BoxGeometry(w * S, h * S, d * S), pos: [(c.x + c.w / 2) * S, (c.y + c.h / 2) * S, (c.z + c.d / 2) * S]};
+    };
     const boxLines = (G, x, y, z, w, h, d, color, op = 1) => {
-      const g = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(w * S, h * S, d * S)), new THREE.LineBasicMaterial({color, transparent: true, opacity: op, depthTest: false}));
-      g.renderOrder = 10; g.position.set((x + w / 2) * S, (y + h / 2) * S, (z + d / 2) * S); G.add(g); return g;
+      const c = caixa(x, y, z, w, h, d);
+      const g = new THREE.LineSegments(new THREE.EdgesGeometry(c.geo), new THREE.LineBasicMaterial({color, transparent: true, opacity: op, depthTest: false}));
+      g.renderOrder = 10; g.position.set(...c.pos); G.add(g); return g;
     };
     const fillBox = (G, x, y, z, w, h, d, color, op) => {
-      const b = new THREE.Mesh(new THREE.BoxGeometry(w * S, h * S, d * S), new THREE.MeshBasicMaterial({color, transparent: true, opacity: op, depthWrite: false}));
-      b.position.set((x + w / 2) * S, (y + h / 2) * S, (z + d / 2) * S); b.renderOrder = 9; G.add(b); return b;
+      const c = caixa(x, y, z, w, h, d);
+      const b = new THREE.Mesh(c.geo, new THREE.MeshBasicMaterial({color, transparent: true, opacity: op, depthWrite: false}));
+      b.position.set(...c.pos); b.renderOrder = 9; G.add(b); return b;
     };
+    const sutados = new Map(layouts.filter(l => l.L.sutado).map(l => [l.m.id, l.L.sutado.k]));
     const groupOf = modId => this.go.get(modId)||this.go.get(this.topOf.get(modId) || modId) || this.over;
     this.handles = [];
     for (const {m, L, top} of layouts) {
       if (ui.isolate && top.id !== ui.isolate) continue;
       const G = this.go.get(m.id)||this.go.get(top.id), sub = top !== m, z0 = sub ? (m.zin || 0) : 0;
+      corta = sutados.has(top.id) ? {top, k: sutados.get(top.id)} : null;
       if (ui.sel && ui.sel.mod === m.id && ui.sel.type === "module") {
         boxLines(G, m.x - 4, m.elev - 4, z0 - 4, m.w + 8, m.h + 8, m.d + 8, red);
         // pegas do volume nos 6 lados (esquerda, direita, cima, baixo, frente, trás) e pega de mover
@@ -539,8 +548,9 @@ class View3D {
       }
       // volume geral do artigo (tracejado) quando escolhido ou ainda sem estrutura
       if ((!sub && ((ui.sel && this.topOf.get(ui.sel.mod) === m.id) || !m.estrutura.length))) {
-        const g = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(m.w * S, m.h * S, m.d * S)), new THREE.LineDashedMaterial({color: 0x8a6d55, dashSize: 0.03, gapSize: 0.02, transparent: true, opacity: 0.8}));
-        g.computeLineDistances(); g.position.set((m.x + m.w / 2) * S, (m.elev + m.h / 2) * S, m.d / 2 * S); G.add(g);
+        const c = caixa(m.x, m.elev, 0, m.w, m.h, m.d);
+        const g = new THREE.LineSegments(new THREE.EdgesGeometry(c.geo), new THREE.LineDashedMaterial({color: 0x8a6d55, dashSize: 0.03, gapSize: 0.02, transparent: true, opacity: 0.8}));
+        g.computeLineDistances(); g.position.set(...c.pos); G.add(g);
       }
       // grupo de zonas escolhido (um nível da árvore): o contorno do grupo todo
       if (ui.sel && ui.sel.type === "grupo" && ui.sel.mod === m.id && L.nodes[ui.sel.node]) {
@@ -602,11 +612,13 @@ class View3D {
     }
   }
 
-  // peça de frente recortada pelo contorno do volume (roupeiro sutado): o polígono esticado na espessura
+  // peça recortada pelo contorno do volume (roupeiro sutado): o polígono [u, y] esticado no outro eixo.
+  // Sutado de frente: u = x, esticado na profundidade. Sutado de lado (polyEixo "z"): u = z, esticado na largura.
   sutada(p) {
-    const S = this.S, cx = p.x + p.w / 2, cy = p.y + p.h / 2;
-    const forma = new THREE.Shape(p.poly.map(([x, y]) => new THREE.Vector2((x - cx) * S, (y - cy) * S)));
-    return new THREE.ExtrudeGeometry(forma, {depth: p.d * S, bevelEnabled: false}).translate(0, 0, -p.d * S / 2);
+    const S = this.S, lado = p.polyEixo === "z", cu = lado ? p.z + p.d / 2 : p.x + p.w / 2, cy = p.y + p.h / 2, e = (lado ? p.w : p.d) * S;
+    const forma = new THREE.Shape(p.poly.map(([u, y]) => new THREE.Vector2((u - cu) * S, (y - cy) * S)));
+    const geo = new THREE.ExtrudeGeometry(forma, {depth: e, bevelEnabled: false});
+    return lado ? geo.rotateY(-Math.PI / 2).translate(e / 2, 0, 0) : geo.translate(0, 0, -e / 2);
   }
 
   // placa com recorte (pilar / viga): a placa menos os buracos, só para o desenho. Devolve a malha e as linhas do contorno
