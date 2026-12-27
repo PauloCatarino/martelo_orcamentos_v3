@@ -1465,8 +1465,8 @@ const Model = (() => {
       const dZona = r.d + (ovl ? ESPf + 2 : 0), dSua = +sub.pd > 0 ? clamp(+sub.pd, 100, dZona) : dZona;
       // deslocamento (sub.mvx, sub.mvz; mm): move o modulo inteiro sem mudar as medidas dele nem as da zona, como o deslocar zona do imos.
       // mvz > 0 = para a frente, < 0 = para tras; mvx > 0 = para a direita, < 0 = para a esquerda. So posicao: as pecas e o custo ficam iguais.
-      const mvx = clamp(Math.round(+sub.mvx || 0), -3000, 3000), mvz = clamp(Math.round(+sub.mvz || 0), -3000, 3000);
-      sub.x = X + r.x + mvx; sub.elev = Y0 + r.y; sub.w = r.w; sub.h = r.h; sub.d = dSua; sub.dzona = dZona; sub.zin = Z0 + r.z + (sub.pal === "F" ? dZona - dSua : 0) + mvz; sub.dentro = env.top || m.id; sub.qty = 1;
+      const mvx = clamp(Math.round(+sub.mvx || 0), -3000, 3000), mvz = clamp(Math.round(+sub.mvz || 0), -3000, 3000), mvy = clamp(Math.round(+sub.mvy || 0), -3000, 3000); // mvy > 0 = para cima
+      sub.x = X + r.x + mvx; sub.elev = Y0 + r.y + mvy; sub.w = r.w; sub.h = r.h; sub.d = dSua; sub.dzona = dZona; sub.zin = Z0 + r.z + (sub.pal === "F" ? dZona - dSua : 0) + mvz; sub.dentro = env.top || m.id; sub.qty = 1;
       // Retornos do closet em U. Largura ao longo da parede lateral.
       if(Math.abs(sub.retorno)===90) { sub.w=r.d+(overlay?ESPf+2:0); sub.d=r.w; }
       const pp = Object.assign({}, p, {vs: {...p.vs, ...m.vs}, vsa: {...p.vsa, ...m.vs}});
@@ -1932,7 +1932,7 @@ const Model = (() => {
     return {modules: Array.from({length: Math.min(qty || 1, 12)}, (_, i) => { const c = reid(clone(m)); if (qty > 1) c.name = m.name + " " + (i + 1); return c; })};
   }
   function reid(m) {
-    m.id = uid("m"); delete m.dentro; delete m.zin; delete m.dzona; delete m.mvx; delete m.mvz;
+    m.id = uid("m"); delete m.dentro; delete m.zin; delete m.dzona; delete m.mvx; delete m.mvz; delete m.mvy;
     delete m.martelo; delete m.martelo_preco; delete m.pedido; delete m.refaz;
     for(const i of [...m.estrutura,...guardadas(m).map(r=>r.peca)]) i.id=uid("e");
     walk(m.root, n => { n.id = uid("v"); if (n.items) n.items.forEach(i => { i.id = uid("p"); }); if (n.sub) reid(n.sub); });

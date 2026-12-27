@@ -1095,3 +1095,34 @@ Pedidos do Paulo depois de testar a 12.17a na janela verdadeira. **Invariante ma
 - **Decisão do Paulo:** toda a aresta sutada entra no corte da CNC de 5 eixos.
 - **Revisão:** «3D 12.17c» e `BUILD` 20261227-3D12.17c. **Por fazer:** vista «Cima»; escolher faces inclinadas com
   vários troços uma a uma; copiar os `.js` para a `SIMULADOR_3D\src\` depois do OK do Paulo.
+
+## 3D 12.18a (Claude, 27-12-2026) — Sutados: costas de um módulo dentro de outro módulo; mover o módulo para cima / baixo
+
+**1 · Costas que passavam por cima do teto inclinado.**
+- **Causa:** em `sutar` (`model.js`), a folga do interior (`kL[li]`) de cada lista de peças era só a do teto do PRÓPRIO
+  módulo. Uma «Zona com peças» (módulo de 2.º nível, sem teto seu) dentro de um módulo com teto ficava com a folga do
+  artigo de fora (0 num «Volume vazio»): a costa, a lateral e as outras peças dela subiam até ao contorno, por cima do
+  teto inclinado e do rodateto do módulo onde estão. As listas e `mods[li]` já batiam certo (os sub-módulos de 2.º
+  nível já chegavam a `sutar`).
+- **Agora:** cada módulo herda a folga do módulo onde está metido (`o.subs[li - 1].parent`, procurado pelo `id`; os
+  pais vêm sempre antes dos filhos na lista). O teto do módulo de fora passa a ser a peça onde as de dentro param.
+- **Resultado (medido):** costa onset de uma «Zona com peças» pára na face de baixo do teto inclinado; costa inset
+  entra o rasgo (7,5 mm) no teto; com rodateto descem as duas com o teto. No módulo de 1.º nível nada mudou: a costa
+  onset fica 2 mm abaixo da face de cima do teto (recobre-o por trás) e a inset entra o rasgo.
+- **O que NÃO mudou (fica para decidir):** uma costa onset posta numa «Zona com peças» que não tem laterais / teto
+  seus fica DENTRO da zona, encostada atrás, entre as peças do módulo de fora (igual num artigo direito). Só fica
+  «por fora» das laterais e do teto quando essas peças são do mesmo módulo da costa. Pô-la por trás das peças do
+  módulo de fora obrigava a encurtar essas peças na profundidade: muda medidas e preços de artigos direitos.
+- **Limite:** a folga mede-se na vertical (como desde a 12.17b): numa rampa a 45° as peças de dentro entram cerca de
+  8 mm no teto de 19 mm no desenho.
+
+**2 · Mover o módulo: «Cima (+) / baixo (−)».** Campo novo `sub.mvy` (mm, ±3000), ao lado de `mvx` e `mvz`: em
+`laySub` soma-se a `sub.elev`. Só posição: medidas, zona e custeio iguais. Painel do módulo dentro de uma zona
+(`app.js`): três campos em linha, nota com «Vertical: N mm para cima / baixo», «Repor a posição» tira os três. Sai
+também ao tirar o módulo da zona, ao copiar e em `reid`.
+
+- O tempo-limite do `tests/ensaio_configurador_qt.py` passou de 120 s para 300 s: neste PC, com o imos e o Martelo
+  abertos, o ensaio demorou cerca de 205 s (antes 70 s). Não é das alterações (a mesma demora antes e depois).
+- **Revisão:** «3D 12.18a» e `BUILD` 20261227-3D12.18a.
+- Testes: ensaio do ecrã — costa onset / inset e lateral de 2.º nível no teto inclinado (bloco «12.18a»); campo
+  «Cima (+)», posição das peças + 80 mm, custeio igual, repor (bloco «12.15k»).

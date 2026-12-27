@@ -6801,3 +6801,27 @@ troços, bloco em baixo). Não verificado: janela do Martelo, PDF «Desenhos 3D�
 5. Dividir a zona na horizontal (800 mm em baixo) e pôr um bloco com teto na zona de baixo. Esperado: o teto desse bloco fica direito.
 6. «Preço de …». Esperado: a linha «CORTE SUTADO CNC 5 EIXOS» com os metros de todas as arestas sutadas × 3 min.
 7. Repetir o passo 2 com «Lado» (2400 à frente, 1800 atrás). Esperado: o teto do módulo desce para trás; o rodateto da frente fica direito.
+
+## 27-12-2026 — Configurador 3D, revisão «3D 12.18a»: costas no sutado e mover o módulo para cima / baixo
+
+Pedidos do Paulo ao testar a 12.17c. Ficheiros: `app/ui/assets/configurador/model.js` (`sutar`, `laySub`), `app.js`
+(painel «Mover o módulo»), `martelo.js` (marca), `app/services/versoes_postos.py`, `tests/ensaio_configurador_qt.py`.
+
+| Pedido | O que mudou |
+|---|---|
+| Costa passa por cima do teto inclinado | Acontecia com a costa (e as outras peças) de uma «Zona com peças» metida dentro de um módulo: não «via» o teto do módulo de fora. Agora pára nele: onset na face de baixo do teto, inset entra o rasgo. Com rodateto desce com o teto. |
+| Costa onset «por fora» | Não mudou: numa «Zona com peças» sem laterais / teto seus a costa onset fica dentro da zona, encostada atrás (igual num artigo direito). Fica por fora quando as laterais e o teto são do mesmo módulo da costa. **A decidir pelo Paulo.** |
+| Mover o módulo | Campo novo «Cima (+) / baixo (−)», em mm. Só muda a posição: peças e preço iguais. |
+
+Verificado: ensaio do ecrã (`OK`) e quatro casos medidos no navegador (onset / inset, com e sem rodateto, 1.º e 2.º
+nível). Não verificado: janela do Martelo com o módulo `RP_1_PORTA_6_PRAT` do Paulo (está na base, não lhe mexi).
+
+### Guião de teste (Paulo)
+
+1. Abrir o Martelo pelo ramo e confirmar «3D 12.18a» no topo do configurador.
+2. «Configurar 3D» → «Volume vazio» 2400 × 1000 × 600 → «Forma do volume (sutado)…» → «Frente»: 1800 à esquerda, um ponto a 600 mm com 2400, 2400 à direita → «OK».
+3. Arrastar o `RP_1_PORTA_6_PRAT` para dentro da zona (o mesmo caso do erro). Rodar o 3D para ver por trás. Esperado: a costa de 10 mm acaba no teto inclinado, não passa por cima dele.
+4. Com o módulo escolhido, «Peças do artigo» → «Rodateto» › «Frente». Esperado: o teto desce e a costa desce com ele (não vai até ao cimo do volume).
+5. Clicar na costa → «Tipo»: «Inset (em rasgo)». Esperado: a costa entra 7,5 mm no teto inclinado. Voltar a «Onset».
+6. Clicar no módulo (dentro da zona) → painel da direita, «Mover o módulo» → «Cima (+) / baixo (−)»: 100. Esperado: o módulo inteiro sobe 100 mm; a nota diz «Vertical: 100 mm para cima»; «Preço de …» igual ao de antes.
+7. Escrever −50. Esperado: desce 50 mm em relação à zona. «Repor a posição»: volta ao sítio.

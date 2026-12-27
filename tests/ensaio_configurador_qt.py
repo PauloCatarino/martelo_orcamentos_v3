@@ -372,14 +372,15 @@ ensaio = """
    const move=(r,v)=>{const i=campoM(r);i.value=v;i.dispatchEvent(new Event("change"));s.render();};
    const pos0=[sub.x,sub.zin,sub.w,sub.h,sub.d], semDesenho=()=>JSON.stringify({...c.configDe(fora).config,desenho:null}), pecas0=semDesenho(), xViz=vizinho.x;
    const zPecas=()=>Math.min(...s.layouts.filter(l=>l.m===sub).flatMap(l=>l.L.parts).filter(p=>p.cut).map(p=>p.z));
-   const zP0=zPecas();
-   verificar(campoM("Frente (+)") && campoM("Direita (+)"),"campos de mover o módulo");
-   move("Frente (+)",-120); move("Direita (+)",35);
+   const zP0=zPecas(), yPecas=()=>Math.min(...s.layouts.filter(l=>l.m===sub).flatMap(l=>l.L.parts).filter(p=>p.cut).map(p=>p.y)), yP0=yPecas(), elev0=sub.elev;
+   verificar(campoM("Frente (+)") && campoM("Direita (+)") && campoM("Cima (+)")?.title.length>20,"campos de mover o módulo");
+   move("Frente (+)",-120); move("Direita (+)",35); move("Cima (+)",80);
+   verificar(sub.mvy===80 && sub.elev===elev0+80 && Math.abs(yPecas()-yP0-80)<0.5 && /80 mm para cima/.test(document.querySelector("#inspector").textContent),"módulo movido para cima "+[sub.elev,elev0,yPecas(),yP0]);
    verificar(sub.mvz===-120 && sub.mvx===35 && sub.zin===pos0[1]-120 && sub.x===pos0[0]+35 && Math.abs(zPecas()-zP0+120)<0.5,"módulo movido "+[sub.x,sub.zin,zPecas(),zP0]);
    verificar(sub.w===pos0[2] && sub.h===pos0[3] && sub.d===pos0[4] && vizinho.x===xViz,"mover não muda medidas nem o vizinho");
    verificar(semDesenho()===pecas0 && c.configDe(fora).config.desenho.root.kids[0].sub.mvz===-120,"mover não muda o custeio e fica no desenho");
    [...document.querySelectorAll("#inspector button")].find(b=>b.textContent==="Repor a posição").click(); s.render();
-   verificar(!("mvx" in sub) && !("mvz" in sub) && sub.x===pos0[0] && sub.zin===pos0[1],"repor a posição");
+   verificar(!("mvx" in sub) && !("mvz" in sub) && !("mvy" in sub) && sub.x===pos0[0] && sub.zin===pos0[1] && sub.elev===elev0,"repor a posição");
    s.P.modules=anterior; s.sel={type:"module",mod:m.id}; s.render();
  }
  // 12.15l · recorte de pilar: os pés do fundo continuam no 3D e a peça da frente do «L» cobre a espessura da de lado
