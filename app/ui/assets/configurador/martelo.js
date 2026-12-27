@@ -1068,7 +1068,20 @@
     }
 
     // árvore de zonas
+    // Recuos da zona (node.rec): o custeio refaz as medidas das zonas pela árvore, por isso vão como o que são —
+    // divisões VIRTUAIS com a faixa vazia desse lado (em largura, altura e profundidade), à volta da zona.
     function no(node, layout) {
+      let z = noSem(node, layout); const rec = node.rec; if (!rec) return z;
+      const v = k => Math.max(0, -(+rec[k] || 0));
+      const faixa = (sentido, antes, depois, tag) => {
+        if (!antes && !depois) return;
+        z = {id: node.id + "_r" + tag, sentido, divisor: "VIRTUAL", divisao: [antes && r1(antes) + "mm", "1", depois && r1(depois) + "mm"].filter(Boolean).join(":"),
+          filhos: [antes && {id: node.id + "_r" + tag + "0"}, z, depois && {id: node.id + "_r" + tag + "1"}].filter(Boolean)};
+      };
+      faixa("V", v("x0"), v("x1"), "x"); faixa("H", v("y0"), v("y1"), "y"); faixa("P", v("z1"), v("z0"), "z"); // em profundidade conta-se da frente
+      return z;
+    }
+    function noSem(node, layout) {
       if (!node.kids) {
         if (node.sub && node.sub.mmod) moduloDe(node.sub, {comp: Math.round(node.sub.h), larg: Math.round(node.sub.w), esp: Math.round(node.sub.d)});
         else if (node.sub) { // um bloco na zona: a divisão dele leva as medidas do próprio bloco (com as portas, pode ser mais fundo do que a zona)
@@ -1411,7 +1424,7 @@
   }},"Gravar dados e 3D");
   const row = h("div", {id: "mt-row"}, bVoltar, tabs, estado, gravar3d, h("button",{class:"so-interno",title:"Compare linhas e preços ou duplique a versão gravada. A cópia não inclui alterações só em rascunho.",onclick:compararVersao},"Comparar / versão"), h("button",{class:"so-interno",title:"Simula todos os artigos e assinala diferenças de custeio, referências e quantidades sem alterar o orçamento.",onclick:()=>correr(false,true)},"Verificar orçamento 3D"), bPreco, bCriar, bTodos);
   document.querySelector("header").after(row);
-  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.18b";
+  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.18c";
   const diz = t => { estado.textContent = t; estado.title = t; if (B) B.dizer(t); };
 
   const artigoDe = id => S.P.modules.find(m => m.id === id);

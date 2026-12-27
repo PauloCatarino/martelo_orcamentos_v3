@@ -1630,7 +1630,7 @@ ensaio = """
      const tecla=k=>window.dispatchEvent(new KeyboardEvent("keydown",{key:k,bubbles:true}));
      const separador=nome=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.firstChild.textContent===nome);
      verificar(q("#t-cliente")?.title.length>10,"botão do modo cliente com explicação");
-     verificar(q("header .tag").textContent.includes("3D 12.18b"),"marca de revisão "+q("header .tag").textContent);
+     verificar(q("header .tag").textContent.includes("3D 12.18c"),"marca de revisão "+q("header .tag").textContent);
      // 2.º artigo encostado ao último, com o mesmo afastamento da parede e a mesma elevação
      const primeiro=s.P.modules[0]; primeiro.x=400; primeiro.z=120; primeiro.elev=250;
      const mais=()=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.textContent==="+ Artigo").click();
@@ -2154,6 +2154,70 @@ ensaio = """
        // 0 = volta a ser a divisão direita de sempre (peças e custeio iguais)
        campo().value="0"; campo().dispatchEvent(new Event("change")); s.render(); await cede();
        verificar(!("ang" in M0().root) && retrato()===pecas0 && semDesenho()===cfg0,"ângulo 0 não repôs a divisão direita");
+     }
+     // 12.18c · RECUOS DA ZONA (os «recuos de zona» do imos): a zona encolhe do lado indicado, o lado oposto fica; é
+     // igual a uma divisão virtual com uma faixa vazia, sem criar zonas; vizinhos iguais; repor e anular voltam atrás
+     {
+       document.querySelectorAll("dialog[open]").forEach(d=>d.close());
+       const perto=(a,b,t=0.6)=>Math.abs(a-b)<=t;
+       const novo=Model.TEMPLATES.vazio.make(); Object.assign(novo,{name:"RECUOS",h:2400,w:1000,d:600,x:0}); novo.estrutura=Model.caixa({portas:0});
+       novo.root={id:"gr",dir:"v",sizes:[null,null],ratio:[1,1],adj:{},kids:[{id:"za",items:[Model.item("prateleira",800),Model.item("varao",1500)]},{id:"zb",items:[Model.item("prateleira",600)]}]};
+       c.ids(new Proxy({}, {get:(_,k)=>k}));
+       s.P.modules=[novo]; s.sel={type:"leaf",mod:novo.id,leaf:"za"}; s.limpaHistorico(); s.render(); await cede();
+       const M0=()=>s.P.modules[0], pecas=()=>s.layouts.filter(l=>l.top===M0()).flatMap(l=>l.L.parts);
+       const retrato=()=>JSON.stringify(pecas().map(p=>[p.key,p.x,p.y,p.z,p.w,p.h,p.d,p.cut]));
+       const semIds=ps=>JSON.stringify(ps.map(p=>[p.name,p.x,p.y,p.z,p.w,p.h,p.d,p.cut]).sort());
+       const semDesenho=()=>JSON.stringify({...c.configDe(M0()).config,desenho:null});
+       const fora=()=>JSON.stringify(pecas().filter(p=>p.sel?.leaf!=="za").map(p=>[p.key,p.x,p.y,p.z,p.w,p.h,p.d,p.cut]));
+       const zona=()=>{ const l=s.leafById("za"); return [l.x,l.y,l.z,l.w,l.h,l.d]; };
+       const cp=n=>[...document.querySelectorAll("#inspector .fld")].find(f=>f.querySelector("span")?.textContent===n)?.querySelector("input");
+       const poe=async(n,v)=>{ const i=cp(n); i.value=String(v); i.dispatchEvent(new Event("change")); s.render(); await cede(); };
+       const pecas0=retrato(), cfg0=semDesenho(), fora0=fora(), z0=zona();
+       verificar(["Esquerda","Direita","Cima","Baixo","Frente","Trás"].every(n=>cp(n)?.title.includes("fica 50 mm mais pequena") && +cp(n).value===0)
+         && [...document.querySelectorAll("#inspector h4")].some(x=>x.textContent==="Recuos da zona") && !("rec" in M0().root.kids[0]),"painel dos recuos da zona");
+       // direita −50: 50 mm mais estreita, o lado esquerdo não mexe; igual à divisão virtual «1:50mm» com a faixa vazia
+       await poe("Direita",-50);
+       {
+         const z=zona(), igual=JSON.parse(JSON.stringify(M0())); delete igual.root.kids[0].rec; Model.divide(igual,"za","v","1:50mm",true);
+         verificar(M0().root.kids[0].rec?.x1===-50 && perto(z[0],z0[0]) && perto(z[3],z0[3]-50) && fora()===fora0 && retrato()!==pecas0 && semDesenho()!==cfg0,"recuo à direita "+JSON.stringify([z0,z]));
+         // custeio: a zona vai dentro de uma divisão virtual «1:50mm» (o tradutor refaz as medidas pela árvore)
+         const arv=c.configDe(M0()).config.arvore.filhos[0];
+         verificar(arv.sentido==="V" && arv.divisao==="1:50mm" && arv.divisor==="VIRTUAL" && arv.filhos.length===2 && arv.filhos[0].id==="za","recuo no custeio "+JSON.stringify(arv));
+         verificar(semIds(pecas())===semIds(Model.layout(s.P,igual).parts),"recuo à direita diferente da divisão virtual 1:50mm");
+       }
+       // positivo não é aceite (a zona não cresce para fora): fica sem recuo desse lado
+       await poe("Esquerda",30);
+       verificar(!("x0" in M0().root.kids[0].rec) && perto(zona()[0],z0[0]),"recuo positivo aceite");
+       // cima −50: o cimo desce 50 e o fundo fica; baixo, frente e trás
+       await poe("Cima",-50);
+       verificar(perto(zona()[1],z0[1]) && perto(zona()[4],z0[4]-50),"recuo em cima "+JSON.stringify(zona()));
+       await poe("Baixo",-40); await poe("Trás",-30); await poe("Frente",-20);
+       {
+         const z=zona();
+         verificar(perto(z[1],z0[1]+40) && perto(z[4],z0[4]-90) && perto(z[2],z0[2]+30) && perto(z[5],z0[5]-50) && fora()===fora0,"recuos em baixo, atrás e à frente "+JSON.stringify([z0,z]));
+         const arv=c.configDe(M0()).config.arvore.filhos[0], dentro=arv.filhos[1].filhos[1]; // profundidade > altura > largura > zona
+         verificar(arv.sentido==="P" && arv.divisao==="20mm:1:30mm" && arv.filhos[1].sentido==="H" && arv.filhos[1].divisao==="40mm:1:50mm" && dentro.divisao==="1:50mm" && dentro.filhos[0].id==="za","recuos no custeio "+JSON.stringify(arv));
+         // dividir a zona: os recuos passam para o grupo; juntar devolve-os à zona
+         const d=JSON.parse(JSON.stringify(M0())), g=Model.divide(d,"za","h","1:1",false);
+         verificar(g.rec?.y0===-40 && !g.kids.some(k=>k.rec) && Model.joinGroup(d,g.id).rec?.x1===-50,"recuos ao dividir e ao juntar a zona");
+       }
+       // anular desfaz um recuo; «Repor recuos» tira todos e o artigo volta ao retrato inicial
+       s.undo(); await cede();
+       verificar(!("z1" in M0().root.kids[0].rec) && M0().root.kids[0].rec.z0===-30,"anular o último recuo");
+       s.sel={type:"leaf",mod:M0().id,leaf:"za"}; s.render(); await cede();
+       [...document.querySelectorAll("#inspector button")].find(b=>b.textContent==="Repor recuos").click(); await cede();
+       verificar(!("rec" in M0().root.kids[0]) && retrato()===pecas0 && semDesenho()===cfg0,"repor recuos não repôs o artigo");
+       // módulo dentro da zona: encolhe com ela (as medidas dele são as da zona), sem sair do sítio do lado oposto
+       {
+         const sub=M0().root.kids[1].sub=Model.artigo({name:"MOD_REC",estrutura:Model.caixa({portas:1})}); M0().root.kids[1].items=[];
+         s.sel={type:"module",mod:sub.id}; s.render(); await cede();
+         const S0=()=>M0().root.kids[1].sub, m0=[S0().x,S0().elev,S0().w,S0().h], za0=JSON.stringify(pecas().filter(p=>p.sel?.leaf==="za").map(p=>[p.x,p.y,p.z,p.w,p.h,p.d]));
+         await poe("Direita",-50); await poe("Cima",-60);
+         const lat=pecas().filter(p=>p.tipo==="lateral" && p.mod===S0().id);
+         verificar(M0().root.kids[1].rec?.x1===-50 && perto(S0().x,m0[0]) && perto(S0().w,m0[2]-50) && perto(S0().elev,m0[1]) && perto(S0().h,m0[3]-60)
+           && lat.length===2 && lat.every(p=>perto(p.h,S0().h,80) && p.h<m0[3]-59)
+           && JSON.stringify(pecas().filter(p=>p.sel?.leaf==="za").map(p=>[p.x,p.y,p.z,p.w,p.h,p.d]))===za0,"módulo na zona com recuos "+JSON.stringify([m0,S0().x,S0().elev,S0().w,S0().h,lat.map(p=>p.h)]));
+       }
      }
      c.ids({});
    }

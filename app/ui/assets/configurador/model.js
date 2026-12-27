@@ -156,6 +156,7 @@ const Model = (() => {
     const parts = parseDiv(expr), f = findNode(m, leafId); if (!parts || !f || f.node.kids) return null;
     const kids = parts.map(() => leaf([])); kids[0].items = f.node.items; if (f.node.sub) kids[0].sub = f.node.sub;
     const node = {id: f.node.id, dir, sizes: parts.map(t => t.mm || null), ratio: parts.map(t => t.r || 1), kids, adj: {}, virt: !!virt};
+    if (f.node.rec) node.rec = f.node.rec; // os recuos da zona ficam no grupo que a substitui
     if (f.parent) f.parent.kids[f.index] = node; else m.root = node;
     return node;
   }
@@ -457,6 +458,7 @@ const Model = (() => {
     const merged = leaf([]);
     f.node.kids.forEach((k, i) => { const its = collectItems(k); if (offs && !k.kids) its.forEach(it => { it.y += offs[i] || 0; }); merged.items.push(...its); walk(k, x => { if (x.sub && !merged.sub) merged.sub = x.sub; }); });
     if (merged.sub && merged.items.length && !merged.sub.root.kids) { merged.sub.root.items.push(...merged.items); merged.items = []; }
+    if (f.node.rec) merged.rec = f.node.rec;
     if (f.parent) f.parent.kids[f.index] = merged; else m.root = merged;
     return merged;
   }
@@ -599,6 +601,15 @@ const Model = (() => {
   // ---------- Geometria ----------
   const AX = {x: 0, y: 1, z: 2};
   function boxFrom(eixos, C, Lg, E) { const s = [0, 0, 0]; s[AX[eixos[0]]] = C; s[AX[eixos[1]]] = Lg; s[AX[eixos[2]]] = E; return s; }
+  // Recuos da zona (node.rec = {x0, x1, y0, y1, z0, z1}, mm, sempre <= 0): o espaco util da zona encolhe desse lado, como uma
+  // divisao virtual com uma faixa vazia, sem criar zonas. x0 = esquerda, x1 = direita, y0 = baixo, y1 = cima, z0 = tras, z1 = frente.
+  function recuar(r, rec) {
+    const v = k => Math.max(0, -(+rec[k] || 0));
+    const x0 = Math.min(v("x0"), r.w), x1 = Math.min(v("x1"), r.w - x0), y0 = Math.min(v("y0"), r.h), y1 = Math.min(v("y1"), r.h - y0), z0 = Math.min(v("z0"), r.d), z1 = Math.min(v("z1"), r.d - z0);
+    const o = {...r.o}; // do lado recuado a zona deixa de tocar na peca de fora (igual a zona de dentro de uma divisao virtual)
+    if (x0) o.l = 0; if (x1) o.r = 0; if (y0) { o.b = 0; o.nb = true; } if (y1) { o.t = 0; o.nt = true; }
+    return {...r, x: r.x + x0, w: r.w - x0 - x1, y: r.y + y0, h: r.h - y0 - y1, z: r.z + z0, d: r.d - z0 - z1, o};
+  }
   function adjBox(b, adj) {
     if (!adj) return b;
     return {x0: b.x0 - (adj.x0 || 0), x1: b.x1 + (adj.x1 || 0), y0: b.y0 - (adj.y0 || 0), y1: b.y1 + (adj.y1 || 0), z0: b.z0 - (adj.z0 || 0), z1: b.z1 + (adj.z1 || 0)};
@@ -1431,6 +1442,7 @@ const Model = (() => {
     if (rect.h > 1 && rect.w > 1) lay(m.root, rect, 0);
     if (!tops.length) tops.push(rect);
     function lay(node, r, depth) {
+      if (node.rec) r = recuar(r, node.rec);
       if (!node.kids) {
         nodes[node.id] = {r};
         if (r.w < 0.5 || r.h < 0.5 || r.d < 0.5) return; // zona «0»: só serve para encostar o divisor

@@ -124,6 +124,19 @@ def test_divisor_virtual_nao_precisa_de_peca() -> None:
     assert artigo["zonas"][1]["larg"] == 481
 
 
+def test_recuos_da_zona_vao_como_divisoes_virtuais() -> None:
+    """3D 12.18c: a página manda os recuos de uma zona como divisões virtuais à volta dela (direita 50, cima 60, trás 30)."""
+    config = _config(5)
+    largura = {"id": "a_rx", "sentido": "V", "divisao": "1:50mm", "divisor": "VIRTUAL", "filhos": [{"id": "a"}, {"id": "a_rx1"}]}
+    altura = {"id": "a_ry", "sentido": "H", "divisao": "1:60mm", "divisor": "VIRTUAL", "filhos": [largura, {"id": "a_ry1"}]}
+    config["arvore"]["filhos"][0] = {"id": "a_rz", "sentido": "P", "divisao": "1:30mm", "divisor": "VIRTUAL", "filhos": [altura, {"id": "a_rz1"}]}  # fmt: skip
+
+    artigo = artigo_de_configuracao(config)
+
+    assert artigo["zonas"][1] == {"u": "z-a", "nome": "Zona 1", "comp": 2302, "larg": 421.5, "esp": 548}
+    assert artigo["pecas"][1] == {"u": "d-g-0", "mod": CORPO, "peca_id": 5, "comp": 2362, "larg": 578}  # o divisor do grupo não muda
+
+
 @pytest.mark.parametrize(
     ("mudanca", "mensagem"),
     [

@@ -1842,6 +1842,22 @@
     if (cr.lastElementChild) cr.lastElementChild.classList.add("aqui");
     return cr;
   }
+  // Recuos da zona (os «recuos de zona» do imos): a zona fica mais pequena do lado indicado e o resto não muda.
+  // Não é mover: o lado oposto fica onde está. Guardam-se em node.rec (mm, sempre negativos).
+  function recuosZona(box, node) {
+    const rec = node.rec || {};
+    const cp = (k, nome, lado) => {
+      const i = num(rec[k] || 0, v => { v = clamp(Math.round(v || 0), -3000, 0); const r = {...(node.rec || {})}; if (v) r[k] = v; else delete r[k]; if (Object.keys(r).length) node.rec = r; else delete node.rec; }, {allowEmpty: true, step: 10, max: 0});
+      i.title = `Recuo da zona ${lado}, em mm, com sinal negativo: −50 = a zona fica 50 mm mais pequena desse lado e o lado oposto não mexe (igual a uma divisão virtual com 50 mm vazios). 0 ou vazio = sem recuo. Valores positivos não são aceites (a zona não cresce para fora)`;
+      return field(nome, i, "mm · negativo recua");
+    };
+    box.append(h("h4", {}, "Recuos da zona"),
+      h("div", {class: "grid2"}, cp("x0", "Esquerda", "do lado esquerdo"), cp("x1", "Direita", "do lado direito")),
+      h("div", {class: "grid2"}, cp("y1", "Cima", "em cima"), cp("y0", "Baixo", "em baixo")),
+      h("div", {class: "grid2"}, cp("z1", "Frente", "à frente"), cp("z0", "Trás", "atrás")),
+      h("p", {class: "note"}, "A zona encolhe do lado indicado (ex.: Direita −50 = 50 mm mais estreita; Cima −50 = o cimo desce 50 e o fundo fica). O que está dentro acompanha; as zonas vizinhas e as peças à volta não mudam. É diferente de «Mover o módulo», que só muda a posição sem mudar as medidas."));
+    if (node.rec) box.append(h("div", {class: "row"}, btn("Repor recuos", () => change(() => { delete node.rec; }), "ghost", "Tira os seis recuos: a zona volta ao tamanho todo")));
+  }
   // painel de um grupo de zonas: o divisor, as medidas de cada zona e a entrada em cada uma
   function grupoPanel(box, m, L) {
     const f = Model.findNode(m, sel.node), node = f.node, info = L.nodes[node.id], DIRN = {v: "largura", h: "altura", d: "profundidade"}; if (!info) return;
@@ -1865,6 +1881,7 @@
     });
     box.append(h("div", {class: "row wrap"}, btn("Zonas iguais", () => change(() => { node.sizes = node.sizes.map(() => null); node.ratio = node.sizes.map(() => 1); }), "ghost"),
       btn(`Copiar o grupo (${n} zonas)`, () => copyZone(m, node.id), "ghost"), btn(`Juntar as ${n} zonas numa só`, () => joinZones(m, node), "danger")));
+    recuosZona(box, node);
     if (f.parent) box.append(h("div", {class: "row"}, btn("‹ Subir um nível", () => { sel = {type: "grupo", mod: m.id, node: f.parent.id}; render(); }, "ghost")));
     box.append(h("p", {class: "muted"}, "O caminho em cima mostra todos os níveis: clique em qualquer um para lá ir."));
   }
@@ -2233,6 +2250,7 @@
           field("Cima (+) / baixo (−)", mover("mvy", "Desloca o módulo inteiro na vertical, em mm, sem mudar as medidas nem a zona: positivo = para cima, negativo = para baixo. 0 ou vazio = no sítio"), "mm · vertical")),
           h("p", {class: "note"}, `Atrás: ${onde(atras)} da zona · à frente: ${onde(frente)}.` + (m.mvx ? ` Largura: ${mm(Math.abs(m.mvx))} mm para a ${m.mvx > 0 ? "direita" : "esquerda"}.` : "") + (m.mvy ? ` Vertical: ${mm(Math.abs(m.mvy))} mm para ${m.mvy > 0 ? "cima" : "baixo"}.` : "") + " Só muda a posição: as peças e o preço ficam iguais."));
         if (m.mvx || m.mvz || m.mvy) box.append(h("div", {class: "row"}, btn("Repor a posição", () => change(() => { delete m.mvx; delete m.mvz; delete m.mvy; }), "ghost", "Tira o deslocamento: o módulo volta ao sítio da zona")));
+        recuosZona(box, host.node);
       }
       if(m.lavandaria) {
         const nomes={barra:"Travessas Albeam · 2",suporte:"Suportes · 4",resguardo:m.lavandaria.partes?"Fundo de alumínio · 1":"Resguardo · 1",tanque:"Tanque (opcional) · 1"};
@@ -2388,6 +2406,7 @@
         ...blocosAVolta(m.id).map(b => btn(`Copiar o módulo inteiro «${b.sub.name}»`, () => copyZone(b.m, b.id), "ghost")),
         ui.clip ? btn(`Colar aqui (${ui.clip.n} zona${ui.clip.n > 1 ? "s" : ""})`, () => pasteZone(m, lf.id), "primary") : null),
         h("p", {class: "muted"}, ui.clip ? "Colar substitui o que está nesta zona e ajusta as medidas. Ctrl+C / Ctrl+V também funcionam." : "Copie uma zona (ou o grupo: a coluna toda com as prateleiras; ou o módulo inteiro, com portas e laterais) e cole noutra zona, deste ou de outro artigo. Ctrl+C / Ctrl+V."));
+      recuosZona(box, lf.node);
       box.append(h("h4", {}, "Dividir esta zona"));
       const dv = ui.div, exprIn = h("input", {type: "text", value: dv.expr, "aria-label": "Divisão linear", placeholder: "1:1"});
       exprIn.addEventListener("input", () => { dv.expr = exprIn.value; });
