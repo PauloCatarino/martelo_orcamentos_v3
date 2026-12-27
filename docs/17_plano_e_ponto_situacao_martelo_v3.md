@@ -6506,9 +6506,9 @@ Testes vizinhos: `494 passed`. Ficheiros novos: `app/ui/helpers/abrir_link.py`, 
 
 **Para o Paulo validar**
 1. `Casa & Jardim Lda.` passa a `CASA_&_JARDIM_LDA` (sem o ponto final). O Windows já cortava esse ponto ao criar a pasta, por isso a pasta no disco é a mesma.
-2. Eliminar obra: se a pasta tiver um nome inesperado, o registo sai e a pasta fica, com aviso (antes não saía nada).
+2. Eliminar obra: se a pasta tiver um nome inesperado, não existir ou estiver fora da pasta base, o programa avisa e sai **sem apagar nada** (decisão do Paulo a 27-12). Só quando a pasta passa nas verificações e depois falha ao apagar (ficheiro em uso) é que o registo já saiu e a pasta fica, com aviso.
 3. Importador: as linhas com erro são saltadas e as boas gravam-se. Se preferires «um erro cancela tudo», é dizer.
-4. Catálogos: «7.94 €/m2» ou «1,5 EUR» numa célula de preço passam a ficar vazios. **Conferir as tabelas reais dos fornecedores antes da próxima importação.**
+4. Catálogos: «7.94 €/m2» e «1,5 EUR» numa célula de preço leem-se como 7,94 e 1,5 (decisão do Paulo a 27-12). Sem moeda («12mm», «7.94/m2») a célula continua a não ser preço.
 5. Não feito: escapar o `_` na pesquisa (hoje `JF_VIVA` também encontra «JF VIVA», o que até dá jeito).
 
 #### Guiões de teste

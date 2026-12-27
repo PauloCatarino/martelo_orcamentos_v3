@@ -169,7 +169,9 @@ def numero(valor: object) -> Decimal | None:
 
     # Só se tiram espaços, «€» e «%». Qualquer outra letra quer dizer que a
     # célula não é um preço: antes «1e3» dava 13, «12mm» dava 12 e «0x10» 10.
-    limpo = re.sub(r"[\s€%]", "", str(valor))
+    # A moeda e a unidade no fim («7.94 €/m2», «1,5 EUR») não mudam o preço.
+    limpo = re.sub(r"(€|EUR)(/\w+)?$", "", re.sub(r"\s", "", str(valor)), flags=re.I)
+    limpo = re.sub(r"[€%]", "", limpo)
     if not re.fullmatch(r"-?[\d.,]+", limpo) or limpo.lstrip("-") in {".", ","}:
         return None
     # 1.234,56 -> 1234.56 ; 7,94 -> 7.94 ; 1,234.56 -> 1234.56

@@ -28,6 +28,7 @@ from app.services.producao_pastas_service import (
     encontrar_caminho_versao,
     verificar_acesso_pastas_servidor,
     eliminar_pasta_versao,
+    validar_pasta_versao,
     listar_pastas_enc_arvore,
     sugerir_proxima_versao_obra,
     sugerir_proxima_versao_plano,
@@ -1038,6 +1039,10 @@ def eliminar_processo_completo(
         raise ValueError("Processo de producao nao encontrado.")
 
     caminho = caminho_versao_de_processo(session, processo) if apagar_pasta else None
+    if caminho is not None:
+        # Pasta com nome inesperado, fora da base ou inexistente: sai-se aqui,
+        # antes de apagar o registo.
+        validar_pasta_versao(session, caminho, nome_esperado=caminho.name)
 
     if apagar_registo:
         eliminar_processo(session, processo_id)

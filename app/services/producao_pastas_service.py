@@ -893,13 +893,13 @@ def preview_conteudo_pasta(caminho: Path, limite: int = 25) -> str:
     return "\n".join(linhas)
 
 
-def eliminar_pasta_versao(
+def validar_pasta_versao(
     session: Session,
     caminho: Path,
     *,
     nome_esperado: str,
-) -> None:
-    """Permanently remove one version folder after strict safety checks."""
+) -> tuple[Path, Path]:
+    """Strict safety checks before removing a version folder; deletes nothing."""
     path = Path(caminho)
     expected_name = str(nome_esperado or "").strip()
     if not expected_name:
@@ -933,6 +933,19 @@ def eliminar_pasta_versao(
             "A pasta de versao esta fora da pasta base de producao: "
             f"{resolved_path}"
         )
+    return resolved_path, resolved_base
+
+
+def eliminar_pasta_versao(
+    session: Session,
+    caminho: Path,
+    *,
+    nome_esperado: str,
+) -> None:
+    """Permanently remove one version folder after strict safety checks."""
+    resolved_path, resolved_base = validar_pasta_versao(
+        session, caminho, nome_esperado=nome_esperado
+    )
 
     try:
         shutil.rmtree(resolved_path)

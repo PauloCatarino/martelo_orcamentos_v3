@@ -30,6 +30,32 @@ def obra(session):
     return processo
 
 
+@pytest.fixture(autouse=True)
+def pasta_valida(monkeypatch):
+    """Por defeito a pasta passa nas verificações de segurança."""
+    monkeypatch.setattr(
+        producao_service, "validar_pasta_versao", lambda session, caminho, *, nome_esperado: None
+    )
+
+
+def test_pasta_com_nome_inesperado_sai_sem_apagar_nada(
+    session, obra, pasta_simulada, monkeypatch
+) -> None:
+    def recusa(session, caminho, *, nome_esperado):
+        raise ValueError("Nome da pasta de versao inesperado")
+
+    monkeypatch.setattr(producao_service, "validar_pasta_versao", recusa)
+
+    with pytest.raises(ValueError):
+        producao_service.eliminar_processo_completo(
+            session, processo_id=obra.id, apagar_registo=True, apagar_pasta=True
+        )
+
+    assert pasta_simulada == []
+    session.expire_all()
+    assert session.get(Producao, obra.id) is not None
+
+
 @pytest.fixture()
 def pasta_simulada(monkeypatch, tmp_path):
     """Troca a eliminação da pasta por um registo das chamadas."""
