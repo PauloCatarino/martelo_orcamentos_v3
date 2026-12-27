@@ -1096,7 +1096,7 @@ Pedidos do Paulo depois de testar a 12.17a na janela verdadeira. **Invariante ma
 - **Revisão:** «3D 12.17c» e `BUILD` 20261227-3D12.17c. **Por fazer:** vista «Cima»; escolher faces inclinadas com
   vários troços uma a uma; copiar os `.js` para a `SIMULADOR_3D\src\` depois do OK do Paulo.
 
-## 3D 12.18a (Claude, 27-12-2026) — Sutados: costas de um módulo dentro de outro módulo; mover o módulo para cima / baixo
+## 3D 12.18a (Claude, 27-12-2026) — Sutados: costas de um módulo dentro de outro módulo; mover o módulo para cima / baixo; vista de cima
 
 **1 · Costas que passavam por cima do teto inclinado.**
 - **Causa:** em `sutar` (`model.js`), a folga do interior (`kL[li]`) de cada lista de peças era só a do teto do PRÓPRIO
@@ -1121,8 +1121,48 @@ Pedidos do Paulo depois de testar a 12.17a na janela verdadeira. **Invariante ma
 (`app.js`): três campos em linha, nota com «Vertical: N mm para cima / baixo», «Repor a posição» tira os três. Sai
 também ao tirar o módulo da zona, ao copiar e em `reid`.
 
+**3 · Sutado visto de CIMA (parede de trás em ângulo, canto chanfrado).**
+- **Dados.** `m.contorno.vista` aceita `"cima"`: `pts = [[x, p], …]` com `x` = distância ao lado esquerdo e `p` = a
+  PROFUNDIDADE do volume nesse sítio, contada da frente. A frente fica direita (em z = profundidade do artigo); a linha
+  é a parede de TRÁS. A profundidade do artigo (`m.d`) é sempre a do ponto maior. Continua a haver um só contorno por
+  artigo. `Model.perfil(m)` serve as três vistas (nesta, o 2.º número de cada ponto é profundidade, não altura; o
+  mesmo vale para `Model.alturaEm`).
+- **Motor (`model.js`).** Não há um segundo motor: `sutar` ganhou a medida `V` que o perfil limita — a altura (`y`) nas
+  vistas de frente e de lado; na de cima a profundidade contada da frente (`z` ao contrário). `perfilAbs` devolve
+  `{U: "x", E: "y", V: "z"}`; `v0de`, `abs` e `poeV` fazem a troca de coordenadas; `cortaRet` é o mesmo.
+  - **As costas acompanham a parede** (como o teto acompanha a rampa): uma peça por troço, em paralelogramo em planta,
+    à distância da parede que tinham (0 na onset, o recuo na inset). Nome «Costas (em ângulo)». Corte sutado = a
+    altura da costa por cada ponta em ângulo.
+  - **Teto, fundo, prateleiras (fixas e amovíveis):** polígono em planta (`p.poly` = pontos `[x, z]`,
+    `p.polyEixo = "y"`); corte sutado = comprimento da aresta em ângulo.
+  - **Laterais, divisórias, laterais de acabamento, rodapé / rodateto dos lados:** menos fundas, com a aresta de
+    trás em bisel; corte sutado = a altura da peça.
+  - **Portas e frentes não mudam** (a frente é um retângulo): portas de correr são permitidas, sem erro.
+  - Varão e fita LED encurtam; gavetas e acessórios não se recortam (erro «… não cabe à frente da parede em
+    ângulo»); os pés de trás chegam-se à frente até caberem (só desenho).
+  - A folga do interior (`kInt`) nesta vista é `zi0` (o que as costas ocupam). Módulos dentro de zonas (1.º e 2.º
+    nível): a costa do módulo também acompanha a parede, se a parede lhe tocar.
+  - `Model.caixaSutada` devolve a caixa em planta (`polyEixo: "y"`) nesta vista: caixa vermelha, tracejado e zonas
+    com a forma real.
+- **3D (`view3d.js`, `sutada`).** `polyEixo === "y"`: o polígono `[x, z]` é esticado na altura.
+- **Editor (`app.js`, `formaVolume`).** «Cima» ativo, com a mesma interação: a frente do móvel fica em baixo, a linha
+  vermelha é a parede de trás; colunas «Profundidade (mm)» e «Ângulo (°)». O «OK» acerta a profundidade do artigo pelo
+  ponto maior. Botão novo «Cima · frente», desativado («na próxima fase»): frente em ângulo, com portas rodadas.
+- **Custeio (`martelo.js`).** Sem código novo além da descrição: as peças vão com a medida desenhada (retângulo que
+  as envolve), as costas com uma linha por medida de troço, e a operação «CORTE SUTADO CNC 5 EIXOS» soma todas as
+  arestas em ângulo (3 min por metro). Descrição: «Roupeiro com a parede de trás em ângulo: profundidade de 600 a
+  300 mm».
+- **Limites.** Só a parede de trás (os lados e a frente ficam direitos). A espessura das costas em ângulo mede-se na
+  profundidade (como a do teto na vertical). Juntas entre troços das costas a prumo, não em meia-esquadria. Rodapé e
+  rodateto de TRÁS não acompanham a parede (são recortados). O varão encurta em vez de se chegar à frente. As
+  ferragens (suportes, dobradiças) não mudam. Miniaturas e a vista «Planta» das zonas continuam retangulares.
+- **Por fazer:** frente em ângulo; copiar os `.js` para a `SIMULADOR_3D\src\` depois do OK do Paulo.
+
 - O tempo-limite do `tests/ensaio_configurador_qt.py` passou de 120 s para 300 s: neste PC, com o imos e o Martelo
   abertos, o ensaio demorou cerca de 205 s (antes 70 s). Não é das alterações (a mesma demora antes e depois).
 - **Revisão:** «3D 12.18a» e `BUILD` 20261227-3D12.18a.
 - Testes: ensaio do ecrã — costa onset / inset e lateral de 2.º nível no teto inclinado (bloco «12.18a»); campo
-  «Cima (+)», posição das peças + 80 mm, custeio igual, repor (bloco «12.15k»).
+  «Cima (+)», posição das peças + 80 mm, custeio igual, repor (bloco «12.15k»); vista de cima (segundo bloco
+  «12.18a»): invariante, editor, laterais, teto e fundo, costas por troço, portas iguais, divisória e prateleiras,
+  malhas do 3D, caixa do volume, custeio e descrição, gaveta que não cabe, portas de correr, costa onset, anular,
+  módulo dentro de uma zona. **Não visto:** a janela verdadeira do Martelo e o PDF «Desenhos 3D».

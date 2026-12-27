@@ -1827,7 +1827,7 @@ ensaio = """
      botao().click();
      const lista=()=>[...document.querySelectorAll("#fv-lista input:not(.fv-ang)")], angs=()=>[...document.querySelectorAll("#fv-lista input.fv-ang")];
      const vistas=()=>[...document.querySelectorAll("#fv-vista button")];
-     verificar(q("#modal").open && q("#modal-title").textContent.includes("Forma do volume") && vistas().length===3 && vistas()[0].classList.contains("on") && vistas()[2].disabled && vistas()[2].title.includes("próxima fase")
+     verificar(q("#modal").open && q("#modal-title").textContent.includes("Forma do volume") && vistas().length===4 && vistas()[0].classList.contains("on") && !vistas()[2].disabled && vistas()[3].disabled && vistas()[3].title.includes("próxima fase")
        && vistas().every(b=>b.title.length>10) && angs().length===2 && angs()[0].disabled && angs().every(i=>i.title.length>10) && lista().length===4 && lista()[0].disabled && lista()[2].disabled && lista().every(i=>i.title.length>10)
        && [...document.querySelectorAll("#modal-body button")].every(b=>b.title.length>5),"janela da forma do volume "+lista().length);
      // (a página do ensaio não tem janela: os píxeis calculam-se pela escala do desenho, como faz o editor)
@@ -2002,6 +2002,9 @@ ensaio = """
        const cfg=c.configDe(top).config, op=cfg.operacoes.filter(o=>/^CORTE SUTADO CNC 5 EIXOS/.test(o.descricao));
        verificar(op.length===1 && perto(op[0].minutos,L.sutado.corte/1000*3,0.01),"corte sutado do módulo na zona "+JSON.stringify(op));
      }
+     // (depois do 1.º minuto a página sem janela só acorda os temporizadores de minuto a minuto: aqui cede-se a vez
+     // sem temporizador, senão cada espera custava 60 s)
+     const cede=()=>new Promise(r=>{const ch=new MessageChannel();ch.port1.onmessage=()=>r();ch.port2.postMessage(0);});
      // 12.18a · módulo DENTRO de módulo: a costa (onset ou inset) e a lateral de uma «Zona com peças» param no teto
      // inclinado do módulo de fora (antes subiam até ao limite do volume, por cima do teto e do rodateto)
      for(const tipo of ["onset","inset"]) {
@@ -2009,12 +2012,105 @@ ensaio = """
        const rp=Model.artigo({name:"RP_2N",w:1000,h:2400,d:600,estrutura:Model.caixa({portas:1}).concat([Model.inst("rodateto")])});
        const zp=Model.artigo({name:"Zona com peças",estrutura:[Model.inst("costas",{tipo}),Model.inst("lateral",{lado:"E"})]});
        rp.root={id:"vv2n",dir:"v",virt:true,sizes:[null,null],ratio:[1,1],adj:{},kids:[{id:"k2n",items:[],sub:zp},{id:"k2m",items:[]}]};
-       t2.root.sub=rp; s.P.modules=[t2]; s.sel=null; s.render(); await espera();
+       t2.root.sub=rp; s.P.modules=[t2]; s.sel=null; s.render(); await cede();
        const ps=s.layouts.flatMap(l=>l.L.parts), tetos=ps.filter(p=>p.mod===rp.id && p.tipo==="teto");
        const K=2400-Math.max(...tetos.map(p=>p.y+p.h))+19; // do contorno à face de baixo do teto do módulo de fora, na vertical
        const cimo=(p,rasgo)=>p && p.poly && p.poly.filter(v=>v[1]>1000).every(v=>{const f=v[1]-(Model.alturaEm(t2,v[0])-K);return f>-0.6 && f<rasgo+0.6;});
        const costa=ps.find(p=>p.mod===zp.id && p.tipo==="costas"), lat=ps.find(p=>p.mod===zp.id && p.tipo==="lateral");
        verificar(tetos.length===2 && K>80 && cimo(costa,tipo==="inset"?16:0) && cimo(lat,0),"costa "+tipo+" de 2.º nível pára no teto inclinado "+JSON.stringify([K,costa?.poly,lat?.poly]));
+     }
+     // 12.18a · sutado visto de CIMA: a parede de trás em ângulo (canto chanfrado). A frente fica direita; as costas
+     // acompanham a parede (uma por troço); teto, fundo e prateleiras ficam com o polígono em planta; laterais e
+     // divisórias ficam menos fundas; portas iguais às do artigo direito
+     {
+       document.querySelectorAll("dialog[open]").forEach(d=>d.close());
+       const q=x=>document.querySelector(x), perto=(a,b,t=1)=>Math.abs(a-b)<=t;
+       const novo=Model.TEMPLATES.roupeiro_3v.make(); Object.assign(novo,{name:"RP_CIMA",h:2400,w:1500,d:600,x:0});
+       c.ids(new Proxy({}, {get:(_,k)=>k}));
+       s.P.modules=[novo]; s.sel={type:"module",mod:novo.id}; s.limpaHistorico(); s.render(); await cede();
+       const M0=()=>s.P.modules[0], pecas=()=>s.layouts.filter(l=>l.top===M0()).flatMap(l=>l.L.parts);
+       const retrato=()=>JSON.stringify(pecas().map(p=>[p.key,p.x,p.y,p.z,p.w,p.h,p.d,p.cut,p.poly,p.ang,p.sut,p.rc]));
+       const semDesenho=()=>{ const cfg=c.configDe(M0()).config; return JSON.stringify({...cfg,desenho:null}); };
+       const pecas0=retrato(), cfg0=semDesenho(), portas0=JSON.stringify(pecas().filter(p=>p.role==="door").map(p=>[p.x,p.y,p.z,p.w,p.h,p.d,p.cut]));
+       // invariante: com as profundidades todas iguais à do artigo é o retângulo de sempre
+       M0().contorno={vista:"cima",pts:[[0,600],[700,600],[1500,600]]}; s.render();
+       verificar(Model.perfil(M0())===null && retrato()===pecas0 && semDesenho()===cfg0,"contorno de cima retangular mudou o artigo");
+       delete M0().contorno; s.render();
+       // editor: «Cima» ativo, «Cima · frente» para a próxima fase; a medida de cada ponto é a profundidade
+       const botao=()=>[...document.querySelectorAll("#inspector button")].find(b=>b.textContent.startsWith("Forma do volume"));
+       const lista=()=>[...document.querySelectorAll("#fv-lista input:not(.fv-ang)")], angs=()=>[...document.querySelectorAll("#fv-lista input.fv-ang")];
+       const vistas=()=>[...document.querySelectorAll("#fv-vista button")];
+       botao().click(); vistas()[2].click();
+       verificar(vistas()[2].classList.contains("on") && !vistas()[2].disabled && vistas()[2].title.includes("Parede de trás") && lista().map(i=>+i.value).join()==="0,600,1500,600"
+         && q("#fv-lista").textContent.includes("Profundidade (mm)") && q("#fv-lista").textContent.includes("Ângulo (°)") && q("#fv-tela").textContent.includes("frente do móvel") && lista().every(i=>i.title.length>10),"vista de cima no editor "+lista().map(i=>i.value));
+       const em=(x,y)=>{ const r=q("#fv-tela svg").getBoundingClientRect(), k=640/r.width, sc=Math.min(548/1500,268/600); return {bubbles:true,clientX:r.left+(46+x*sc)/k,clientY:r.top+(314-y*sc)/k}; };
+       q('#fv-tela [data-seg="0"]').dispatchEvent(new PointerEvent("pointerdown",{...em(900,600),pointerId:1}));
+       q("#fv-tela").dispatchEvent(new PointerEvent("pointerup",{bubbles:true,pointerId:1}));
+       verificar(lista().length===6 && perto(+lista()[2].value,900,2) && +lista()[3].value===600,"clique na linha de trás cria um ponto "+lista().map(i=>i.value));
+       lista()[2].value="900"; lista()[2].dispatchEvent(new Event("change"));
+       lista()[5].value="300"; lista()[5].dispatchEvent(new Event("change"));
+       verificar(q("#fv-msg").textContent==="Parede de trás em ângulo: profundidade de 600 a 300 mm." && perto(+angs()[2].value,-26.6,0.05),"mensagem da vista de cima "+q("#fv-msg").textContent+" "+angs().map(i=>i.value));
+       [...document.querySelectorAll("#modal-body button")].find(b=>b.textContent==="OK").click(); await cede();
+       verificar(JSON.stringify(M0().contorno)==='{"vista":"cima","pts":[[0,600],[900,600],[1500,300]]}' && M0().d===600 && M0().h===2400,"contorno de cima gravado "+JSON.stringify(M0().contorno));
+       verificar(botao().parentElement.textContent.includes("Parede de trás em ângulo: profundidade de 600 a 300 mm"),"resumo no painel "+botao().parentElement.textContent);
+       {
+         const m=M0(), L=s.layouts.find(l=>l.m===m).L, ps=pecas(), parede=x=>x<=900?0:(x-900)*0.5; // z da parede em cada x
+         const lats=ps.filter(p=>p.tipo==="lateral"), latE=lats.find(p=>p.x<100), latD=lats.find(p=>p.x>1000), divs=ps.filter(p=>p.role==="divider");
+         const costas=ps.filter(p=>p.tipo==="costas"), portas=ps.filter(p=>p.role==="door"), tampos=ps.filter(p=>(p.tipo==="teto" || p.tipo==="fundo") && p.role!=="fixshelf");
+         // laterais: a esquerda fica como era; a direita menos funda, com o topo de trás em bisel a toda a altura
+         verificar(lats.length===2 && !latE.rc && !latE.poly && latD.rc && latD.polyEixo==="y" && latD.poly.length===4 && perto(latD.z,parede(latD.x)) && perto(latD.z+latD.d,latE.z+latE.d,0.5)
+           && perto(latD.sut,latD.h) && perto(latD.cut.W,latD.d,0.5) && perto(latD.cut.L,latE.cut.L,0.5),"laterais vistas de cima "+JSON.stringify(lats.map(p=>[p.z,p.d,p.poly,p.sut,p.cut])));
+         // teto e fundo: polígono em planta; a aresta em ângulo é o corte sutado; medida = retângulo que os envolve
+         verificar(tampos.length===2 && tampos.every(p=>p.rc && p.polyEixo==="y" && p.poly.length===5 && perto(p.sut,Math.hypot(p.x+p.w-900,(p.x+p.w-900)*0.5),1.5) && perto(p.cut.L,p.w,0.5) && perto(p.cut.W,p.d,0.5)),"teto e fundo em planta "+JSON.stringify(tampos.map(p=>[p.poly,p.sut,p.cut])));
+         // costas: uma por troço da parede; a do troço em ângulo é um paralelogramo paralelo à parede, com as pontas em bisel
+         const cAng=costas.find(p=>p.poly), cDir=costas.find(p=>!p.poly);
+         verificar(costas.length===2 && costas.every(p=>p.segue && p.rc) && cAng.polyEixo==="y" && cAng.name.includes("em ângulo") && perto(cAng.h,cDir.h,0.5) && perto(cDir.x+cDir.w,900,0.5) && perto(cAng.x,900,0.5)
+           && perto((cAng.poly[2][1]-cAng.poly[3][1])/(cAng.poly[2][0]-cAng.poly[3][0]),0.5,0.01) && perto(cAng.poly[3][1],cDir.z,0.5) && perto(cAng.sut,2*cAng.h) && perto(cAng.cut.L,Math.hypot(cAng.w,cAng.w*0.5)+cAng.cut.T*0.5,1.5) && perto(cAng.cut.W,cDir.cut.W,0.5),
+           "costas a acompanhar a parede "+JSON.stringify(costas.map(p=>[p.name,p.x,p.z,p.w,p.d,p.poly,p.sut,p.cut])));
+         // portas: iguais às do artigo direito; divisória e prateleiras do lado da parede em ângulo ficam menos fundas
+         verificar(JSON.stringify(portas.map(p=>[p.x,p.y,p.z,p.w,p.h,p.d,p.cut]))===portas0 && portas.every(p=>!p.rc && !p.poly),"portas mudaram na vista de cima");
+         const dv=divs.find(p=>p.x>900), prat=ps.filter(p=>p.tipo==="prateleira" && p.role==="item"), pr=prat.filter(p=>p.x>950);
+         verificar(dv && dv.rc && dv.polyEixo==="y" && perto(dv.z,parede(dv.x)+L.sutado.k) && perto(dv.sut,dv.h) && divs.some(p=>p.x<900 && !p.rc)
+           && pr.length>0 && pr.every(p=>p.rc && p.polyEixo==="y" && perto(p.z,parede(p.x)+L.sutado.k) && perto(p.sut,Math.hypot(p.w,p.w*0.5),1.5)) && prat.some(p=>!p.rc),"divisória e prateleiras menos fundas "+JSON.stringify([dv&&[dv.z,dv.poly,dv.sut],pr.map(p=>[p.z,p.sut])]));
+         // 3D: malhas esticadas na altura, com a caixa certa; caixa vermelha do volume com a forma real
+         const malhas=[]; s.view.scene.traverse(o=>{ if(o.isMesh && o.userData?.part) malhas.push(o); });
+         const caixa3d=o=>{ o.geometry.computeBoundingBox(); const b=o.geometry.boundingBox; return [b.max.x-b.min.x,b.max.y-b.min.y,b.max.z-b.min.z].map(v=>v/s.view.S); };
+         for(const p of [cAng,tampos[0],latD]) { const o=malhas.find(x=>x.userData.part===p), bb=o && caixa3d(o);
+           verificar(o && o.geometry.type==="ExtrudeGeometry" && perto(bb[0],p.w,0.5) && perto(bb[1],p.h,0.5) && perto(bb[2],p.d,0.5) && perto(o.position.z/s.view.S,p.z+p.d/2,0.5),"malha em planta de "+p.name+" "+JSON.stringify(bb)); }
+         const cx=Model.caixaSutada(m,{x:m.x,y:m.elev,z:0,w:m.w,h:m.h,d:m.d},0);
+         verificar(cx?.polyEixo==="y" && cx.poly.length===5 && perto(Math.max(...cx.poly.map(v=>v[1])),600) && cx.poly.some(v=>perto(v[0],1500) && perto(v[1],300)) && perto(cx.h,m.h),"caixa do volume vista de cima "+JSON.stringify(cx?.poly));
+         verificar(L.sutado.avisos.length===0,"avisos a mais na vista de cima "+L.sutado.avisos.map(a=>a.text).join(" | "));
+         // custeio e descrição: medida desenhada (retângulo que envolve) + uma operação com toda a aresta em ângulo
+         const cfg=c.configDe(m).config, metros=ps.reduce((n,p)=>n+(p.sut||0),0)/1000, op=cfg.operacoes.filter(o=>/^CORTE SUTADO CNC 5 EIXOS/.test(o.descricao));
+         const latC=cfg.estrutura.filter(e=>/^LATERAL/.test(e.peca_id)), costaC=cfg.estrutura.filter(e=>/^COSTA/.test(e.peca_id)), portasC=cfg.estrutura.filter(e=>/^PORTA/.test(e.peca_id));
+         verificar(op.length===1 && metros>5 && perto(op[0].minutos,metros*3,0.01) && latC.some(e=>e.larg===Math.round(latD.d) || e.comp===Math.round(latD.d)) && costaC.length===2
+           && costaC.some(e=>[e.comp,e.larg].includes(Math.round(cAng.cut.L))) && portasC.reduce((n,e)=>n+e.qt,0)===3
+           && cfg.descricao.includes("Roupeiro com a parede de trás em ângulo: profundidade de 600 a 300 mm") && cfg.desenho.contorno.vista==="cima","custeio da vista de cima "+JSON.stringify([op,latC,costaC,portasC,cfg.descricao]));
+         // gaveta onde a parede em ângulo passa: não se recorta, dá erro; portas de correr não dão erro (a frente é direita)
+         m.root.kids[2].items.push(Model.item("gaveta_int",700)); s.render();
+         verificar(s.warns.some(w=>w.level==="erro" && w.text.includes("Gaveta não cabe à frente da parede em ângulo")),"aviso da gaveta na vista de cima "+s.warns.map(w=>w.text).join(" | "));
+         m.root.kids[2].items.pop(); s.render();
+         const cor=Model.TEMPLATES.roupeiro_3v.make(); cor.estrutura=cor.estrutura.filter(o=>o.tipo!=="portas"); cor.estrutura.push(Model.inst("portas_correr",{}));
+         Object.assign(cor,{h:2400,w:1500,d:600,x:3000,contorno:{vista:"cima",pts:[[0,600],[900,600],[1500,300]]}});
+         const LC=Model.layout(s.P,cor);
+         verificar(LC.parts.some(p=>p.door && p.door.sliding) && !LC.sutado.avisos.some(a=>a.text.includes("Portas de correr")),"portas de correr na vista de cima");
+         // costa onset: fica por trás das laterais e do teto, encostada à parede em ângulo
+         const on=Model.TEMPLATES.roupeiro_3v.make(); Object.assign(on,{h:2400,w:1500,d:600,x:6000,contorno:{vista:"cima",pts:[[0,600],[900,600],[1500,300]]}});
+         on.estrutura.find(o=>o.tipo==="costas").p.tipo="onset";
+         const LO=Model.layout(s.P,on), co=LO.parts.filter(p=>p.tipo==="costas"), coA=co.find(p=>p.poly), ltO=LO.parts.find(p=>p.tipo==="lateral" && p.x>6000+1000);
+         verificar(co.length===2 && perto(Math.min(...coA.poly.map(v=>v[1])),0,0.5) && perto(ltO.z,(ltO.x-6900)*0.5+coA.cut.T,1),"costa onset na parede em ângulo "+JSON.stringify([coA?.poly,ltO?.z]));
+       }
+       s.undo(); await cede();
+       verificar(!M0().contorno && retrato()===pecas0 && semDesenho()===cfg0,"anular a vista de cima não repôs o artigo");
+       // módulo dentro de uma zona de um volume com a parede em ângulo: a costa do módulo também acompanha a parede
+       {
+         const top=Model.TEMPLATES.vazio.make(); Object.assign(top,{name:"CIMA_ZONA",h:2400,w:1000,d:600,x:0,contorno:{vista:"cima",pts:[[0,600],[1000,350]]}});
+         top.root.sub=Model.artigo({name:"MOD_CIMA",w:1000,h:2400,d:600,estrutura:Model.caixa({portas:2})});
+         s.P.modules=[top]; s.sel=null; s.render(); await cede();
+         const ps=s.layouts.flatMap(l=>l.L.parts), cs=ps.filter(p=>p.tipo==="costas"), tt=ps.find(p=>p.tipo==="teto");
+         verificar(cs.length===1 && cs[0].segue && cs[0].poly && cs[0].polyEixo==="y" && perto((cs[0].poly[2][1]-cs[0].poly[3][1])/(cs[0].poly[2][0]-cs[0].poly[3][0]),0.25,0.01) && tt.poly?.length===4 && tt.sut>900
+           && !s.layouts[0].L.sutado.avisos.some(a=>a.level==="erro"),"módulo numa zona com a parede em ângulo "+JSON.stringify([cs.map(p=>p.poly),tt?.poly,s.layouts[0].L.sutado.avisos]));
+       }
      }
      c.ids({});
    }

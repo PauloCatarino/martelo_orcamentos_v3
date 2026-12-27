@@ -615,6 +615,11 @@ class View3D {
   // peça recortada pelo contorno do volume (roupeiro sutado): o polígono [u, y] esticado no outro eixo.
   // Sutado de frente: u = x, esticado na profundidade. Sutado de lado (polyEixo "z"): u = z, esticado na largura.
   sutada(p) {
+    if (p.polyEixo === "y") { // visto de cima (parede em ângulo): polígono [x, z] esticado na altura
+      const S = this.S, cx = p.x + p.w / 2, cz = p.z + p.d / 2, e = p.h * S;
+      const forma = new THREE.Shape(p.poly.map(([x, z]) => new THREE.Vector2((x - cx) * S, (cz - z) * S)));
+      return new THREE.ExtrudeGeometry(forma, {depth: e, bevelEnabled: false}).rotateX(-Math.PI / 2).translate(0, -e / 2, 0);
+    }
     const S = this.S, lado = p.polyEixo === "z", cu = lado ? p.z + p.d / 2 : p.x + p.w / 2, cy = p.y + p.h / 2, e = (lado ? p.w : p.d) * S;
     const forma = new THREE.Shape(p.poly.map(([u, y]) => new THREE.Vector2((u - cu) * S, (y - cy) * S)));
     const geo = new THREE.ExtrudeGeometry(forma, {depth: e, bevelEnabled: false});

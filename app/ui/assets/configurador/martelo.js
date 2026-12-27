@@ -105,7 +105,7 @@
     if(m.canto?.painel) linhas.push("Canto cego "+(m.canto.lado==="E"?"esquerdo":"direito")+" · painel de canto "+m.canto.largura+" mm");
     else if(m.canto) linhas.push("Canto cego "+(m.canto.lado==="E"?"esquerdo":"direito")+
       " · zona cega "+m.canto.largura+" mm"+pecas("remate_v").filter(o=>o.canto).map(o=>" · remate "+o.p.lr+" mm").join(""));
-    { const pf = M.perfil(m), hs = (pf || []).map(q => q[1]); if (pf) linhas.push("Roupeiro sutado" + (m.contorno.vista === "lado" ? " para trás" : "") + ": altura de " + Math.round(Math.max(...hs)) + " a " + Math.round(Math.min(...hs)) + " mm"); }
+    { const pf = M.perfil(m), hs = (pf || []).map(q => q[1]); if (pf) linhas.push((m.contorno.vista === "cima" ? "Roupeiro com a parede de trás em ângulo: profundidade de " : "Roupeiro sutado" + (m.contorno.vista === "lado" ? " para trás" : "") + ": altura de ") + Math.round(Math.max(...hs)) + " a " + Math.round(Math.min(...hs)) + " mm"); }
     if (corpo) linhas.push("Interiores " + MPd(corpo,p=>!frente(p)&&!porFora(p)));
     for(const ar of new Set(parts.filter(p=>p.aro).map(p=>p.aro)))
       linhas.push([ar.nome,"aro "+ar.perfil,ar.cor,"vidro "+ar.vidro].join(" · "));

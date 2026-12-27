@@ -6802,7 +6802,7 @@ troços, bloco em baixo). Não verificado: janela do Martelo, PDF «Desenhos 3D�
 6. «Preço de …». Esperado: a linha «CORTE SUTADO CNC 5 EIXOS» com os metros de todas as arestas sutadas × 3 min.
 7. Repetir o passo 2 com «Lado» (2400 à frente, 1800 atrás). Esperado: o teto do módulo desce para trás; o rodateto da frente fica direito.
 
-## 27-12-2026 — Configurador 3D, revisão «3D 12.18a»: costas no sutado e mover o módulo para cima / baixo
+## 27-12-2026 — Configurador 3D, revisão «3D 12.18a»: costas no sutado, mover o módulo para cima / baixo e sutado visto de cima
 
 Pedidos do Paulo ao testar a 12.17c. Ficheiros: `app/ui/assets/configurador/model.js` (`sutar`, `laySub`), `app.js`
 (painel «Mover o módulo»), `martelo.js` (marca), `app/services/versoes_postos.py`, `tests/ensaio_configurador_qt.py`.
@@ -6825,3 +6825,26 @@ nível). Não verificado: janela do Martelo com o módulo `RP_1_PORTA_6_PRAT` do
 5. Clicar na costa → «Tipo»: «Inset (em rasgo)». Esperado: a costa entra 7,5 mm no teto inclinado. Voltar a «Onset».
 6. Clicar no módulo (dentro da zona) → painel da direita, «Mover o módulo» → «Cima (+) / baixo (−)»: 100. Esperado: o módulo inteiro sobe 100 mm; a nota diz «Vertical: 100 mm para cima»; «Preço de …» igual ao de antes.
 7. Escrever −50. Esperado: desce 50 mm em relação à zona. «Repor a posição»: volta ao sítio.
+
+### 12.18a — Sutado visto de cima (parede de trás em ângulo)
+
+O que mudou: no editor «Forma do volume (sutado)…» o botão «Cima» passou a funcionar. Desenha-se a linha de TRÁS do
+volume vista de cima (a frente do móvel fica em baixo e é sempre direita). As costas acompanham a parede, uma por
+troço; teto, fundo e prateleiras são recortados em planta; laterais e divisórias ficam menos fundas; portas e frentes
+não mudam (portas de correr permitidas). Toda a aresta em ângulo entra em «CORTE SUTADO CNC 5 EIXOS» (3 min por
+metro); as peças pagam o retângulo que as envolve. A frente em ângulo fica para a próxima fase (botão «Cima · frente»
+apagado). Ficheiros: `model.js` (`perfil`, `perfilAbs`, `caixaSutada`, `sutar`), `view3d.js` (`sutada`), `app.js`
+(`formaVolume`), `martelo.js` (descrição).
+
+Guião de teste (Paulo):
+
+1. Biblioteca → roupeiro de 3 portas. «Altura A» 2400, «Largura L» 1500, «Profund. P» 600.
+2. «Forma do volume (sutado)…» → clicar em «Cima». Esperado: desenho com «frente do móvel · 1500 mm» em baixo; colunas «Profundidade (mm)» e «Ângulo (°)».
+3. Clicar a meio da linha vermelha (cria um ponto) e escrever «Posição X» 900. No «Canto direito», «Profundidade (mm)» 300. Esperado: mensagem «Parede de trás em ângulo: profundidade de 600 a 300 mm.»; o troço da direita mostra «26,6°». «OK».
+4. No 3D, «Abertas» e ver de cima. Esperado: o canto de trás à direita está chanfrado; o teto e o fundo têm esse canto cortado; a lateral direita é menos funda (cerca de 290 mm); a divisória da direita e as prateleiras dessa coluna também; as 3 portas estão iguais.
+5. Rodar para ver por trás. Esperado: duas costas — uma direita (até aos 900 mm) e uma «Costas (em ângulo)» encostada à parede inclinada.
+6. Clicar no artigo. Esperado: a caixa vermelha e o tracejado têm o canto chanfrado. Por baixo do botão lê-se «Parede de trás em ângulo: profundidade de 600 a 300 mm».
+7. «Preço de …». Esperado: duas linhas de costas (uma com cerca de 668 mm de comprimento), lateral direita com 289 de largura, e a linha «CORTE SUTADO CNC 5 EIXOS · … m» com 3 minutos por metro. Ao criar o item, a descrição tem «- Roupeiro com a parede de trás em ângulo: profundidade de 600 a 300 mm».
+8. Pôr uma gaveta interior na coluna da direita. Esperado: erro «Gaveta não cabe à frente da parede em ângulo…» se a parede lhe passar por cima; tirar a gaveta.
+9. Num roupeiro de portas de correr, dar-lhe a mesma forma em «Cima». Esperado: não aparece o erro das portas de correr.
+10. Voltar ao editor e clicar em «Frente». Esperado: pede um segundo clique (só há um sutamento por artigo). Passar o rato por «Cima · frente»: apagado, «na próxima fase». Ctrl+Z repõe.

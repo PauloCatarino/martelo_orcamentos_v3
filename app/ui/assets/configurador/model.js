@@ -754,20 +754,22 @@ const Model = (() => {
   // m.contorno = {vista: "frente" | "lado", pts: [[u, h], …]} = perfil de CIMA do volume, em mm, com as alturas contadas
   // do chão do artigo. «frente»: u vai de 0 (lado esquerdo) à largura, e o perfil é esticado na profundidade.
   // «lado»: u vai de 0 (a frente) à profundidade (as costas), e o perfil é esticado na largura (sótão a descer para trás).
+  // «cima»: pts = [[x, p], …] = a PROFUNDIDADE do volume (contada da frente) a x mm do lado esquerdo: é a linha de TRÁS
+  // (parede em ângulo, canto chanfrado), esticada na altura; a frente fica direita.
   // O chão e os lados ficam direitos. Sem o campo (ou com todas as alturas iguais à do artigo) o volume é o retângulo
   // de sempre e nada muda. Um só contorno por artigo. As zonas do interior continuam a ser caixas direitas: as PEÇAS
   // é que são recortadas pelo perfil, no fim do layout (sutar).
   const MIN_CORTE_SUTADO = 3; // minutos de CNC de 5 eixos por metro de corte sutado (Paulo, 27-12-2026)
   function perfil(m) {
-    const c = m && m.contorno; if (!c || !["frente", "lado"].includes(c.vista) || !Array.isArray(c.pts)) return null;
-    const ext = c.vista === "lado" ? m.d : m.w;
-    const lidos = c.pts.map(q => [clamp(+q[0] || 0, 0, ext), clamp(+q[1] || 0, 1, m.h)]).sort((a, b) => a[0] - b[0]);
+    const c = m && m.contorno; if (!c || !["frente", "lado", "cima"].includes(c.vista) || !Array.isArray(c.pts)) return null;
+    const ext = c.vista === "lado" ? m.d : m.w, lim = c.vista === "cima" ? m.d : m.h;
+    const lidos = c.pts.map(q => [clamp(+q[0] || 0, 0, ext), clamp(+q[1] || 0, 1, lim)]).sort((a, b) => a[0] - b[0]);
     if (lidos.length < 2) return null;
     // o primeiro ponto fica num lado e o último no outro (a medida do artigo pode ter mudado depois)
     const pts = [[0, lidos[0][1]]];
     for (const q of lidos.slice(1, -1)) if (q[0] - pts[pts.length - 1][0] >= 1 && ext - q[0] >= 1) pts.push(q);
     pts.push([ext, lidos[lidos.length - 1][1]]);
-    return pts.every(q => q[1] >= m.h - 0.05) ? null : pts;
+    return pts.every(q => q[1] >= lim - 0.05) ? null : pts;
   }
   function altPerfil(pf, x) {
     x = clamp(x, pf[0][0], pf[pf.length - 1][0]);
@@ -779,7 +781,9 @@ const Model = (() => {
   // o perfil nas coordenadas do desenho: U = eixo ao longo do qual o perfil corre; E = eixo em que é esticado
   function perfilAbs(m, X, Z0) {
     const pf = perfil(m); if (!pf) return null;
-    return m.contorno.vista === "lado" ? {U: "z", E: "x", pts: pf.map(q => [Z0 + m.d - q[0], q[1]]).reverse()} : {U: "x", E: "z", pts: pf.map(q => [X + q[0], q[1]])};
+    const pts = pf.map(q => [X + q[0], q[1]]);
+    if (m.contorno.vista === "cima") return {U: "x", E: "y", V: "z", pts};
+    return m.contorno.vista === "lado" ? {U: "z", E: "x", pts: pf.map(q => [Z0 + m.d - q[0], q[1]]).reverse()} : {U: "x", E: "z", pts};
   }
   // Retângulo [u0,u1] × [y0,y1] (alturas do chão do artigo) cortado pelo perfil descido de k mm.
   // Devolve "inteiro" (fica todo por baixo), null (não sobra nada) ou {t: [uIni, uFim], cima: [[u, y], …]} = o maior
@@ -803,12 +807,13 @@ const Model = (() => {
   // real: devolve {poly, polyEixo, x, y, z, w, h, d} (como uma peça recortada) ou null quando fica um retângulo.
   function caixaSutada(top, c, kInt) {
     const g = perfilAbs(top, top.x, 0); if (!g) return null;
-    const UW = g.U === "x" ? "w" : "d", y0 = c.y - top.elev, y1 = y0 + c.h, k = Math.max(0, Math.min(top.h - y1, kInt || 0));
+    const cima = g.V === "z", UW = g.U === "x" ? "w" : "d", VW = cima ? "d" : "h", lim = cima ? top.d : top.h;
+    const abs = v => cima ? top.d - v : top.elev + v, y0 = cima ? top.d - c.z - c.d : c.y - top.elev, y1 = y0 + c[VW], k = Math.max(0, Math.min(lim - y1, kInt || 0));
     const r = cortaRet(g.pts, k, c[g.U], c[g.U] + c[UW], y0, y1);
     if (!r || r === "inteiro") return null;
     const hmax = Math.max(...r.cima.map(q => q[1]));
-    return {...c, [g.U]: r.t[0], [UW]: r.t[1] - r.t[0], h: hmax - y0, polyEixo: g.U,
-      poly: [[r.t[0], c.y], [r.t[1], c.y], ...[...r.cima].reverse().map(q => [q[0], top.elev + q[1]])]};
+    return {...c, [g.U]: r.t[0], [UW]: r.t[1] - r.t[0], [VW]: hmax - y0, ...(cima ? {z: top.d - hmax} : {}), polyEixo: cima ? "y" : g.U,
+      poly: [[r.t[0], abs(y0)], [r.t[1], abs(y0)], ...[...r.cima].reverse().map(q => [q[0], abs(q[1])])]};
   }
   // Recorta as peças do artigo (e dos módulos lá dentro) pelo perfil. Cada peça guarda a folga que tinha até ao cimo do
   // retângulo (a porta 10 mm, o interior a espessura do teto…) e fica a essa distância da rampa, medida na vertical.
@@ -821,7 +826,13 @@ const Model = (() => {
   // Prateleira, varão ou fita LED que fica toda fora do perfil: sai do desenho e do custeio, com aviso (sutado.fora).
   // Gaveta, acessório ou outra peça que deixa de caber: NÃO se tira nem se recorta; fica desenhada e sai um aviso de erro.
   function sutar(m, g, listas, o) {
-    const {U, E, pts} = g, {Y0, kInt} = o, H = m.h, avisos = [], vistos = new Set(), DIM = {x: "w", y: "h", z: "d"}, UW = DIM[U], EW = DIM[E];
+    const {U, E, pts} = g, {Y0, kInt} = o, avisos = [], vistos = new Set(), DIM = {x: "w", y: "h", z: "d"}, UW = DIM[U], EW = DIM[E];
+    // V = a medida que o perfil limita: a altura (y) ou, visto de cima, a profundidade contada da FRENTE (z ao contrário).
+    // v0de(p) = onde a peça começa nessa medida; abs(v) = a coordenada do desenho; poeV = põe a peça entre v0 e v0 + ext.
+    const cima = g.V === "z", V = cima ? "z" : "y", VW = DIM[V], H = cima ? m.d : m.h, B = cima ? (o.Z0 || 0) + m.d : Y0;
+    const v0de = p => cima ? B - p.z - p.d : p.y - B, abs = v => cima ? B - v : B + v;
+    const poeV = (p, v0, ext) => { if (cima) p.z = B - v0 - ext; else p.y = B + v0; p[VW] = ext; };
+    const tampa = cima ? "costas" : "teto", NAO_CABE = cima ? " não cabe à frente da parede em ângulo: mude a profundidade ou tire a peça" : " não cabe por baixo da rampa: mude a altura ou tire a peça";
     const avisa = (level, text, sel) => { if (!vistos.has(text)) { vistos.add(text); avisos.push({level, text, sel}); } };
     const P = u => altPerfil(pts, u), us = pts.map(q => q[0]);
     const fino = p => p.cut && p.eixos ? p.eixos[2] : p.h <= p.w && p.h <= p.d ? "y" : p.w <= p.d ? "x" : "z";
@@ -837,12 +848,13 @@ const Model = (() => {
     // módulo dentro de módulo: herda a folga do módulo de fora (o teto dele é a peça onde as de dentro param)
     if (li) kL[li] = Math.max(kL[li], kL[mods.findIndex(x => x.id === o.subs[li - 1].parent.id)] || 0);
     const dono = mods[li] || m, posDe = p => ((dono.estrutura.find(i => i.id === p.inst) || {}).p || {}).pos;
-    const toca = p => !li || Math.min(...[p[U], ...us.filter(v => v > p[U] && v < p[U] + p[UW]), p[U] + p[UW]].map(P)) < p.y - Y0 + p.h - 0.05;
-    const segue = p => p.mod === dono.id && p.cut && toca(p) && ((p.tipo === "teto" && p.role !== "fixshelf") || p.tipo === "rodateto" || (/^guarnicao/.test(p.tipo) && posDe(p) === "C"));
+    const toca = p => !li || Math.min(...[p[U], ...us.filter(v => v > p[U] && v < p[U] + p[UW]), p[U] + p[UW]].map(P)) < v0de(p) + p[VW] - 0.05;
+    // visto de cima quem acompanha a parede são as costas (uma por troço), como o teto acompanha a rampa
+    const segue = p => p.mod === dono.id && p.cut && toca(p) && (cima ? p.tipo === "costas" && p.role === "back" : (p.tipo === "teto" && p.role !== "fixshelf") || p.tipo === "rodateto" || (/^guarnicao/.test(p.tipo) && posDe(p) === "C"));
     for (const t of topo.filter(segue)) {
-      const a = t[U], b = a + t[UW], k = Math.max(0, H - (t.y - Y0 + t.h)), e = t.h;
-      if (t.tipo === "teto") kL[li] = Math.max(kL[li], k + e);
-      if (t.tipo !== "teto" && t.eixos[0] !== U) { // peça atravessada ao perfil (rodateto do lado, num sutado de frente): só desce
+      const a = t[U], b = a + t[UW], e = t[VW], k = Math.max(0, H - (v0de(t) + e));
+      if (t.tipo === tampa) kL[li] = Math.max(kL[li], k + e);
+      if (t.tipo !== tampa && t.eixos[0] !== U) { // peça atravessada ao perfil (rodateto do lado, num sutado de frente): só desce
         const y = Y0 + Math.min(P(a), P(b)) - k - e; if (Math.abs(y - t.y) > 0.05) { t.y = y; t.rc = true; } t.segue = true; continue;
       }
       const cortes = [a, ...us.filter(v => v > a + 0.5 && v < b - 0.5), b];
@@ -852,25 +864,28 @@ const Model = (() => {
         const inc = Math.abs(s.h1 - s.h0) > 0.5, dif = j => seg[j] ? Math.abs(seg[j].ang - s.ang) > 1e-4 : inc;
         const ev = e / Math.cos(s.ang), iu = t.eixos.indexOf(U), cut = {...t.cut}, mais = s.len + e * Math.abs(Math.tan(s.ang)) - t[UW];
         if (iu === 0) cut.L += mais; else if (iu === 1) cut.W += mais;
-        const novo = {...t, key: t.key + (i ? ":s" + i : ""), name: t.name + (inc ? " (rampa)" : ""), [U]: s.u0, [UW]: s.u1 - s.u0, y: Y0 + Math.min(s.h0, s.h1) - ev, h: Math.abs(s.h1 - s.h0) + ev,
+        const novo = {...t, key: t.key + (i ? ":s" + i : ""), name: t.name + (inc ? (cima ? " (em ângulo)" : " (rampa)") : ""), [U]: s.u0, [UW]: s.u1 - s.u0,
           segue: true, rc: true, ang: s.ang, sut: (dif(i - 1) + dif(i + 1)) * (fino(t) === E ? ev : t[EW]), cut, hw: i ? [] : t.hw};
-        if (inc) { novo.poly = [[s.u0, Y0 + s.h0 - ev], [s.u1, Y0 + s.h1 - ev], [s.u1, Y0 + s.h1], [s.u0, Y0 + s.h0]]; novo.polyEixo = U; }
+        poeV(novo, Math.min(s.h0, s.h1) - ev, Math.abs(s.h1 - s.h0) + ev);
+        if (inc) { novo.poly = [[s.u0, abs(s.h0 - ev)], [s.u1, abs(s.h1 - ev)], [s.u1, abs(s.h1)], [s.u0, abs(s.h0)]]; novo.polyEixo = cima ? "y" : U; }
         return novo;
       }));
     }
     });
     for (const [li, parts] of listas.entries()) for (const p of parts) {
       if (p.segue || p.kind === "none" || p.role === "void" || !(p.w > 0) || !(p.h > 0)) continue;
-      const u0 = p[U], u1 = u0 + p[UW], y0 = p.y - Y0, y1 = y0 + p.h, k = Math.max(0, Math.min(H - y1, kL[li]));
+      const u0 = p[U], u1 = u0 + p[UW], y0 = v0de(p), y1 = y0 + p[VW], k = Math.max(0, Math.min(H - y1, kL[li]));
+      // visto de cima, o pé de trás não se corta: chega-se à frente até caber (só desenho)
+      if (cima && p.kind === "pe") { const livre = Math.min(P(u0), P(u1)) - 20; if (y1 > livre) p.z += y1 - livre; continue; }
       const frente = p.door || p.role === "front", placa = p.cut && !(U === "z" && frente);
       // varão, LED e (de lado) portas não levam bisel: conta só onde cabem com a altura toda
       const r = cortaRet(pts, k, u0, u1, placa ? y0 : y1 - 1, y1);
       if (r === "inteiro") continue;
       const fora = () => {
         if (p.role === "item" && p.item && !p.slide && (p.cut || p.kind === "varao" || p.kind === "led")) { p.fora = true; avisa("aviso", p.name + " fica fora do contorno: não se desenha nem entra no custeio. Tire a peça ou mude a altura", p.sel); }
-        else avisa("erro", (p.slide ? "Gaveta" : p.name) + " não cabe por baixo da rampa: mude a altura ou tire a peça", p.sel);
+        else avisa("erro", (p.slide ? "Gaveta" : p.name) + NAO_CABE, p.sel);
       };
-      if (U === "x" && p.door && p.door.sliding) avisa("erro", "Portas de correr num artigo sutado de frente não são suportadas: use portas de abrir ou divida o artigo", p.sel);
+      if (!cima && U === "x" && p.door && p.door.sliding) avisa("erro", "Portas de correr num artigo sutado de frente não são suportadas: use portas de abrir ou divida o artigo", p.sel);
       if (U === "z" && frente && p.cut) { // vista de lado: a porta fica retangular, com a altura que a rampa deixa à frente
         const cimo = pts[pts.length - 1][1] - k; // a altura do volume na frente (o último ponto do perfil, em z)
         if (cimo <= y0 + 1) fora(); else if (cimo < y1 - 0.05) encurta(p, "y", cimo - y0);
@@ -882,18 +897,18 @@ const Model = (() => {
         if (p[UW] < Math.max(p.w, p.d) && r.t[1] - r.t[0] < u1 - u0 - 0.05) { fora(); continue; }
         p[U] = r.t[0]; encurta(p, U, r.t[1] - r.t[0]); continue;
       }
-      const cima = r.cima, hmax = Math.max(...cima.map(q => q[1]));
-      p[U] = r.t[0]; encurta(p, U, r.t[1] - r.t[0]); encurta(p, "y", hmax - y0);
-      if (!cima.some(q => q[1] < hmax - 0.05)) continue; // ficou só mais curta ou mais baixa: continua a ser um retângulo
+      const linha = r.cima, hmax = Math.max(...linha.map(q => q[1]));
+      p[U] = r.t[0]; encurta(p, U, r.t[1] - r.t[0]); if (cima) p.z += p.d - (hmax - y0); encurta(p, V, hmax - y0);
+      if (!linha.some(q => q[1] < hmax - 0.05)) continue; // ficou só mais curta ou mais baixa: continua a ser um retângulo
       // corte sutado: numa peça de frente para o perfil é a aresta inclinada; nas outras é um bisel ao comprido da peça
       let aresta = 0;
-      for (let i = 1; i < cima.length; i++) if (Math.abs(cima[i][1] - cima[i - 1][1]) > 0.05) aresta += Math.hypot(cima[i][0] - cima[i - 1][0], cima[i][1] - cima[i - 1][1]);
+      for (let i = 1; i < linha.length; i++) if (Math.abs(linha[i][1] - linha[i - 1][1]) > 0.05) aresta += Math.hypot(linha[i][0] - linha[i - 1][0], linha[i][1] - linha[i - 1][1]);
       p.sut = fino(p) === E ? aresta : p[EW];
-      if (U === "x" && p.role === "door" && p.door) {
-        const esq = cima[0][1], dir = cima[cima.length - 1][1], dob = p.door.hinge === "L" ? esq : dir;
+      if (!cima && U === "x" && p.role === "door" && p.door) {
+        const esq = linha[0][1], dir = linha[linha.length - 1][1], dob = p.door.hinge === "L" ? esq : dir;
         if (dob < Math.max(esq, dir) - 1) avisa("aviso", p.name + " sutada com as dobradiças do lado mais baixo (" + Math.round(dob - y0) + " mm): troque o lado de abrir, se puder", p.sel);
       }
-      p.poly = [[r.t[0], Y0 + y0], [r.t[1], Y0 + y0], ...[...cima].reverse().map(q => [q[0], Y0 + q[1]])]; p.polyEixo = U;
+      p.poly = [[r.t[0], abs(y0)], [r.t[1], abs(y0)], ...[...linha].reverse().map(q => [q[0], abs(q[1])])]; p.polyEixo = cima ? "y" : U;
     }
     // um módulo numa zona que a rampa atravessa não leva aviso: as peças dele são recortadas ou acompanham a rampa, e o
     // que não se pode recortar (gaveta, acessório) já deu o seu erro acima
@@ -1611,7 +1626,7 @@ const Model = (() => {
       :m.maquina?{x:X+xi0,y:Y0+yF,z:Z0,w:xi1-xi0,h:yT-yF,d:CD}:null;
     // roupeiro sutado: o perfil é do artigo de fora e recorta também as peças dos módulos lá dentro
     const pf = isSub ? null : perfilAbs(m, X, Z0);
-    const sutado = pf ? sutar(m, pf, [parts, ...subs.map(s => s.L.parts)], {Y0, kInt: m.h - yT, subs}) : null;
+    const sutado = pf ? sutar(m, pf, [parts, ...subs.map(s => s.L.parts)], {Y0, Z0, kInt: pf.V === "z" ? zi0 : m.h - yT, subs}) : null;
     return {sutado, tanque,maquina,problemasGavetas,notasGavetas, alturaGavetas: fyT - fyB, alturaInterior:yT-yF, parts, leaves, nodes, tops, rect, cd: CD, errs, S, subs, box: {bx0, bx1, yTop, BASE, zi0}};
   }
   // lista plana: artigos do projeto e os que estão dentro de zonas
