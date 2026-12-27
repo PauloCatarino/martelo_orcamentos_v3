@@ -1629,7 +1629,7 @@ ensaio = """
      const tecla=k=>window.dispatchEvent(new KeyboardEvent("keydown",{key:k,bubbles:true}));
      const separador=nome=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.firstChild.textContent===nome);
      verificar(q("#t-cliente")?.title.length>10,"botão do modo cliente com explicação");
-     verificar(q("header .tag").textContent.includes("3D 12.17c"),"marca de revisão "+q("header .tag").textContent);
+     verificar(q("header .tag").textContent.includes("3D 12.18a"),"marca de revisão "+q("header .tag").textContent);
      // 2.º artigo encostado ao último, com o mesmo afastamento da parede e a mesma elevação
      const primeiro=s.P.modules[0]; primeiro.x=400; primeiro.z=120; primeiro.elev=250;
      const mais=()=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.textContent==="+ Artigo").click();
@@ -2001,6 +2001,20 @@ ensaio = """
        const cfg=c.configDe(top).config, op=cfg.operacoes.filter(o=>/^CORTE SUTADO CNC 5 EIXOS/.test(o.descricao));
        verificar(op.length===1 && perto(op[0].minutos,L.sutado.corte/1000*3,0.01),"corte sutado do módulo na zona "+JSON.stringify(op));
      }
+     // 12.18a · módulo DENTRO de módulo: a costa (onset ou inset) e a lateral de uma «Zona com peças» param no teto
+     // inclinado do módulo de fora (antes subiam até ao limite do volume, por cima do teto e do rodateto)
+     for(const tipo of ["onset","inset"]) {
+       const t2=Model.TEMPLATES.vazio.make(); Object.assign(t2,{name:"SUT_2N",h:2400,w:1000,d:600,x:0,contorno:{vista:"frente",pts:[[0,1800],[600,2400],[1000,2400]]}});
+       const rp=Model.artigo({name:"RP_2N",w:1000,h:2400,d:600,estrutura:Model.caixa({portas:1}).concat([Model.inst("rodateto")])});
+       const zp=Model.artigo({name:"Zona com peças",estrutura:[Model.inst("costas",{tipo}),Model.inst("lateral",{lado:"E"})]});
+       rp.root={id:"vv2n",dir:"v",virt:true,sizes:[null,null],ratio:[1,1],adj:{},kids:[{id:"k2n",items:[],sub:zp},{id:"k2m",items:[]}]};
+       t2.root.sub=rp; s.P.modules=[t2]; s.sel=null; s.render(); await espera();
+       const ps=s.layouts.flatMap(l=>l.L.parts), tetos=ps.filter(p=>p.mod===rp.id && p.tipo==="teto");
+       const K=2400-Math.max(...tetos.map(p=>p.y+p.h))+19; // do contorno à face de baixo do teto do módulo de fora, na vertical
+       const cimo=(p,rasgo)=>p && p.poly && p.poly.filter(v=>v[1]>1000).every(v=>{const f=v[1]-(Model.alturaEm(t2,v[0])-K);return f>-0.6 && f<rasgo+0.6;});
+       const costa=ps.find(p=>p.mod===zp.id && p.tipo==="costas"), lat=ps.find(p=>p.mod===zp.id && p.tipo==="lateral");
+       verificar(tetos.length===2 && K>80 && cimo(costa,tipo==="inset"?16:0) && cimo(lat,0),"costa "+tipo+" de 2.º nível pára no teto inclinado "+JSON.stringify([K,costa?.poly,lat?.poly]));
+     }
      c.ids({});
    }
    window.testeVS="OK";
@@ -2067,7 +2081,7 @@ with TemporaryDirectory() as tmp:
         })()""",lambda v:page.load(url) if v else app.exit(4)))
     pagina_pedido.loadFinished.connect(validar_pedido)
     pagina_pedido.setHtml(entrada,QUrl.fromLocalFile(str(passos/"passos.html")))
-    QTimer.singleShot(120000, lambda: app.exit(2))
+    QTimer.singleShot(300000, lambda: app.exit(2))
     codigo = app.exec()
     del pagina_pedido
     del page

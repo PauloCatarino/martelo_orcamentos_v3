@@ -834,6 +834,8 @@ const Model = (() => {
     // Num módulo só acompanha se a rampa lhe tocar (um bloco por baixo de outra zona fica direito).
     const mods = [m, ...o.subs.map(s => s.m)], kL = listas.map(() => kInt);
     listas.forEach((topo, li) => {
+    // módulo dentro de módulo: herda a folga do módulo de fora (o teto dele é a peça onde as de dentro param)
+    if (li) kL[li] = Math.max(kL[li], kL[mods.findIndex(x => x.id === o.subs[li - 1].parent.id)] || 0);
     const dono = mods[li] || m, posDe = p => ((dono.estrutura.find(i => i.id === p.inst) || {}).p || {}).pos;
     const toca = p => !li || Math.min(...[p[U], ...us.filter(v => v > p[U] && v < p[U] + p[UW]), p[U] + p[UW]].map(P)) < p.y - Y0 + p.h - 0.05;
     const segue = p => p.mod === dono.id && p.cut && toca(p) && ((p.tipo === "teto" && p.role !== "fixshelf") || p.tipo === "rodateto" || (/^guarnicao/.test(p.tipo) && posDe(p) === "C"));
