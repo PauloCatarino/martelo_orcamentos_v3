@@ -2219,6 +2219,27 @@ ensaio = """
            && JSON.stringify(pecas().filter(p=>p.sel?.leaf==="za").map(p=>[p.x,p.y,p.z,p.w,p.h,p.d]))===za0,"módulo na zona com recuos "+JSON.stringify([m0,S0().x,S0().elev,S0().w,S0().h,lat.map(p=>p.h)]));
        }
      }
+     // 12.18c · o ÂNGULO do divisor também está em «Dividir esta zona» (só no sentido Horizontal) e no painel da zona
+     {
+       const novo=Model.TEMPLATES.vazio.make(); Object.assign(novo,{name:"DIV_ANG2",h:2400,w:1000,d:600,x:0}); novo.estrutura=Model.caixa({portas:0});
+       novo.root={id:"zu",items:[]};
+       s.P.modules=[novo]; s.sel={type:"leaf",mod:novo.id,leaf:"zu"}; s.limpaHistorico(); s.ui.div={dir:"v",expr:"1:1",tipo:"fixa",ang:0}; s.render(); await cede();
+       const M0=()=>s.P.modules[0];
+       const cp=n=>[...document.querySelectorAll("#inspector .fld")].find(f=>f.querySelector("span")?.textContent===n)?.querySelector("input");
+       const bt=n=>[...document.querySelectorAll("#inspector button")].find(b=>b.textContent===n);
+       verificar(!cp("Ângulo (°)") && !cp("Ângulo do divisor do grupo (°)"),"campo do ângulo no sentido vertical");
+       bt("═ Horizontal").click(); await cede();
+       verificar(cp("Ângulo (°)")?.title.includes("desce para a direita") && +cp("Ângulo (°)").value===0,"campo «Ângulo (°)» em «Dividir esta zona»");
+       cp("Ângulo (°)").value="15"; cp("Ângulo (°)").dispatchEvent(new Event("input"));
+       bt("Dividir").click(); await cede();
+       const dv=s.layouts[0].L.parts.find(p=>p.sel?.type==="sep" && p.cut);
+       verificar(M0().root.dir==="h" && M0().root.ang===15 && dv?.poly?.length===4 && s.ui.div.ang===0,"«Dividir» com ângulo "+JSON.stringify([M0().root.ang,dv?.poly]));
+       // a zona de um grupo horizontal mostra o ângulo do grupo; 0 volta ao divisor direito
+       const g=cp("Ângulo do divisor do grupo (°)");
+       verificar(s.sel?.type==="leaf" && +g?.value===15 && g.title.includes("zona de baixo"),"ângulo do grupo no painel da zona");
+       g.value="0"; g.dispatchEvent(new Event("change")); s.render(); await cede();
+       verificar(!("ang" in M0().root) && !s.layouts[0].L.parts.some(p=>p.poly),"ângulo 0 no painel da zona");
+     }
      c.ids({});
    }
    window.testeVS="OK";

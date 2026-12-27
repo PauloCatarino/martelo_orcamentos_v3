@@ -112,7 +112,7 @@
   let sel = null, hover = null, hist = [], redo = [];
   const ui = {doorMode: "open", cotas: true, zonas: true, snap: true, view: "orbit", left: "proj", lastTotal: null, drag: null, hideFronts: false,
     pick: "auto", wire: false, hideWall: false, isolate: null, hidden: new Set(), hideCat: new Set(), shelfSplit: true, pickZone: null,
-    div: {dir: "v", expr: "1:1", tipo: "fixa"}, cfgChips: false, modalFn: null};
+    div: {dir: "v", expr: "1:1", tipo: "fixa", ang: 0}, cfgChips: false, modalFn: null};
   function load(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
   const CHIPS0 = ["prateleira", "prateleira_fixa", "divisoria", "gaveta_int", "varao", "led", "sapateira", "varao_extraivel", "calceiro"];
   let zoneChips = [...new Set((load(KEY + "-chips") || CHIPS0).map(k=>k==="cesto"?"varao_extraivel":k))];
@@ -474,7 +474,7 @@
     });
   }
   // divisão linear ao estilo do imos («1:1», «500mm:1», «3{1}»): vertical, horizontal ou em profundidade
-  function divideLeaf(lf, dir, expr, tipo) { // tipo: «fixa», «virt», «prateleira», «teto», «fundo» (true = virtual)
+  function divideLeaf(lf, dir, expr, tipo, ang) { // tipo: «fixa», «virt», «prateleira», «teto», «fundo» (true = virtual)
     const virt = tipo === true || tipo === "virt";
     const m = modOf(lf.mod);
     if (single(expr)) { const f = Model.findNode(m, lf.id); return f && f.parent ? joinZones(m, f.parent) : toast("Esta zona já é uma só"); }
@@ -482,6 +482,7 @@
     change(() => {
       const node = Model.divide(m, lf.id, dir, expr, virt);
       if (node && dir === "h" && PT_H.includes(tipo)) node.pt = tipo;
+      if (node && dir === "h" && +ang) { node.ang = clamp(Math.round(ang * 10) / 10, -60, 60); ui.div.ang = 0; }
       if (dir === "h" && node) { // as peças que já lá estavam ficam na zona de baixo se couberem
         const en = Model.flat(P).find(x => x.m === m), info = en && en.L.nodes[node.id];
         if (info) node.kids[0].items = node.kids[0].items.filter(it => it.y + Model.itemH(it) <= info.sizes[0]);
@@ -1842,6 +1843,13 @@
     if (cr.lastElementChild) cr.lastElementChild.classList.add("aqui");
     return cr;
   }
+  // divisor em ângulo (como o «Tipo de definição: Ângulo» da divisão linear do imos): o campo do ângulo de um grupo horizontal
+  const ANG_TIP = "Inclina o divisor na largura, em graus (de −60 a 60). Positivo = desce para a direita; negativo = desce para a esquerda; 0 ou vazio = direito. Só a zona de baixo é cortada pelo divisor; a aresta em ângulo entra no corte sutado da CNC de 5 eixos. A zona de cima continua com o chão direito";
+  function campoAngulo(node, rotulo) {
+    const iA = num(node.ang || 0, v => { v = clamp(Math.round((v || 0) * 10) / 10, -60, 60); if (v) node.ang = v; else delete node.ang; }, {allowEmpty: true, step: 1});
+    iA.title = ANG_TIP;
+    return field(rotulo, iA, node.ang ? "em ângulo · corta a zona de baixo" : "0 = direito");
+  }
   // Recuos da zona (os «recuos de zona» do imos): a zona fica mais pequena do lado indicado e o resto não muda.
   // Não é mover: o lado oposto fica onde está. Guardam-se em node.rec (mm, sempre negativos).
   function recuosZona(box, node) {
@@ -1866,12 +1874,7 @@
     box.append(field(`Divisão linear (${DIRN[node.dir]})`, txt(Model.divExpr(node), v => { if (single(v)) joinNow(m, node); else if (!Model.redivide(m, node.id, v)) toast("Divisão inválida. Exemplos: 1:1 · 500mm:1 · 1:2:1 · 1 = voltar a uma só zona"); }),
       "1 = parte do espaço que sobra · mm = medida fixa · 0 = encostado · só «1» = desfazer a divisão"));
     box.append(field("Tipo de divisor", selectBox(node.virt ? "virt" : node.dir === "h" && PT_H.includes(node.pt) ? node.pt : "fixa", DIVT[node.dir], v => { node.virt = v === "virt"; if (PT_H.includes(v)) node.pt = v; else delete node.pt; })));
-    if (node.dir === "h") {
-      // divisor em ângulo (como o «Tipo de definição: Ângulo» da divisão linear do imos)
-      const iA = num(node.ang || 0, v => { v = clamp(Math.round((v || 0) * 10) / 10, -60, 60); if (v) node.ang = v; else delete node.ang; }, {allowEmpty: true, step: 1});
-      iA.title = "Inclina o divisor na largura, em graus (de −60 a 60). Positivo = desce para a direita; negativo = desce para a esquerda; 0 ou vazio = direito. As peças da zona de baixo são cortadas pelo divisor e a aresta em ângulo entra no corte sutado da CNC de 5 eixos. A zona de cima continua com o chão direito";
-      box.append(field("Ângulo do divisor (°)", iA, node.ang ? "em ângulo · corta a zona de baixo" : "0 = direito"));
-    }
+    if (node.dir === "h") box.append(campoAngulo(node, "Ângulo do divisor (°)"));
     box.append(h("h4", {}, "Zonas deste grupo"));
     node.kids.forEach((k, i) => {
       const zero = node.sizes[i] && node.sizes[i] < 0.5, que = k.kids ? `dividida (${DIRI[k.dir]} ${Model.divExpr(k)})` : k.sub ? `bloco «${k.sub.name}»` : (k.items || []).length ? `${k.items.length} peça(s)` : "vazia";
@@ -2396,6 +2399,7 @@
           num(par.dir === "v" ? lf.w : par.dir === "h" ? lf.h : lf.d, v => setKidSize(m, par, f.index, v)),
           btn(par.sizes[f.index] ? "Automática" : "é automática", () => change(() => { par.sizes[f.index] = null; }), "ghost"))),
           field("Divisor do grupo (tipo)", selectBox(par.virt ? "virt" : par.dir === "h" && PT_H.includes(par.pt) ? par.pt : "fixa", DIVT[par.dir], v => { par.virt = v === "virt"; if (PT_H.includes(v)) par.pt = v; else delete par.pt; }))));
+        if (par.dir === "h") box.append(campoAngulo(par, "Ângulo do divisor do grupo (°)"));
         box.append(h("div", {class: "row wrap"}, btn("Abrir o grupo (divisor) ›", () => { sel = {type: "grupo", mod: m.id, node: par.id}; render(); }, "ghost"), btn(`Juntar as ${par.kids.length} zonas numa só`, () => joinZones(m, par), "ghost")));
       }
       // copiar e colar: esta zona ou um dos grupos a que pertence
@@ -2411,14 +2415,19 @@
       const dv = ui.div, exprIn = h("input", {type: "text", value: dv.expr, "aria-label": "Divisão linear", placeholder: "1:1"});
       exprIn.addEventListener("input", () => { dv.expr = exprIn.value; });
       if (!DIVT[dv.dir][dv.tipo]) dv.tipo = "fixa";
-      exprIn.addEventListener("keydown", ev => { if (ev.key === "Enter") divideLeaf(lf, dv.dir, dv.expr, dv.tipo); });
+      exprIn.addEventListener("keydown", ev => { if (ev.key === "Enter") divideLeaf(lf, dv.dir, dv.expr, dv.tipo, dv.ang); });
       const segUi = (val, opts, set) => h("div", {class: "seg"}, ...Object.entries(opts).map(([k, v]) => h("button", {class: String(val) === k ? "on" : "", onclick: () => { set(k); renderInspector(); }}, v)));
       box.append(field("Sentido", segUi(dv.dir, {v: "‖ Vertical", h: "═ Horizontal", d: "⤢ Profundidade"}, k => dv.dir = k)));
       const tipoSel = h("select", {"aria-label": "Tipo de divisor"}, ...Object.entries(DIVT[dv.dir]).map(([k, v]) => h("option", {value: k, selected: k === dv.tipo ? true : null}, v)));
       tipoSel.addEventListener("change", () => { dv.tipo = tipoSel.value; });
       box.append(field("Tipo de divisor", tipoSel));
-      box.append(field("Divisão linear", h("div", {class: "row"}, exprIn, btn("Dividir", () => divideLeaf(lf, dv.dir, dv.expr, dv.tipo), "primary")), "1 = parte do espaço que sobra · mm = medida fixa · 0 = encostado desse lado, sem folga · só «1» = sem divisão" + (dv.dir === "d" ? " · em profundidade conta-se da frente («75mm:1» = recua 75 mm da frente)" : dv.dir === "h" ? " · de baixo para cima" : " · da esquerda para a direita")));
-      box.append(h("div", {class: "chips"}, ...["1", "1:1", "1:1:1", "75mm:1"].map(x => h("button", {class: "chip", onclick: () => divideLeaf(lf, dv.dir, x, dv.tipo)}, x))));
+      if (dv.dir === "h") { // divisor em ângulo: o «Dividir» aplica-o ao grupo criado
+        const angIn = h("input", {type: "number", value: dv.ang || 0, step: 1, min: -60, max: 60, "aria-label": "Ângulo do divisor", title: ANG_TIP});
+        angIn.addEventListener("input", () => { dv.ang = +angIn.value || 0; });
+        box.append(field("Ângulo (°)", angIn, "0 = divisor direito · positivo desce para a direita, negativo para a esquerda"));
+      }
+      box.append(field("Divisão linear", h("div", {class: "row"}, exprIn, btn("Dividir", () => divideLeaf(lf, dv.dir, dv.expr, dv.tipo, dv.ang), "primary")), "1 = parte do espaço que sobra · mm = medida fixa · 0 = encostado desse lado, sem folga · só «1» = sem divisão" + (dv.dir === "d" ? " · em profundidade conta-se da frente («75mm:1» = recua 75 mm da frente)" : dv.dir === "h" ? " · de baixo para cima" : " · da esquerda para a direita")));
+      box.append(h("div", {class: "chips"}, ...["1", "1:1", "1:1:1", "75mm:1"].map(x => h("button", {class: "chip", onclick: () => divideLeaf(lf, dv.dir, x, dv.tipo, dv.ang)}, x))));
       box.append(h("h4", {}, "Módulo nesta zona (do ambiente ou da biblioteca)"));
       const libOpts = {"": "escolher…"}; const makers = {};
       for (const o of P.modules) if (o.id !== topId(m.id)) libOpts["p:" + o.id] = `${o.name} (já está no ambiente: passa para aqui)`;
