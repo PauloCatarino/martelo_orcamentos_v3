@@ -6774,3 +6774,30 @@ Entrada: Orçamentos → abrir um orçamento de testes → Itens → «Configura
 5. «Preço de …». Esperado: laterais com a altura toda (2400 e pouco) e a linha «CORTE SUTADO CNC 5 EIXOS»; ao criar o item, a descrição tem «- Roupeiro sutado para trás: altura de 2400 a 1200 mm».
 6. Num roupeiro com portas de correr, dar-lhe um sutamento de «Lado». Esperado: não aparece o erro das portas de correr. Com sutamento de «Frente» o erro aparece.
 7. Ctrl+Z repõe a forma anterior.
+
+## 27-12-2026 — Configurador 3D, revisão «3D 12.17c»: módulo dentro de uma zona acompanha a rampa
+
+Pedido do Paulo ao testar a 12.17b: num volume sutado, o teto, o rodateto e a guarnição em «L» de cima postos num
+módulo que está DENTRO de uma zona ficavam direitos e cortados. Ficheiros: `app/ui/assets/configurador/model.js`
+(`sutar`), `martelo.js` (marca da revisão), `app/services/versoes_postos.py`, `tests/ensaio_configurador_qt.py`.
+
+| Pedido | O que mudou |
+|---|---|
+| Peças da face inclinada | A face «Topo» de um módulo dentro de uma zona é a face inclinada: teto, rodateto e guarnição de cima acompanham o ângulo, como já acontecia no artigo de fora. |
+| Bloco por baixo | Um módulo numa zona onde a rampa não chega (bloco de gavetas em baixo) fica direito. |
+| Interior do módulo | Prateleiras e divisórias ficam por baixo do teto inclinado do próprio módulo. |
+| Aviso a mais | Saiu o aviso «não cabe por baixo da rampa» do módulo: as peças são recortadas; gavetas e acessórios que não cabem continuam a dar erro. |
+| Arestas sutadas | Confirmado pelo Paulo: toda a aresta sutada conta para o corte na CNC de 5 eixos (prateleiras em ângulo e lateral alta incluídas). |
+
+Verificado: ensaio do ecrã (bloco «12.17c») e quatro casos no navegador (frente 2000→2400, lado 2400→1800, dois
+troços, bloco em baixo). Não verificado: janela do Martelo, PDF «Desenhos 3D», custeio na base real.
+
+### Guião de teste (Paulo)
+
+1. Abrir o Martelo pelo ramo (mesmo comando) e confirmar «3D 12.17c» no topo do configurador.
+2. «Configurar 3D» → artigo novo «Volume vazio», 2400 × 1000 × 600 → «Forma do volume (sutado)…» → «Frente»: 2000 à esquerda, 2400 à direita → «OK».
+3. Arrastar da Biblioteca um roupeiro de 2 portas para dentro da zona. Esperado: o teto do módulo fica inclinado, encostado à rampa; laterais com o topo em ângulo; portas cortadas.
+4. Com o módulo escolhido, em «Peças do artigo» ligar «Rodateto › Frente» e «Guarnição de cima». Esperado: as duas ficam paralelas ao teto inclinado.
+5. Dividir a zona na horizontal (800 mm em baixo) e pôr um bloco com teto na zona de baixo. Esperado: o teto desse bloco fica direito.
+6. «Preço de …». Esperado: a linha «CORTE SUTADO CNC 5 EIXOS» com os metros de todas as arestas sutadas × 3 min.
+7. Repetir o passo 2 com «Lado» (2400 à frente, 1800 atrás). Esperado: o teto do módulo desce para trás; o rodateto da frente fica direito.

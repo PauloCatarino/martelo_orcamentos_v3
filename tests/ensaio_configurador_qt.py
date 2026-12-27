@@ -1629,7 +1629,7 @@ ensaio = """
      const tecla=k=>window.dispatchEvent(new KeyboardEvent("keydown",{key:k,bubbles:true}));
      const separador=nome=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.firstChild.textContent===nome);
      verificar(q("#t-cliente")?.title.length>10,"botão do modo cliente com explicação");
-     verificar(q("header .tag").textContent.includes("3D 12.17b"),"marca de revisão "+q("header .tag").textContent);
+     verificar(q("header .tag").textContent.includes("3D 12.17c"),"marca de revisão "+q("header .tag").textContent);
      // 2.º artigo encostado ao último, com o mesmo afastamento da parede e a mesma elevação
      const primeiro=s.P.modules[0]; primeiro.x=400; primeiro.z=120; primeiro.elev=250;
      const mais=()=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.textContent==="+ Artigo").click();
@@ -1985,6 +1985,22 @@ ensaio = """
      window.fotoSutado && await window.fotoSutado("lado");
      s.undo(); await espera();
      verificar(M0().contorno?.vista==="frente","anular a vista de lado volta ao sutado de frente");
+     // 12.17c · módulo DENTRO de uma zona de um volume sutado: o teto, o rodateto e a guarnição de cima do módulo
+     // acompanham a rampa (antes ficavam direitos e cortados); um bloco numa zona de baixo, onde a rampa não chega, fica direito
+     {
+       const top=Model.TEMPLATES.vazio.make(); Object.assign(top,{name:"SUT_ZONA",h:2400,w:1000,d:600,x:0,contorno:{vista:"frente",pts:[[0,2000],[1000,2400]]}});
+       const cx=(h,extra=[])=>Model.artigo({name:"MOD_ZONA",w:1000,h,d:600,estrutura:Model.caixa({portas:2}).concat(extra)});
+       top.root={id:"vg_sut",dir:"h",virt:true,sizes:[800,null],ratio:[1,1],adj:{},kids:[{...top.root,sub:cx(800)},{id:"lf_sut",items:[],sub:cx(1600,[Model.inst("rodateto"),Model.inst("guarnicao",{pos:"C"})])}]};
+       s.P.modules=[top]; s.sel=null; s.render(); await espera();
+       const L=s.layouts.find(l=>l.m===top).L, ps=s.layouts.flatMap(l=>l.L.parts), decl=Math.atan2(400,1000);
+       const tetos=ps.filter(p=>p.tipo==="teto" && p.role!=="fixshelf"), rampa=ps.filter(p=>p.ang!=null && Math.abs(p.ang-decl)<0.01).map(p=>p.tipo);
+       verificar(tetos.length===2 && tetos.filter(p=>!p.segue && !p.poly && p.h<20).length===1 && tetos.filter(p=>p.segue && p.poly && p.sut>0).length===1,"teto do módulo na zona "+JSON.stringify(tetos.map(p=>[p.y,p.h,p.segue,p.ang])));
+       verificar(["teto","rodateto","guarnicao"].every(t=>rampa.includes(t)),"peças do topo do módulo a acompanhar a rampa "+rampa);
+       const tr=tetos.find(p=>p.segue), dentro=ps.filter(p=>p.mod===tr.mod && p.cut && !p.segue && p.tipo!=="lateral" && !p.door);
+       verificar(dentro.every(p=>!p.poly || Math.max(...p.poly.map(v=>v[1]))<=Math.max(...tr.poly.map(v=>v[1]))+0.5) && !L.sutado.avisos.some(a=>a.text.includes("não cabe por baixo")),"interior do módulo por baixo do teto inclinado "+L.sutado.avisos.map(a=>a.text).join(" | "));
+       const cfg=c.configDe(top).config, op=cfg.operacoes.filter(o=>/^CORTE SUTADO CNC 5 EIXOS/.test(o.descricao));
+       verificar(op.length===1 && perto(op[0].minutos,L.sutado.corte/1000*3,0.01),"corte sutado do módulo na zona "+JSON.stringify(op));
+     }
      c.ids({});
    }
    window.testeVS="OK";
@@ -2051,7 +2067,7 @@ with TemporaryDirectory() as tmp:
         })()""",lambda v:page.load(url) if v else app.exit(4)))
     pagina_pedido.loadFinished.connect(validar_pedido)
     pagina_pedido.setHtml(entrada,QUrl.fromLocalFile(str(passos/"passos.html")))
-    QTimer.singleShot(75000, lambda: app.exit(2))
+    QTimer.singleShot(120000, lambda: app.exit(2))
     codigo = app.exec()
     del pagina_pedido
     del page

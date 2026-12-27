@@ -830,11 +830,16 @@ const Model = (() => {
       p[DIM[eixo]] = novo; p.rc = true;
       if (i === 0) p.cut.L -= d; else if (i === 1) p.cut.W -= d;
     };
-    const topo = listas[0], posDe = p => ((m.estrutura.find(i => i.id === p.inst) || {}).p || {}).pos;
-    // o que vive encostado ao teto: o teto, o rodateto e a guarnição de cima
-    const segue = p => p.mod === m.id && p.cut && ((p.tipo === "teto" && p.role !== "fixshelf") || p.tipo === "rodateto" || (/^guarnicao/.test(p.tipo) && posDe(p) === "C"));
+    // o que vive encostado ao teto: o teto, o rodateto e a guarnição de cima, do artigo e de cada módulo dentro das zonas.
+    // Num módulo só acompanha se a rampa lhe tocar (um bloco por baixo de outra zona fica direito).
+    const mods = [m, ...o.subs.map(s => s.m)], kL = listas.map(() => kInt);
+    listas.forEach((topo, li) => {
+    const dono = mods[li] || m, posDe = p => ((dono.estrutura.find(i => i.id === p.inst) || {}).p || {}).pos;
+    const toca = p => !li || Math.min(...[p[U], ...us.filter(v => v > p[U] && v < p[U] + p[UW]), p[U] + p[UW]].map(P)) < p.y - Y0 + p.h - 0.05;
+    const segue = p => p.mod === dono.id && p.cut && toca(p) && ((p.tipo === "teto" && p.role !== "fixshelf") || p.tipo === "rodateto" || (/^guarnicao/.test(p.tipo) && posDe(p) === "C"));
     for (const t of topo.filter(segue)) {
       const a = t[U], b = a + t[UW], k = Math.max(0, H - (t.y - Y0 + t.h)), e = t.h;
+      if (t.tipo === "teto") kL[li] = Math.max(kL[li], k + e);
       if (t.tipo !== "teto" && t.eixos[0] !== U) { // peça atravessada ao perfil (rodateto do lado, num sutado de frente): só desce
         const y = Y0 + Math.min(P(a), P(b)) - k - e; if (Math.abs(y - t.y) > 0.05) { t.y = y; t.rc = true; } t.segue = true; continue;
       }
@@ -851,9 +856,10 @@ const Model = (() => {
         return novo;
       }));
     }
-    for (const parts of listas) for (const p of parts) {
+    });
+    for (const [li, parts] of listas.entries()) for (const p of parts) {
       if (p.segue || p.kind === "none" || p.role === "void" || !(p.w > 0) || !(p.h > 0)) continue;
-      const u0 = p[U], u1 = u0 + p[UW], y0 = p.y - Y0, y1 = y0 + p.h, k = Math.max(0, Math.min(H - y1, kInt));
+      const u0 = p[U], u1 = u0 + p[UW], y0 = p.y - Y0, y1 = y0 + p.h, k = Math.max(0, Math.min(H - y1, kL[li]));
       const frente = p.door || p.role === "front", placa = p.cut && !(U === "z" && frente);
       // varão, LED e (de lado) portas não levam bisel: conta só onde cabem com a altura toda
       const r = cortaRet(pts, k, u0, u1, placa ? y0 : y1 - 1, y1);
@@ -887,11 +893,8 @@ const Model = (() => {
       }
       p.poly = [[r.t[0], Y0 + y0], [r.t[1], Y0 + y0], ...[...cima].reverse().map(q => [q[0], Y0 + q[1]])]; p.polyEixo = U;
     }
-    for (const s of o.subs) {
-      const ps = s.L.parts.filter(p => p.w > 0 && p.h > 0); if (!ps.length) continue;
-      const a = Math.min(...ps.map(p => p[U])), b = Math.max(...ps.map(p => p[U] + p[UW])), base = s.m.elev - Y0, livre = Math.min(...[a, ...us.filter(v => v > a && v < b), b].map(u => P(u) - kInt));
-      if (base + s.m.h > livre + 0.5) avisa("aviso", "«" + s.m.name + "» não cabe por baixo da rampa: a zona tem " + Math.round(s.m.h) + " mm de altura e a rampa só deixa " + Math.max(0, Math.round(livre - base)) + " mm", {type: "module", mod: s.m.id});
-    }
+    // um módulo numa zona que a rampa atravessa não leva aviso: as peças dele são recortadas ou acompanham a rampa, e o
+    // que não se pode recortar (gaveta, acessório) já deu o seu erro acima
     const foraItens = new Set(listas.flat().filter(p => p.fora && p.key === p.item).map(p => p.item));
     for (const parts of listas) for (let i = parts.length - 1; i >= 0; i--) if (parts[i].fora || (parts[i].role === "item" && foraItens.has(parts[i].item))) parts.splice(i, 1);
     return {avisos, fora: [...foraItens], k: kInt, corte: listas.flat().reduce((n, p) => n + (p.sut || 0), 0)};

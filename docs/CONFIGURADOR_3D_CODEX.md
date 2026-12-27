@@ -1082,3 +1082,16 @@ Pedidos do Paulo depois de testar a 12.17a na janela verdadeira. **Invariante ma
 - **Revisão:** «3D 12.17b» (`martelo.js`) e `BUILD` 20261227-3D12.17b.
 - **Por fazer:** vista «Cima» (parede em ângulo); copiar os quatro `.js` para a `SIMULADOR_3D\src\` depois do OK do Paulo.
 - Testes: bloco «12.17a / 12.17b» do `tests/ensaio_configurador_qt.py` (bisel das laterais, divisórias e prateleira; teto em paralelogramo; caixas com a forma real; rodateto ao alto e deitado com medida, corte e custeio; guarnição de cima; inclinação escrita; vista de lado completa, com portas de correr; anular). **Não visto:** a janela verdadeira do Martelo e o PDF «Desenhos 3D».
+
+## 3D 12.17c (Claude, 27-12-2026) — Sutados: módulo dentro de uma zona acompanha a rampa
+
+- **Causa:** em `sutar` (`model.js`) só as peças do artigo de fora (`listas[0]`, `p.mod === m.id`) eram tratadas como
+  «encostadas ao teto»; o teto, o rodateto e a guarnição de cima de um sub-artigo eram só recortados.
+- **Agora:** o mesmo ciclo corre para cada lista (`mods = [m, ...subs]`). Num sub-artigo a peça só acompanha se a rampa
+  lhe tocar (`toca`): um bloco numa zona de baixo fica direito. `kL[li]` = folga do interior por lista (a espessura do
+  teto do próprio módulo), para as peças de dentro ficarem por baixo do teto inclinado.
+- Saiu o aviso «« módulo » não cabe por baixo da rampa» (as peças adaptam-se; gavetas e acessórios dão o seu erro).
+- O tempo-limite do `tests/ensaio_configurador_qt.py` passou de 75 s para 120 s (o ensaio demora cerca de 70 s).
+- **Decisão do Paulo:** toda a aresta sutada entra no corte da CNC de 5 eixos.
+- **Revisão:** «3D 12.17c» e `BUILD` 20261227-3D12.17c. **Por fazer:** vista «Cima»; escolher faces inclinadas com
+  vários troços uma a uma; copiar os `.js` para a `SIMULADOR_3D\src\` depois do OK do Paulo.
