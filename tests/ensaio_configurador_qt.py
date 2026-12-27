@@ -122,6 +122,9 @@ ensaio = """
    vinculado.vsChaves.MATERIAL_PORTAS!=="PLC1" || vinculado.martelo.item_id!==13 ||
    s.sel?.mod!==vinculado.id || c.configDe(vinculado).config.item_base!==13)
     throw Error("pedido sem desenho");
+ // 12.18c · «Desenhar» num item sem desenho abre só o volume, sem a caixa (laterais, teto, fundo, costas)
+ if(vinculado.estrutura.length || vinculado.root.kids || vinculado.root.items.length || s.layouts.find(l=>l.m===vinculado).L.parts.some(p=>p.cut))
+    throw Error("item sem desenho abriu com peças "+JSON.stringify(vinculado.estrutura.map(o=>o.tipo)));
  const m=Model.artigo({estrutura:Model.caixa({portas:1}),h:2600,w:1100});
  m.root.items.push(Model.item("led",1900,{orient:"H"}));
  m.estrutura[0].mat="=@MATERIAL_PORTAS";

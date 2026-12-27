@@ -2111,8 +2111,9 @@
     const existente=S.P.modules.find(x=>x.martelo?.item_id===it.id);
     if(existente) return existente;
     if(!it.editavel) return null;
+    // item sem desenho: abre só o volume com as medidas do item (sem laterais, teto, fundo e costas); constrói-se a partir daí
     return novoArtigo(it.nome,it.H||2500,it.L||1000,it.P||600,it.qt||1,{
-      estrutura:M.caixa({rod:0}),vsChaves:{...it.vs},
+      vsChaves:{...it.vs},
       martelo:{item_id:it.id,preco:it.preco,revisao:it.revisao},
       medidasPorConfirmar:!(it.H&&it.L&&it.P)
     });
