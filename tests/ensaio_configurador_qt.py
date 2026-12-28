@@ -2422,6 +2422,20 @@ ensaio = """
        verificar(await titulo(faz("RP_08",{portas:2}))==="ROUPEIRO 2 PORTAS ABRIR","título do artigo com portas");
        verificar(await titulo(faz("RP_09",{portas:0,gav:2}))==="RP_09","título do artigo só com gavetas exteriores");
        { const a=faz("RP_10",{portas:0}); a.tit="Estante à medida"; verificar(await titulo(a)==="ESTANTE À MEDIDA","título escrito no artigo"); }
+       // estante com 4 módulos em zonas, cada um com rodapé e rodateto: as linhas iguais aparecem uma só vez
+       {
+         const NL=String.fromCharCode(10), mod=i=>Model.artigo({name:"M"+i,estrutura:Model.caixa({rod:100,rodateto:100})});
+         const est=Model.TEMPLATES.vazio.make(); Object.assign(est,{name:"Estante",h:2400,w:3200,d:400,x:0}); est.estrutura=[];
+         est.root={id:"ge",dir:"v",sizes:[null,null,null,null],ratio:[1,1,1,1],adj:{},kids:[1,2,3,4].map(i=>({id:"ze"+i,items:[],sub:mod(i)}))};
+         s.P.modules=[est]; s.sel=null; s.render(); await cede();
+         const E0=()=>s.P.modules[0], linhas=()=>c.configDe(E0()).config.descricao.split(NL).map(l=>l.trim()), conta=t=>linhas().filter(l=>l===t).length;
+         const auto=linhas();
+         verificar(conta("- Rodapé H100 · Frente")===1 && conta("- Rodateto H100 · Frente")===1 && new Set(auto).size===auto.length,"linhas repetidas na descrição "+JSON.stringify(auto));
+         // descrição mexida à mão quando as linhas ainda saíam repetidas: as automáticas repetidas saem, as escritas à mão ficam
+         const velha=[auto[0],...auto.slice(1).flatMap(l=>/^- Rod/.test(l)?[l,l,l,l]:[l])].join(NL);
+         E0().descAuto=velha; E0().desc=velha+NL+"- Nota à mão"+NL+"- Nota à mão";
+         verificar(conta("- Rodapé H100 · Frente")===1 && conta("- Rodateto H100 · Frente")===1 && conta("- Nota à mão")===2,"descrição à mão com linhas repetidas "+JSON.stringify(linhas()));
+       }
      }
      c.ids({});
    }

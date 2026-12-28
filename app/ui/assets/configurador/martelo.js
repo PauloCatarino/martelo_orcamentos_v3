@@ -136,7 +136,7 @@
     // um nome que diz o que é («Estante», «Caixa») continua a ser o título
     const closet = !np && !pecas("gavetas_ext").length && /^(?:[A-Z]{1,4}_?\d+|Artigo novo)$/i.test(String(m.name).trim());
     const titulo = m.tit ? String(m.tit).toUpperCase() : np && m.canto?.caixotes ? `COLUNA DE CANTO ${np} PORTA${np > 1 ? "S" : ""} ABRIR` : np ? `ROUPEIRO ${np} PORTA${np > 1 ? "S" : ""} ${abrir ? "ABRIR" : "CORRER"}` : m.root?.kids?.some(n=>n.sub?.retorno) ? "CLOSET EM U SEM PORTAS" : closet ? "CLOSET SEM PORTAS" : String(m.name).toUpperCase();
-    return [titulo, ...linhas.map(l => "- " + l)].join("\n");
+    return [titulo, ...[...new Set(linhas)].map(l => "- " + l)].join("\n"); // linhas iguais (um rodapé por módulo em zonas): uma só vez
   }
   // Descrição escrita à mão que acompanha o desenho. O utilizador muda o título ou uma linha (ex.: «Puxador tic-tac») e
   // essas ficam; mas o que mudar depois no desenho (juntar rodapé, tirar o varão, mais gavetas) entra ou sai sozinho nas
@@ -150,7 +150,7 @@
     const U = linhasDe(m.desc), N = linhasDe(auto), aU = new Set(U.slice(1).map(assunto));
     const B = m.descAuto ? linhasDe(m.descAuto).slice(1) : N.slice(1).filter(l => aU.has(assunto(l)));
     const sB = new Set(B), sN = new Set(N.slice(1));
-    const R = U.filter((l, i) => i === 0 || !(sB.has(l) && !sN.has(l))); // o desenho deixou de ter: sai, se não foi mexida
+    const R = U.filter((l, i) => i === 0 || !(sB.has(l) && (!sN.has(l) || U.indexOf(l) < i))); // o desenho deixou de ter, ou está repetida: sai, se não foi mexida
     const meus = new Set(U.slice(1).filter(l => !sB.has(l)).map(assunto)); // assuntos que o utilizador escreveu ou mudou
     for (let i = 1; i < N.length; i++) {
       const l = N[i]; if (sB.has(l) || R.includes(l) || meus.has(assunto(l))) continue;
