@@ -11,7 +11,7 @@ BUILD = "20261228-3D12.18d"
 # A última migração do alembic que este código conhece. O instalador não leva a pasta
 # ``alembic``, por isso fica escrita aqui; ``tests/test_auditoria_versao_base.py`` falha se
 # alguém criar uma migração nova e se esquecer de subir este valor.
-REVISAO_ESPERADA = "20261226_126"
+REVISAO_ESPERADA = "20261228_127"
 
 
 def _numero(revisao):

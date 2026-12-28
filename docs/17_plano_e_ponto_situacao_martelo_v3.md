@@ -6914,3 +6914,59 @@ Martelo, custeio na base real.
 1. Orçamento → ecrã «Pedido e materiais» → juntar um item novo com medidas (ex.: 2400 × 1000 × 600) → botão «Desenhar» da linha.
 2. Esperado: o configurador abre com o volume vazio (só o tracejado com as medidas), sem laterais, teto, fundo nem costas. No painel da direita estão «Caixa completa» e «Caixa sem rodapé» para pôr as peças de uma vez.
 3. Abrir um item que já tinha desenho. Esperado: abre como estava.
+
+## 28-12-2026 — Configurador 3D, revisão «3D 12.18d»: recuos da zona para fora, mover a guarnição, aba «Enchimento Guarnição[2200]»
+
+Pedidos do Paulo depois de testar a 12.18c. Ficheiros: `app/ui/assets/configurador/model.js` (`recuar`, guarnição),
+`app.js` (`recuosZona`, «Mover a guarnição»), `martelo.js` (`no`, aba da guarnição, marca), `catalogo_pecas.js` (aba),
+`app/domain/configurador_zonas.py` (`crescer`), `alembic/versions/20261228_127_enchimento_guarnicao_2200.py`,
+`app/services/versoes_postos.py`, `tests/ensaio_configurador_qt.py`, `tests/test_configurador_traducao.py`,
+`tests/test_migracao_enchimento_guarnicao_2200.py`.
+
+| Pedido | O que mudou |
+|---|---|
+| Recuos da zona para fora | Os 6 campos de «Recuos da zona» aceitam positivos: +50 = a zona cresce 50 mm para fora desse lado (de −3000 a 3000). O lado oposto, as zonas vizinhas e as peças à volta não mudam. No custeio as peças de dentro vão com as medidas crescidas. |
+| Mover a guarnição em «L» | No painel da guarnição, por baixo de «Parâmetros», a secção «Mover a guarnição»: «Esquerda (−) / Direita (+)» e «Baixo (−) / Cima (+)», em mm. Só muda a posição; cortes e custeio iguais. |
+| Aba da guarnição | Peça nova «Enchimento Guarnição[2200]» (orla nos 2 comprimentos), criada por migração a partir da [2000]. As guarnições novas nascem com «Enchimento [2200]»; as já desenhadas ficam como estavam. Enquanto a base não tiver a peça nova, a aba vai para o custeio como [2000], com aviso. |
+
+**Migração por aplicar (Paulo):** `20261228_127` cria a peça «Enchimento Guarnição[2200]» na Biblioteca de peças (só
+insere; não apaga nem altera nada). Na pasta principal do Martelo:
+`.venv\Scripts\python.exe .claude\worktrees\auditoria-correcoes-20261226\scripts\atualizar_base_real.py --ver` (só mostra
+a versão) e depois o mesmo sem `--ver` (pede a password e o «SIM»). Depois de aplicar, confirmar no ValueSet em uso que
+a chave «Material Enchimentos» tem material (é a mesma chave da [2000]).
+Enquanto a migração não for aplicada, o Martelo aberto com este código mostra ao entrar o aviso «A base de dados ainda
+não foi atualizada para esta versão. Fale com o Paulo.» (`REVISAO_ESPERADA` subiu para `20261228_127`); é só aviso, não
+impede de trabalhar.
+
+Verificado: ensaio do ecrã, testes Python do tradutor e da migração (em SQLite). Não verificado: janela do Martelo,
+migração na base MySQL, custeio na base real.
+
+### Guião de teste (Paulo)
+
+**A · Recuos da zona para fora**
+1. Confirmar «3D 12.18d» no topo do configurador.
+2. «+ Artigo» → «Caixa sem rodapé» → 2400 × 1000 × 600 → «Dividir em colunas: 2». Clicar na zona da esquerda e pôr-lhe uma prateleira.
+3. No painel «Zona» → «Recuos da zona» → «Direita»: 50. Esperado: a caixa vermelha da zona fica 50 mm mais larga para a direita (entra na divisória e na zona vizinha); a prateleira fica 50 mm mais comprida; o lado esquerdo não mexe; a zona da direita e a divisória ficam iguais.
+4. «Cima»: 50. Esperado: o cimo da zona sobe 50 mm; o fundo fica.
+5. «Frente»: 20 e «Trás»: 30. Esperado: a prateleira fica 50 mm mais funda (30 para trás, 20 para a frente).
+6. «Preço de …». Esperado: a prateleira com o comprimento +50 (passo 3) e a largura cerca de +50 (passo 5).
+7. «Direita»: −50. Esperado: volta a funcionar como na 12.18c (a zona fica 50 mm mais estreita).
+8. «Repor recuos». Esperado: a zona volta ao tamanho que tinha e o preço ao inicial.
+9. Zona da direita → «Módulo nesta zona» → um bloco de 2 portas → clicar no módulo → «Recuos da zona» → «Direita»: 50 e «Cima»: 60. Esperado: o módulo fica 50 mm mais largo e 60 mm mais alto, sem sair do sítio do lado esquerdo e em baixo.
+
+**B · Mover a guarnição**
+1. Roupeiro com caixa. No painel do artigo juntar «Guarnição esq.», «Guarnição dir.», «Guarnição de cima» e «Guarnição de baixo».
+2. Clicar na guarnição da esquerda. No painel, por baixo de «Parâmetros», está «Mover a guarnição». «Esquerda (−) / Direita (+)»: 30. Esperado: a frente e a aba andam 30 mm para a direita, juntas; as medidas não mudam.
+3. «Baixo (−) / Cima (+)»: −20. Esperado: descem 20 mm.
+4. Repetir na da direita, na de cima e na de baixo. Esperado: o mesmo em todas.
+5. «Preço de …» antes e depois de mover. Esperado: igual (as mesmas peças, com as mesmas medidas).
+6. Pôr 0 nos dois campos. Esperado: a guarnição volta ao sítio.
+7. Artigo sutado (rampa no teto) com «Guarnição de cima»: «Baixo (−) / Cima (+)»: −40. Esperado: a guarnição desce 40 mm e continua a acompanhar a rampa. (Para cima não passa da rampa.)
+8. Módulo dentro de uma zona com guarnição: clicar na guarnição do módulo e mover. Esperado: o mesmo.
+
+**C · Aba «Enchimento [2200]»**
+1. ANTES de aplicar a migração: juntar uma guarnição nova. Em «Parâmetros» → «Aba para trás (faz o «L»)» está escolhido «Enchimento [2200]». «Preço de …». Esperado: a aba aparece como «Enchimento Guarnição[2000]» e há o aviso «…ainda não existe na Biblioteca de peças…: vai para o custeio como [2000]».
+2. Aplicar a migração (acima) e reiniciar o Martelo. Menu da Biblioteca de peças → grupo REMATES/GUARNICOES. Esperado: existe «Enchimento Guarnição[2200]», igual à [2000] mas com orlas C1 = 2, C2 = 2, L1 = 0, L2 = 0, e com corte + orlagem.
+3. Voltar ao configurador, mesma guarnição → «Preço de …». Esperado: a aba vai como «Enchimento Guarnição[2200]», sem aviso.
+4. Mudar a aba para «Enchimento [2000]», «Enchimento [0000]» e «Sem aba». Esperado: funcionam como antes.
+5. Abrir um desenho antigo com guarnição. Esperado: a aba continua em «Enchimento [2000]» e o preço não muda.

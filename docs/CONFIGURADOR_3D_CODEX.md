@@ -1259,3 +1259,57 @@ Atenção: um item aberto assim e gravado sem lhe pôr peças vai para o custeio
   Medido: os blocos «12.18c» gastam meio segundo; o tempo vai-se antes, nos blocos antigos que usam `espera()`
   (temporizador): quando a máquina está mais lenta passam do 1.º minuto e cada um custa 60 s. Por resolver: trocar
   esses `espera()` por `cede()` ou subir o limite.
+
+## 3D 12.18d (Claude, 28-12-2026) — Recuos da zona para fora; mover a guarnição; aba «Enchimento Guarnição[2200]»
+
+**1 · Recuos da zona também para FORA.** `node.rec` passa a aceitar positivos (de −3000 a 3000, o limite de «Mover o
+módulo»): negativo recua (igual à 12.18c), positivo faz a zona crescer para fora desse lado. O lado oposto não mexe;
+as zonas vizinhas e as peças à volta não são encurtadas (se a zona entrar numa peça, é com o utilizador).
+- **Motor (`model.js`, `recuar`).** `v = -rec[k]` sem o `max(0, …)`: o mesmo código encolhe ou aumenta o retângulo. Como
+  é no início de `lay`, as peças de dentro, as divisões filhas, o módulo metido na zona, a caixa vermelha e as cotas
+  usam a zona crescida. Do lado mexido (para dentro ou para fora) as folgas das portas sobrepostas (`r.o`) ficam a 0.
+- **Custeio.** Uma divisão virtual não consegue aumentar, por isso: os negativos continuam a ir como divisões
+  `VIRTUAL` (12.18c, sem mudança) e os positivos vão no próprio nó da árvore, em `crescer: {x0, x1, y0, y1, z0, z1}`
+  (só os lados com valor, mm). `configurador_zonas.py`: `Zona.crescer`, lido em `zona_de_dict` e aplicado por
+  `_crescida()` no início de `percorrer` (aumenta a `Caixa` antes de dividir); valores negativos ou ilegíveis não contam.
+  Sem `crescer` o tradutor dá exatamente o mesmo. Blocos e módulos em zonas já iam com as medidas desenhadas.
+- **Painel (`app.js`, `recuosZona`).** Os mesmos 6 campos; tooltip e nota novos («negativo recua, positivo aumenta»).
+- **Limites.** Não há aviso novo quando a zona crescida entra numa peça vizinha. Com recuo negativo num lado e positivo
+  no outro do mesmo eixo, a árvore do custeio leva as duas coisas (faixa virtual + `crescer`).
+
+**2 · Mover a guarnição em «L».** `o.mv = {x, y}` (mm; só as chaves com valor) na peça `guarnicao`: x = esquerda (−) /
+direita (+), y = baixo (−) / cima (+). `model.js`: soma-se à origem da frente e da aba (andam juntas); não mexe em
+`GC` / `GL`, por isso cortes, orlas, ferragens e custeio ficam iguais. Não está no catálogo (não é parâmetro): é um
+campo da peça, como `adj`. `app.js` (`inspectPiece`): secção «Mover a guarnição» por baixo de «Parâmetros», 2 campos
+com tooltip, limite ±3000, 0 ou vazio tira. «Afastar do início» continua a existir e é outra coisa (afasta e encurta).
+- **Sutado.** A guarnição de cima continua a acompanhar a rampa: movida para baixo fica paralela à rampa, mais abaixo,
+  com o mesmo corte. Movida para CIMA volta a encostar à rampa (o motor não deixa passar do contorno). Movida para o
+  LADO é recortada pela rampa no sítio novo: aí o corte pode mudar (é o que a peça seria de verdade).
+
+**3 · Aba da guarnição: «Enchimento Guarnição[2200]» por defeito.**
+- **Peça nova na Biblioteca:** migração `20261228_127_enchimento_guarnicao_2200.py` (revisão `20261228_127`, depois da
+  `20261226_126`). Só INSERT, idempotente: copia a linha de `ENCHIMENTO_GUARNICAO_2000` em `def_pecas` (todas as
+  colunas, lidas da base) para `ENCHIMENTO_GUARNICAO_2200` / «Enchimento Guarnição[2200]», com orlas 2-2-0-0, série de
+  revisões nova, e copia as linhas dela em `def_peca_operacoes`, `def_peca_componentes` e `def_peca_user_prefs`
+  (bibliotecas pessoais onde a [2000] está). Sem a [2000], ou já com a [2200], não faz nada. Não cria tabelas.
+  `REVISAO_ESPERADA` (`versoes_postos.py`) subiu para `20261228_127`: até a migração ser aplicada, o login avisa que a
+  base ainda não foi atualizada (só aviso).
+- **Catálogo (`catalogo_pecas.js`, tipo `guarnicao`).** `params.aba`: opção nova `D` = «Enchimento [2200]», que passa a
+  ser o defeito; `aba_cod.D`; a variante [2200] entra em `guarnicao_aba.vm`. ATENÇÃO: este ficheiro é gerado pelo
+  simulador (`LE_CLAUDE\…\SIMULADOR_3D\construir_martelo.py`); a mesma alteração tem de ir à fonte, senão perde-se na
+  próxima geração.
+- **Base sem a peça nova (`martelo.js`, custeio da guarnição).** Se `IDS` não tiver a [2200] e tiver a [2000], a aba vai
+  para o custeio como [2000] (como até à 12.18c), com o aviso «…ainda não existe na Biblioteca…: vai como [2000]».
+- **Desenhos antigos.** Cada guarnição guarda a aba em `o.p.aba` desde que nasce (`inst` copia os defeitos): as já
+  desenhadas ficam em `S` ([2000]) e não mudam de preço. Só as guarnições NOVAS nascem com a [2200] (mais uma orla de
+  1,0 mm num comprimento da aba, quando a peça existir na base).
+
+- **Revisão:** «3D 12.18d» e `BUILD` 20261228-3D12.18d.
+- **Ensaio:** o limite do `tests/ensaio_configurador_qt.py` subiu de 5 para 15 minutos (com a máquina ocupada passava
+  dos 5 e saía com código 2 sem dizer nada).
+- Testes: ensaio do ecrã — recuos para fora (direita, cima, baixo, trás, frente, limite, árvore do custeio com
+  `crescer`, repor, módulo na zona), «Mover a guarnição» (4 posições, módulo numa zona, sutado, custeio igual) e a aba
+  (defeito [2200], base sem a peça = [2000] com aviso, desenho antigo fica [2000]);
+  `tests/test_configurador_traducao.py::test_recuos_para_fora_aumentam_a_zona`;
+  `tests/test_migracao_enchimento_guarnicao_2200.py` (SQLite). **Não visto:** a janela verdadeira do Martelo, a
+  migração numa base MySQL, um custeio na base real.
