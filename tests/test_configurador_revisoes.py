@@ -584,6 +584,19 @@ def test_estado_bloqueia_3d_mesmo_apos_abrir(base, monkeypatch, tmp_path, estado
     assert len(ponte.responder("cfg_inicio", {})["itens"]) == 1
     # «Desbloquear para corrigir»: a mesma janela passa a poder gravar nesta versao, sem mudar o estado
     from app.services import orcamento_passos_service
+    from app.models import Orcamento, User
+    with Session(base.engine) as db:  # outro utilizador criou o orcamento: nao desbloqueia
+        outro = User(username="outro", nome="Outro", email="o@x.pt", password_hash="x", role="user")
+        db.add(outro); db.flush()
+        orc = db.get(OrcamentoVersao, base.versao).orcamento
+        dono_antes, orc.created_by_id = orc.created_by_id, outro.id
+        db.commit()
+    with pytest.raises(ValueError, match="Outro"):
+        ponte.responder("cfg_desbloquear", {})
+    assert base.versao not in orcamento_passos_service.DESBLOQUEADAS
+    with Session(base.engine) as db:
+        db.get(OrcamentoVersao, base.versao).orcamento.created_by_id = dono_antes
+        db.commit()
     try:
         assert ponte.responder("cfg_desbloquear", {}) == {"bloqueio": ""}
         assert not ponte.responder("cfg_inicio", {})["bloqueio"]

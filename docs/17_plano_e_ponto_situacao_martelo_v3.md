@@ -7038,3 +7038,4 @@ variante composta (ex.: fundo com pés) as ferragens da Biblioteca contam por pe
 3. Esperado: em cima passa a «🔓 Desbloqueada para corrigir»; o botão volta a «Atualizar RP_01 no Martelo» (ou «Rever custeio protegido»).
 4. Mudar uma peça de um artigo e carregar em «Atualizar … no Martelo». Esperado: o custeio e o preço do item mudam; o estado do orçamento continua «Enviado».
 5. Fechar o configurador e voltar a abrir. Esperado: está outra vez «🔒 Só consulta».
+6. Entrar com outra conta, abrir o mesmo orçamento e carregar em «🔓 Desbloquear para corrigir» → «Desbloquear». Esperado: mensagem «Só <nome>, que criou este orçamento, o pode desbloquear.» e a versão continua bloqueada.

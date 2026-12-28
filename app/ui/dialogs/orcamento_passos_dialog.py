@@ -217,7 +217,14 @@ class PedidosPassos:
     def _cfg_desbloquear(self, _dados: dict) -> dict:
         """Correção de uma versão já enviada, pedida e confirmada pelo utilizador; acaba ao fechar a janela."""
         import logging
+        from app.models import OrcamentoVersao
         from app.services import orcamento_passos_service
+        with SessionLocal() as session:
+            versao = session.get(OrcamentoVersao, self.versao_id)
+            dono = versao.orcamento.created_by if versao else None
+            # só quem criou o orçamento o desbloqueia (orçamento antigo sem dono registado: qualquer um)
+            if dono and dono.id != self.user_id:
+                raise ValueError(f"Só {dono.nome or dono.username}, que criou este orçamento, o pode desbloquear.")
         orcamento_passos_service.DESBLOQUEADAS.add(self.versao_id)
         logging.getLogger(__name__).warning(
             "Configurador 3D: versão %s desbloqueada para corrigir pelo utilizador %s", self.versao_id, self.user_id)

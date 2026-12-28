@@ -1377,6 +1377,8 @@ aviso não o considera (uma peça que só cabe rodada num material com veio não
   junta a versão; o `done` da janela tira-a. Vale só neste Martelo e enquanto o configurador dessa versão está aberto; o
   estado do orçamento não muda e o que foi enviado continua no arquivo de envios. Fica registo no diário (aviso).
   No ecrã: botão «🔓 Desbloquear para corrigir» ao lado de «🔒 Versão bloqueada», com confirmação; a marca de cima passa
-  a «🔓 Desbloqueada para corrigir». Qualquer utilizador o pode fazer (sem regra de perfil).
+  a «🔓 Desbloqueada para corrigir». Só quem criou o orçamento (`Orcamento.created_by_id`) o pode desbloquear (decisão do Paulo, 28-12);
+  outro utilizador recebe a mensagem «Só <nome>, que criou este orçamento, o pode desbloquear.». Orçamento antigo sem
+  dono registado: qualquer um.
 - Testes: `test_estado_bloqueia_3d_mesmo_apos_abrir` (desbloquear, gravar deixa de ser travado pelo bloqueio, voltar a
   bloquear); ensaio: rodapé dividido 1:1:1 e botão de desbloquear visível com a versão bloqueada.
