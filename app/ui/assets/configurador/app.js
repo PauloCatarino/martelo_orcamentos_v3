@@ -2668,6 +2668,17 @@
       });
       box.append(g);
     }
+    if (tipo === "guarnicao") {
+      // Mover a guarnição (o.mv = {x, y}, mm): só posição — a frente e a aba andam juntas; cortes e custeio ficam iguais.
+      const cm = (k, nome, tip) => {
+        const i = num((o.mv || {})[k] || 0, v => { v = clamp(Math.round(v || 0), -3000, 3000); const n = {...(o.mv || {})}; if (v) n[k] = v; else delete n[k]; if (Object.keys(n).length) o.mv = n; else delete o.mv; }, {allowEmpty: true, step: 5});
+        i.title = tip + ". Só muda a posição: a frente e a aba andam juntas e as medidas de corte e o custeio ficam iguais (de −3000 a 3000; 0 ou vazio = no sítio). É diferente de «Afastar do início», que afasta a guarnição do chão / da esquerda e a encurta quando o comprimento é o total";
+        return field(nome, i, "mm");
+      };
+      box.append(h("h4", {}, "Mover a guarnição"), h("div", {class: "grid2"},
+        cm("x", "Esquerda (−) / Direita (+)", "Desloca a guarnição para a esquerda (negativo) ou para a direita (positivo), em mm"),
+        cm("y", "Baixo (−) / Cima (+)", "Desloca a guarnição para baixo (negativo) ou para cima (positivo), em mm")));
+    }
     if(tipo==="portas" && !o.como) {
       box.append(h("h4",{},"Construção da porta"),field("Fornecimento",
         selectBox(o.aro?"aro":"placa",{placa:"Painel de madeira",aro:"Aro de alumínio + vidro"},v=>{

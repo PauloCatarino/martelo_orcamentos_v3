@@ -1633,7 +1633,7 @@ ensaio = """
      const tecla=k=>window.dispatchEvent(new KeyboardEvent("keydown",{key:k,bubbles:true}));
      const separador=nome=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.firstChild.textContent===nome);
      verificar(q("#t-cliente")?.title.length>10,"botão do modo cliente com explicação");
-     verificar(q("header .tag").textContent.includes("3D 12.18c"),"marca de revisão "+q("header .tag").textContent);
+     verificar(q("header .tag").textContent.includes("3D 12.18d"),"marca de revisão "+q("header .tag").textContent);
      // 2.º artigo encostado ao último, com o mesmo afastamento da parede e a mesma elevação
      const primeiro=s.P.modules[0]; primeiro.x=400; primeiro.z=120; primeiro.elev=250;
      const mais=()=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.textContent==="+ Artigo").click();
@@ -2254,6 +2254,55 @@ ensaio = """
          const lat2=pecas().filter(p=>p.tipo==="lateral" && p.mod===S0().id);
          verificar(perto(S0().x,m0[0]) && perto(S0().w,m0[2]+50) && perto(S0().elev,m0[1]) && perto(S0().h,m0[3]+60) && lat2.every(p=>p.h>m0[3]-20)
            && JSON.stringify(pecas().filter(p=>p.sel?.leaf==="za").map(p=>[p.x,p.y,p.z,p.w,p.h,p.d]))===za0,"módulo na zona com recuos para fora "+JSON.stringify([m0,S0().x,S0().elev,S0().w,S0().h,lat2.map(p=>p.h)]));
+       }
+     }
+     // 12.18d · MOVER A GUARNIÇÃO (o.mv): só posição — a frente e a aba andam juntas; cortes e custeio iguais. Nas 4
+     // posições, num módulo dentro de uma zona e num artigo sutado (a de cima continua a acompanhar a rampa)
+     {
+       const perto=(a,b,t=0.6)=>Math.abs(a-b)<=t;
+       const gs=["E","D","C","B"].map(pos=>Model.inst("guarnicao",{pos})), gm=Model.inst("guarnicao",{pos:"C"});
+       const novo=Model.TEMPLATES.vazio.make(); Object.assign(novo,{name:"GUARN",h:2400,w:1000,d:600,x:0}); novo.estrutura=[...Model.caixa({portas:0}),...gs];
+       novo.root={id:"gg",dir:"v",sizes:[null,null],ratio:[1,1],adj:{},kids:[{id:"zg1",items:[]},{id:"zg2",items:[],sub:Model.artigo({name:"MOD_GUARN",estrutura:[...Model.caixa({portas:0}),gm]})}]};
+       c.ids(new Proxy({}, {get:(_,k)=>k}));
+       s.P.modules=[novo]; s.sel=null; s.limpaHistorico(); s.render(); await cede();
+       const M0=()=>s.P.modules[0], pecas=()=>s.layouts.filter(l=>l.top===M0()).flatMap(l=>l.L.parts);
+       const de=g=>pecas().filter(p=>p.inst===g.id).map(p=>[p.key,p.x,p.y,p.z,p.w,p.h,p.d,JSON.stringify(p.cut)]);
+       const resto=g=>JSON.stringify(pecas().filter(p=>p.inst!==g.id).map(p=>[p.key,p.x,p.y,p.z,p.w,p.h,p.d,p.cut]));
+       const semDesenho=()=>JSON.stringify({...c.configDe(M0()).config,desenho:null});
+       const cp=n=>[...document.querySelectorAll("#inspector .fld")].find(f=>f.querySelector("span")?.textContent===n)?.querySelector("input");
+       const poe=async(n,v)=>{ const i=cp(n); i.value=String(v); i.dispatchEvent(new Event("change")); s.render(); await cede(); };
+       const NX="Esquerda (−) / Direita (+)", NY="Baixo (−) / Cima (+)";
+       // movida = as mesmas peças (frente + aba), deslocadas dx / dy, com as mesmas medidas e o mesmo corte
+       const movida=(a,b,dx,dy)=>a.length===2 && b.length===2 && b.every((q,i)=>q[0]===a[i][0] && perto(q[1],a[i][1]+dx,0.01) && perto(q[2],a[i][2]+dy,0.01) && q[3]===a[i][3] && [4,5,6,7].every(k=>q[k]===a[i][k]));
+       const cfg0=semDesenho();
+       verificar(/GUARNICAO_PRODUZIDA/.test(cfg0) && /ENCHIMENTO_GUARNICAO/.test(cfg0),"guarnições no custeio "+cfg0.slice(0,300));
+       for(const g of gs) {
+         const a=de(g), r0=resto(g);
+         s.sel={type:"peca",mod:M0().id,inst:g.id}; s.render(); await cede();
+         verificar([...document.querySelectorAll("#inspector h4")].some(x=>x.textContent==="Mover a guarnição") && [NX,NY].every(n=>+cp(n)?.value===0 && cp(n).title.includes("Só muda a posição")),"painel «Mover a guarnição» "+g.p.pos);
+         await poe(NX,30); await poe(NY,-20);
+         verificar(g.mv?.x===30 && g.mv?.y===-20 && movida(a,de(g),30,-20) && resto(g)===r0,"mover a guarnição "+g.p.pos+" "+JSON.stringify([a,de(g),g.mv]));
+       }
+       verificar(semDesenho()===cfg0,"mover a guarnição mudou o custeio");
+       // 0 tira o movimento; o limite é ±3000
+       await poe(NX,9999); verificar(gs[3].mv.x===3000,"limite de mover a guarnição "+JSON.stringify(gs[3].mv));
+       await poe(NX,0); await poe(NY,0);
+       verificar(!("mv" in gs[3]),"0 não tirou o movimento da guarnição");
+       // módulo dentro de uma zona: a guarnição de cima do módulo
+       {
+         const a=de(gm), r0=resto(gm); gm.mv={x:-15,y:25}; s.render(); await cede();
+         verificar(movida(a,de(gm),-15,25) && resto(gm)===r0 && semDesenho()===cfg0,"mover a guarnição de um módulo numa zona "+JSON.stringify([a,de(gm)]));
+       }
+       // artigo sutado: a guarnição de cima desce 40 e continua a acompanhar a rampa, com o mesmo corte
+       {
+         const sut=Model.TEMPLATES.vazio.make(), gc=Model.inst("guarnicao",{pos:"C"});
+         Object.assign(sut,{name:"GUARN_SUT",h:2400,w:1000,d:600,x:0,contorno:{vista:"frente",pts:[[0,2000],[1000,2400]]}}); sut.estrutura=[...Model.caixa({portas:0}),gc]; sut.root={id:"zs",items:[]};
+         s.P.modules=[sut]; s.render(); await cede();
+         const rampa=()=>pecas().filter(p=>p.inst===gc.id && p.cut).map(p=>({k:p.key,poly:p.poly,cut:JSON.stringify(p.cut),sut:p.sut}));
+         const a=rampa(), cfgS=semDesenho(); gc.mv={y:-40}; s.render(); await cede();
+         const b=rampa();
+         verificar(a.length===2 && b.length===2 && b.every((q,i)=>q.k===a[i].k && q.cut===a[i].cut && perto(q.sut,a[i].sut,0.01) && q.poly?.length===4 && q.poly.every((v,j)=>perto(v[0],a[i].poly[j][0],0.01) && perto(v[1],a[i].poly[j][1]-40,0.01)))
+           && semDesenho()===cfgS,"mover a guarnição de cima num sutado "+JSON.stringify([a,b]));
        }
      }
      // 12.18c · o ÂNGULO do divisor também está em «Dividir esta zona» (só no sentido Horizontal) e no painel da zona

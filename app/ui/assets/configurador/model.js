@@ -1327,13 +1327,15 @@ const Model = (() => {
         const bar = compra ? (ovr.ref || (regra ? barraDe(regra, {...S, ...params(o), ...c0, COMP: GC}) : null)) : null;
         const semFrG = semFr && E.some(i => ["lateral", "teto", "fundo", "costas"].includes(i.tipo)); // so num roupeiro a serio
         const nome = {E: "esq.", D: "dir.", C: "de cima", B: "de baixo"}[pos];
-        const face = piece(o, "guarnicao", c0, s => vert ? [pos === "D" ? m.w - s[0] : 0, sobe, zf] : [hx0 + sobe, pos === "C" ? m.h - s[1] : 0, zf],
+        // «Mover a guarnicao» (o.mv = {x, y}, mm): so posicao; a frente e a aba andam juntas, as medidas de corte nao mudam
+        const mvx = +(o.mv || {}).x || 0, mvy = +(o.mv || {}).y || 0, mv = q => [q[0] + mvx, q[1] + mvy, q[2]];
+        const face = piece(o, "guarnicao", c0, s => mv(vert ? [pos === "D" ? m.w - s[0] : 0, sobe, zf] : [hx0 + sobe, pos === "C" ? m.h - s[1] : 0, zf]),
           {eixos: vert ? "yxz" : "xyz", name: "Guarnição " + nome, semFr: semFrG, ...(compra ? {esp: +((MP[bar] || {}).esp) || (vert ? 15 : 12), noCut: true, mat: bar || null} : {})});
         if (face && (compra || o.p.aba !== "N")) {
           const LA = compra ? (+t.aba_compra || 25) : (+o.p.la > 0 ? +o.p.la : m.d), adjA = {};
           (vert ? ["y0", "y1"] : ["x0", "x1"]).forEach(k => { if (ad[k]) adjA[k] = ad[k]; }); // a aba acompanha o comprimento da frente
-          const oa = {id: o.id, p: {}, vm: (t.aba_cod || {})[o.p.aba], orla: o.p.aba === "C" ? "0000" : undefined, mat: null, adj: adjA, ferr: {}};
-          piece(oa, "guarnicao_aba", {GC, GL: LA}, s => vert ? [pos === "D" ? m.w - GL : GL - s[0], sobe, zf - s[2]] : [hx0 + sobe, pos === "C" ? m.h - GL : GL - s[1], zf - s[2]],
+          const oa = {id: o.id, p: {}, vm: (t.aba_cod || {})[o.p.aba], orla: ({C: "0000", D: "2200"})[o.p.aba], mat: null, adj: adjA, ferr: {}};
+          piece(oa, "guarnicao_aba", {GC, GL: LA}, s => mv(vert ? [pos === "D" ? m.w - GL : GL - s[0], sobe, zf - s[2]] : [hx0 + sobe, pos === "C" ? m.h - GL : GL - s[1], zf - s[2]]),
             {eixos: vert ? "yzx" : "xzy", key: o.id + ":aba", name: compra ? "Guarnição " + nome + " (aba)" : "Enchimento da guarnição " + nome, role: "estrutura", instId: o.id, adj: adjA, noHw: true, semFr: semFrG,
               sel: {type: "peca", mod: m.id, inst: o.id}, ...(compra ? {esp: 8, noCut: true, mat: bar || null} : {})});
         }
