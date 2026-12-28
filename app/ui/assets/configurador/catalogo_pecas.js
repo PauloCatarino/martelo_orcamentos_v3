@@ -983,11 +983,12 @@ window.CATALOGO_PECAS = {
         "aba": {
           "n": "Aba para trás (faz o «L»)",
           "op": {
+            "D": "Enchimento [2200]",
             "S": "Enchimento [2000]",
             "C": "Enchimento [0000]",
             "N": "Sem aba"
           },
-          "def": "S"
+          "def": "D"
         },
         "la": {
           "n": "Largura da aba",
@@ -1014,6 +1015,7 @@ window.CATALOGO_PECAS = {
       "orla": "2222",
       "vm_def": "GUARNICAO_PRODUZIDA_2222",
       "aba_cod": {
+        "D": "ENCHIMENTO_GUARNICAO_2200",
         "S": "ENCHIMENTO_GUARNICAO_2000",
         "C": "ENCHIMENTO_GUARNICAO_0000"
       },
@@ -1127,6 +1129,11 @@ window.CATALOGO_PECAS = {
           "n": "Enchimento Guarnição[2000]",
           "orla": "2000",
           "cod": "ENCHIMENTO_GUARNICAO_2000"
+        },
+        {
+          "n": "Enchimento Guarnição[2200]",
+          "orla": "2200",
+          "cod": "ENCHIMENTO_GUARNICAO_2200"
         },
         {
           "n": "Enchimento Guarnição[2222]",

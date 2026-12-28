@@ -2305,6 +2305,31 @@ ensaio = """
            && semDesenho()===cfgS,"mover a guarnição de cima num sutado "+JSON.stringify([a,b]));
        }
      }
+     // 12.18d · ABA DA GUARNIÇÃO: nasce como «Enchimento [2200]» (orla nos 2 comprimentos); a que já tinha a aba gravada
+     // ([2000]) não muda; numa base ainda sem a peça nova a aba vai para o custeio como [2000], com aviso
+     {
+       const g=Model.inst("guarnicao",{pos:"E"}), velha=Model.inst("guarnicao",{pos:"D",aba:"S"});
+       const novo=Model.TEMPLATES.vazio.make(); Object.assign(novo,{name:"GUARN_ABA",h:2400,w:1000,d:600,x:0}); novo.estrutura=[...Model.caixa({portas:0}),g,velha]; novo.root={id:"zab",items:[]};
+       const todas=new Proxy({}, {get:(_,k)=>k});
+       c.ids(todas); s.P.modules=[novo]; s.sel={type:"peca",mod:novo.id,inst:g.id}; s.limpaHistorico(); s.render(); await cede();
+       const M0=()=>s.P.modules[0], pecas=()=>s.layouts.filter(l=>l.top===M0()).flatMap(l=>l.L.parts);
+       const abas=r=>r.config.estrutura.filter(e=>/^ENCHIMENTO_GUARNICAO/.test(e.peca_id)).map(e=>e.peca_id).sort().join();
+       const falta=r=>r.avisos.filter(a=>a.includes("[2200]» ainda não existe na Biblioteca"));
+       const ops=[...document.querySelectorAll("#inspector .seg button")].filter(b=>/^Enchimento \[|^Sem aba$/.test(b.textContent));
+       verificar(g.p.aba==="D" && velha.p.aba==="S" && ops.map(b=>b.textContent).join("|")==="Enchimento [2200]|Enchimento [2000]|Enchimento [0000]|Sem aba" && ops[0].classList.contains("on"),"seletor da aba "+ops.map(b=>b.textContent+(b.classList.contains("on")?"*":"")).join("|"));
+       verificar(pecas().find(p=>p.key===g.id+":aba")?.cut.o==="2200" && pecas().find(p=>p.key===velha.id+":aba")?.cut.o==="2000","orla das abas "+JSON.stringify(pecas().filter(p=>/:aba$/.test(p.key)).map(p=>p.cut)));
+       { const r=c.configDe(M0()); verificar(abas(r)==="ENCHIMENTO_GUARNICAO_2000,ENCHIMENTO_GUARNICAO_2200" && !falta(r).length,"aba [2200] no custeio "+abas(r)+" "+r.avisos.join(" | ")); }
+       // base antiga (sem a peça nova): as duas abas vão como [2000], com um só aviso; nada fica por orçamentar
+       c.ids(new Proxy({}, {get:(_,k)=>k==="ENCHIMENTO_GUARNICAO_2200" ? undefined : k}));
+       { const r=c.configDe(M0()); verificar(abas(r)==="ENCHIMENTO_GUARNICAO_2000,ENCHIMENTO_GUARNICAO_2000" && falta(r).length===1 && !r.avisos.some(a=>a.includes("não existe na Biblioteca de peças do Martelo") && !a.includes("ainda")),"aba numa base sem a [2200] "+abas(r)+" "+r.avisos.join(" | ")); }
+       c.ids(todas);
+       // desenho antigo: a aba ficou gravada na peça ([2000]) e continua assim depois de aberto
+       { const p={versao:4,modules:[JSON.parse(JSON.stringify(M0()))]}; Model.migrate(p);
+         const v=p.modules[0].estrutura.find(o=>o.id===velha.id); verificar(v.p.aba==="S" && !("mv" in v),"desenho antigo: aba "+JSON.stringify(v.p)); }
+       // as outras escolhas continuam a funcionar
+       g.p.aba="C"; s.render(); verificar(abas(c.configDe(M0()))==="ENCHIMENTO_GUARNICAO_0000,ENCHIMENTO_GUARNICAO_2000","aba [0000]");
+       g.p.aba="N"; s.render(); verificar(abas(c.configDe(M0()))==="ENCHIMENTO_GUARNICAO_2000" && !pecas().some(p=>p.key===g.id+":aba"),"sem aba");
+     }
      // 12.18c · o ÂNGULO do divisor também está em «Dividir esta zona» (só no sentido Horizontal) e no painel da zona
      {
        const novo=Model.TEMPLATES.vazio.make(); Object.assign(novo,{name:"DIV_ANG2",h:2400,w:1000,d:600,x:0}); novo.estrutura=Model.caixa({portas:0});

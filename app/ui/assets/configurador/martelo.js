@@ -1032,7 +1032,13 @@
             else avisos.push("Guarnição de compra sem barra (foi tirada nas ferragens): não entra no custeio");
           } else if (cod && face && face.cut) {
             junta(lista, cod, {...extra0, trocas: trocasDe(o, art, meus.filter(x => x !== aba)), qt: 1, comp: Math.round(face.cut.L), larg: Math.round(face.cut.W)});
-            const ca = aba && aba.cut && (t.aba_cod || {})[o.p.aba];
+            let ca = aba && aba.cut && (t.aba_cod || {})[o.p.aba];
+            // base ainda sem a peça «Enchimento Guarnição[2200]» (migração 127 por aplicar): a aba vai como [2000], como até à 12.18c
+            if (ca === "ENCHIMENTO_GUARNICAO_2200" && IDS[ca] == null && IDS.ENCHIMENTO_GUARNICAO_2000 != null) {
+              ca = "ENCHIMENTO_GUARNICAO_2000";
+              const av = "«Enchimento Guarnição[2200]» ainda não existe na Biblioteca de peças do Martelo: a aba da guarnição vai para o custeio como [2000]";
+              if (!avisos.includes(av)) avisos.push(av);
+            }
             if (ca) junta(lista, ca, {...extra0, trocas: trocasDe({id: o.id}, art, [aba]), qt: 1, comp: Math.round(aba.cut.L), larg: Math.round(aba.cut.W)});
           } else fora(t.n);
         }
