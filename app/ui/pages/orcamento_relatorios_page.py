@@ -55,7 +55,10 @@ from app.services.email_service import (
     escrever_relatorio_email,
     get_email_log_path,
 )
-from app.services.email_resposta_service import procurar_emails_do_cliente
+from app.services.email_resposta_service import (
+    desenhos_do_cliente,
+    procurar_emails_do_cliente,
+)
 from app.services.custeio_auditoria_service import (
     CRITICO,
     CusteioAuditoriaService,
@@ -491,7 +494,9 @@ class OrcamentoRelatoriosPage(QWidget):
         self._faltas_3d_do_tudo = None  # lembretes contados no «Exportar TUDO»
         self.enviar_email_button = QPushButton("Enviar Orçamento por Email")
         self.enviar_email_button.setToolTip(
-            "Gera/anexa o PDF do orçamento e abre o email para confirmação antes de enviar."
+            "Gera/anexa o PDF do orçamento e abre o email para confirmação antes de enviar.\n"
+            "Junta também os desenhos do cliente: os PDF e imagens da pasta do orçamento "
+            "cujo nome começa pela «Ref. Cliente». Vêem-se na lista de anexos e podem ser tirados."
         )
         self.enviar_email_button.clicked.connect(self._enviar_email)
         self.exportar_tudo_button = QPushButton("Exportar TUDO")
@@ -1425,6 +1430,20 @@ class OrcamentoRelatoriosPage(QWidget):
                     anexos = [str(pdf_path)]
                     pdf_filename = pdf_path.name
                     pasta_inicial = str(pdf_path.parent)
+                # Os desenhos que o cliente mandou (nome começado pela «Ref. Cliente»)
+                # vão também: ficam à vista na lista de anexos, onde se podem tirar.
+                desenhos_cliente = desenhos_do_cliente(
+                    orcamento.ref_cliente,
+                    export.resolver_pasta_versao(self.orcamento_versao_id, criar=False),
+                    export.pasta_orcamento_atual(self.orcamento_versao_id),
+                    excluir=anexos,
+                )
+                anexos.extend(str(caminho) for caminho in desenhos_cliente)
+                if desenhos_cliente:
+                    self.status_label.setText(
+                        f"Email: {len(desenhos_cliente)} desenho(s) do cliente juntos aos anexos "
+                        f"(ficheiros começados por «{orcamento.ref_cliente.strip()}»)."
+                    )
         except (ValueError, SQLAlchemyError, RuntimeError, OSError) as erro:
             QMessageBox.critical(
                 self,

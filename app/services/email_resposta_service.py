@@ -121,6 +121,51 @@ def procurar_emails_do_cliente(*pastas: Path | str | None) -> tuple[Path, ...]:
     return ()
 
 
+def desenhos_do_cliente(
+    ref_cliente: str | None,
+    *pastas: Path | str | None,
+    excluir: Sequence[Path | str] = (),
+) -> tuple[Path, ...]:
+    """Desenhos que o cliente mandou: ficheiros cujo nome começa pela «Ref. Cliente».
+
+    Só o nível de cima de cada pasta (sem subpastas), só os tipos que o «Pedido e
+    materiais» trata como desenho (PDF e imagens) e nunca os ficheiros que o próprio
+    Martelo escreve. ``excluir`` são os anexos que já vão; o mesmo nome em duas pastas
+    entra uma vez (ganha a primeira). Sem referência não devolve nada. Nunca levanta.
+    """
+    from app.services.orcamento_passos_dados_service import (  # noqa: PLC0415
+        _FICHEIRO_DO_MARTELO,
+        EXTENSOES_DESENHO,
+    )
+
+    ref = (ref_cliente or "").strip().casefold()
+    if not ref:
+        return ()
+    vistos = {Path(caminho).name.casefold() for caminho in excluir}
+    saida: list[Path] = []
+    for pasta in pastas:
+        if not pasta:
+            continue
+        try:
+            ficheiros = sorted(Path(pasta).iterdir(), key=lambda f: f.name.casefold())
+        except (OSError, ValueError) as erro:
+            logger.debug("Não foi possível procurar desenhos em %s: %s", pasta, erro)
+            continue
+        for ficheiro in ficheiros:
+            nome = ficheiro.name.casefold()
+            if (
+                not nome.startswith(ref)
+                or nome in vistos
+                or ficheiro.suffix.lower() not in EXTENSOES_DESENHO
+                or _FICHEIRO_DO_MARTELO.match(ficheiro.name)
+                or not ficheiro.is_file()
+            ):
+                continue
+            vistos.add(nome)
+            saida.append(ficheiro)
+    return tuple(saida)
+
+
 def _modificado_em(ficheiro: Path) -> float:
     try:
         return ficheiro.stat().st_mtime
