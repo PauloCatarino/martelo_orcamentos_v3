@@ -132,7 +132,10 @@
     if (pecas("recorte_viga").length) linhas.push("Recorte Viga");
     [...new Set(arts.filter(a => a.mmod).map(a => a.mmod.nome))].forEach(n => linhas.push("Módulo " + n));
     const np = abrir || correr;
-    const titulo = m.tit ? String(m.tit).toUpperCase() : np && m.canto?.caixotes ? `COLUNA DE CANTO ${np} PORTA${np > 1 ? "S" : ""} ABRIR` : np ? `ROUPEIRO ${np} PORTA${np > 1 ? "S" : ""} ${abrir ? "ABRIR" : "CORRER"}` : m.root?.kids?.some(n=>n.sub?.retorno) ? "CLOSET EM U SEM PORTAS" : String(m.name).toUpperCase();
+    // sem portas nem gavetas exteriores e com o nome a ser só um código (RP_01, R2, «Artigo novo»): «CLOSET SEM PORTAS»;
+    // um nome que diz o que é («Estante», «Caixa») continua a ser o título
+    const closet = !np && !pecas("gavetas_ext").length && /^(?:[A-Z]{1,4}_?\d+|Artigo novo)$/i.test(String(m.name).trim());
+    const titulo = m.tit ? String(m.tit).toUpperCase() : np && m.canto?.caixotes ? `COLUNA DE CANTO ${np} PORTA${np > 1 ? "S" : ""} ABRIR` : np ? `ROUPEIRO ${np} PORTA${np > 1 ? "S" : ""} ${abrir ? "ABRIR" : "CORRER"}` : m.root?.kids?.some(n=>n.sub?.retorno) ? "CLOSET EM U SEM PORTAS" : closet ? "CLOSET SEM PORTAS" : String(m.name).toUpperCase();
     return [titulo, ...linhas.map(l => "- " + l)].join("\n");
   }
   // Descrição escrita à mão que acompanha o desenho. O utilizador muda o título ou uma linha (ex.: «Puxador tic-tac») e

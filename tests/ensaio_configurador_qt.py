@@ -2411,6 +2411,18 @@ ensaio = """
        }
        verificar(retrato()===ret0,"retrato depois de dividir e repor as outras peças");
      }
+     // 12.18e · DESCRIÇÃO AUTOMÁTICA: artigo sem portas nem gavetas exteriores, com o nome a ser só um código = «CLOSET
+     // SEM PORTAS»; um nome que diz o que é fica; com portas não muda
+     {
+       const faz=(name,o={},extra=[])=>{ const a=Model.TEMPLATES.vazio.make(); Object.assign(a,{name,h:2400,w:1000,d:600,x:0}); a.estrutura=[...Model.caixa(o),...extra]; a.root={id:"zd"+name,items:[]}; return a; };
+       const titulo=async a=>{ s.P.modules=[a]; s.sel=null; s.render(); await cede(); return c.configDe(s.P.modules[0]).config.descricao.split(String.fromCharCode(10))[0]; };
+       c.ids(new Proxy({}, {get:(_,k)=>k}));
+       verificar(await titulo(faz("RP_07",{portas:0}))==="CLOSET SEM PORTAS" && await titulo(faz("Artigo novo",{portas:0}))==="CLOSET SEM PORTAS","título do artigo sem portas");
+       verificar(await titulo(faz("Estante",{portas:0}))==="ESTANTE","título de um artigo sem portas com nome próprio");
+       verificar(await titulo(faz("RP_08",{portas:2}))==="ROUPEIRO 2 PORTAS ABRIR","título do artigo com portas");
+       verificar(await titulo(faz("RP_09",{portas:0,gav:2}))==="RP_09","título do artigo só com gavetas exteriores");
+       { const a=faz("RP_10",{portas:0}); a.tit="Estante à medida"; verificar(await titulo(a)==="ESTANTE À MEDIDA","título escrito no artigo"); }
+     }
      c.ids({});
    }
    window.testeVS="OK";
