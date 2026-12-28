@@ -20,6 +20,14 @@ const Model = (() => {
   T.rodape_pvc.unico_por="pos";
   T.rodape_pvc.params.pos=T.rodape.params.pos;
   const FRONT = new Set(["portas", "portas_correr", "gavetas_ext"]);
+  // peças que se podem partir em pedaços («Dividir», o.div) quando não cabem na placa
+  const DIVIDE = new Set(["lateral", "lateral_acab", "teto", "fundo", "costas", "painel"]);
+  // Cabe na placa do material? Regra do plano de corte (plano_corte.py, rotacao=True): a peça pode rodar na placa.
+  // Material sem medidas de placa conhecidas: não se sabe, por isso cabe.
+  function cabeNaPlaca(L, W, mp) {
+    const c = +(mp && mp.comp) || 0, l = +(mp && mp.larg) || 0;
+    return !(c > 0 && l > 0) || (L <= c + 0.5 && W <= l + 0.5) || (W <= c + 0.5 && L <= l + 0.5);
+  }
 
   let _n = Date.now() % 100000;
   const uid = p => (p || "n") + (++_n).toString(36);
@@ -1123,8 +1131,25 @@ const Model = (() => {
         hw: extra.noHw ? [] : ferragens(o, tk, rctx, "peca"), sel: extra.sel || {type: "peca", mod: m.id, inst: o.id}, ctx: rctx, ...extra.part};
       const chaveLocal=o.mat?.startsWith("=@")?o.mat.slice(2):mi?.chave;
       associarTextura(part,chaveLocal,o.prioridade);
+      const pedacos = dividida(o, tipoKey, part, eixos, extra);
+      if (pedacos) { parts.push(...pedacos); return pedacos[0]; }
       parts.push(part);
       return part;
+    }
+    // «Dividir» (o.div = {dir: "v" | "h", expr}): a placa parte-se em pedaços encostados (sem folga), com a mesma sintaxe
+    // das zonas. «v» = cortes verticais (pedaços lado a lado na largura; numa lateral, na profundidade); «h» = cortes
+    // horizontais (pedaços uns por cima dos outros; num teto ou fundo, na profundidade). Cada pedaço é uma peça: desenho,
+    // medida de corte e linha de custeio próprios, orlas iguais às da peça inteira. As ferragens ficam no 1.º pedaço.
+    function dividida(o, tipoKey, part, eixos, extra) {
+      if (!o.div || !DIVIDE.has(tipoKey) || !part.cut || extra.key || extra.role === "front" || o.pratCorrer || o.costaTanque || o.cego) return null;
+      const tk = parseDiv(o.div.expr); if (!tk) return null;
+      const plano = eixos.slice(0, 2), a = o.div.dir === "h" ? (plano.includes("y") ? "y" : "z") : (plano.includes("x") ? "x" : "z");
+      const dim = {x: "w", y: "h", z: "d"}[a], total = part[dim], ck = eixos[0] === a ? "L" : "W";
+      const fixo = tk.reduce((s, t) => s + (t.mm || 0), 0), rs = tk.reduce((s, t) => s + (t.r || 0), 0);
+      const tam = tk.map(t => t.mm || (total - fixo) * t.r / rs);
+      if (fixo >= total || tam.some(v => v < 1)) { errs.push(part.name + ": a divisão «" + o.div.expr + "» não cabe em " + Math.round(total) + " mm (fica inteira)"); return null; }
+      let pos = part[a];
+      return tam.map((v, i) => { const q = {...part, key: part.key + ":dv" + i, name: part.name + " " + (i + 1) + "/" + tam.length, [a]: pos, [dim]: v, cut: {...part.cut, [ck]: v}, hw: i ? [] : part.hw, dv: {i, n: tam.length}}; pos += v; return q; });
     }
     // variantes «+VARAO» do Martelo: varão (com os suportes dele) 70 mm por baixo da prateleira
     function varaoSob(o, r, yShelf, sel) {
@@ -1769,6 +1794,9 @@ const Model = (() => {
         if(comprimento>0 && pt.ctx?.PM>0 && comprimento>pt.ctx.PM)
           W("aviso",nome+" · corrediça "+guia.ref+" de "+comprimento+" mm para profundidade de "+Math.round(pt.ctx.PM)+" mm. Confirme a referência e a folga.",pt.sel||sm);
       }
+      // peça maior do que a placa do material dela (só com as medidas da placa nas Matérias-Primas)
+      for (const pt of L.parts) if (pt.cut && pt.mat && MP[pt.mat] && !cabeNaPlaca(pt.cut.L, pt.cut.W, MP[pt.mat]))
+        W("aviso", `${nome}: ${pt.name} com ${Math.round(pt.cut.L)} × ${Math.round(pt.cut.W)} mm não cabe na placa ${pt.mat} (${Math.round(MP[pt.mat].comp)} × ${Math.round(MP[pt.mat].larg)} mm)` + (DIVIDE.has(pt.tipo) ? " — divida a peça: painel da peça › Dividir" : ""), pt.sel || sm);
       (L.sutado?.avisos || []).forEach(a => W(a.level, nome + " · " + a.text, a.sel || sm));
       L.problemasGavetas.forEach(e => W("erro", nome + " · " + e, sm));
       (L.notasGavetas || []).forEach(e => W("aviso", nome + " · " + e, sm));
@@ -2058,6 +2086,6 @@ const Model = (() => {
   }
 
   return {perfil, alturaEm, caixaSutada, MIN_CORTE_SUTADO, SISTEMAS_CORRER,opcoesLavandaria,nomeLocal, CAT, T, MP, PROD, FRONT, temPortas, uid, clone, clamp, leaf, item, inst, itemH, artigo, caixa, cols, TEMPLATES, BOARDS, boardsAll, mpByTipo, decor, esp, isBoard,
-    newProject, walk, eachMod, findMod, findNode, findItem, findInst, splitLeaf, divide, redivide, parseDiv, planoGavetas, gavetaLocal, interioresDistribuidos, divExpr, mergeAt, joinGroup, collectItems, putSub, takeSub,
+    newProject, walk, eachMod, findMod, findNode, findItem, findInst, splitLeaf, divide, redivide, parseDiv, DIVIDE, cabeNaPlaca, planoGavetas, gavetaLocal, interioresDistribuidos, divExpr, mergeAt, joinGroup, collectItems, putSub, takeSub,
     encostosPlanta, frenteSeparavel, modoFrente, guardadas, trocarFrente, preverFrente, podeAdaptar, adaptarModelo, layout, flat, cost, check, fitWall, repack, parseCommand, reid, migrate, addInst, vsGet, vsGeral, matFor, foot, inRow, defaults, pesAlt, REGRAS, matPadrao, ferrPadrao, hasFronts, corBranca, ticTac, ePuxadorTicTac, ePuxadorJ, puxadorJ, puxadorJGaveta};
 })();

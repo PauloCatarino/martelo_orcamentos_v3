@@ -1633,7 +1633,7 @@ ensaio = """
      const tecla=k=>window.dispatchEvent(new KeyboardEvent("keydown",{key:k,bubbles:true}));
      const separador=nome=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.firstChild.textContent===nome);
      verificar(q("#t-cliente")?.title.length>10,"botão do modo cliente com explicação");
-     verificar(q("header .tag").textContent.includes("3D 12.18d"),"marca de revisão "+q("header .tag").textContent);
+     verificar(q("header .tag").textContent.includes("3D 12.18e"),"marca de revisão "+q("header .tag").textContent);
      // 2.º artigo encostado ao último, com o mesmo afastamento da parede e a mesma elevação
      const primeiro=s.P.modules[0]; primeiro.x=400; primeiro.z=120; primeiro.elev=250;
      const mais=()=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.textContent==="+ Artigo").click();
@@ -2350,6 +2350,66 @@ ensaio = """
        verificar(s.sel?.type==="leaf" && +g?.value===15 && g.title.includes("zona de baixo"),"ângulo do grupo no painel da zona");
        g.value="0"; g.dispatchEvent(new Event("change")); s.render(); await cede();
        verificar(!("ang" in M0().root) && !s.layouts[0].L.parts.some(p=>p.poly),"ângulo 0 no painel da zona");
+     }
+     // 12.18e · PEÇA MAIOR DO QUE A PLACA: aviso (só com as medidas da placa conhecidas) e «Dividir» (o.div) no painel
+     // da peça: N pedaços encostados, uma linha de custeio por medida; repor = retrato inicial
+     {
+       const perto=(a,b,t=0.01)=>Math.abs(a-b)<=t;
+       const novo=Model.TEMPLATES.vazio.make(); Object.assign(novo,{name:"PLACA",h:2440,w:3064,d:600,x:0}); novo.estrutura=[...Model.caixa({portas:0}),Model.inst("lateral_acab",{lado:"E"})];
+       novo.root={id:"gpl",dir:"v",sizes:[null,null],ratio:[1,1],adj:{},kids:[{id:"zpl1",items:[]},{id:"zpl2",items:[],sub:Model.artigo({name:"MOD_PLACA",estrutura:Model.caixa({portas:0})})}]};
+       c.ids(new Proxy({}, {get:(_,k)=>k}));
+       s.P.modules=[novo]; s.sel=null; s.limpaHistorico(); s.render(); await cede();
+       const M0=()=>s.P.modules[0], pecas=()=>s.layouts.filter(l=>l.top===M0()).flatMap(l=>l.L.parts);
+       const costa=M0().estrutura.find(o=>o.tipo==="costas"), de=o=>pecas().filter(p=>p.inst===o.id && p.cut);
+       const retrato=()=>JSON.stringify([pecas().map(p=>[p.key,p.name,p.x,p.y,p.z,p.w,p.h,p.d,p.cut,p.hw]),{...c.configDe(M0()).config,desenho:null}]);
+       const avisos=o=>s.warns.filter(a=>a.text.includes("não cabe na placa") && a.sel?.inst===o.id);
+       const cp=n=>[...document.querySelectorAll("#inspector .fld")].find(f=>f.querySelector("span")?.textContent===n)?.querySelector("input");
+       const bt=n=>[...document.querySelectorAll("#inspector button")].find(b=>b.textContent===n);
+       const poe=async v=>{ const i=cp("Divisão linear"); i.value=v; i.dispatchEvent(new Event("change")); s.render(); await cede(); };
+       const ret0=retrato(), c0=de(costa)[0], ref=c0.mat, guardada=Model.MP[ref];
+       verificar(de(costa).length===1 && c0.cut.L>3000 && c0.cut.W>2300,"costa do ensaio "+JSON.stringify(c0.cut));
+       // material sem medidas de placa: não avisa; com placa 2800 × 2070: avisa, com a peça, as medidas e como resolver
+       Model.MP[ref]={...guardada,comp:null,larg:null}; s.render(); await cede();
+       verificar(!avisos(costa).length,"aviso de placa sem medidas da placa");
+       Model.MP[ref]={...guardada,comp:2800,larg:2070}; s.render(); await cede();
+       const av=avisos(costa);
+       verificar(av.length===1 && av[0].level==="aviso" && av[0].text.includes(Math.round(c0.cut.L)+" × "+Math.round(c0.cut.W)+" mm") && av[0].text.includes("(2800 × 2070 mm)") && av[0].text.includes("painel da peça › Dividir"),"aviso de placa "+JSON.stringify(s.warns.map(a=>a.text)));
+       // clicar no aviso seleciona a peça e o painel mostra «Dividir»
+       [...document.querySelectorAll("#warn .witem")].find(e=>e.textContent.includes("Costas") && e.textContent.includes("não cabe na placa")).click(); await cede();
+       verificar(s.sel?.inst===costa.id && [...document.querySelectorAll("#inspector h4")].some(x=>x.textContent==="Dividir") && cp("Divisão linear")?.title.includes("1:1:1:1") && bt("‖ Vertical")?.classList.contains("on") && bt("═ Horizontal")?.title,"painel «Dividir» "+JSON.stringify(s.sel));
+       // vertical 1:1:1:1 = 4 pedaços lado a lado; a soma das larguras é a da peça inteira; custeio: 1 linha com qt 4
+       await poe("1:1:1:1");
+       { const ps=de(costa), ls=c.configDe(M0()).config.estrutura.filter(e=>/^COSTA/.test(e.peca_id));
+         verificar(costa.div?.dir==="v" && costa.div.expr==="1:1:1:1" && ps.length===4 && perto(ps.reduce((n,p)=>n+p.w,0),c0.w) && perto(ps.reduce((n,p)=>n+p.cut.L,0),c0.cut.L)
+           && ps.every((p,i)=>perto(p.cut.W,c0.cut.W) && p.h===c0.h && p.cut.o===c0.cut.o && p.dv.i===i && perto(p.x,c0.x+i*c0.w/4) && p.name==="Costas "+(i+1)+"/4"),"dividir vertical 1:1:1:1 "+JSON.stringify(ps.map(p=>[p.name,p.x,p.w,p.cut])));
+         verificar(ls.length===1 && ls[0].qt===4 && ls[0].comp===Math.round(c0.cut.L/4) && ls[0].larg===Math.round(c0.cut.W),"custeio da costa dividida "+JSON.stringify(ls));
+         verificar(!avisos(costa).length,"aviso de placa depois de dividir "+JSON.stringify(s.warns.map(a=>a.text)));
+         verificar([...document.querySelectorAll("#inspector p.muted")].some(x=>x.textContent.startsWith("4 pedaços: ")),"lista dos pedaços no painel"); }
+       // medida fixa + resto: duas medidas = duas linhas no custeio
+       await poe("1000mm:1");
+       { const ps=de(costa), ls=c.configDe(M0()).config.estrutura.filter(e=>/^COSTA/.test(e.peca_id));
+         verificar(ps.length===2 && perto(ps[0].cut.L,1000) && perto(ps[1].cut.L,c0.cut.L-1000) && ls.length===2 && ls.every(l=>l.qt===1) && avisos(costa).length===0,"dividir 1000mm:1 "+JSON.stringify([ps.map(p=>p.cut),ls])); }
+       // horizontal: pedaços uns por cima dos outros; cada um ainda tem o comprimento todo, por isso o aviso continua
+       bt("═ Horizontal").click(); await cede(); await poe("1:1");
+       { const ps=de(costa);
+         verificar(costa.div.dir==="h" && ps.length===2 && ps.every(p=>perto(p.cut.L,c0.cut.L) && perto(p.cut.W,c0.cut.W/2) && p.w===c0.w) && perto(ps[1].y,ps[0].y+c0.h/2) && avisos(costa).length===2,"dividir horizontal "+JSON.stringify([ps.map(p=>[p.y,p.h,p.cut]),s.warns.map(a=>a.text)])); }
+       // expressão que não se lê: fica como estava; «1» ou vazio = peça inteira = retrato inicial
+       await poe("abc"); verificar(costa.div.expr==="1:1","divisão ilegível mudou a peça "+JSON.stringify(costa.div));
+       await poe("1"); verificar(!("div" in costa),"«1» não tirou a divisão");
+       if(guardada) Model.MP[ref]=guardada; else delete Model.MP[ref];
+       s.render(); await cede();
+       verificar(retrato()===ret0,"repor a divisão não deu o retrato inicial");
+       // as outras peças: teto e fundo (v = largura, h = profundidade), lateral (v = profundidade, h = altura), lateral de
+       // acabamento e a lateral de um módulo dentro de uma zona — N pedaços, área igual, linha de custeio com a quantidade
+       const sub=M0().root.kids[1].sub, area=ps=>ps.reduce((n,p)=>n+p.cut.L*p.cut.W,0);
+       for(const [o,dir,eixo] of [[M0().estrutura.find(x=>x.tipo==="teto"),"v","w"],[M0().estrutura.find(x=>x.tipo==="fundo"),"h","d"],[M0().estrutura.find(x=>x.tipo==="lateral"),"v","d"],
+           [M0().estrutura.find(x=>x.tipo==="lateral"),"h","h"],[M0().estrutura.find(x=>x.tipo==="lateral_acab"),"h","h"],[sub.estrutura.find(x=>x.tipo==="lateral"),"h","h"],[sub.estrutura.find(x=>x.tipo==="costas"),"v","w"]]) {
+         const a=de(o), e0=JSON.stringify(c.configDe(M0()).config).length; o.div={dir,expr:"1:1:1"}; s.render(); await cede();
+         const b=de(o), cfg=JSON.stringify(c.configDe(M0()).config);
+         verificar(a.length===1 && b.length===3 && perto(area(b),area(a),1) && perto(b.reduce((n,p)=>n+p[eixo],0),a[0][eixo]) && b.every(p=>perto(p[eixo],a[0][eixo]/3)) && /"qt":3/.test(cfg) && cfg.length!==e0,"dividir "+o.tipo+" "+dir+" "+JSON.stringify([a.map(p=>[p.w,p.h,p.d,p.cut]),b.map(p=>[p.w,p.h,p.d,p.cut])]));
+         delete o.div; s.render(); await cede();
+       }
+       verificar(retrato()===ret0,"retrato depois de dividir e repor as outras peças");
      }
      c.ids({});
    }

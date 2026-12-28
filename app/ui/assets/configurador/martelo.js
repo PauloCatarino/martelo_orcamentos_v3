@@ -907,9 +907,14 @@
         const orlaPrevista=layout.parts.some(p=>p.inst===o.id && p.cut) && !["gavetas_ext","gaveta_int"].includes(o.tipo)
           ? String(v?.orla||o.orla||"") : "";
         const extraO = {...extra0,orlaPrevista, trocas: trocasDe(o, art, layout.parts)}, extra = extraO;
-        soltasDe(o, lista, extra0, Math.max(1, layout.parts.filter(p => p.inst === o.id && p.cut && p.role !== "drawerbox").length), v || null);
+        soltasDe(o, lista, extra0, Math.max(1, layout.parts.filter(p => p.inst === o.id && p.cut && p.role !== "drawerbox" && !(p.dv && p.dv.i)).length), v || null);
 
-        if (o.como || o.cego || (o.tipo==="teto" && o.recuoTampo!=null)) { // «tipo de peça» trocado: vai a peça desse tipo, com as medidas do sítio onde está
+        const pedacos = cod ? layout.parts.filter(p => p.inst === o.id && p.cut && p.dv) : [];
+        if (pedacos.length) { // «Dividir» (o.div): uma linha por medida, com a quantidade de pedaços iguais
+          const grupos = {};
+          pedacos.forEach(p => { const k = Math.round(p.cut.L) + "x" + Math.round(p.cut.W); (grupos[k] = grupos[k] || {c: Math.round(p.cut.L), l: Math.round(p.cut.W), q: 0}).q++; });
+          Object.values(grupos).forEach(g => junta(lista, cod, {...extra, qt: g.q, comp: g.c, larg: g.l}));
+        } else if (o.como || o.cego || (o.tipo==="teto" && o.recuoTampo!=null)) { // «tipo de peça» trocado: vai a peça desse tipo, com as medidas do sítio onde está
           const grupos = {};
           layout.parts.filter(p => p.inst === o.id && p.cut).forEach(p => { const k = Math.round(p.cut.L) + "x" + Math.round(p.cut.W); (grupos[k] = grupos[k] || {c: Math.round(p.cut.L), l: Math.round(p.cut.W), q: 0}).q++; });
           Object.values(grupos).forEach(g => junta(lista, cod, {...extra, qt: g.q, comp: g.c, larg: g.l}));
@@ -1432,7 +1437,7 @@
   }},"Gravar dados e 3D");
   const row = h("div", {id: "mt-row"}, bVoltar, tabs, estado, gravar3d, h("button",{class:"so-interno",title:"Compare linhas e preços ou duplique a versão gravada. A cópia não inclui alterações só em rascunho.",onclick:compararVersao},"Comparar / versão"), h("button",{class:"so-interno",title:"Simula todos os artigos e assinala diferenças de custeio, referências e quantidades sem alterar o orçamento.",onclick:()=>correr(false,true)},"Verificar orçamento 3D"), bPreco, bCriar, bTodos);
   document.querySelector("header").after(row);
-  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.18d";
+  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.18e";
   const diz = t => { estado.textContent = t; estado.title = t; if (B) B.dizer(t); };
 
   const artigoDe = id => S.P.modules.find(m => m.id === id);

@@ -2737,6 +2737,18 @@
     else if (main && main.cut) box.append(h("h4", {}, "Medida de corte"), h("p", {}, h("b", {}, `${mm(main.cut.L)} × ${mm(main.cut.W)} × ${main.cut.T} mm`), parts.filter(p => p.cut && p.role !== "drawerbox").length > 1 ? ` (${parts.filter(p => p.cut && p.role !== "drawerbox").length} peças)` : ""),
       h("div", {class: "formula"}, `COMP = ${t.medidas.COMP} · LARG = ${t.medidas.LARG || "—"}`));
     else if (main) box.append(h("div", {class: "formula"}, `COMP = ${t.medidas.COMP} → ${mm(main.w)} mm`));
+    // «Dividir» (o.div): partir a peça em pedaços quando não cabe na placa (mesma sintaxe da divisão das zonas)
+    if (sel.type === "peca" && Model.DIVIDE.has(tipo) && main && main.cut && !o.pratCorrer && !o.costaTanque && !o.cego) {
+      const dir = (o.div || {}).dir || ui.dirPeca || "v", ped = parts.filter(p => p.cut && p.dv);
+      const TIP = "Parte a peça em pedaços encostados (sem folga), cada um com a sua medida de corte e a sua linha no custeio; as orlas ficam iguais às da peça inteira. Ex.: 1:1:1:1 = 4 pedaços iguais · 1200mm:1 = um de 1200 mm e o resto. Vazio ou 1 = peça inteira";
+      const ex = h("input", {type: "text", value: (o.div || {}).expr || "", placeholder: "1 (inteira)", "aria-label": "Dividir a peça", title: TIP});
+      const aplicar = v => { v = String(v || "").trim(); if (!v || v === "1") return change(() => { delete o.div; }); if (!Model.parseDiv(v)) return toast("Divisão não reconhecida: use 1:1, 1:1:1:1, 1200mm:1…"); change(() => { o.div = {dir, expr: v}; }); };
+      ex.addEventListener("change", () => aplicar(ex.value));
+      const sentido = h("div", {class: "seg"}, ...Object.entries({v: "‖ Vertical", h: "═ Horizontal"}).map(([k, v]) => h("button", {class: dir === k ? "on" : "", title: k === "v" ? "Cortes verticais: pedaços lado a lado (numa lateral, ao longo da profundidade)" : "Cortes horizontais: pedaços uns por cima dos outros (num teto ou fundo, ao longo da profundidade)", onclick: () => { ui.dirPeca = k; if (o.div) change(() => { o.div.dir = k; }); else renderInspector(); }}, v)));
+      box.append(h("h4", {}, "Dividir"), field("Sentido", sentido), field("Divisão linear", ex, "1 = parte do que sobra · mm = medida fixa · vazio ou 1 = peça inteira" + (dir === "v" ? " · da esquerda para a direita" : " · de baixo para cima")),
+        h("div", {class: "chips"}, ...["1", "1:1", "1:1:1", "1:1:1:1"].map(x => h("button", {class: "chip", title: x === "1" ? "Peça inteira (tira a divisão)" : "Dividir em " + x.split(":").length + " pedaços iguais", onclick: () => aplicar(x)}, x))));
+      if (ped.length) box.append(h("p", {class: "muted"}, ped.length + " pedaços: " + ped.map(p => mm(p.cut.L) + " × " + mm(p.cut.W)).join(" · ") + " mm"));
+    }
     // variante de orla (como na biblioteca de peças do Martelo: Lateral [2000], [2222]…)
     if (!o.aro && main && (main.cut || tipo === "guarnicao")) box.append(h("h4", {}, tv.vm ? "Variante (Biblioteca de peças do Martelo)" : "Variante (orlas)"), field(`${tv.n} [C1 C2 L1 L2]`, orlaSelect(o, tv), "0 = sem orla · 1 = orla 0,4 mm · 2 = orla 1,0 mm; pesa no custo" + (t.vm ? " · «composta» junta ferragens (pés, pendurais, suportes, dobradiças…)" : "")));
     // material (3 níveis)
