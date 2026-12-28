@@ -1089,7 +1089,9 @@
       if(!m.libId && !m.martelo) aplicarOrlasInset(m);
       Model.reid(m); Model.migrate({modules: [m]}); m.z = 0; m.rot = 0;
       if(m.adaptarVao==null && !m.libId) Model.adaptarModelo(P,m,true);
-      if(window.MARTELO_CFG?.proximoNome && /^(?:RP[_ ]|ROUPEIRO|CANTO CEGO)/i.test(m.name))
+      if(window.MARTELO_CFG?.proximoNome && !m.objeto && (m.lavandaria || /^(?:LAV[_ ]|LAVANDARIA)/i.test(m.name)))
+        m.name=window.MARTELO_CFG.proximoNome("LAV");
+      else if(window.MARTELO_CFG?.proximoNome && /^(?:RP[_ ]|ROUPEIRO|CANTO CEGO)/i.test(m.name))
         m.name=window.MARTELO_CFG.proximoNome();
       if (m.elev > 0) { m.x = x != null ? Math.max(0, Math.round(x / 10) * 10) : 0; P.modules.push(m); }
       else {
@@ -1245,7 +1247,7 @@
     if (sel.type === "peca") { const o = Model.findInst(m, sel.inst); if (T[o.tipo].coloc !== "painel") return toast("Só os painéis livres se duplicam; as outras peças da estrutura são únicas"); return change(() => { const c = clone(o); c.id = Model.uid("e"); c.p.x = (+c.p.x || 0) + 50; m.estrutura.push(c); sel = {type: "peca", mod: m.id, inst: c.id}; }); }
     if (sel.type === "module") {
       if (isSub(m)) return toast("Este bloco está dentro de uma zona: grave-o na biblioteca e arraste-o para outra zona");
-      const c = Model.reid(clone(m)); c.name = /^RP_\d+$/i.test(m.name) && window.MARTELO_CFG?.proximoNome ? window.MARTELO_CFG.proximoNome() : m.name + " (cópia)";
+      const c = Model.reid(clone(m)); c.name = /^(?:RP|LAV)_\d+$/i.test(m.name) && window.MARTELO_CFG?.proximoNome ? window.MARTELO_CFG.proximoNome(/^LAV/i.test(m.name) ? "LAV" : "RP") : m.name + " (cópia)";
       change(() => { const right = m.x + Model.foot(m).w; if (Model.inRow(m)) P.modules.forEach(o => { if (Model.inRow(o) && o.x >= right - 1) o.x += m.w; }); c.x = right; P.modules.push(c); sel = {type: "module", mod: c.id}; });
     }
   }

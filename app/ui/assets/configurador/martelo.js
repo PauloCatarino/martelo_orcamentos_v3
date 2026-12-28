@@ -135,7 +135,9 @@
     // sem portas nem gavetas exteriores e com o nome a ser só um código (RP_01, R2, «Artigo novo»): «CLOSET SEM PORTAS»;
     // um nome que diz o que é («Estante», «Caixa») continua a ser o título
     const closet = !np && !pecas("gavetas_ext").length && /^(?:[A-Z]{1,4}_?\d+|Artigo novo)$/i.test(String(m.name).trim());
-    const titulo = m.tit ? String(m.tit).toUpperCase() : np && m.canto?.caixotes ? `COLUNA DE CANTO ${np} PORTA${np > 1 ? "S" : ""} ABRIR` : np ? `ROUPEIRO ${np} PORTA${np > 1 ? "S" : ""} ${abrir ? "ABRIR" : "CORRER"}` : m.root?.kids?.some(n=>n.sub?.retorno) ? "CLOSET EM U SEM PORTAS" : closet ? "CLOSET SEM PORTAS" : String(m.name).toUpperCase();
+    // artigo de lavandaria (o próprio ou um módulo lá dentro): «LAVANDARIA» em vez de «ROUPEIRO n PORTAS»
+    const lav = arts.some(a => a.lavandaria || a.maquina || /^(?:lavandaria|LAV_\d+$)/i.test(String(a.name || "")));
+    const titulo = m.tit ? String(m.tit).toUpperCase() : np && m.canto?.caixotes ? `COLUNA DE CANTO ${np} PORTA${np > 1 ? "S" : ""} ABRIR` : lav ? "LAVANDARIA" : np ? `ROUPEIRO ${np} PORTA${np > 1 ? "S" : ""} ${abrir ? "ABRIR" : "CORRER"}` : m.root?.kids?.some(n=>n.sub?.retorno) ? "CLOSET EM U SEM PORTAS" : closet ? "CLOSET SEM PORTAS" : String(m.name).toUpperCase();
     return [titulo, ...[...new Set(linhas)].map(l => "- " + l)].join("\n"); // linhas iguais (um rodapé por módulo em zonas): uma só vez
   }
   // Descrição escrita à mão que acompanha o desenho. O utilizador muda o título ou uma linha (ex.: «Puxador tic-tac») e
@@ -1456,9 +1458,11 @@
     if (ult) { m.x = fim(ult); m.z = M.foot(ult).z; m.elev = ult.elev || 0; }
     S.P.modules.push(m); return m;
   }
-  function proximoNome() {
+  // prefixo «LAV»: artigos de lavandaria (LAV_01, LAV_02…); sem prefixo, os roupeiros de sempre (RP_01…)
+  function proximoNome(prefixo="RP") {
     const nomes = [...S.P.modules.map(m=>m.name), ...ITENS.flatMap(i=>[i.codigo,i.nome])];
-    return "RP_"+String(1+Math.max(0,...nomes.map(n=>Number(/^R(?:P_)?(\d+)$/i.exec(n)?.[1]||0)))).padStart(2,"0");
+    const re = prefixo==="RP" ? /^R(?:P_)?(\d+)$/i : new RegExp("^"+prefixo+"_(\\d+)$","i");
+    return prefixo+"_"+String(1+Math.max(0,...nomes.map(n=>Number(re.exec(n)?.[1]||0)))).padStart(2,"0");
   }
 
   async function transferirArtigo(copiar) {

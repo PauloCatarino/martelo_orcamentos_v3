@@ -2422,6 +2422,19 @@ ensaio = """
        verificar(await titulo(faz("RP_08",{portas:2}))==="ROUPEIRO 2 PORTAS ABRIR","título do artigo com portas");
        verificar(await titulo(faz("RP_09",{portas:0,gav:2}))==="RP_09","título do artigo só com gavetas exteriores");
        { const a=faz("RP_10",{portas:0}); a.tit="Estante à medida"; verificar(await titulo(a)==="ESTANTE À MEDIDA","título escrito no artigo"); }
+       // LAVANDARIA: o artigo com um módulo de lavandaria lá dentro (ou com o código LAV_nn) tem o título «LAVANDARIA»;
+       // o título próprio do módulo fica; um módulo de lavandaria inserido como artigo recebe o código LAV_01, LAV_02…
+       {
+         const semPes=()=>{ const l=Model.TEMPLATES.lavInf1.make(); l.estrutura=l.estrutura.filter(o=>o.tipo!=="pes"); return l; }; // (os pés pedem uma prioridade que este ensaio não tem)
+         const a=faz("RP_11",{portas:0}); a.root={id:"zlav",items:[],sub:semPes()};
+         verificar(await titulo(a)==="LAVANDARIA","título do artigo com módulo de lavandaria");
+         verificar(await titulo(faz("LAV_07",{portas:1}))==="LAVANDARIA","título do artigo LAV_nn");
+         verificar(await titulo(semPes())==="MÓDULO INFERIOR DE LAVANDARIA 1 PORTA","título próprio do módulo de lavandaria");
+         s.P.modules=[]; s.render();
+         s.insertModule(Model.TEMPLATES.lavInf1.make(),null); s.insertModule(Model.TEMPLATES.lavSup1.make(),null); s.insertModule(Model.TEMPLATES.roupeiro.make(),null); s.insertModule(Model.TEMPLATES.lavObjMaq.make(),null); await cede();
+         const nomes=s.P.modules.map(m=>m.name);
+         verificar(nomes[0]==="LAV_01" && nomes[1]==="LAV_02" && /^RP_\d+$/.test(nomes[2]) && nomes[3]==="Máquina de lavar" && window.MARTELO_CFG.proximoNome("LAV")==="LAV_03" && /^RP_\d+$/.test(window.MARTELO_CFG.proximoNome()),"códigos LAV_nn "+JSON.stringify(nomes));
+       }
        // estante com 4 módulos em zonas, cada um com rodapé e rodateto: as linhas iguais aparecem uma só vez
        {
          const NL=String.fromCharCode(10), mod=i=>Model.artigo({name:"M"+i,estrutura:Model.caixa({rod:100,rodateto:100})});
