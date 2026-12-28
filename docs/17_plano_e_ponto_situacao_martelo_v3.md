@@ -6970,3 +6970,54 @@ migração na base MySQL, custeio na base real.
 3. Voltar ao configurador, mesma guarnição → «Preço de …». Esperado: a aba vai como «Enchimento Guarnição[2200]», sem aviso.
 4. Mudar a aba para «Enchimento [2000]», «Enchimento [0000]» e «Sem aba». Esperado: funcionam como antes.
 5. Abrir um desenho antigo com guarnição. Esperado: a aba continua em «Enchimento [2000]» e o preço não muda.
+
+## 28-12-2026 — Revisão «3D 12.18e»: peça maior do que a placa (aviso + «Dividir»), «Exportar TUDO» com os Desenhos 3D, email com os desenhos do cliente, descrição automática
+
+| Tema | O que mudou |
+|---|---|
+| Peça maior do que a placa | O configurador avisa quando a medida de corte de uma peça não cabe na placa do material dela (comprimento × largura das Matérias-Primas; a peça pode rodar). Sem medidas da placa no material, não avisa. Clicar no aviso seleciona a peça. |
+| «Dividir» a peça | No painel da peça, por baixo de «Medida de corte»: «Sentido» (Vertical / Horizontal) e «Divisão linear» (`1:1:1:1`, `1200mm:1`…). A peça passa a N pedaços encostados, cada um com a sua medida e a sua linha no custeio. Vale para laterais, lateral de acabamento, teto, fundo, costas e painéis livres. |
+| «Exportar TUDO» | Depois das 6 exportações gera também o PDF dos «Desenhos 3D», se houver itens do «Configurar 3D». Não pergunta «Falta alguma coisa?»: gera e diz na linha de estado quantos lembretes há. Sem itens 3D, diz na linha de estado. |
+| Email do orçamento | Junta aos anexos os PDF e imagens da pasta do orçamento (pasta da versão e pasta do orçamento, só o nível de cima) cujo nome começa pela «Ref. Cliente». Aparecem na lista de anexos e podem ser tirados. |
+| Descrição automática | Artigo sem portas com nome só de código: «CLOSET SEM PORTAS». Artigo de lavandaria: «LAVANDARIA» e código `LAV_01`, `LAV_02`… ao inserir um módulo de lavandaria. Linhas iguais (rodapé / rodateto de vários módulos) aparecem uma só vez. |
+
+Sem migrações. Verificado: ensaio do ecrã do configurador e testes Python (com serviços e diálogo de mentira; nenhum
+email enviado). Não verificado: janela do Martelo, orçamento 261292, custeio na base real, envio de email verdadeiro.
+
+**Atenção ao preço:** dividir uma peça muda o custeio (mais peças para cortar e orlar; a área de placa é a mesma). Numa
+variante composta (ex.: fundo com pés) as ferragens da Biblioteca contam por pedaço: confirmar a quantidade.
+
+### Guião de teste (Paulo)
+
+**A · Peça maior do que a placa** (orçamento 261292, item RP_01)
+1. Abrir o RP_01 no «Configurar 3D». Confirmar «3D 12.18e» no topo.
+2. Abrir a lista de avisos (botão «⚠ … avisos», por cima do desenho). Esperado: um aviso do género «RP_01: Costas com 3060 × 2425 mm não cabe na placa PLC… (2800 × 2070 mm) — divida a peça: painel da peça › Dividir». (Se não aparecer: ver nas Matérias-Primas se esse material tem «Comprimento» e «Largura» preenchidos.)
+3. Clicar no aviso. Esperado: a costa fica selecionada e o painel da direita mostra «Medida de corte» e, logo por baixo, «Dividir».
+4. Em «Dividir»: «Sentido» = «‖ Vertical»; «Divisão linear» = `1:1:1:1` + Enter (ou o atalho `1:1:1:1`). Esperado: a costa passa a 4 pedaços lado a lado («Costas 1/4» … «4/4»), cada um com cerca de 765 × 2425; por baixo do campo lê-se «4 pedaços: …»; o aviso da placa desaparece.
+5. «Preço de …». Esperado: a costa aparece numa linha com quantidade 4 e a medida do pedaço.
+6. «Divisão linear» = `1200mm:1`. Esperado: 2 pedaços, um de 1200 e outro com o resto; no custeio, 2 linhas.
+7. «Sentido» = «═ Horizontal» e `1:1`. Esperado: 2 pedaços, um por cima do outro, com a largura toda; o aviso volta (cada pedaço continua com 3060 de comprimento).
+8. «Divisão linear» = `1` (ou apagar). Esperado: a costa volta a ser uma peça só e o preço volta ao inicial.
+9. Repetir o passo 4 num teto, num fundo, numa lateral e numa lateral de acabamento. Esperado: no teto e no fundo, «Vertical» parte na largura e «Horizontal» na profundidade; na lateral, «Vertical» parte na profundidade e «Horizontal» na altura.
+10. Clicar numa porta ou numa prateleira. Esperado: não há «Dividir» (ficaram de fora).
+
+**B · «Exportar TUDO» com os Desenhos 3D** (Orçamentos → abrir o orçamento → separador «Relatórios» → «Relatório de Orçamento»)
+1. Num orçamento com itens feitos no «Configurar 3D», clicar «Exportar TUDO». Esperado: a caixa do resumo com os 6 ficheiros e a nota «A seguir: PDF dos Desenhos 3D…».
+2. Fechar a caixa. Esperado: a linha de estado mostra o progresso das imagens e, no fim, a caixa «PDF dos desenhos 3D criado em: …»; a linha de estado diz «Desenhos 3D: PDF criado com N item(ns).» e, se houver lembretes, «Atenção: N lembrete(s) «Falta alguma coisa?»…». Não aparece a pergunta «Falta alguma coisa?».
+3. «Abrir Pasta». Esperado: lá estão os 6 ficheiros e o `Desenhos_3D_<num>_<versão>.pdf`.
+4. Num orçamento sem itens 3D, «Exportar TUDO». Esperado: só o resumo; a linha de estado diz «Exportar tudo: sem itens feitos no «Configurar 3D» — o PDF dos Desenhos 3D não foi gerado.»
+5. Botão «Exportar Desenhos 3D» sozinho. Esperado: continua como antes (pergunta «Falta alguma coisa?» se houver lembretes).
+
+**C · Email com os desenhos do cliente** (mesmo separador)
+1. Num orçamento com «Ref. Cliente» preenchida (ex.: 2607053), pôr na pasta do orçamento um PDF e uma imagem com o nome começado por essa referência (ex.: `2607053_planta.pdf`).
+2. «Enviar Orçamento por Email». Esperado: na lista de anexos do email estão o PDF do orçamento e os ficheiros começados por 2607053; a linha de estado diz «Email: N desenho(s) do cliente juntos aos anexos…».
+3. Selecionar um desenho na lista e «Remover selecionado». Esperado: sai da lista (não é apagado da pasta).
+4. «Cancelar» (ou enviar para si próprio para ver os anexos a chegar).
+5. Orçamento sem «Ref. Cliente». Esperado: só o PDF do orçamento, como antes.
+
+**D · Descrição automática** («Configurar 3D»)
+1. «+ Artigo» (RP_nn), caixa sem portas nem gavetas. Ver a descrição no painel do artigo. Esperado: título «CLOSET SEM PORTAS».
+2. Juntar 2 portas. Esperado: «ROUPEIRO 2 PORTAS ABRIR» (como antes).
+3. Biblioteca → Lavandarias → «Inferior 1 porta». Esperado: o artigo novo chama-se `LAV_01`; outro módulo de lavandaria dá `LAV_02`.
+4. Num RP_nn, meter um módulo de lavandaria numa zona. Esperado: título da descrição «LAVANDARIA».
+5. Estante com 4 módulos em zonas, cada um com rodapé H100 e rodateto H100. Esperado: «Rodapé H100 · Frente» e «Rodateto H100 · Frente» aparecem uma só vez.

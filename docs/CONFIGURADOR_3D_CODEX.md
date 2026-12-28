@@ -1313,3 +1313,55 @@ com tooltip, limite ±3000, 0 ou vazio tira. «Afastar do início» continua a e
   `tests/test_configurador_traducao.py::test_recuos_para_fora_aumentam_a_zona`;
   `tests/test_migracao_enchimento_guarnicao_2200.py` (SQLite). **Não visto:** a janela verdadeira do Martelo, a
   migração numa base MySQL, um custeio na base real.
+
+## 3D 12.18e (Claude, 28-12-2026) — Peça maior do que a placa: aviso e «Dividir»; descrição automática (closet, lavandaria, linhas repetidas)
+
+**1 · Aviso «não cabe na placa».** `Model.check` (`model.js`): para cada peça com corte e material, compara a medida de
+corte com a placa do material (`MP[ref].comp` × `MP[ref].larg`, que vêm de `comprimento` / `largura` das
+Matérias-Primas em `materias_para_configurador`). Regra em `cabeNaPlaca`: a mesma do plano de corte
+(`plano_corte.py`, `rotacao=True`) — a peça pode rodar na placa; **sem** os 3 mm de serra do plano de corte e com 0,5 mm
+de tolerância. Material sem as duas medidas: não avisa. As Matérias-Primas não dizem se a placa tem veio, por isso o
+aviso não o considera (uma peça que só cabe rodada num material com veio não é avisada).
+- Texto: «`<artigo>`: `<peça>` com C × L mm não cabe na placa `<ref>` (C × L mm) — divida a peça: painel da peça ›
+  Dividir» (a dica só nas peças que se podem dividir). Nível «aviso»; clicar seleciona a peça (`sel` do aviso).
+
+**2 · «Dividir» a peça.** `o.div = {dir: "v" | "h", expr}` na peça da estrutura; `expr` é a divisão linear das zonas
+(`parseDiv`: `1:1:1:1`, `1200mm:1`, `3{1}`…). Vazio ou `1` = peça inteira (apaga `o.div`).
+- **Motor (`model.js`, `dividida`, chamada no fim de `piece`).** A placa já calculada é trocada por N pedaços
+  encostados, sem folga: `key` = `<id>:dvN`, `name` = «Costas 1/4», caixa e `cut` do pedaço, mesma orla, `dv: {i, n}`.
+  As ferragens da peça (`hw`) ficam no 1.º pedaço. «v» = cortes verticais (eixo x; numa lateral, o z); «h» = cortes
+  horizontais (eixo y; num teto ou fundo, o z). Da esquerda para a direita / de baixo para cima / de trás para a frente.
+  Divisão que não cabe (medidas fixas ≥ a peça, ou pedaço < 1 mm): a peça fica inteira e sai erro de fórmula.
+- **Peças que se dividem (`Model.DIVIDE`):** lateral, lateral de acabamento, teto, fundo, costas e painel livre, do
+  artigo e dos blocos dentro de zonas. **De fora:** portas e gavetas, prateleiras / divisórias / peças do interior,
+  rodapé, rodateto, remates, guarnição, lateral do canto cego, costa do tanque e a gaveta de correr. Módulos da
+  Biblioteca de Módulos metidos numa zona (`mmod`) desenham os pedaços mas vão para o custeio como módulo (sem divisão).
+- **Custeio (`martelo.js`, `estruturaDe`).** Ramo novo, antes dos outros: peça com pedaços (`p.dv`) vai com uma linha por
+  medida (`qt` = pedaços iguais, `comp` / `larg` do pedaço), como já iam as peças recortadas. Ferragens soltas da peça
+  contam uma vez (não uma por pedaço). Sem alterações no Python. **Atenção:** numa variante composta (ex.:
+  `FUNDO+PES`) a Biblioteca calcula as ferragens por linha: dividida em 4, leva-as 4 vezes — rever o preço.
+- **Painel (`app.js`, `inspectPiece`).** Secção «Dividir», logo por baixo de «Medida de corte»: «Sentido» (‖ Vertical /
+  ═ Horizontal), «Divisão linear» (texto) e atalhos `1`, `1:1`, `1:1:1`, `1:1:1:1`; por baixo, a lista dos pedaços.
+  Expressão que não se lê: aviso rápido e nada muda.
+- **Sutado / divisor em ângulo:** os pedaços entram no recorte como peças normais, mas não foi ensaiado.
+
+**3 · Descrição automática do item (`martelo.js`, `descricaoAuto`).**
+- **a) «CLOSET SEM PORTAS»:** artigo sem portas nem gavetas exteriores cujo nome é só um código (`RP_01`, `R2`,
+  «Artigo novo»: `^[A-Z]{1,4}_?\d+$`). Antes o título era o próprio código. Um nome que diz o que é («Estante»,
+  «Caixa») continua a ser o título; com portas não muda; `m.tit` manda sempre.
+- **b) Lavandaria (commit próprio, fácil de reverter):** título «LAVANDARIA» quando o artigo, ou um módulo dentro dele,
+  é de lavandaria (`a.lavandaria`, `a.maquina`, nome começado por «Lavandaria» ou código `LAV_nn`) e não tem título
+  próprio (`m.tit`); a coluna de canto continua «COLUNA DE CANTO…». `proximoNome(prefixo = "RP")` aceita «LAV»;
+  `insertModule` (`app.js`) dá `LAV_01`, `LAV_02`… aos módulos de lavandaria inseridos como artigo (antes ficavam com
+  o nome do modelo, ex.: «Lavandaria · inferior 1 porta»); duplicar um `LAV_nn` dá o `LAV` seguinte. A máquina de lavar
+  (só desenho) não muda de nome. «+ Artigo» continua a dar `RP_nn` (não sabe o que o artigo vai ser).
+- **c) Linhas iguais uma só vez:** `[...new Set(linhas)]` (um rodapé / rodateto por módulo em zonas dava N linhas
+  iguais). Na descrição mexida à mão (`descricaoMista`) as linhas automáticas repetidas também saem; as escritas pelo
+  utilizador não se tocam.
+
+- **Revisão:** «3D 12.18e» e `BUILD` 20261228-3D12.18e. Sem migrações.
+- Testes: ensaio do ecrã — bloco «12.18e» da placa (sem medidas não avisa; aviso com medidas e dica; clicar no aviso;
+  vertical `1:1:1:1`; `1000mm:1`; horizontal; expressão ilegível; repor = retrato inicial; teto, fundo, lateral,
+  lateral de acabamento e peças de um bloco numa zona) e bloco da descrição (closet, com portas, só gavetas, título
+  próprio, lavandaria, códigos `LAV_nn`, linhas repetidas, descrição à mão). **Não visto:** a janela verdadeira do
+  Martelo, o orçamento 261292 e um custeio na base real.
