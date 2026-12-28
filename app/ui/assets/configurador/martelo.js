@@ -1426,6 +1426,14 @@
   const tabs = h("div", {id: "mt-tabs"});
   const bPreco = h("button", {title: "Pede ao custeio do Martelo o preço, sem gravar nada", onclick: () => correr(false)}, "Preço do Martelo");
   const bCriar = h("button", {class: "p", title: "Cria no orçamento os artigos que ainda não foram criados (itens normais, com as linhas de custeio)", onclick: () => correr(true)}, "Criar no Martelo");
+  // Versão já enviada: fica só de consulta, mas o utilizador pode desbloqueá-la para uma correção (até fechar a janela)
+  const bDesb = h("button", {style: "display:none", title: "Esta versão já foi enviada e está só de consulta. Desbloqueia-a para corrigir artigos e atualizar o custeio sem criar uma versão nova. Volta a ficar bloqueada ao fechar o configurador.", onclick: async () => {
+    if (!await confirma("Esta versão já foi enviada. Desbloquear para corrigir? Criar ou atualizar artigos passa a alterar o custeio e o preço desta versão (o que foi enviado fica no arquivo de envios). Volta a ficar bloqueada ao fechar o configurador.", "Desbloquear")) return;
+    try { await pede("cfg_desbloquear"); } catch (e) { return diz(e.message); }
+    bloqueio = ""; if (tag) { tag.textContent = tag.textContent.replace("🔒 Só consulta", "🔓 Desbloqueada para corrigir"); tag.title = "Versão já enviada, desbloqueada até fechar o configurador."; }
+    bCriar.disabled = bTodos.disabled = false; tabsTxt = ""; desenhaTabs(); precoAtivo();
+    diz("Versão desbloqueada para corrigir. Volta a ficar bloqueada ao fechar o configurador.");
+  }}, "🔓 Desbloquear para corrigir");
   const bVoltar = h("button", {title: "Desenho do cliente, leitura com IA, materiais do orçamento e medidas dos roupeiros", onclick: async () => { if (await guardaJa()) location.href = "../passos/passos.html"; }}, "‹ Pedido e materiais");
   const bTodos = h("button", {title: "Atualiza apenas desenhos alterados sem proteção e cria os novos. Preserva os restantes custeios.", style: "display:none", onclick: () => correr(true, true)}, "Atualizar todos");
   const gravar3d=h("button",{id:"mt-gravar3d",title:"Guarda o projeto completo neste computador, sem criar itens nem alterar o custeio.",onclick:async()=>{
@@ -1442,7 +1450,7 @@
   }},"Gravar dados e 3D");
   const row = h("div", {id: "mt-row"}, bVoltar, tabs, estado, gravar3d, h("button",{class:"so-interno",title:"Compare linhas e preços ou duplique a versão gravada. A cópia não inclui alterações só em rascunho.",onclick:compararVersao},"Comparar / versão"), h("button",{class:"so-interno",title:"Simula todos os artigos e assinala diferenças de custeio, referências e quantidades sem alterar o orçamento.",onclick:()=>correr(false,true)},"Verificar orçamento 3D"), bPreco, bCriar, bTodos);
   document.querySelector("header").after(row);
-  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.18e";
+  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.18f";
   const diz = t => { estado.textContent = t; estado.title = t; if (B) B.dizer(t); };
 
   const artigoDe = id => S.P.modules.find(m => m.id === id);
@@ -1532,6 +1540,8 @@
       bCriar.textContent="Rever custeio protegido";
       bCriar.title="Compara o gravado com a simulação e mantém as linhas manuais.";
     }
+    if(!bDesb.isConnected && bCriar.parentNode) bCriar.before(bDesb);
+    bDesb.style.display=bloqueio?"":"none";
     if(bloqueio) {
       bCriar.disabled=bTodos.disabled=true;
       bCriar.textContent="🔒 Versão bloqueada";

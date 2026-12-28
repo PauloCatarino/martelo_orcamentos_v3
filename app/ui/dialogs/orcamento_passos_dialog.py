@@ -104,6 +104,7 @@ class PedidosPassos:
             "cfg_guardar": self._cfg_guardar,
             "cfg_atualizar": self._cfg_atualizar,
             "cfg_arquivo": self._arquivo,
+            "cfg_desbloquear": self._cfg_desbloquear,
             "cfg_duplicar_versao": self._duplicar_versao,
             "cfg_prever_precos": lambda d: self._precos_linhas(d, False),
             "cfg_aplicar_precos": lambda d: self._precos_linhas(d, True),
@@ -212,6 +213,15 @@ class PedidosPassos:
             return {"vs": dados_passos.valueset_simples(session, self.versao_id),
                     "vs_ops": dados_passos.opcoes_valueset(session, self.versao_id),
                     "vs_prioridades": dados_passos.opcoes_valueset(session, self.versao_id, todas=True)}
+
+    def _cfg_desbloquear(self, _dados: dict) -> dict:
+        """Correção de uma versão já enviada, pedida e confirmada pelo utilizador; acaba ao fechar a janela."""
+        import logging
+        from app.services import orcamento_passos_service
+        orcamento_passos_service.DESBLOQUEADAS.add(self.versao_id)
+        logging.getLogger(__name__).warning(
+            "Configurador 3D: versão %s desbloqueada para corrigir pelo utilizador %s", self.versao_id, self.user_id)
+        return {"bloqueio": ""}
 
     def _cfg_inicio(self, _dados: dict) -> dict:
         with SessionLocal() as session:
@@ -896,6 +906,8 @@ class OrcamentoPassosDialog(QDialog):
 
     def done(self, resultado: int) -> None:
         """Save what was being typed and wait for the running work."""
+        from app.services import orcamento_passos_service
+        orcamento_passos_service.DESBLOQUEADAS.discard(self.versao_id)  # volta a ficar bloqueada
         espera = QEventLoop()
         self.vista.page().runJavaScript(
             "window.guardaJa ? guardaJa() : 0", lambda _: espera.quit()

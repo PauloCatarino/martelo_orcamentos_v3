@@ -582,6 +582,16 @@ def test_estado_bloqueia_3d_mesmo_apos_abrir(base, monkeypatch, tmp_path, estado
             gravar()
     assert s.ler(a.item_id, com_marca=True) == antes
     assert len(ponte.responder("cfg_inicio", {})["itens"]) == 1
+    # «Desbloquear para corrigir»: a mesma janela passa a poder gravar nesta versao, sem mudar o estado
+    from app.services import orcamento_passos_service
+    try:
+        assert ponte.responder("cfg_desbloquear", {}) == {"bloqueio": ""}
+        assert not ponte.responder("cfg_inicio", {})["bloqueio"]
+        with pytest.raises(ValueError, match="O custeio mudou"):  # ja nao e o bloqueio que trava
+            s.atualizar(base.versao, a.item_id, cfg, revisao=a.revisao, forcar=True)
+    finally:
+        orcamento_passos_service.DESBLOQUEADAS.discard(base.versao)
+    assert estado in ponte.responder("cfg_inicio", {})["bloqueio"]
 
 @pytest.mark.parametrize("alvo", ["móvel", "LED", "manual LED", "marca LED", "bloqueio", "enviada"])
 @pytest.mark.parametrize("modo", ["seletiva", "completa", "preços"])

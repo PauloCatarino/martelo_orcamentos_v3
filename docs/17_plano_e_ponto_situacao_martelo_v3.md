@@ -7021,3 +7021,20 @@ variante composta (ex.: fundo com pés) as ferragens da Biblioteca contam por pe
 3. Biblioteca → Lavandarias → «Inferior 1 porta». Esperado: o artigo novo chama-se `LAV_01`; outro módulo de lavandaria dá `LAV_02`.
 4. Num RP_nn, meter um módulo de lavandaria numa zona. Esperado: título da descrição «LAVANDARIA».
 5. Estante com 4 módulos em zonas, cada um com rodapé H100 e rodateto H100. Esperado: «Rodapé H100 · Frente» e «Rodateto H100 · Frente» aparecem uma só vez.
+
+## 28-12-2026 — Configurador 3D, revisão «3D 12.18f»: dividir rodapé e rodateto; corrigir um orçamento já enviado
+
+**A · Dividir o rodapé ou o rodateto**
+1. Orçamento 261226_02 → «Configurar 3D» → artigo com mais de 2,85 m de largura, com rodapé em placa e rodateto.
+2. Abrir a pastilha dos avisos. Esperado: «Rodapé (placa) · Frente com … não cabe na placa … — divida a peça: painel da peça › Dividir».
+3. Clicar no aviso. Esperado: o rodapé fica selecionado e o painel da direita mostra «Dividir».
+4. Sentido «‖ Vertical», atalho `1:1`. Esperado: dois rodapés encostados, cada um com metade do comprimento; o aviso desaparece.
+5. «Preço de …». Esperado: no custeio, uma linha de rodapé com quantidade 2 e o comprimento de cada pedaço.
+6. Repetir no rodateto. Escrever `1` no campo. Esperado: volta a peça inteira.
+
+**B · Corrigir um orçamento já enviado**
+1. Abrir um orçamento no estado «Enviado» (ex.: 261292_01) → «Configurar 3D». Esperado: em cima «🔒 Só consulta», botão «🔒 Versão bloqueada» apagado e, ao lado, «🔓 Desbloquear para corrigir».
+2. Clicar em «🔓 Desbloquear para corrigir». Esperado: pergunta de confirmação. Escolher «Desbloquear».
+3. Esperado: em cima passa a «🔓 Desbloqueada para corrigir»; o botão volta a «Atualizar RP_01 no Martelo» (ou «Rever custeio protegido»).
+4. Mudar uma peça de um artigo e carregar em «Atualizar … no Martelo». Esperado: o custeio e o preço do item mudam; o estado do orçamento continua «Enviado».
+5. Fechar o configurador e voltar a abrir. Esperado: está outra vez «🔒 Só consulta».

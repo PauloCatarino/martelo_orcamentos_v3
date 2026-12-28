@@ -1571,7 +1571,7 @@ ensaio = """
    quadro.close();
    window.itensTeste.find(x=>x.id===13).desenho={name:"Teste"};
    window.bloqueioTeste("Versão enviada");
-   verificar(tab("🔒 Versão bloqueada").disabled && lote.disabled,"gravação bloqueada");
+   verificar(tab("🔒 Versão bloqueada").disabled && lote.disabled && tab("🔓 Desbloquear para corrigir").style.display!=="none","gravação bloqueada");
    tab("Comparar / versão").click();await espera();await espera();
    const consulta=botao("Criar nova versão").closest("dialog");
    verificar(consulta.textContent.includes("Simulação completa") &&
@@ -1633,7 +1633,7 @@ ensaio = """
      const tecla=k=>window.dispatchEvent(new KeyboardEvent("keydown",{key:k,bubbles:true}));
      const separador=nome=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.firstChild.textContent===nome);
      verificar(q("#t-cliente")?.title.length>10,"botão do modo cliente com explicação");
-     verificar(q("header .tag").textContent.includes("3D 12.18e"),"marca de revisão "+q("header .tag").textContent);
+     verificar(q("header .tag").textContent.includes("3D 12.18f"),"marca de revisão "+q("header .tag").textContent);
      // 2.º artigo encostado ao último, com o mesmo afastamento da parede e a mesma elevação
      const primeiro=s.P.modules[0]; primeiro.x=400; primeiro.z=120; primeiro.elev=250;
      const mais=()=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.textContent==="+ Artigo").click();
@@ -2403,7 +2403,7 @@ ensaio = """
        // acabamento e a lateral de um módulo dentro de uma zona — N pedaços, área igual, linha de custeio com a quantidade
        const sub=M0().root.kids[1].sub, area=ps=>ps.reduce((n,p)=>n+p.cut.L*p.cut.W,0);
        for(const [o,dir,eixo] of [[M0().estrutura.find(x=>x.tipo==="teto"),"v","w"],[M0().estrutura.find(x=>x.tipo==="fundo"),"h","d"],[M0().estrutura.find(x=>x.tipo==="lateral"),"v","d"],
-           [M0().estrutura.find(x=>x.tipo==="lateral"),"h","h"],[M0().estrutura.find(x=>x.tipo==="lateral_acab"),"h","h"],[sub.estrutura.find(x=>x.tipo==="lateral"),"h","h"],[sub.estrutura.find(x=>x.tipo==="costas"),"v","w"]]) {
+           [M0().estrutura.find(x=>x.tipo==="lateral"),"h","h"],[M0().estrutura.find(x=>x.tipo==="lateral_acab"),"h","h"],[sub.estrutura.find(x=>x.tipo==="lateral"),"h","h"],[sub.estrutura.find(x=>x.tipo==="costas"),"v","w"],[M0().estrutura.find(x=>x.tipo==="rodape"),"v","w"]]) {
          const a=de(o), e0=JSON.stringify(c.configDe(M0()).config).length; o.div={dir,expr:"1:1:1"}; s.render(); await cede();
          const b=de(o), cfg=JSON.stringify(c.configDe(M0()).config);
          verificar(a.length===1 && b.length===3 && perto(area(b),area(a),1) && perto(b.reduce((n,p)=>n+p[eixo],0),a[0][eixo]) && b.every(p=>perto(p[eixo],a[0][eixo]/3)) && /"qt":3/.test(cfg) && cfg.length!==e0,"dividir "+o.tipo+" "+dir+" "+JSON.stringify([a.map(p=>[p.w,p.h,p.d,p.cut]),b.map(p=>[p.w,p.h,p.d,p.cut])]));

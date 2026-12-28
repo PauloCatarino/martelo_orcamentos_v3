@@ -132,6 +132,11 @@ def origens_seguras(config):
     return len(set(origens.values())) == len(origens)
 
 
+# Versões já enviadas que o utilizador desbloqueou para corrigir («Desbloquear para corrigir» no 3D).
+# Vale só enquanto a janela do configurador dessa versão está aberta, neste Martelo.
+DESBLOQUEADAS: set[int] = set()
+
+
 def bloqueio_3d(session, versao_id, *, escrita=False):
     """Verificar na própria transação, mesmo que a janela tenha aberto antes do envio."""
     from app.domain.orcamento_estados import ESTADOS_POR_ENVIAR
@@ -140,9 +145,10 @@ def bloqueio_3d(session, versao_id, *, escrita=False):
     versao = session.get(OrcamentoVersao, versao_id, populate_existing=True, with_for_update=escrita)
     if not versao:
         raise ValueError("Versão do orçamento não encontrada.")
-    if not versao.is_locked and versao.estado in ESTADOS_POR_ENVIAR:
+    if versao_id in DESBLOQUEADAS or (not versao.is_locked and versao.estado in ESTADOS_POR_ENVIAR):
         return ""
-    motivo = f"Versão {versao.codigo_versao} · {versao.estado}. Gravação bloqueada no 3D. Crie uma nova versão para alterar o orçamento."
+    motivo = (f"Versão {versao.codigo_versao} · {versao.estado}. Gravação bloqueada no 3D. Crie uma nova versão "
+              "ou use «Desbloquear para corrigir».")
     if escrita:
         raise ValueError(motivo)
     return motivo

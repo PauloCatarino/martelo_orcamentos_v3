@@ -1365,3 +1365,18 @@ aviso não o considera (uma peça que só cabe rodada num material com veio não
   lateral de acabamento e peças de um bloco numa zona) e bloco da descrição (closet, com portas, só gavetas, título
   próprio, lavandaria, códigos `LAV_nn`, linhas repetidas, descrição à mão). **Não visto:** a janela verdadeira do
   Martelo, o orçamento 261292 e um custeio na base real.
+
+## 3D 12.18f (Claude, 28-12-2026) — «Dividir» no rodapé e no rodateto; «Desbloquear para corrigir» numa versão enviada
+
+- **Dividir.** `DIVIDE` (`model.js`) passa a incluir `rodape` e `rodateto` (placa). O aviso «não cabe na placa» destas
+  peças já traz a dica, e o painel da peça mostra a secção «Dividir». Custeio: o ramo dos pedaços (`estruturaDe`) vem
+  antes do ramo do rodapé / rodateto, por isso vai uma linha por medida com a quantidade. O rodapé PVC não muda.
+  Não ensaiado: rodateto dividido num artigo sutado (um rodateto por troço da rampa).
+- **Desbloquear.** Pedido do Paulo: corrigir um orçamento já enviado sem criar a versão 02. `DESBLOQUEADAS` (conjunto de
+  ids de versão, em `orcamento_passos_service.py`) faz o `bloqueio_3d` devolver vazio. A ação `cfg_desbloquear` da janela
+  junta a versão; o `done` da janela tira-a. Vale só neste Martelo e enquanto o configurador dessa versão está aberto; o
+  estado do orçamento não muda e o que foi enviado continua no arquivo de envios. Fica registo no diário (aviso).
+  No ecrã: botão «🔓 Desbloquear para corrigir» ao lado de «🔒 Versão bloqueada», com confirmação; a marca de cima passa
+  a «🔓 Desbloqueada para corrigir». Qualquer utilizador o pode fazer (sem regra de perfil).
+- Testes: `test_estado_bloqueia_3d_mesmo_apos_abrir` (desbloquear, gravar deixa de ser travado pelo bloqueio, voltar a
+  bloquear); ensaio: rodapé dividido 1:1:1 e botão de desbloquear visível com a versão bloqueada.

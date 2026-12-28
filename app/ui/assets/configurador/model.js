@@ -21,7 +21,7 @@ const Model = (() => {
   T.rodape_pvc.params.pos=T.rodape.params.pos;
   const FRONT = new Set(["portas", "portas_correr", "gavetas_ext"]);
   // peças que se podem partir em pedaços («Dividir», o.div) quando não cabem na placa
-  const DIVIDE = new Set(["lateral", "lateral_acab", "teto", "fundo", "costas", "painel"]);
+  const DIVIDE = new Set(["lateral", "lateral_acab", "teto", "fundo", "costas", "painel", "rodape", "rodateto"]);
   // Cabe na placa do material? Regra do plano de corte (plano_corte.py, rotacao=True): a peça pode rodar na placa.
   // Material sem medidas de placa conhecidas: não se sabe, por isso cabe.
   function cabeNaPlaca(L, W, mp) {
