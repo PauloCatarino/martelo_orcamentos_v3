@@ -488,6 +488,7 @@ class OrcamentoRelatoriosPage(QWidget):
         )
         self.exportar_desenhos_3d_button.clicked.connect(self._exportar_desenhos_3d)
         self._captura_3d = None
+        self._faltas_3d_do_tudo = None  # lembretes contados no «Exportar TUDO»
         self.enviar_email_button = QPushButton("Enviar Orçamento por Email")
         self.enviar_email_button.setToolTip(
             "Gera/anexa o PDF do orçamento e abre o email para confirmação antes de enviar."
@@ -496,8 +497,11 @@ class OrcamentoRelatoriosPage(QWidget):
         self.exportar_tudo_button = QPushButton("Exportar TUDO")
         self.exportar_tudo_button.setToolTip(
             "Faz de uma vez o que os botões seguintes fazem um a um: PDF, "
-            "Excel, Resumo de Custos, Excel PHC, Plano de Corte e Dashboard.\n"
-            "Grava tudo na pasta desta versão e diz no fim o que ficou feito."
+            "Excel, Resumo de Custos, Excel PHC, Plano de Corte, Dashboard e, "
+            "no fim, o PDF dos Desenhos 3D (só se houver itens do «Configurar 3D»).\n"
+            "Grava tudo na pasta desta versão e diz no fim o que ficou feito. "
+            "Nos Desenhos 3D não pergunta «Falta alguma coisa?»: gera o PDF e diz "
+            "na linha de estado quantos lembretes há por ver."
         )
         self.exportar_tudo_button.setStyleSheet(
             f"QPushButton {{ background-color: {tema.CASTANHO_ESCURO};"
@@ -1076,9 +1080,23 @@ class OrcamentoRelatoriosPage(QWidget):
     def _exportar_desenhos_3d(self) -> None:
         """PDF com as imagens 3D (portas fechadas e abertas) dos itens do configurador."""
         diario_bordo.registar_acao("Exportar desenhos 3D")
+        self._gerar_desenhos_3d(de_tudo=False)
+
+    def _gerar_desenhos_3d(self, *, de_tudo: bool) -> None:
+        """``de_tudo``: chamado pelo «Exportar TUDO» — sem perguntas nem caixas pelo caminho.
+
+        O que não der (sem itens 3D, falta de biblioteca) fica dito na linha de estado, e
+        os lembretes «Falta alguma coisa?» não param o PDF: contam-se na linha de estado.
+        """
         if self._captura_3d is not None:
             return  # já está a gerar
+        self._faltas_3d_do_tudo = None
         if not REPORTLAB_DISPONIVEL:
+            if de_tudo:
+                self.status_label.setText(
+                    "Exportar tudo: Desenhos 3D não gerados (falta a biblioteca 'reportlab')."
+                )
+                return
             QMessageBox.warning(
                 self,
                 "Desenhos 3D",
@@ -1098,6 +1116,11 @@ class OrcamentoRelatoriosPage(QWidget):
                 [item_id for item_id, _nome in itens]
             )
         except SQLAlchemyError as erro:
+            if de_tudo:
+                self.status_label.setText(
+                    "Exportar tudo: Desenhos 3D não gerados (não foi possível ler os itens)."
+                )
+                return
             QMessageBox.critical(
                 self,
                 "Desenhos 3D",
@@ -1105,6 +1128,12 @@ class OrcamentoRelatoriosPage(QWidget):
             )
             return
         itens = [item for item in itens if item[0] in com_desenho]
+        if not itens and de_tudo:
+            self.status_label.setText(
+                "Exportar tudo: sem itens feitos no «Configurar 3D» — "
+                "o PDF dos Desenhos 3D não foi gerado."
+            )
+            return
         if not itens:
             QMessageBox.information(
                 self,
@@ -1120,13 +1149,21 @@ class OrcamentoRelatoriosPage(QWidget):
         self.exportar_desenhos_3d_button.setEnabled(False)
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         self._captura_3d = Captura3D(
-            self.orcamento_versao_id, itens, self, confirmar=self._confirmar_faltas_3d
+            self.orcamento_versao_id,
+            itens,
+            self,
+            confirmar=self._anotar_faltas_3d if de_tudo else self._confirmar_faltas_3d,
         )
         self._captura_3d.progresso.connect(self.status_label.setText)
         self._captura_3d.terminou.connect(self._desenhos_3d_prontos)
         self._captura_3d.falhou.connect(self._desenhos_3d_falharam)
         self._captura_3d.cancelou.connect(self._desenhos_3d_cancelados)
         self._captura_3d.comecar()
+
+    def _anotar_faltas_3d(self, faltas: list[str]) -> bool:
+        """No «Exportar TUDO» não se pergunta: o PDF sai e os lembretes ficam contados."""
+        self._faltas_3d_do_tudo = len(faltas)
+        return True
 
     def _confirmar_faltas_3d(self, faltas: list[str]) -> bool:
         """Lembretes «Falta alguma coisa?» dos desenhos gravados: avisa, não bloqueia."""
@@ -1185,7 +1222,15 @@ class OrcamentoRelatoriosPage(QWidget):
                 f"Não foi possível gerar o PDF dos desenhos 3D:\n{explicar_erro_de_ficheiro(erro)}",
             )
             return
-        self.status_label.setText(f"Desenhos 3D: PDF criado com {len(imagens)} item(ns).")
+        faltas = self._faltas_3d_do_tudo
+        self.status_label.setText(
+            f"Desenhos 3D: PDF criado com {len(imagens)} item(ns)."
+            + (
+                f" Atenção: {faltas} lembrete(s) «Falta alguma coisa?» por ver no «Configurar 3D»."
+                if faltas
+                else ""
+            )
+        )
         QMessageBox.information(
             self, "Desenhos 3D", f"PDF dos desenhos 3D criado em:\n{caminho}"
         )
@@ -1283,6 +1328,9 @@ class OrcamentoRelatoriosPage(QWidget):
 
         Uma que falhe não pára as outras: mais vale ficar com cinco ficheiros e
         saber qual é que faltou do que não ficar com nenhum.
+
+        No fim segue o PDF dos «Desenhos 3D» (precisa do navegador interno, por isso
+        corre depois do resumo e avisa quando acaba); sem itens 3D diz na linha de estado.
         """
         diario_bordo.registar_acao("Exportar tudo")
         if not self._avisar_custeio_desatualizado("exportar tudo"):
@@ -1317,10 +1365,15 @@ class OrcamentoRelatoriosPage(QWidget):
             linhas.extend(f"  • {texto}" for texto in falhados)
 
         texto = "\n".join(linhas) or "Não havia nada para exportar."
+        texto += (
+            "\n\nA seguir: PDF dos Desenhos 3D, se o orçamento tiver itens do "
+            "«Configurar 3D» (o resultado aparece na linha de estado)."
+        )
         if falhados:
             QMessageBox.warning(self, "Exportar tudo", texto)
         else:
             QMessageBox.information(self, "Exportar tudo", texto)
+        self._gerar_desenhos_3d(de_tudo=True)
 
     def _enviar_email(self) -> None:
         """Send the budget PDF by email and register the send in history."""
