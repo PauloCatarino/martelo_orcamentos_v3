@@ -152,6 +152,38 @@ def test_limpar_cor_filtro_e_substituir(janela):
     assert not any(d.tabela.isRowHidden(r) for r in range(d.tabela.rowCount()))
 
 
+def test_filtro_de_coluna_so_lista_valores_das_linhas_a_vista(janela, monkeypatch):
+    """Como no Excel: com «Artigo» filtrado, o filtro de «Material» só mostra os materiais
+    desse artigo; o da própria coluna «Artigo» continua a mostrar todos."""
+    from app.ui.dialogs import lista_material_integrada_dialog as modulo
+
+    d = janela
+    vistos = {}
+
+    class Falsa:
+        def __init__(self, titulo, valores, escolhidos, parent=None):
+            vistos[titulo] = valores
+
+        def exec(self):
+            return 0                                   # Cancelar: não muda o filtro
+
+    monkeypatch.setattr(modulo, "FiltroColunaDialog", Falsa)
+    c_art, c_mat = lmi.COLUNAS.index("Artigo"), lmi.COLUNAS.index("Material")
+    todos = lambda c: {d.tabela.item(r, c).text() for r in range(d.tabela.rowCount())}  # noqa: E731
+    assert len(todos(c_mat)) > 1 and len(todos(c_art)) > 1
+    d._filtros["Artigo"] = {"RP_2"}
+    d._filtrar("")
+    d._filtro_coluna(c_mat)
+    d._filtro_coluna(c_art)
+    assert vistos[d._titulo("Material")] == ["MDF_MR_MLM_BRANCO_B3002/MA_19MM"]
+    assert set(vistos[d._titulo("Artigo")]) == todos(c_art)
+    # a pesquisa geral também limita a lista
+    d._limpar_filtros()
+    d.pesquisa.setText("Fundo")
+    d._filtro_coluna(c_art)
+    assert vistos[d._titulo("Artigo")] == ["RP_2"]
+
+
 def test_ordenar_e_separadores(janela, monkeypatch):
     from PySide6.QtWidgets import QMessageBox
 
