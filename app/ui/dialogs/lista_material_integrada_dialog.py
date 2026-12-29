@@ -4155,9 +4155,12 @@ class ListaMaterialIntegradaDialog(QDialog):
         if self.lista is None:
             return
         coluna = lmi.COLUNAS[c]
+        # Como no Excel: só os valores das linhas que passam os OUTROS filtros (colunas,
+        # pesquisa e cores); o filtro desta coluna não conta, para se poder voltar a marcar.
+        texto = self.pesquisa.text().strip().casefold()
         valores = sorted(
             {self.tabela.item(r, c).text() for r in range(self.tabela.rowCount())
-             if self.tabela.item(r, c)},
+             if self.tabela.item(r, c) and self._linha_passa(r, texto, sem_coluna=coluna)},
             key=lambda t: (lmi._chave_natural(t)),
         )
         janela = FiltroColunaDialog(self._titulo(coluna), valores, self._filtros.get(coluna),
@@ -4784,21 +4787,26 @@ class ListaMaterialIntegradaDialog(QDialog):
             self._filtro_cores.discard(chave)
         self._filtrar_pecas(self.pesquisa.text())
 
-    def _filtrar_pecas(self, texto: str) -> None:
-        texto = (texto or "").strip().casefold()
-        colunas_filtro = [(lmi.COLUNAS.index(c), v) for c, v in self._filtros.items()]
+    def _linha_passa(self, r: int, texto: str, sem_coluna: str | None = None) -> bool:
+        """A linha passa a pesquisa, as cores e os filtros de coluna (menos o de `sem_coluna`)."""
+        def celula(c: int) -> str:
+            item = self.tabela.item(r, c)
+            return item.text() if item else ""
+
         cores = getattr(self, "_filtro_cores", set())
         estados = getattr(self, "_estado_por_linha", {})
+        return (not texto or any(
+            texto in celula(c).casefold() for c in range(self.tabela.columnCount())
+        )) and all(celula(lmi.COLUNAS.index(c)) in valores
+                   for c, valores in self._filtros.items() if c != sem_coluna) \
+            and (not cores or bool(cores & estados.get(r, set())))
+
+    def _filtrar_pecas(self, texto: str) -> None:
+        texto = (texto or "").strip().casefold()
+        cores = getattr(self, "_filtro_cores", set())
         escondidas = 0
         for r in range(self.tabela.rowCount()):
-            def celula(c: int) -> str:
-                item = self.tabela.item(r, c)
-                return item.text() if item else ""
-
-            mostrar = (not texto or any(
-                texto in celula(c).casefold() for c in range(self.tabela.columnCount())
-            )) and all(celula(c) in valores for c, valores in colunas_filtro) \
-                and (not cores or bool(cores & estados.get(r, set())))
+            mostrar = self._linha_passa(r, texto)
             self.tabela.setRowHidden(r, not mostrar)
             escondidas += 0 if mostrar else 1
         if escondidas and (texto or self._filtros or cores):

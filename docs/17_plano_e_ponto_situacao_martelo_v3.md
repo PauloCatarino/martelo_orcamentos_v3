@@ -6449,3 +6449,21 @@ Cut-Rite verdadeiro** (no `main`, `50d59ef`, e no GitHub).
 5. Comparar uma dessas linhas com a mesma peça enviada pelo botão **Enviar Cut-Rite**. Esperado: iguais.
 6. Voltar à lista. Esperado: não aparece «🔒 Enviada para o Cut-Rite» por causa desta cópia, e os IDs não mudaram.
 7. Com um filtro ligado nas Peças, escolher tudo (Ctrl+A) e copiar para o Cut-Rite. Esperado: só vão as linhas à vista.
+
+## Lista Material Integrada: o filtro de uma coluna só mostra os valores das linhas à vista (29-12-2026)
+
+Peças › clicar no título de uma coluna: a lista de valores da janela «Filtrar» passa a ter só os valores das linhas que passam
+os **outros** filtros (das outras colunas, da pesquisa «Pesquisar nas peças…» e das cores da legenda), como no Excel. O filtro
+da própria coluna não conta para a lista dela, para se poder voltar a marcar o que se tinha tirado. O contador «N valor(es)
+diferentes» acompanha. Um valor que estava marcado mas já não existe nas linhas à vista deixa de aparecer; ao carregar em
+**Filtrar** sai do filtro dessa coluna (igual ao Excel). Só o separador Peças tem esta janela. **POR TESTAR pelo Paulo**
+(ramo `claude/lmi-filtro-valores-a-vista`, ainda fora do `main`).
+
+1. **Produção** → obra `2152_01_26_JF_VIVA` → **Lista Material Integrada** → separador **Peças**.
+2. Clicar no título **Material**. Esperado: 5 valores («5 valor(es) diferentes nesta coluna.»). **Cancelar**.
+3. Clicar no título **Artigo** → deixar marcado só `RP_A_01` → **Filtrar**. Esperado: 20 de 43 linhas à vista.
+4. Clicar no título **Material**. Esperado: só 3 valores (`AGL_MLM_LINHO_CANCUN_10MM`, `AGL_MLM_LINHO_CANCUN_19MM`,
+   `MDF_MR_MLM_BRANCO_B3002/MA_19MM`) e «3 valor(es) diferentes nesta coluna.». **Cancelar**.
+5. Clicar outra vez no título **Artigo**. Esperado: continuam os 2 artigos (`RP_A_01` marcado, `RP_A_02` por marcar).
+6. Escrever `10MM` em «Pesquisar nas peças…» e clicar no título **Descricao**. Esperado: só as descrições das linhas à vista.
+7. **Limpar filtros** e clicar no título **Material**. Esperado: outra vez os 5 valores.
