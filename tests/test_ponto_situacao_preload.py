@@ -11,6 +11,8 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+import pytest
+import shiboken6
 from PySide6.QtCore import QThread
 from PySide6.QtWidgets import QApplication
 
@@ -19,10 +21,20 @@ from app.ui.pages.ponto_situacao_page import PontoSituacaoPage
 _app = QApplication.instance() or QApplication([])
 
 
-def _page_sem_bd(monkeypatch):
+@pytest.fixture()
+def page(monkeypatch):
     monkeypatch.setattr(PontoSituacaoPage, "_carregar", lambda self, *a: None)
     monkeypatch.setattr(PontoSituacaoPage, "_carregar_estado", lambda self, *a: None)
-    return PontoSituacaoPage()
+    pagina = PontoSituacaoPage()
+    yield pagina
+    # A página tem de ser destruída AQUI. Deixada para a limpeza automática do Python
+    # (garbage collector), depois de a thread ter corrido, rebenta o processo inteiro
+    # (access violation) num teste qualquer mais à frente.
+    thread = getattr(pagina, "_estado_thread", None)
+    if thread is not None and shiboken6.isValid(thread):
+        thread.quit()
+        thread.wait(3000)
+    shiboken6.delete(pagina)
 
 
 def _esperar(condicao, ms: int = 3000) -> bool:
@@ -35,8 +47,7 @@ def _esperar(condicao, ms: int = 3000) -> bool:
     return condicao()
 
 
-def test_preload_desenha_resultados_e_chama_callback(monkeypatch) -> None:
-    page = _page_sem_bd(monkeypatch)
+def test_preload_desenha_resultados_e_chama_callback(page, monkeypatch) -> None:
 
     sentinela = ["obra-a", "obra-b"]
     desenhados: list = []
@@ -58,8 +69,7 @@ def test_preload_desenha_resultados_e_chama_callback(monkeypatch) -> None:
     assert page._estado_carregado is True
 
 
-def test_preload_em_erro_abre_na_mesma_sem_popup(monkeypatch) -> None:
-    page = _page_sem_bd(monkeypatch)
+def test_preload_em_erro_abre_na_mesma_sem_popup(page, monkeypatch) -> None:
 
     def _rebenta(texto, estado, cliente, responsavel):
         raise RuntimeError("Streamlit offline")
@@ -74,8 +84,7 @@ def test_preload_em_erro_abre_na_mesma_sem_popup(monkeypatch) -> None:
     assert page._estado_carregado is False
 
 
-def test_finalizar_preload_e_idempotente(monkeypatch) -> None:
-    page = _page_sem_bd(monkeypatch)
+def test_finalizar_preload_e_idempotente(page, monkeypatch) -> None:
 
     contador: list[bool] = []
     page._preload_terminar = lambda: contador.append(True)

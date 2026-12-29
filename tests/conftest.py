@@ -37,6 +37,8 @@ try:  # pragma: no cover - só ordem de importação
 except Exception:  # noqa: BLE001
     pass
 
+import gc
+
 import pytest
 from sqlalchemy import BigInteger, create_engine
 from sqlalchemy.ext.compiler import compiles
@@ -62,6 +64,25 @@ def session():
             yield db
     finally:
         engine.dispose()
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _limpeza_de_memoria_a_horas_certas():
+    """A limpeza de memória do Python (garbage collector) só corre no fim de cada ficheiro.
+
+    Deixada em automático, dispara a meio de um teste qualquer e, ao apanhar widgets
+    do Qt deixados por testes anteriores, rebentava o processo inteiro (access
+    violation aos 82% da bateria, 29-12-2026). O sítio mudava com a pasta e com
+    qualquer teste acrescentado, por isso não se conseguia reproduzir. Com hora
+    certa, a bateria dá o mesmo resultado em todas as pastas e em todas as corridas.
+    """
+    if gc.isenabled():
+        gc.disable()
+        # O que já existe ao arrancar (módulos, modelos: mais de 2 milhões de objetos)
+        # nunca é lixo; posto de parte, cada limpeza só revê o que os testes criaram.
+        gc.freeze()
+    yield
+    gc.collect()
 
 
 @pytest.fixture(autouse=True)
