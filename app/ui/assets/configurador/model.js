@@ -1637,8 +1637,20 @@ const Model = (() => {
           : [s.x + fl, y0 + fb, CD + 1],
         // com outro tipo de peça no sítio da porta (lateral, costas) fica um painel fixo: não abre nem leva dobradiças
         o.como ? {key: o.id + ":po" + i, name: T[o.como].n + " (frente) " + (i + 1), role: "estrutura", sel: {type: "peca", mod: m.id, inst: o.id, door: i}}
-          : {key: o.id + ":po" + i, name: "Porta " + (i + 1), role: "door", ...(o.aro?{noCut:true,noHw:!o.aro.extras || o.aro.extras==="nenhum",mat:null,esp:ESPf}:{}), part: {aro:o.aro,door: {hinge, sliding, i, pj: {c: +o.p.pj_c || 0, a: +o.p.pj_a || 0}}}, sel: {type: "peca", mod: m.id, inst: o.id, door: i}});
+          : {key: o.id + ":po" + i, name: "Porta " + (i + 1), role: "door", ...(o.aro?{noCut:true,noHw:!o.aro.extras || o.aro.extras==="nenhum",mat:null,esp:ESPf}:{}), part: {aro:o.aro,door: {hinge, sliding, i, n: spans.length, pux: sliding ? o.p.pux : undefined, pj: {c: +o.p.pj_c || 0, a: +o.p.pj_a || 0}}}, sel: {type: "peca", mod: m.id, inst: o.id, door: i}});
       });
+      if (correr && !o.como) {
+        // Sistema de correr à vista no 3D: 2 calhas em cima e 2 em baixo e os amortecedores nos topos das de cima.
+        // Só desenho: o custeio conta-os em martelo.js. Os carros e o puxador desenham-se com a porta (view3d).
+        const sc = SISTEMAS_CORRER[o.p.sis] || SISTEMAS_CORRER.F2, sel = {type: "peca", mod: m.id, inst: o.id};
+        const fer = (key, name, kind, x, y, z, w, h, d) => parts.push({key: o.id + ":" + key, tipo: o.tipo, name, role: "estrutura", kind, mod: m.id, inst: o.id, x, y, z, w, h, d, hw: [], sel});
+        for (const f of [0, 1]) {
+          const z = CD + sc.int + f * (ESPf + sc.entre) + (ESPf - 16) / 2, cima = rect.y + rect.h - sc.dh / 2;
+          fer("cs" + f, "Calha superior", "rail", rect.x + 0.5, cima + 1, z, rect.w - 1, sc.dh / 2 - 1, 16);
+          fer("ci" + f, "Calha inferior", "rail", rect.x + 0.5, rect.y, z, rect.w - 1, sc.dh / 2 - 1, 16);
+          for (let l = 0; l < sc.amortecedores / 2; l++) fer("am" + f + l, "Amortecedor", "barra_escura", l ? rect.x + rect.w - 121 : rect.x + 1, cima, z - 2, 120, sc.dh / 2, 20);
+        }
+      }
       if (!o.como && !o.aro) conjunto(o, o.tipo, {HF, LF, N: spans.length});
     }
     for (const o of E) if (o.tipo === "pes" || o.tipo === "gavetas_ext") continue; else if (T[o.tipo] && (T[o.tipo].ferragens || []).some(a => a.por === "conjunto" || a.por === "artigo") && !FRONT.has(o.tipo)) conjunto(o, o.tipo, {});

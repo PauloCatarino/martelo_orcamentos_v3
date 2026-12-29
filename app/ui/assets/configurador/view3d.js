@@ -408,6 +408,21 @@ class View3D {
             else knob.position.set(0, H / 2 - 0.035, D / 2 + 0.012);
             mesh.add(knob);
           }
+          // porta de correr: carros em cima e em baixo e o puxador escolhido (de embutir ou calha Wave / Style)
+          if (p.role === "door" && p.door.sliding) {
+            const hm = this.material("", "rail"), lado = p.door.i < (p.door.n || 2) / 2 ? -1 : 1, yPux = H > 1.2 ? 1.05 - (p.y * S + H / 2) : 0;
+            for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+              const carro = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.022, D + 0.006), hm);
+              carro.position.set(sx * (W / 2 - 0.07), sy * (H / 2 - 0.011), 0); carro.userData = {part: p}; mesh.add(carro);
+            }
+            if (p.door.pux === "C") {
+              const calha = new THREE.Mesh(new THREE.BoxGeometry(0.022, H, D + 0.014), hm);
+              calha.position.set(lado * (W / 2 - 0.011), 0, 0); calha.userData = {part: p}; mesh.add(calha);
+            } else if (p.door.pux === "E") for (const face of [-1, 1]) {
+              const emb = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.16, 0.003), this.material("", "dark"));
+              emb.position.set(lado * (W / 2 - 0.07), yPux, face * (D / 2 + 0.001)); emb.userData = {part: p}; mesh.add(emb);
+            }
+          }
           // dobradiças: discos cinzentos do lado das dobradiças (quantidade da regra)
           const dob = p.role === "door" && p.door && !p.door.sliding && (p.hw || []).find(x => x.grupo === "dobradica");
           // porta sutada: as dobradiças repartem-se pela altura do lado delas

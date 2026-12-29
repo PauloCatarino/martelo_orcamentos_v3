@@ -708,6 +708,8 @@ ensaio = """
      verificar(r.l(730)?.qt===2 && r.l(730).larg===Math.round((li+20)/2) && r.l(731)?.qt===2 && r.l(731)?.trocas.SISTEMA_CORRER_CALHA_SUP==="ZK235" && r.l(732)?.qt===2 && r.l(733)?.qt===2 && !r.l(734) && r.l(735)?.qt===4 && !r.l(736) && !r.l(737),"FLOW 2 no custeio "+JSON.stringify(r.todas.filter(x=>x.peca_id>=730&&x.peca_id<=737))+JSON.stringify(r.avisos));
      { const [pf,pt]=r.portas, e=pf.d; // 1.a porta a frente (7,75 da frente), 9 entre filas, 13 ate ao interior
        verificar(Math.abs(pf.z+e-(r.m.d-7.75))<0.01 && Math.abs(pf.z-(pt.z+e)-9)<0.01 && Math.abs(pt.z-(r.m.d-(7.75+2*e+9+13))-13)<0.01,"profundidades FLOW 2 "+JSON.stringify([pf.z,pt.z,e,r.m.d]));
+       { const nome=n=>r.L.parts.filter(p=>p.name===n), cs=nome("Calha superior"), ci=nome("Calha inferior"), am=nome("Amortecedor");
+         verificar(cs.length===2 && ci.length===2 && am.length===4 && !cs.concat(ci,am).some(p=>p.cut) && cs.every(p=>p.y>=pf.y+pf.h) && ci.every(p=>p.y+p.h<=pf.y) && pf.door.pux==="N" && pf.door.n===2,"calhas e amortecedores desenhados "+JSON.stringify([cs.length,ci.length,am.length])); }
        verificar(r.avisos.some(a=>/faltam 4 esticadores/.test(a)) && !r.avisos.some(a=>/de largura|Wave/.test(a)),"lembrete dos esticadores "+JSON.stringify(r.avisos)); }
      r=corre(2700,3,"C");
      verificar(r.avisos.some(a=>/Wave \/ Style pede portas de 16/.test(a)) && !r.avisos.some(a=>/esticadores/.test(a)),"calha puxador com porta de 19 avisa "+JSON.stringify(r.avisos));
@@ -1638,7 +1640,7 @@ ensaio = """
      const tecla=k=>window.dispatchEvent(new KeyboardEvent("keydown",{key:k,bubbles:true}));
      const separador=nome=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.firstChild.textContent===nome);
      verificar(q("#t-cliente")?.title.length>10,"botão do modo cliente com explicação");
-     verificar(q("header .tag").textContent.includes("3D 12.19a"),"marca de revisão "+q("header .tag").textContent);
+     verificar(q("header .tag").textContent.includes("3D 12.19b"),"marca de revisão "+q("header .tag").textContent);
      // 2.º artigo encostado ao último, com o mesmo afastamento da parede e a mesma elevação
      const primeiro=s.P.modules[0]; primeiro.x=400; primeiro.z=120; primeiro.elev=250;
      const mais=()=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.textContent==="+ Artigo").click();
