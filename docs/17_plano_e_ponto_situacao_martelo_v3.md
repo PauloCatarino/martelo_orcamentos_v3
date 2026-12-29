@@ -6457,7 +6457,7 @@ os **outros** filtros (das outras colunas, da pesquisa «Pesquisar nas peças…
 da própria coluna não conta para a lista dela, para se poder voltar a marcar o que se tinha tirado. O contador «N valor(es)
 diferentes» acompanha. Um valor que estava marcado mas já não existe nas linhas à vista deixa de aparecer; ao carregar em
 **Filtrar** sai do filtro dessa coluna (igual ao Excel). Só o separador Peças tem esta janela. **POR TESTAR pelo Paulo**
-(ramo `claude/lmi-filtro-valores-a-vista`, ainda fora do `main`).
+(no `main`, `9e84bfb`; ainda não está no GitHub).
 
 1. **Produção** → obra `2152_01_26_JF_VIVA` → **Lista Material Integrada** → separador **Peças**.
 2. Clicar no título **Material**. Esperado: 5 valores («5 valor(es) diferentes nesta coluna.»). **Cancelar**.
