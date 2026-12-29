@@ -1423,3 +1423,43 @@ esticador, puxador de embutir (falta a matéria-prima), sistemas Canal e Monocar
    cerca de **68 mm** antes da frente (antes eram 80).
 
 Não verificado por mim na janela do Martelo; só no ensaio do ecrã (`tests/ensaio_configurador_qt.py`, «OK») e na bateria.
+
+
+## 3D 12.19b — sistema de correr à vista no 3D (29-12-2026)
+
+Registo feito na 12.19c (a 12.19b ficou sem secção). Só desenho, o custeio não mudou: 2 calhas em cima e 2 em baixo e 4 amortecedores
+como peças sem corte (`role: "estrutura"`, `kind: "rail"` / `"barra_escura"`), postas na folga de 6 mm por cima e por baixo das portas;
+carros e puxador (de embutir ou calha Wave / Style) desenhados com a porta em `view3d.js`; a porta leva `door.n` e `door.pux`.
+
+## 3D 12.19c — aro das portas de correr e carros fora da face da porta (29-12-2026)
+
+Feito na conversa «portas de correr no configurador», no `main` da pasta principal. Base: secção 8-A do estudo
+`LE_CLAUDE\...\SIMULADOR_3D\PORTAS_CORRER_IMOS_LE2_20261229_v2.md` (artigos `RP_CORRER_01` / `RP_CORRER_02`).
+
+O que mudou:
+
+- **Parâmetro novo `aro` na peça `portas_correr`** (`N` por defeito, `S` = com aro). Os desenhos antigos não mudam.
+- **Com aro (`model.js`, `aroC`):**
+  - o caixote encolhe `ga` = 20 mm de cada lado (`bx0` / `bx1`); **LI = L − 40**;
+  - o rodapé e o rodateto «à frente» do artigo passam para a frente do volume (`m.d`, antes `CD`) e vão de guarnição a guarnição;
+  - as portas correm à frente do caixote, entre as guarnições, do rodapé ao rodateto (`rc`); **HI = H − rodapé − rodateto**.
+    Com rodapé 118 e rodateto 50 dá as medidas do imos (L 1970, H 2456 → portas 975 × 2276);
+  - peças novas, de corte: `:gvE` / `:gvD` = guarnição vertical (H × `gp` 160, tipo `guarnicao`) e `:enB` / `:enC` = enchimento de
+    baixo e de cima, onde entram as calhas (tipo `guarnicao_aba`, orla 0000). O de cima tem `ench` 160 de fundo e fica por cima do
+    caixote, atrás do rodateto; o de baixo fica à frente do caixote, atrás do rodapé (fundo = zona das portas − espessura do rodapé).
+- **Custeio (`martelo.js`, ramo `portas_correr`):** cada guarnição vertical vai como `GUARNICAO_PRODUZIDA_2222` e cada enchimento
+  como `ENCHIMENTO_GUARNICAO_0000`, com a medida desenhada. O rodapé e o rodateto continuam a ser as peças do artigo.
+- **Painel (`app.js`):** ao escolher «Com aro», o rodapé à frente de 75 passa a 118 e, se não houver rodateto, junta-se um de 50.
+  Mudam-se depois nas peças, como sempre.
+- **Carros (`view3d.js`):** deixaram de sair para a frente da porta; ficam na folga por cima e por baixo.
+- Ensaio desligado (Martelo instalado): o parâmetro `aro` também sai do menu.
+
+Suposições, por confirmar com o Paulo no CAD: a posição exata dos enchimentos e do rodapé (o estudo não a leu); o fundo do enchimento
+de baixo (no imos 80, aqui o que sobra à frente do caixote); a orla das guarnições verticais (no imos 2020, aqui a variante
+«Guarnição Produzida [2222]», a única que existe); o material do rodapé segue a regra normal do rodapé (corpo), as guarnições
+verticais seguem as frentes.
+
+Fora desta ronda: calhas U do painel de 16, peça de esticador, puxador de embutir (falta a matéria-prima), espessura e puxador porta a
+porta, modelo pronto na Biblioteca, sistemas Canal e Monocarril.
+
+Testes: `tests/ensaio_configurador_qt.py` («OK»), bloco «Portas de correr FLOW 2», caso «Aro».

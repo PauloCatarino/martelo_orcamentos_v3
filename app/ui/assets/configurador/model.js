@@ -379,7 +379,7 @@ const Model = (() => {
   }
   // Fichas dos sistemas de portas de correr. dh = quanto a porta tem a menos do que a altura interior; prof = o que o
   // sistema tira à profundidade do interior; calhas = por cima e por baixo; amortecedores = conjuntos por roupeiro.
-  const SISTEMAS_CORRER = {F2: {n: "Emuca FLOW 2", dh: 12, rec: 7.75, entre: 9, int: 13, calhas: 2, amortecedores: 4, pesoMax: 50, largMin: 400, largMax: 1100,
+  const SISTEMAS_CORRER = {F2: {n: "Emuca FLOW 2", dh: 12, rec: 7.75, entre: 9, int: 13, calhas: 2, amortecedores: 4, pesoMax: 50, largMin: 400, largMax: 1100, ga: 20, gp: 160, ench: 160,
     prof(e) { return this.rec + 2 * e + this.entre + this.int; }}}; // medidas lidas na imos_LE2 (29-12): recuo da porta da frente, folga entre filas, folga ate ao interior
   const TEMPLATES = {
     lavLEsq:{n:"Lavandaria em L · lado esquerdo (4070 × 630)",cat:"Lavandarias",make:lavandariaLEsquerda},
@@ -998,7 +998,10 @@ const Model = (() => {
     const acE = find("lateral_acab", i => i.p.lado === "E"), acD = find("lateral_acab", i => i.p.lado === "D");
     const remW = o => !o || o.canto ? 0 : o.p.rodar === "S" ? espOf(o, "frente") : +o.p.lr;
     const ax0 = espOf(acE, "frente"), ax1 = m.w - espOf(acD, "frente");
-    const bx0 = ax0 + remW(remE), bx1 = ax1 - remW(remD);
+    // Aro das portas de correr (como no imos): uma guarnicao vertical de cada lado, o caixote fica entre elas e as portas
+    // correm a frente dele, entre o rodape e o rodateto, que passam para a frente do artigo.
+    const aroC = correr && correr.p.aro === "S" && !correr.como ? SISTEMAS_CORRER[correr.p.sis] || SISTEMAS_CORRER.F2 : null;
+    const bx0 = ax0 + remW(remE) + (aroC ? aroC.ga : 0), bx1 = ax1 - remW(remD) - (aroC ? aroC.ga : 0);
     const canto=m.canto, esq=canto?.lado==="E";
     const fechado=canto ? clamp(+canto.largura,1,Math.max(1,bx1-bx0-20)) : 0;
     const juntaCanto=esq ? bx0+fechado : bx1-fechado;
@@ -1310,7 +1313,7 @@ const Model = (() => {
       else if (col === "costas") piece(o, "costas", {}, () => inset ? [xi0 - (+o.p.rasgo || 0), yF - (fundo ? +o.p.rasgo || 0 : 0), +o.p.recuo || 0] : [bx0 + 2, BASE + 2, 0], {role: "back"});
       else if (remates.includes(col)) {
         const pos=o.p.pos||"F", lado=pos==="E"||pos==="D", pvc=col==="rodape_pvc";
-        const cima=col==="rodateto", deit=o.p.deitado==="S", fora=cima||pvc||o.p.frente_pes==="S";
+        const cima=col==="rodateto", deit=o.p.deitado==="S", fora=cima||pvc||o.p.frente_pes==="S"||(aroC&&pos==="F");
         const x0=fora?bx0:xi0, x1=fora?bx1:xi1, y=cima?yTop:(+o.p.sobe||0);
         // Frente e traseira passam inteiras. As laterais ficam entre elas.
         const recuo=i=>+i.p.recuo||0;
@@ -1325,7 +1328,7 @@ const Model = (() => {
         const pt=piece(o,col,{LM:len,LB:len,L:len},s=>{
           const e=pvc?12:lado?s[0]:s[2];
           return [lado?(pos==="E"?x0+recuo(o):x1-recuo(o)-e):x0,y,
-            lado?inicio:pos==="F"?CD-recuo(o)-e:zb+recuo(o)];
+            lado?inicio:pos==="F"?(aroC?m.d:CD)-recuo(o)-e:zb+recuo(o)];
         },{eixos:lado?(deit?"zxy":"zyx"):(deit?"xzy":"xyz"),name:t.n+" · "+T.rodape.params.pos.op[pos]});
         if(pt && pvc) {
           pt.h=+o.p.alt;
@@ -1602,6 +1605,7 @@ const Model = (() => {
     // ----- Portas -----
     if (portas || correr) {
       const o = portas || correr;
+      const rc = aroC ? {x: bx0, y: BASE, w: bx1 - bx0, h: yTop - BASE} : rect; // zona das portas de correr; com aro: entre as guarnicoes, do rodape ao rodateto
       // «Em baixo / Em cima»: acima do rodapé (ou dos pés) e abaixo do rodateto, ou a cobri-los. Num bloco dentro de
       // uma zona vale o mesmo para o rodapé e o rodateto do próprio bloco.
       const cobreB = !!portas && o.p.cobre_b === "S", cobreC = !!portas && o.p.cobre_c === "S";
@@ -1632,8 +1636,8 @@ const Model = (() => {
         // Portas de correr (ficha do sistema): correm DENTRO do móvel, entre o teto e o fundo. HI / LI = interior do
         // caixote; DH = o que a porta tem a menos na altura; a sobreposição entre portas vem da peça (20 mm por defeito).
         const sc = sliding ? SISTEMAS_CORRER[o.p.sis] || SISTEMAS_CORRER.F2 : null, sob = sliding ? (o.p.sob != null ? +o.p.sob || 0 : 20) : 0;
-        piece(o, o.tipo, {HF, LF, LV: s.w, N: spans.length, FB: fb, FC: fc, ...(sliding ? {HI: rect.h, LI: rect.w, DH: sc.dh, SOB: sob} : {})}, sz => sliding
-          ? [rect.x + i * (sz[0] - sob), rect.y + sc.dh / 2, CD + sc.int + ((i + 1) % 2) * (ESPf + sc.entre)] // 1.a porta a frente, 2.a atras, e repete
+        piece(o, o.tipo, {HF, LF, LV: s.w, N: spans.length, FB: fb, FC: fc, ...(sliding ? {HI: rc.h, LI: rc.w, DH: sc.dh, SOB: sob} : {})}, sz => sliding
+          ? [rc.x + i * (sz[0] - sob), rc.y + sc.dh / 2, CD + sc.int + ((i + 1) % 2) * (ESPf + sc.entre)] // 1.a porta a frente, 2.a atras, e repete
           : [s.x + fl, y0 + fb, CD + 1],
         // com outro tipo de peça no sítio da porta (lateral, costas) fica um painel fixo: não abre nem leva dobradiças
         o.como ? {key: o.id + ":po" + i, name: T[o.como].n + " (frente) " + (i + 1), role: "estrutura", sel: {type: "peca", mod: m.id, inst: o.id, door: i}}
@@ -1645,10 +1649,24 @@ const Model = (() => {
         const sc = SISTEMAS_CORRER[o.p.sis] || SISTEMAS_CORRER.F2, sel = {type: "peca", mod: m.id, inst: o.id};
         const fer = (key, name, kind, x, y, z, w, h, d) => parts.push({key: o.id + ":" + key, tipo: o.tipo, name, role: "estrutura", kind, mod: m.id, inst: o.id, x, y, z, w, h, d, hw: [], sel});
         for (const f of [0, 1]) {
-          const z = CD + sc.int + f * (ESPf + sc.entre) + (ESPf - 16) / 2, cima = rect.y + rect.h - sc.dh / 2;
-          fer("cs" + f, "Calha superior", "rail", rect.x + 0.5, cima + 1, z, rect.w - 1, sc.dh / 2 - 1, 16);
-          fer("ci" + f, "Calha inferior", "rail", rect.x + 0.5, rect.y, z, rect.w - 1, sc.dh / 2 - 1, 16);
-          for (let l = 0; l < sc.amortecedores / 2; l++) fer("am" + f + l, "Amortecedor", "barra_escura", l ? rect.x + rect.w - 121 : rect.x + 1, cima, z - 2, 120, sc.dh / 2, 20);
+          const z = CD + sc.int + f * (ESPf + sc.entre) + (ESPf - 16) / 2, cima = rc.y + rc.h - sc.dh / 2;
+          fer("cs" + f, "Calha superior", "rail", rc.x + 0.5, cima + 1, z, rc.w - 1, sc.dh / 2 - 1, 16);
+          fer("ci" + f, "Calha inferior", "rail", rc.x + 0.5, rc.y, z, rc.w - 1, sc.dh / 2 - 1, 16);
+          for (let l = 0; l < sc.amortecedores / 2; l++) fer("am" + f + l, "Amortecedor", "barra_escura", l ? rc.x + rc.w - 121 : rc.x + 1, cima, z - 2, 120, sc.dh / 2, 20);
+        }
+        if (aroC) {
+          // Aro: 2 guarnições verticais (de cima a baixo, gp de fundo) e 2 enchimentos onde entram as calhas, por baixo e por
+          // cima das portas, atrás do rodapé e do rodateto. Peças de corte: o custeio conta-as em martelo.js (ramo portas_correr).
+          const base = {role: "estrutura", instId: o.id, noHw: true, sel}, ps = k => ({id: o.id, p: {}, mat: null, adj: {}, ferr: {}, ...k});
+          const frente = cima => { const i = E.find(i => (cima ? i.tipo === "rodateto" : ["rodape", "rodape_pvc"].includes(i.tipo)) && (i.p.pos || "F") === "F");
+            return i ? (+i.p.recuo || 0) + (i.tipo === "rodape_pvc" ? 12 : espOf(i, T[i.tipo].material)) : 0; };
+          for (const lado of ["E", "D"]) piece(ps({}), "guarnicao", {GC: m.h, GL: aroC.gp, COMPRA_L: 0}, s => [lado === "E" ? bx0 - aroC.ga : bx1 + aroC.ga - s[0], 0, m.d - s[2]],
+            {...base, eixos: "yzx", key: o.id + ":gv" + lado, name: "Guarnição vertical " + (lado === "E" ? "esq." : "dir.")});
+          const ench = {vm: "ENCHIMENTO_GUARNICAO_0000", orla: "0000"}, fb = frente(false), ft = frente(true);
+          if (rc.y >= tBody) piece(ps(ench), "guarnicao_aba", {GC: rc.w, GL: m.d - fb - CD}, (s, C, Lg, e) => [rc.x, rc.y - e, CD],
+            {...base, eixos: "xzy", key: o.id + ":enB", name: "Enchimento de baixo (calhas)"});
+          if (m.h - rc.y - rc.h >= tBody) piece(ps(ench), "guarnicao_aba", {GC: rc.w, GL: Math.min(aroC.ench, m.d - ft - zb)}, s => [rc.x, rc.y + rc.h, m.d - ft - s[2]],
+            {...base, eixos: "xzy", key: o.id + ":enC", name: "Enchimento de cima (calhas)"});
         }
       }
       if (!o.como && !o.aro) conjunto(o, o.tipo, {HF, LF, N: spans.length});

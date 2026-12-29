@@ -697,8 +697,9 @@ ensaio = """
        ZROD:{d:"RODIZIOS ENSAIO",un:"UND",preco:1},ZAM:{d:"AMORTECEDOR ENSAIO",un:"UND",preco:1},ZPX:{d:"CALHA PUX ENSAIO (2,7m)",un:"UND",preco:1}});
      R.prioridades={...pri,SISTEMA_CORRER_CALHA_SUP:[{p:1,ref:"ZK235"},{p:2,ref:"ZK390"},{p:3,ref:"ZKX"}],SISTEMA_CORRER_CALHA_INF:[{p:1,ref:"ZK235"},{p:2,ref:"ZK390"}],SISTEMA_CORRER_PUXADOR:[{p:1,ref:"ZPX"}]};
      R.vsm={...vsm,SISTEMA_CORRER_CALHA_SUP:"ZK235",SISTEMA_CORRER_CALHA_INF:"ZK235",SISTEMA_CORRER_RODIZIO_SUP:"ZROD",SISTEMA_CORRER_RODIZIO_INF:"ZROD",SISTEMA_CORRER_AMORTECEDOR:"ZAM",SISTEMA_CORRER_PUXADOR:"ZPX"};
-     c.ids({LATERAL_2111:601,TETO_2100:602,FUNDO_2200:603,COSTA_ONS_0000:604,PORTA_SIMPLES:730,CALHA_SUP_SISTEMA_CORRER:731,CALHA_INF_SISTEMA_CORRER:732,RODAS_PORTA_CORRER_SUP:733,RODAS_PORTA_CORRER_INF:734,AMORTECEDOR_PORTA_CORRER_SUP:735,PUXADOR_PORTA_CORRER:736,PUXADOR:737,"VARAO+SUPORTES":738,"PRAT_AMOV[2111]+SUP_PRAT":739,"RODAPE_AGL[2000]":740,RODAPE:741});
-     const corre=(w,n,pux)=>{ const m=Model.TEMPLATES.roupeiro_correr.make(); m.w=w; const pc=m.estrutura.find(o=>o.tipo==="portas_correr"); pc.p.n=n; if(pux) pc.p.pux=pux;
+     c.ids({LATERAL_2111:601,TETO_2100:602,FUNDO_2200:603,COSTA_ONS_0000:604,PORTA_SIMPLES:730,CALHA_SUP_SISTEMA_CORRER:731,CALHA_INF_SISTEMA_CORRER:732,RODAS_PORTA_CORRER_SUP:733,RODAS_PORTA_CORRER_INF:734,AMORTECEDOR_PORTA_CORRER_SUP:735,PUXADOR_PORTA_CORRER:736,PUXADOR:737,"VARAO+SUPORTES":738,"PRAT_AMOV[2111]+SUP_PRAT":739,"RODAPE_AGL[2000]":740,RODAPE:741,GUARNICAO_PRODUZIDA_2222:742,ENCHIMENTO_GUARNICAO_0000:743});
+     const corre=(w,n,pux,aro)=>{ const m=Model.TEMPLATES.roupeiro_correr.make(); m.w=w; const pc=m.estrutura.find(o=>o.tipo==="portas_correr"); pc.p.n=n; if(pux) pc.p.pux=pux;
+       if(aro) { pc.p.aro="S"; m.h=2456; m.estrutura.find(o=>o.tipo==="rodape").p.alt=118; Model.addInst(m,"rodateto",{alt:50}); }
        s.P.modules=[m];s.sel={type:"module",mod:m.id};s.render();
        const L=s.layouts[0].L, portas=L.parts.filter(p=>p.role==="door"&&p.cut), r=c.configDe(m), todas=[...r.config.estrutura,...r.config.pecas];
        return {m,L,portas,todas,avisos:r.avisos||[],l:id=>todas.find(x=>x.peca_id===id)}; };
@@ -717,6 +718,14 @@ ensaio = """
      verificar(r.portas.length===3 && r.l(730).qt===3 && r.l(731).trocas.SISTEMA_CORRER_CALHA_SUP==="ZK390" && r.l(732).trocas.SISTEMA_CORRER_CALHA_INF==="ZK390" && r.l(733).qt===3 && r.l(735).qt===4 && r.l(736).qt===3 && r.l(736).trocas.SISTEMA_CORRER_PUXADOR==="ZPX","3 portas: calha de 3,90 m, amortecedores 4, calha puxador por porta "+JSON.stringify(r.todas.filter(x=>x.peca_id>=730&&x.peca_id<=737)));
      r=corre(3600,4,"E");
      verificar(r.portas.length===4 && r.l(730).qt===4 && r.l(737).qt===4 && !r.l(736) && Math.round(r.portas[0].cut.W)===Math.round((3600-2*esp+60)/4),"4 portas com puxador de embutir "+JSON.stringify(r.portas.map(p=>Math.round(p.cut.W))));
+     { // Aro (medidas do RP_CORRER_02 do imos): LI = L - 40, HI = H - 118 - 50; guarnições verticais e enchimentos das calhas no custeio.
+       r=corre(1970,2,null,true);
+       const pk=k=>r.L.parts.find(p=>String(p.key).endsWith(k)&&p.cut), gv=[pk(":gvE"),pk(":gvD")], eb=pk(":enB"), ec=pk(":enC"), lat=r.L.parts.find(p=>p.tipo==="lateral"&&p.cut), rod=r.L.parts.find(p=>p.tipo==="rodape"&&p.cut);
+       verificar(r.portas.length===2 && Math.round(r.portas[0].cut.W)===975 && Math.round(r.portas[0].cut.L)===2276 && Math.abs(r.portas[0].x-20)<0.01 && Math.abs(r.portas[0].y-124)<0.01,"aro: portas entre as guarnições, do rodapé ao rodateto "+JSON.stringify(r.portas.map(p=>[Math.round(p.cut.L),Math.round(p.cut.W),p.x,p.y])));
+       verificar(gv.every(p=>p && Math.round(p.cut.L)===2456 && Math.round(p.cut.W)===160) && gv[0].x===0 && Math.abs(gv[1].x+gv[1].w-1970)<0.01 && eb && Math.round(eb.cut.L)===1930 && Math.abs(eb.y+eb.h-118)<0.01 && ec && Math.round(ec.cut.L)===1930 && Math.round(ec.cut.W)===160 && Math.abs(ec.y-2406)<0.01,"aro: guarnições verticais e enchimentos "+JSON.stringify([gv,eb,ec].flat().map(p=>p&&[p.x,p.y,p.z,p.w,p.h,p.d])));
+       verificar(lat && Math.abs(lat.x-20)<0.01 && rod && Math.round(rod.cut.L)===1930 && Math.abs(rod.z+rod.d-r.m.d)<0.01,"aro: caixote entre as guarnições e rodapé à frente "+JSON.stringify([lat&&lat.x,rod&&[rod.cut.L,rod.z,rod.d]]));
+       verificar(r.todas.filter(x=>x.peca_id===742).length===2 && r.todas.filter(x=>x.peca_id===743).length===2 && r.l(742).comp===2456 && r.l(742).larg===160 && r.l(731).qt===2,"aro no custeio "+JSON.stringify(r.todas.filter(x=>x.peca_id>=742)));
+       r=corre(1800,2); verificar(!r.L.parts.some(p=>/:gv|:en[BC]/.test(String(p.key))) && !r.l(742),"sem aro: nada muda"); }
      R.vsm={...R.vsm,SISTEMA_CORRER_RODIZIO_INF:"ZKX"}; r=corre(1800,2);
      verificar(r.l(734) && r.l(734).qt===2,"carros de baixo com referência própria contam-se à parte");
      // Ensaio desligado (Martelo instalado): as portas de correr não vão para o custeio, só o aviso.
@@ -1640,7 +1649,7 @@ ensaio = """
      const tecla=k=>window.dispatchEvent(new KeyboardEvent("keydown",{key:k,bubbles:true}));
      const separador=nome=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.firstChild.textContent===nome);
      verificar(q("#t-cliente")?.title.length>10,"botão do modo cliente com explicação");
-     verificar(q("header .tag").textContent.includes("3D 12.19b"),"marca de revisão "+q("header .tag").textContent);
+     verificar(q("header .tag").textContent.includes("3D 12.19c"),"marca de revisão "+q("header .tag").textContent);
      // 2.º artigo encostado ao último, com o mesmo afastamento da parede e a mesma elevação
      const primeiro=s.P.modules[0]; primeiro.x=400; primeiro.z=120; primeiro.elev=250;
      const mais=()=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.textContent==="+ Artigo").click();

@@ -1033,6 +1033,11 @@
           if (sc.largMax && largP > sc.largMax) avisos.push(t.n + ": cada porta tem " + largP + " mm de largura, acima dos " + sc.largMax + " mm do sistema " + sc.n + "; ponha mais portas");
           if (sc.largMin && largP < sc.largMin) avisos.push(t.n + ": cada porta tem " + largP + " mm de largura, abaixo dos " + sc.largMin + " mm do sistema " + sc.n);
           if (o.p.pux === "C" && (+portasC[0].d || 19) > 17) avisos.push(t.n + ": a calha puxador Wave / Style pede portas de 16 mm; estas têm " + (+portasC[0].d || 19) + " mm");
+          // aro: as guarnições verticais e os enchimentos das calhas são peças de corte, cada uma com a medida desenhada
+          for (const [k, c] of [[":gvE", PADRAO.guarnicao], [":gvD", PADRAO.guarnicao], [":enB", "ENCHIMENTO_GUARNICAO_0000"], [":enC", "ENCHIMENTO_GUARNICAO_0000"]]) {
+            const pa = layout.parts.find(p => p.key === o.id + k && p.cut);
+            if (pa && !falta(c)) junta(lista, c, {...extra0, qt: 1, comp: Math.round(pa.cut.L), larg: Math.round(pa.cut.W)});
+          }
           if (o.p.pux !== "C") avisos.push(t.n + ": faltam " + 2 * nP + " esticadores de porta (2 por porta); ainda não há essa peça na Biblioteca, junte à mão");
         }
         else if (o.tipo === "guarnicao") {
@@ -1242,7 +1247,7 @@
     // Portas de correr no custeio: ensaio. O Martelo instalado desliga-o (ensaios.portas_correr = false) e as portas
     // voltam a ficar «fora da biblioteca», sem os campos do sistema no menu.
     M.REGRAS.correrNoCusteio = !(d.ensaios && d.ensaios.portas_correr === false);
-    if (M.REGRAS.correrNoCusteio === false) { const pc = M.T.portas_correr; if (pc && pc.params) for (const k of ["sis", "sob", "pux"]) delete pc.params[k]; if (pc) pc.ajuda = "Portas de correr dentro do móvel (só desenho: orçamentar à mão)"; }
+    if (M.REGRAS.correrNoCusteio === false) { const pc = M.T.portas_correr; if (pc && pc.params) for (const k of ["sis", "sob", "pux", "aro"]) delete pc.params[k]; if (pc) pc.ajuda = "Portas de correr dentro do móvel (só desenho: orçamentar à mão)"; }
     M.REGRAS.prioridades=d.vs_prioridades;
     M.REGRAS.opsItem=Object.fromEntries((d.itens||[]).map(i=>[i.id,i.vs_ops]));
     const itens = {}; (d.itens || []).forEach(it => { if (it.vs && Object.keys(it.vs).length) itens[it.id] = it.vs; });
@@ -1454,7 +1459,7 @@
   }},"Gravar dados e 3D");
   const row = h("div", {id: "mt-row"}, bVoltar, tabs, estado, gravar3d, h("button",{class:"so-interno",title:"Compare linhas e preços ou duplique a versão gravada. A cópia não inclui alterações só em rascunho.",onclick:compararVersao},"Comparar / versão"), h("button",{class:"so-interno",title:"Simula todos os artigos e assinala diferenças de custeio, referências e quantidades sem alterar o orçamento.",onclick:()=>correr(false,true)},"Verificar orçamento 3D"), bPreco, bCriar, bTodos);
   document.querySelector("header").after(row);
-  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.19b";
+  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.19c";
   const diz = t => { estado.textContent = t; estado.title = t; if (B) B.dizer(t); };
 
   const artigoDe = id => S.P.modules.find(m => m.id === id);

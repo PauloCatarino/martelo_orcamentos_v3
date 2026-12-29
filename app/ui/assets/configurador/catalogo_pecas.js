@@ -1300,6 +1300,14 @@ window.CATALOGO_PECAS = {
             "C": "Calha puxador (Wave / Style)"
           },
           "def": "N"
+        },
+        "aro": {
+          "n": "Aro à volta das portas",
+          "op": {
+            "N": "Sem aro",
+            "S": "Com aro (guarnições + enchimentos)"
+          },
+          "def": "N"
         }
       },
       "medidas": {
@@ -1310,7 +1318,7 @@ window.CATALOGO_PECAS = {
       "orla": "2222",
       "ferragens": [],
       "desenho": "porta_correr",
-      "ajuda": "Portas a correr dentro do móvel, em 2 calhas em cima e 2 em baixo; a 1.ª porta fica à frente e a 2.ª atrás. O interior fica cerca de 68 mm menos fundo com portas de 19 mm (62 mm com portas de 16). Calhas, carros (1 jogo por porta) e 4 amortecedores por roupeiro vão para o custeio pelo ValueSet.",
+      "ajuda": "Portas a correr dentro do móvel, em 2 calhas em cima e 2 em baixo; a 1.ª porta fica à frente e a 2.ª atrás. O interior fica cerca de 68 mm menos fundo com portas de 19 mm (62 mm com portas de 16). Calhas, carros (1 jogo por porta) e 4 amortecedores por roupeiro vão para o custeio pelo ValueSet. «Com aro»: uma guarnição vertical de 20 mm de cada lado, o caixote fica entre elas e as portas correm à frente dele, entre o rodapé e o rodateto, com um enchimento por baixo e outro por cima onde entram as calhas.",
       "variantes": [
         "2222"
       ]

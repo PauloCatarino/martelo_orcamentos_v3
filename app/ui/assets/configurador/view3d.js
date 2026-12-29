@@ -412,8 +412,8 @@ class View3D {
           if (p.role === "door" && p.door.sliding) {
             const hm = this.material("", "rail"), lado = p.door.i < (p.door.n || 2) / 2 ? -1 : 1, yPux = H > 1.2 ? 1.05 - (p.y * S + H / 2) : 0;
             for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
-              const carro = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.022, D + 0.006), hm);
-              carro.position.set(sx * (W / 2 - 0.07), sy * (H / 2 - 0.011), 0); carro.userData = {part: p}; mesh.add(carro);
+              const carro = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.006, D - 0.004), hm); // na folga por cima e por baixo da porta: a face da porta fica limpa
+              carro.position.set(sx * (W / 2 - 0.07), sy * (H / 2 + 0.003), 0); carro.userData = {part: p}; mesh.add(carro);
             }
             if (p.door.pux === "C") {
               const calha = new THREE.Mesh(new THREE.BoxGeometry(0.022, H, D + 0.014), hm);

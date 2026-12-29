@@ -7118,3 +7118,42 @@ esticador, puxador de embutir (falta a matéria-prima), sistemas Canal e Monocar
    cerca de **68 mm** antes da frente (antes eram 80).
 
 Não verificado por mim na janela do Martelo; só no ensaio do ecrã (`tests/ensaio_configurador_qt.py`, «OK») e na bateria.
+
+
+## 3D 12.19b e 12.19c — sistema de correr à vista e aro das portas de correr (29-12-2026)
+
+12.19b (sem guião na altura): calhas de cima e de baixo, amortecedores, carros e puxador desenhados no 3D; o custeio não mudou.
+
+12.19c:
+
+- **Aro à volta das portas de correr** (opção nova «Aro à volta das portas» na peça «Portas de correr»; por defeito «Sem aro»):
+  uma guarnição vertical de 20 mm de cada lado, de cima a baixo e com 160 mm de fundo; o caixote fica entre elas; as portas correm à
+  frente do caixote, do rodapé ao rodateto; um enchimento por baixo e outro por cima das portas, onde entram as calhas.
+- Contas: largura entre guarnições = largura do artigo − 40; altura das portas = altura − rodapé − rodateto − 12.
+- Custeio: 2 guarnições verticais («Guarnição Produzida [2222]») e 2 enchimentos («Enchimento Guarnição [0000]»), além do rodapé e do
+  rodateto do artigo.
+- Os carros deixaram de se ver na face das portas (ficam na folga de cima e de baixo).
+
+### Guião de teste (Martelo arrancado da pasta principal, pelo VS Code)
+
+1. Orçamentos › abrir o **261290_01** › «Configurar 3D». A marca de cima tem de dizer «3D 12.19c».
+2. Com o `RP_01` (2400 × 1800 × 600, 2 portas de correr) em «Fechadas». Resultado: já não se veem os blocos escuros nos cantos das
+   portas; ficam só as calhas, finas, por cima e por baixo.
+3. Clicar numa porta. No painel, em «Parâmetros», **«Aro à volta das portas» = «Com aro (guarnições + enchimentos)»**. Resultado:
+   - aparece uma guarnição vertical de cada lado, de cima a baixo;
+   - o rodapé passa para a frente e fica com **118**; aparece um **rodateto de 50** em cima;
+   - as portas ficam entre as guarnições, do rodapé ao rodateto: **2 portas de 890 × 2220** (largura (1800 − 40 + 20) / 2;
+     altura 2400 − 118 − 50 − 12).
+4. Botão «Sem portas» (em cima do 3D). Resultado: vê-se o caixote, mais estreito 20 mm de cada lado, as calhas, e os dois
+   enchimentos (um à frente do fundo do caixote, outro por cima do teto).
+5. «Preço» do artigo. Resultado na lista: 2 portas 2220 × 890; 2 linhas de guarnição 2400 × 160; 2 linhas de enchimento com 1760 de
+   comprimento (o de cima com 160 de largura); rodapé 1760 × 118; rodateto 1760 × 50; calhas, carros e 4 amortecedores como antes.
+6. Mudar a altura do rodapé (clicar no rodapé › «Altura») para **75**. Resultado: as portas crescem para 2263 de altura.
+7. Voltar a «Sem aro». Resultado: as guarnições e os enchimentos desaparecem e as portas voltam para dentro do caixote. O rodapé de
+   118 e o rodateto ficam (tiram-se ou mudam-se à mão).
+8. Artigo com as medidas do imos: largura **1970**, altura **2456**, com aro, rodapé 118 e rodateto 50. Resultado: portas de
+   **975 × 2276**, como no `RP_CORRER_02`.
+
+Verificado por mim: ensaio do ecrã («OK») e duas imagens tiradas fora do ecrã (com portas e sem portas). Não verificado: a janela do
+Martelo, o preço num orçamento real e se as peças «Guarnição Produzida [2222]» e «Enchimento Guarnição [0000]» existem na Biblioteca
+da base onde ele testa (se faltarem, sai o aviso «não existe na Biblioteca de peças»).

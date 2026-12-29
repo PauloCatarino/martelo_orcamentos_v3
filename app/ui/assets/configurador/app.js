@@ -2650,6 +2650,10 @@
         }
         if (tg.sep && k === "desl") return; // (só o fundo do caixote sobe ou desce; um fundo que divide zonas não)
         if (d.op) g.append(field(d.n, seg(o.p[k] ?? d.def, d.op, v => { if (k === t.unico_por && sel.type === "peca" && m.estrutura.some(i => i !== o && i.tipo === tipo && i.p[k] === v)) return toast("Já existe uma peça igual nessa posição"); o.p[k] = v;
+          if(tipo==="portas_correr" && k==="aro" && v==="S") { // aro como nos roupeiros de correr do imos: rodapé de 118 e rodateto de 50 (mudam-se depois nas peças)
+            const rp=m.estrutura.find(i=>i.tipo==="rodape" && (i.p.pos||"F")==="F"); if(rp && +rp.p.alt===75) rp.p.alt=118;
+            if(!m.estrutura.some(i=>i.tipo==="rodateto")) Model.addInst(m,"rodateto",{alt:50});
+          }
           if(tipo==="costas" && k==="tipo"){
             const alvo=t.vm.find(x=>x.set?.tipo===v && x.orla===String(o.orla||t.orla) && vmMatch(o,t,x));
             if(alvo) o.vm=alvo.cod;
