@@ -63,6 +63,17 @@ def valor_para_cutrite(lista: dict, linha: dict, coluna: str) -> str:
     return valor_celula(lista, linha, coluna).replace(",", ".")
 
 
+def texto_para_colar_no_cutrite(lista: dict, linhas: list[dict]) -> str:
+    """As linhas prontas a colar à mão na lista de peças do Cut-Rite, a partir da 1.ª coluna
+    (Descrição): mesmas colunas e mesmos valores do envio automático (``EXCEL_CUTRITE``),
+    separadas por tabulações, sem títulos."""
+    # Uma tabulação ou mudança de linha dentro de um valor desalinhava a colagem.
+    return "\r\n".join(
+        "\t".join(" ".join(valor_para_cutrite(lista, linha, coluna).split())
+                  for coluna, _t in EXCEL_CUTRITE)
+        for linha in linhas)
+
+
 def linhas_por_artigo(lista: dict, ocultar: list[str] | None = None) -> list[tuple[str, dict]]:
     """(artigo, linha) por artigo (ordem natural) e, dentro do artigo, pela ordem da lista.
     ``ocultar``: descrições escondidas (peças do gaveteiro)."""
