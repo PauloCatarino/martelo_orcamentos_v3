@@ -1030,6 +1030,10 @@
           else if (o.p.pux === "E" && !falta("PUXADOR")) junta(lista, "PUXADOR", {...extra0, qt: nP, ...(o.ferr?.puxador?.ref ? {trocas: {FERRAGEM_PUXADOR: o.ferr.puxador.ref}} : {})});
           const peso = altP * largP * (+portasC[0].d || 19) * 7.5e-7;
           if (peso > sc.pesoMax) avisos.push(t.n + ": cada porta pesa cerca de " + Math.round(peso) + " kg, acima dos " + sc.pesoMax + " kg do sistema " + sc.n);
+          if (sc.largMax && largP > sc.largMax) avisos.push(t.n + ": cada porta tem " + largP + " mm de largura, acima dos " + sc.largMax + " mm do sistema " + sc.n + "; ponha mais portas");
+          if (sc.largMin && largP < sc.largMin) avisos.push(t.n + ": cada porta tem " + largP + " mm de largura, abaixo dos " + sc.largMin + " mm do sistema " + sc.n);
+          if (o.p.pux === "C" && (+portasC[0].d || 19) > 17) avisos.push(t.n + ": a calha puxador Wave / Style pede portas de 16 mm; estas têm " + (+portasC[0].d || 19) + " mm");
+          if (o.p.pux !== "C") avisos.push(t.n + ": faltam " + 2 * nP + " esticadores de porta (2 por porta); ainda não há essa peça na Biblioteca, junte à mão");
         }
         else if (o.tipo === "guarnicao") {
           // Guarnição em «L». De compra: uma só linha (a ferragem da Biblioteca), à unidade, com a barra escolhida pela regra
@@ -1450,7 +1454,7 @@
   }},"Gravar dados e 3D");
   const row = h("div", {id: "mt-row"}, bVoltar, tabs, estado, gravar3d, h("button",{class:"so-interno",title:"Compare linhas e preços ou duplique a versão gravada. A cópia não inclui alterações só em rascunho.",onclick:compararVersao},"Comparar / versão"), h("button",{class:"so-interno",title:"Simula todos os artigos e assinala diferenças de custeio, referências e quantidades sem alterar o orçamento.",onclick:()=>correr(false,true)},"Verificar orçamento 3D"), bPreco, bCriar, bTodos);
   document.querySelector("header").after(row);
-  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.18f";
+  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.19a";
   const diz = t => { estado.textContent = t; estado.title = t; if (B) B.dizer(t); };
 
   const artigoDe = id => S.P.modules.find(m => m.id === id);

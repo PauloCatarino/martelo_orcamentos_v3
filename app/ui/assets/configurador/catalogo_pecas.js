@@ -1310,7 +1310,7 @@ window.CATALOGO_PECAS = {
       "orla": "2222",
       "ferragens": [],
       "desenho": "porta_correr",
-      "ajuda": "Portas a correr dentro do móvel, em 2 calhas em cima e 2 em baixo (a caixa fica 80 mm menos funda). Calhas, carros e amortecedores vão para o custeio pelo ValueSet.",
+      "ajuda": "Portas a correr dentro do móvel, em 2 calhas em cima e 2 em baixo; a 1.ª porta fica à frente e a 2.ª atrás. O interior fica cerca de 68 mm menos fundo com portas de 19 mm (62 mm com portas de 16). Calhas, carros (1 jogo por porta) e 4 amortecedores por roupeiro vão para o custeio pelo ValueSet.",
       "variantes": [
         "2222"
       ]

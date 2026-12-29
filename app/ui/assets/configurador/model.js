@@ -379,7 +379,8 @@ const Model = (() => {
   }
   // Fichas dos sistemas de portas de correr. dh = quanto a porta tem a menos do que a altura interior; prof = o que o
   // sistema tira à profundidade do interior; calhas = por cima e por baixo; amortecedores = conjuntos por roupeiro.
-  const SISTEMAS_CORRER = {F2: {n: "Emuca FLOW 2", dh: 12, prof: 80, calhas: 2, amortecedores: 2, pesoMax: 50}};
+  const SISTEMAS_CORRER = {F2: {n: "Emuca FLOW 2", dh: 12, rec: 7.75, entre: 9, int: 13, calhas: 2, amortecedores: 4, pesoMax: 50, largMin: 400, largMax: 1100,
+    prof(e) { return this.rec + 2 * e + this.entre + this.int; }}}; // medidas lidas na imos_LE2 (29-12): recuo da porta da frente, folga entre filas, folga ate ao interior
   const TEMPLATES = {
     lavLEsq:{n:"Lavandaria em L · lado esquerdo (4070 × 630)",cat:"Lavandarias",make:lavandariaLEsquerda},
     lavLDir:{n:"Lavandaria em L · lado direito (1960 × 600)",cat:"Lavandarias",make:lavandariaLDireita},
@@ -992,7 +993,7 @@ const Model = (() => {
     const espOf = (o, key) => o ? esp(matDe(o, o.tipo, T[o.como]?.material||key).ref) : 0;
     const ESPf = portas?.aro && !portas.como ? (portas.aro.perfil==="V07"?20:21.2) : esp(vsGet(p, m, "frente")), tBody = esp(vsGet(p, m, "corpo"));
     const zf = zoneFronts(m) && !(m.frentesInternas && semPortas), overlay = zf && !portas && !correr && !gx; // frentes por zona recobrem a caixa
-    const CD = correr ? m.d - 80 : (portas || gx || zf) ? m.d - ESPf - 2 : m.d;
+    const CD = correr ? m.d - (SISTEMAS_CORRER[correr.p.sis] || SISTEMAS_CORRER.F2).prof(ESPf) : (portas || gx || zf) ? m.d - ESPf - 2 : m.d;
     // por fora da caixa: lateral de acabamento (espessura) e remate vertical (largura; rodado 90° só a espessura)
     const acE = find("lateral_acab", i => i.p.lado === "E"), acD = find("lateral_acab", i => i.p.lado === "D");
     const remW = o => !o || o.canto ? 0 : o.p.rodar === "S" ? espOf(o, "frente") : +o.p.lr;
@@ -1632,7 +1633,7 @@ const Model = (() => {
         // caixote; DH = o que a porta tem a menos na altura; a sobreposição entre portas vem da peça (20 mm por defeito).
         const sc = sliding ? SISTEMAS_CORRER[o.p.sis] || SISTEMAS_CORRER.F2 : null, sob = sliding ? (o.p.sob != null ? +o.p.sob || 0 : 20) : 0;
         piece(o, o.tipo, {HF, LF, LV: s.w, N: spans.length, FB: fb, FC: fc, ...(sliding ? {HI: rect.h, LI: rect.w, DH: sc.dh, SOB: sob} : {})}, sz => sliding
-          ? [rect.x + i * (sz[0] - sob), rect.y + sc.dh / 2, CD + 8 + (i % 2) * 28]
+          ? [rect.x + i * (sz[0] - sob), rect.y + sc.dh / 2, CD + sc.int + ((i + 1) % 2) * (ESPf + sc.entre)] // 1.a porta a frente, 2.a atras, e repete
           : [s.x + fl, y0 + fb, CD + 1],
         // com outro tipo de peça no sítio da porta (lateral, costas) fica um painel fixo: não abre nem leva dobradiças
         o.como ? {key: o.id + ":po" + i, name: T[o.como].n + " (frente) " + (i + 1), role: "estrutura", sel: {type: "peca", mod: m.id, inst: o.id, door: i}}

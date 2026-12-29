@@ -7077,3 +7077,44 @@ diferentes» acompanha. Um valor que estava marcado mas já não existe nas linh
 5. Clicar outra vez no título **Artigo**. Esperado: continuam os 2 artigos (`RP_A_01` marcado, `RP_A_02` por marcar).
 6. Escrever `10MM` em «Pesquisar nas peças…» e clicar no título **Descricao**. Esperado: só as descrições das linhas à vista.
 7. **Limpar filtros** e clicar no título **Material**. Esperado: outra vez os 5 valores.
+
+
+## 3D 12.19a — portas de correr FLOW 2, primeira volta (29-12-2026)
+
+Base: estudo da `imos_LE2` e respostas do Paulo (`LE_CLAUDE\...\SIMULADOR_3D\PORTAS_CORRER_IMOS_LE2_20261229_v2.md`, secção 8).
+
+O que mudou:
+
+- **Profundidade pelo sistema, já não 80 mm fixos.** `SISTEMAS_CORRER.F2` passou a ter `rec` 7,75 (recuo da porta da frente), `entre` 9
+  (folga entre as duas filas), `int` 13 (folga até ao interior) e `prof(e) = rec + 2e + entre + int`: cerca de 68 mm com portas de 19
+  e 62 mm com portas de 16.
+- **1.ª porta à frente, 2.ª atrás, e repete** (antes a 1.ª ficava atrás).
+- **4 amortecedores por roupeiro**, com 2, 3 ou 4 portas (antes 2).
+- **Avisos novos:** porta com mais de 1100 mm ou menos de 400 mm de largura; calha puxador Wave / Style com porta de mais de 17 mm;
+  lembrete «faltam 2 × N esticadores» quando o puxador não é a calha (ainda não há peça de esticador na Biblioteca).
+- Texto de ajuda da peça «Portas de correr» atualizado.
+
+Fica igual: portas com HI − 12 de altura e (LI + 20 × (N − 1)) / N de largura; 2 + 2 calhas pela barra que serve (2,35 ou 3,90 m);
+1 jogo de carros por porta; aviso de peso. As portas de correr continuam desligadas no Martelo instalado (`ensaios_configurador()`).
+
+Fora desta volta: o aro (guarnições de 20, rodapé e rodateto com enchimento onde entram as calhas), calhas U do painel de 16, peça de
+esticador, puxador de embutir (falta a matéria-prima), sistemas Canal e Monocarril, SPACE+.
+
+### Guião de teste (Martelo arrancado da pasta principal, pelo VS Code)
+
+1. Orçamentos › abrir o **261226_02** › separador dos itens › «Configurar 3D». A marca de cima tem de dizer «3D 12.19a».
+2. Aba **Biblioteca** › modelo «Roupeiro de correr» › inserir. Resultado: roupeiro com 2 portas de correr; rodando o 3D para ver de
+   cima, a porta da **esquerda (1.ª) está à frente** e a da direita atrás.
+3. Clicar numa porta › no painel, «N.º de portas» = 2, largura do artigo = **1800**. Resultado: 2 portas de 891 mm de largura, com
+   20 mm de sobreposição.
+4. «Preço» do artigo. Resultado na lista: 2 portas, 2 calhas de cima + 2 de baixo (barra de 2,35 m), 2 jogos de carros,
+   **4 amortecedores**. Nos avisos: «faltam 4 esticadores de porta (2 por porta)».
+5. Mudar a largura do artigo para **2600** com 2 portas. Resultado: aviso «cada porta tem … mm de largura, acima dos 1100 mm do
+   sistema Emuca FLOW 2; ponha mais portas». Com 3 portas o aviso desaparece.
+6. Largura **1500** com 4 portas. Resultado: aviso «abaixo dos 400 mm».
+7. «Puxador» = «Calha puxador (Wave / Style)» com portas de 19. Resultado: aviso «pede portas de 16 mm» e o lembrete dos
+   esticadores desaparece.
+8. Medir a profundidade do interior (prateleira ou lateral interior) num roupeiro de 600 de fundo com portas de 19: o interior acaba
+   cerca de **68 mm** antes da frente (antes eram 80).
+
+Não verificado por mim na janela do Martelo; só no ensaio do ecrã (`tests/ensaio_configurador_qt.py`, «OK») e na bateria.
