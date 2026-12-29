@@ -868,3 +868,12 @@ def test_comprimento_perfil_rodape_na_composicao_sem_alterar_grampas():
     _Montagem._peca(motor, 1, dados)
     motor._medidas.assert_called_once_with(pai, dados)
     assert any("perfil" in aviso for aviso in motor.avisos)
+
+
+def test_fechar_o_configurador_usa_um_atributo_que_existe():
+    # 29-12: o done() lia self.versao_id, que so existe na ponte; a janela nao fechava.
+    import inspect
+    from app.ui.dialogs.orcamento_passos_dialog import OrcamentoPassosDialog
+
+    fonte = inspect.getsource(OrcamentoPassosDialog.done)
+    assert "self.orcamento_versao_id" in fonte and "self.versao_id" not in fonte

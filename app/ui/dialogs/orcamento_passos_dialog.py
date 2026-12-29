@@ -914,7 +914,7 @@ class OrcamentoPassosDialog(QDialog):
     def done(self, resultado: int) -> None:
         """Save what was being typed and wait for the running work."""
         from app.services import orcamento_passos_service
-        orcamento_passos_service.DESBLOQUEADAS.discard(self.versao_id)  # volta a ficar bloqueada
+        orcamento_passos_service.DESBLOQUEADAS.discard(self.orcamento_versao_id)  # volta a ficar bloqueada
         espera = QEventLoop()
         self.vista.page().runJavaScript(
             "window.guardaJa ? guardaJa() : 0", lambda _: espera.quit()
