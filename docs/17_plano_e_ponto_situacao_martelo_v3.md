@@ -6436,7 +6436,7 @@ Peças › botão direito › **Copiar para colar no Cut-Rite**: copia as linhas
 Cut-Rite (a mesma lista de colunas do «Enviar Cut-Rite», `EXCEL_CUTRITE`) e os mesmos valores (resultado das contas, ponto em vez
 de vírgula). Colunas que a lista não mostra (Orla «%», Gráfico Orlas, Esp.Mat, Esp.Final, Tipo_Lacagem) vão no sítio delas.
 Não muda a lista: não marca «enviada para o Cut-Rite» nem prende os IDs. **O colar no Cut-Rite verdadeiro ainda não foi
-experimentado** (ramo `claude/lmi-copiar-para-cutrite`, por juntar ao `main`).
+experimentado** (no `main` desde 29-12-2026, `50d59ef`; ainda não está no GitHub).
 
 1. **Produção** → escolher uma obra com lista → **Lista Material Integrada** → separador **Peças**.
 2. Escolher 2 ou 3 células de linhas diferentes (por exemplo só na coluna Notas) → botão direito → **Copiar para colar no
