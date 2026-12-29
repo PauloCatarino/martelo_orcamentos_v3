@@ -6429,3 +6429,23 @@ Testar sem criar nada:
 4. **Verificar de novo**. Esperado: a linha da base mantém-se, com «ligação confirmada».
 5. **Criar no IMOS**. Esperado: a pergunta começa por «Base de dados: …». Responder **Não**: nada é criado.
 6. Num portátil, ou com o Windows a 125% ou 150%, abrir a mesma janela. Esperado: **Criar no IMOS** e **Fechar** à vista.
+
+## Lista Material Integrada: copiar para colar à mão no Cut-Rite (29-12-2026)
+
+Peças › botão direito › **Copiar para colar no Cut-Rite**: copia as linhas escolhidas, inteiras, com as colunas pela ordem do
+Cut-Rite (a mesma lista de colunas do «Enviar Cut-Rite», `EXCEL_CUTRITE`) e os mesmos valores (resultado das contas, ponto em vez
+de vírgula). Colunas que a lista não mostra (Orla «%», Gráfico Orlas, Esp.Mat, Esp.Final, Tipo_Lacagem) vão no sítio delas.
+Não muda a lista: não marca «enviada para o Cut-Rite» nem prende os IDs. **O colar no Cut-Rite verdadeiro ainda não foi
+experimentado** (ramo `claude/lmi-copiar-para-cutrite`, por juntar ao `main`).
+
+1. **Produção** → escolher uma obra com lista → **Lista Material Integrada** → separador **Peças**.
+2. Escolher 2 ou 3 células de linhas diferentes (por exemplo só na coluna Notas) → botão direito → **Copiar para colar no
+   Cut-Rite**. Esperado: a linha de estado diz «N linha(s) copiada(s) pela ordem do Cut-Rite…».
+3. Colar num Excel vazio, na célula A1. Esperado: uma linha por peça, sem títulos; coluna A = Descrição, B = Material, C = Comp,
+   D = Larg, E = Qt, F = Veio, K = Artigo, M = Esp, S = ID, T e U = CNC_1 e CNC_2, V = Colar.
+4. No Cut-Rite, abrir a lista de peças, pôr o cursor na **1.ª coluna (Descrição)** de uma linha vazia e colar (Ctrl+V).
+   Esperado: cada valor na coluna certa (Material code, Comprim, Largura, Quantidade, Fibra, %, Cliente, N.Enc, Proc, RP, NOTAS,
+   ESP, Gráfico Orlas, as 4 orlas, ID, CNC1, CNC2, Colagens).
+5. Comparar uma dessas linhas com a mesma peça enviada pelo botão **Enviar Cut-Rite**. Esperado: iguais.
+6. Voltar à lista. Esperado: não aparece «🔒 Enviada para o Cut-Rite» por causa desta cópia, e os IDs não mudaram.
+7. Com um filtro ligado nas Peças, escolher tudo (Ctrl+A) e copiar para o Cut-Rite. Esperado: só vão as linhas à vista.

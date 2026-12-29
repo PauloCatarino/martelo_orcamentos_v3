@@ -656,6 +656,37 @@ def test_copiar_linha_inteira_e_inserir_abaixo(janela, monkeypatch):
     assert [l["id"] for l in d.lista["linhas"]] == list(range(1, antes + 2))
 
 
+def test_copiar_para_colar_no_cutrite_igual_ao_envio(janela, tmp_path):
+    """A cópia à mão leva as mesmas colunas, pela mesma ordem, do Excel do «Enviar Cut-Rite»."""
+    from openpyxl import load_workbook
+    from PySide6.QtCore import Qt
+
+    from app.services import lista_material_integrada_export as exportar
+
+    d = janela
+    d.lista["linhas"][1]["v"]["Notas"] = "linha 1\nlinha 2\tfim"     # não pode desalinhar
+    antes = lmi.ids_bloqueados(d.lista)
+    _selecionar(d, [0, 1], ["Notas"])                    # seleção parcial: vão as linhas inteiras
+    d._copiar_para_cutrite()
+    copiadas = [t.split("\t") for t in QApplication.clipboard().text().split("\r\n")]
+    assert len(copiadas) == 2
+    assert lmi.ids_bloqueados(d.lista) == antes          # copiar não prende a ordem dos IDs
+
+    folha = load_workbook(exportar.excel(tmp_path / "envio.xlsx", d.lista))["LISTAGEM_CUT_RITE"]
+    ids = [int(d.tabela.item(r, 0).data(Qt.ItemDataRole.UserRole)) for r in (0, 1)]
+    do_excel = {f[18]: f for f in folha.iter_rows(min_row=3, values_only=True)}   # coluna S = ID
+    for ident, campos in zip(ids, copiadas):
+        assert len(campos) == len(exportar.EXCEL_CUTRITE)
+        for (coluna, _t), campo, celula in zip(exportar.EXCEL_CUTRITE, campos, do_excel[ident]):
+            if coluna == "Notas":
+                assert campo.split() == str(celula or "").split()
+            elif coluna in exportar.NUMEROS and campo:
+                assert float(campo) == float(celula)
+            else:
+                assert campo == str(celula if celula is not None else "")
+    assert copiadas[0][0] == _texto(d, 0, "Descricao")   # cola-se a partir da Descrição
+
+
 def test_rodape_contagem_soma_media(janela):
     d = janela
     _selecionar(d, [0, 1], ["Comp.", "Larg."])

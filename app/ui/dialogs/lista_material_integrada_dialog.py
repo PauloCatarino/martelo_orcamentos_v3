@@ -4446,12 +4446,18 @@ class ListaMaterialIntegradaDialog(QDialog):
         copiar_linha = menu.addAction(icone_simbolo("☰"), "Copiar a(s) linha(s) inteira(s)")
         copiar_linha.setToolTip("Copia as linhas escolhidas (todas as colunas) para depois as "
                                 "inserir abaixo de outra linha, ou colar no Excel.")
+        copiar_cutrite = menu.addAction(icone_simbolo("⇥"), "Copiar para colar no Cut-Rite")
+        copiar_cutrite.setToolTip(
+            "Copia as linhas escolhidas (inteiras) com as colunas pela ordem do Cut-Rite, como no "
+            "«Enviar Cut-Rite». No Cut-Rite, colar na 1.ª coluna (Descrição) da lista de peças.")
         if self.so_ver:
             escolha = menu.exec(self.tabela.viewport().mapToGlobal(posicao))
             if escolha == copiar:
                 copiar_selecao(self.tabela)
             elif escolha == copiar_linha:
                 self._copiar_linhas()
+            elif escolha == copiar_cutrite:
+                self._copiar_para_cutrite()
             return
         colar = menu.addAction(icone_simbolo("📋"), "Colar\tCtrl+V")
         n_copiadas = len(getattr(self, "_linhas_copiadas", []) or [])
@@ -4519,6 +4525,7 @@ class ListaMaterialIntegradaDialog(QDialog):
             substituir: self._pesquisar_substituir, desfazer: self._desfazer_ultima,
             tirar_filtros: self._limpar_filtros, colar_linhas: self._assistente_colar,
             descolar: self._desfazer_colagem, inserir_copiadas: self._inserir_copiadas,
+            copiar_cutrite: self._copiar_para_cutrite,
         }
         if desbloquear is not None:
             simples[desbloquear] = self._desbloquear_ids
@@ -4704,6 +4711,23 @@ class ListaMaterialIntegradaDialog(QDialog):
         self._linhas_copiadas = copiadas
         self.status_label.setText(f"{len(linhas)} linha(s) copiada(s). Botão direito › «Inserir a(s) "
                                   "linha(s) copiada(s) abaixo» para as pôr noutro sítio.")
+
+    def _copiar_para_cutrite(self) -> None:
+        """Copia as linhas escolhidas, inteiras, pela ordem das colunas do Cut-Rite (a mesma do
+        «Enviar Cut-Rite»), para colar à mão na lista de peças. Não muda nada na lista."""
+        linhas = []
+        for r in sorted({i.row() for i in self.tabela.selectedIndexes()
+                         if not self.tabela.isRowHidden(i.row())}):
+            item = self.tabela.item(r, 0)
+            linha = self._linha(item.data(Qt.ItemDataRole.UserRole)) if item else None
+            if linha:
+                linhas.append(linha)
+        if not linhas:
+            return
+        QGuiApplication.clipboard().setText(exportar.texto_para_colar_no_cutrite(self.lista, linhas))
+        self.status_label.setText(
+            f"{len(linhas)} linha(s) copiada(s) pela ordem do Cut-Rite. No Cut-Rite, colar na 1.ª "
+            "coluna (Descrição) da lista de peças.")
 
     def _inserir_copiadas(self) -> None:
         """Insere abaixo da linha atual uma cópia das linhas copiadas (IDs 1, 2, 3… outra vez;
