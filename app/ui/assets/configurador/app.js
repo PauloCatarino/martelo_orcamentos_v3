@@ -2653,6 +2653,8 @@
           if(tipo==="portas_correr" && k==="aro" && v==="S") { // aro como nos roupeiros de correr do imos: rodapé de 118 e rodateto de 50 (mudam-se depois nas peças)
             const rp=m.estrutura.find(i=>i.tipo==="rodape" && (i.p.pos||"F")==="F"); if(rp && +rp.p.alt===75) rp.p.alt=118;
             if(!m.estrutura.some(i=>i.tipo==="rodateto")) Model.addInst(m,"rodateto",{alt:50});
+            // no aro, o rodapé e o rodateto da frente levam orla a toda a volta [2222]
+            for(const [tp,c] of [["rodape","RODAPE_2222"],["rodateto","RODATETO_2222"]]) { const i=m.estrutura.find(i=>i.tipo===tp && (i.p.pos||"F")==="F"), v=i && T[tp].vm.find(x=>x.cod===c); if(v) vmApply(i,T[tp],v); }
           }
           if(tipo==="costas" && k==="tipo"){
             const alvo=t.vm.find(x=>x.set?.tipo===v && x.orla===String(o.orla||t.orla) && vmMatch(o,t,x));
@@ -2994,7 +2996,7 @@
       cb.addEventListener("change", () => change(() => { if (cb.checked) delete m.ops_auto; else m.ops_auto = false; }));
       const g = R.gaveteiro || {}, gv = R.gaveta || {}, cg = custoOp(g.maq, g.min, 1), cv = custoOp(gv.maq, gv.min, 1);
       d.append(h("label", {style: "display:flex;gap:6px;align-items:flex-start;margin-top:8px;font-size:12px"}, cb,
-        h("span", {}, "Montagem das gavetas automática: em cada bloco de gavetas entra «" + g.d + "» (" + g.min + " min" + (cg != null && !cliente() ? ", " + eur(cg) : "") + ") e «" + gv.d + "» por cada gaveta (" + gv.min + " min" + (cv != null && !cliente() ? ", " + eur(cv) : "") + ").")));
+        h("span", {}, "Montagem das gavetas automática: em cada bloco de gavetas entra «" + g.d + "» (" + g.min + " min" + (cg != null && !cliente() ? ", " + eur(cg) : "") + ") e «" + gv.d + "» por cada gaveta (" + gv.min + " min" + (cv != null && !cliente() ? ", " + eur(cv) : "") + ")." + (R.porta_correr ? " Nas portas de correr entra «" + R.porta_correr.d + "» por cada porta (" + R.porta_correr.min + " min)." : ""))));
     }
     return d;
   }

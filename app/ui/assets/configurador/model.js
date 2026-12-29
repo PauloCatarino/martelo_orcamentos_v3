@@ -1660,9 +1660,9 @@ const Model = (() => {
           const base = {role: "estrutura", instId: o.id, noHw: true, sel}, ps = k => ({id: o.id, p: {}, mat: null, adj: {}, ferr: {}, ...k});
           const frente = cima => { const i = E.find(i => (cima ? i.tipo === "rodateto" : ["rodape", "rodape_pvc"].includes(i.tipo)) && (i.p.pos || "F") === "F");
             return i ? (+i.p.recuo || 0) + (i.tipo === "rodape_pvc" ? 12 : espOf(i, T[i.tipo].material)) : 0; };
-          for (const lado of ["E", "D"]) piece(ps({}), "guarnicao", {GC: m.h, GL: aroC.gp, COMPRA_L: 0}, s => [lado === "E" ? bx0 - aroC.ga : bx1 + aroC.ga - s[0], 0, m.d - s[2]],
-            {...base, eixos: "yzx", key: o.id + ":gv" + lado, name: "Guarnição vertical " + (lado === "E" ? "esq." : "dir.")});
-          const ench = {vm: "ENCHIMENTO_GUARNICAO_0000", orla: "0000"}, fb = frente(false), ft = frente(true);
+          for (const lado of ["E", "D"]) piece(ps({vm: "REMATE_VERTICAL_2222", orla: "2222"}), "guarnicao", {GC: m.h, GL: aroC.gp, COMPRA_L: 0}, s => [lado === "E" ? bx0 - aroC.ga : bx1 + aroC.ga - s[0], 0, m.d - s[2]],
+            {...base, eixos: "yzx", key: o.id + ":gv" + lado, name: "Remate vertical " + (lado === "E" ? "esq." : "dir.")});
+          const ench = {vm: "ENCHIMENTO_GUARNICAO_2200", orla: "2200"}, fb = frente(false), ft = frente(true);
           if (rc.y >= tBody) piece(ps(ench), "guarnicao_aba", {GC: rc.w, GL: m.d - fb - CD}, (s, C, Lg, e) => [rc.x, rc.y - e, CD],
             {...base, eixos: "xzy", key: o.id + ":enB", name: "Enchimento de baixo (calhas)"});
           if (m.h - rc.y - rc.h >= tBody) piece(ps(ench), "guarnicao_aba", {GC: rc.w, GL: Math.min(aroC.ench, m.d - ft - zb)}, s => [rc.x, rc.y + rc.h, m.d - ft - s[2]],

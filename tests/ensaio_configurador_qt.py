@@ -697,12 +697,12 @@ ensaio = """
        ZROD:{d:"RODIZIOS ENSAIO",un:"UND",preco:1},ZAM:{d:"AMORTECEDOR ENSAIO",un:"UND",preco:1},ZPX:{d:"CALHA PUX ENSAIO (2,7m)",un:"UND",preco:1}});
      R.prioridades={...pri,SISTEMA_CORRER_CALHA_SUP:[{p:1,ref:"ZK235"},{p:2,ref:"ZK390"},{p:3,ref:"ZKX"}],SISTEMA_CORRER_CALHA_INF:[{p:1,ref:"ZK235"},{p:2,ref:"ZK390"}],SISTEMA_CORRER_PUXADOR:[{p:1,ref:"ZPX"}]};
      R.vsm={...vsm,SISTEMA_CORRER_CALHA_SUP:"ZK235",SISTEMA_CORRER_CALHA_INF:"ZK235",SISTEMA_CORRER_RODIZIO_SUP:"ZROD",SISTEMA_CORRER_RODIZIO_INF:"ZROD",SISTEMA_CORRER_AMORTECEDOR:"ZAM",SISTEMA_CORRER_PUXADOR:"ZPX"};
-     c.ids({LATERAL_2111:601,TETO_2100:602,FUNDO_2200:603,COSTA_ONS_0000:604,PORTA_SIMPLES:730,CALHA_SUP_SISTEMA_CORRER:731,CALHA_INF_SISTEMA_CORRER:732,RODAS_PORTA_CORRER_SUP:733,RODAS_PORTA_CORRER_INF:734,AMORTECEDOR_PORTA_CORRER_SUP:735,PUXADOR_PORTA_CORRER:736,PUXADOR:737,"VARAO+SUPORTES":738,"PRAT_AMOV[2111]+SUP_PRAT":739,"RODAPE_AGL[2000]":740,RODAPE:741,GUARNICAO_PRODUZIDA_2222:742,ENCHIMENTO_GUARNICAO_0000:743});
+     c.ids({LATERAL_2111:601,TETO_2100:602,FUNDO_2200:603,COSTA_ONS_0000:604,PORTA_SIMPLES:730,CALHA_SUP_SISTEMA_CORRER:731,CALHA_INF_SISTEMA_CORRER:732,RODAS_PORTA_CORRER_SUP:733,RODAS_PORTA_CORRER_INF:734,AMORTECEDOR_PORTA_CORRER_SUP:735,PUXADOR_PORTA_CORRER:736,PUXADOR:737,"VARAO+SUPORTES":738,"PRAT_AMOV[2111]+SUP_PRAT":739,"RODAPE_AGL[2000]":740,RODAPE:741,REMATE_VERTICAL_2222:742,ENCHIMENTO_GUARNICAO_2200:743});
      const corre=(w,n,pux,aro)=>{ const m=Model.TEMPLATES.roupeiro_correr.make(); m.w=w; const pc=m.estrutura.find(o=>o.tipo==="portas_correr"); pc.p.n=n; if(pux) pc.p.pux=pux;
        if(aro) { pc.p.aro="S"; m.h=2456; m.estrutura.find(o=>o.tipo==="rodape").p.alt=118; Model.addInst(m,"rodateto",{alt:50}); }
        s.P.modules=[m];s.sel={type:"module",mod:m.id};s.render();
        const L=s.layouts[0].L, portas=L.parts.filter(p=>p.role==="door"&&p.cut), r=c.configDe(m), todas=[...r.config.estrutura,...r.config.pecas];
-       return {m,L,portas,todas,avisos:r.avisos||[],l:id=>todas.find(x=>x.peca_id===id)}; };
+       return {m,L,portas,todas,config:r.config,avisos:r.avisos||[],l:id=>todas.find(x=>x.peca_id===id)}; };
      let r=corre(1800,2);
      const esp=19, li=1800-2*esp;
      verificar(r.portas.length===2 && Math.round(r.portas[0].cut.W)===Math.round((li+20)/2) && Math.abs(r.portas[1].x-r.portas[0].x-(r.portas[0].cut.W-20))<1,"2 portas com 20 mm de sobreposição "+JSON.stringify(r.portas.map(p=>[Math.round(p.cut.L),Math.round(p.cut.W),Math.round(p.x)])));
@@ -711,7 +711,11 @@ ensaio = """
        verificar(Math.abs(pf.z+e-(r.m.d-7.75))<0.01 && Math.abs(pf.z-(pt.z+e)-9)<0.01 && Math.abs(pt.z-(r.m.d-(7.75+2*e+9+13))-13)<0.01,"profundidades FLOW 2 "+JSON.stringify([pf.z,pt.z,e,r.m.d]));
        { const nome=n=>r.L.parts.filter(p=>p.name===n), cs=nome("Calha superior"), ci=nome("Calha inferior"), am=nome("Amortecedor");
          verificar(cs.length===2 && ci.length===2 && am.length===4 && !cs.concat(ci,am).some(p=>p.cut) && cs.every(p=>p.y>=pf.y+pf.h) && ci.every(p=>p.y+p.h<=pf.y) && pf.door.pux==="N" && pf.door.n===2,"calhas e amortecedores desenhados "+JSON.stringify([cs.length,ci.length,am.length])); }
-       verificar(r.avisos.some(a=>/faltam 4 esticadores/.test(a)) && !r.avisos.some(a=>/de largura|Wave/.test(a)),"lembrete dos esticadores "+JSON.stringify(r.avisos)); }
+       verificar(r.avisos.some(a=>/faltam 4 esticadores/.test(a)) && !r.avisos.some(a=>/de largura|Wave/.test(a)),"lembrete dos esticadores "+JSON.stringify(r.avisos));
+       const op=(r.config.operacoes||[]).filter(o=>o.descricao==="MONTAGEM PORTA CORRER");
+       verificar(op.length===1 && op[0].minutos===30 && op[0].qt===2 && op[0].maquina==="MANUAL","montagem: 30 min por porta de correr "+JSON.stringify(r.config.operacoes));
+       MPs.ZEST={d:"ESTICADOR ENSAIO",un:"UND",preco:1}; const r2=corre(1800,2); delete MPs.ZEST;
+       verificar(r2.todas.some(x=>x.ref==="ZEST" && x.qt===4 && !x.peca_id) && !r2.avisos.some(a=>/esticadores/.test(a)),"esticadores no custeio quando existem nas Matérias-Primas "+JSON.stringify(r2.todas.filter(x=>x.ref==="ZEST"))+JSON.stringify(r2.avisos)); }
      r=corre(2700,3,"C");
      verificar(r.avisos.some(a=>/Wave \/ Style pede portas de 16/.test(a)) && !r.avisos.some(a=>/esticadores/.test(a)),"calha puxador com porta de 19 avisa "+JSON.stringify(r.avisos));
      verificar(corre(2600,2).avisos.some(a=>/acima dos 1100 mm/.test(a)) && corre(1500,4).avisos.some(a=>/abaixo dos 400 mm/.test(a)),"limites de largura da porta");
@@ -1649,7 +1653,7 @@ ensaio = """
      const tecla=k=>window.dispatchEvent(new KeyboardEvent("keydown",{key:k,bubbles:true}));
      const separador=nome=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.firstChild.textContent===nome);
      verificar(q("#t-cliente")?.title.length>10,"botão do modo cliente com explicação");
-     verificar(q("header .tag").textContent.includes("3D 12.19c"),"marca de revisão "+q("header .tag").textContent);
+     verificar(q("header .tag").textContent.includes("3D 12.19d"),"marca de revisão "+q("header .tag").textContent);
      // 2.º artigo encostado ao último, com o mesmo afastamento da parede e a mesma elevação
      const primeiro=s.P.modules[0]; primeiro.x=400; primeiro.z=120; primeiro.elev=250;
      const mais=()=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.textContent==="+ Artigo").click();

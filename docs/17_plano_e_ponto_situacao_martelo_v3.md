@@ -7157,3 +7157,40 @@ Não verificado por mim na janela do Martelo; só no ensaio do ecrã (`tests/ens
 Verificado por mim: ensaio do ecrã («OK») e duas imagens tiradas fora do ecrã (com portas e sem portas). Não verificado: a janela do
 Martelo, o preço num orçamento real e se as peças «Guarnição Produzida [2222]» e «Enchimento Guarnição [0000]» existem na Biblioteca
 da base onde ele testa (se faltarem, sai o aviso «não existe na Biblioteca de peças»).
+
+
+## 3D 12.19d — portas de correr: peças do aro, montagem e ferragens à vista por dentro (29-12-2026)
+
+Reparos do teste do Paulo à 12.19c:
+
+- Aro: na vertical «Remate Vertical [2222]»; enchimentos de cima e de baixo «Enchimento Guarnição [2200]»; rodapé «Rodapé [2222]»
+  e rodateto «Rodateto [2222]» (o rodapé e o rodateto mudam de variante no momento em que se escolhe «Com aro»).
+- Operação manual nova «MONTAGEM PORTA CORRER»: 30 min por porta (corte dos perfis de alumínio + montagem do sistema na porta).
+- Esticadores: 2 por porta sem calha puxador; entram no custeio se existir um esticador nas Matérias-Primas, senão fica o aviso.
+- No 3D, por dentro do roupeiro, veem-se os rodízios (blocos escuros nos cantos das portas) e os esticadores (2 barras por porta).
+
+### Guião de teste (Martelo arrancado da pasta principal, pelo VS Code)
+
+1. Orçamentos › abrir o **261290_01** › «Configurar 3D». A marca de cima tem de dizer «3D 12.19d».
+2. Clicar numa porta do `RP_01`. Em «Aro à volta das portas» escolher **«Sem aro»** e logo a seguir **«Com aro»** (é ao escolher
+   «Com aro» que o rodapé e o rodateto mudam de variante). Resultado: o desenho fica como estava.
+3. Clicar no rodapé. Resultado: em «Variante (orlas)» está **[2222]**. Clicar no rodateto: também **[2222]**.
+4. Com as portas «Fechadas», rodar o 3D para ver o roupeiro por trás, por dentro (como no último recorte do teste da 12.19c).
+   Resultado: na face de dentro de cada porta veem-se **4 blocos escuros** (rodízios, nos cantos) e **2 barras verticais**
+   (esticadores).
+5. Clicar numa porta › «Puxador» = «Calha puxador (Wave / Style)». Resultado: as 2 barras dos esticadores desaparecem; os rodízios
+   ficam. Voltar a «Sem puxador».
+6. «Preço» do artigo. Resultado na lista:
+   - 2 linhas **Remate Vertical [2222]** de 2400 × 160;
+   - 2 linhas **Enchimento Guarnição [2200]** com 1760 de comprimento;
+   - **Rodapé [2222]** e **Rodateto [2222]**;
+   - operação **MONTAGEM PORTA CORRER**, 30 min × 2 (uma por porta);
+   - esticadores: 4 unidades de ferragem solta, se as Matérias-Primas tiverem um esticador; senão, nos avisos, «faltam 4
+     esticadores de porta».
+7. Mudar para 3 portas (clicar numa porta › «N.º de portas» = 3). Resultado: a operação passa a 30 min × 3 e os esticadores a 6.
+8. No painel do artigo, em «Operações manuais», a frase da montagem automática fala agora também das portas de correr. Desligar a
+   caixa: a «MONTAGEM PORTA CORRER» sai do preço (como a das gavetas). Voltar a ligar.
+
+Verificado por mim: ensaio do ecrã («OK»), bateria completa (7040 testes) e imagens tiradas fora do ecrã, por dentro do roupeiro.
+Não verificado: a janela do Martelo; o preço num orçamento real; a troca de variante do rodapé e do rodateto ao escolher «Com aro»
+(não tem ensaio automático); se as Matérias-Primas da base de teste têm o esticador.

@@ -414,6 +414,14 @@ class View3D {
             for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
               const carro = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.006, D - 0.004), hm); // na folga por cima e por baixo da porta: a face da porta fica limpa
               carro.position.set(sx * (W / 2 - 0.07), sy * (H / 2 + 0.003), 0); carro.userData = {part: p}; mesh.add(carro);
+              // o corpo do rodízio fica na face de trás da porta: vê-se por dentro do roupeiro
+              const corpo = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.05, 0.008), this.material("", "dark"));
+              corpo.position.set(sx * (W / 2 - 0.07), sy * (H / 2 - 0.025), -(D / 2 + 0.004)); corpo.userData = {part: p}; mesh.add(corpo);
+            }
+            // esticadores: 2 por porta, na face de trás, quando a porta não leva a calha puxador
+            if (p.door.pux !== "C") for (const sx of [-1, 1]) {
+              const est = new THREE.Mesh(new THREE.BoxGeometry(0.018, Math.max(0.1, H - 0.3), 0.004), hm);
+              est.position.set(sx * W / 4, 0, -(D / 2 + 0.002)); est.userData = {part: p}; mesh.add(est);
             }
             if (p.door.pux === "C") {
               const calha = new THREE.Mesh(new THREE.BoxGeometry(0.022, H, D + 0.014), hm);

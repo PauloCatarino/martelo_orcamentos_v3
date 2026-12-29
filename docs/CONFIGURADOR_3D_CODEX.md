@@ -1463,3 +1463,32 @@ Fora desta ronda: calhas U do painel de 16, peça de esticador, puxador de embut
 porta, modelo pronto na Biblioteca, sistemas Canal e Monocarril.
 
 Testes: `tests/ensaio_configurador_qt.py` («OK»), bloco «Portas de correr FLOW 2», caso «Aro».
+
+
+## 3D 12.19d — reparos do teste do Paulo à 12.19c (29-12-2026)
+
+O Paulo testou a 12.19c no 261290_01 e pediu quatro coisas.
+
+- **Peças do aro (decisão do Paulo, substitui as suposições da 12.19c):** na vertical `REMATE_VERTICAL_2222` (antes
+  `GUARNICAO_PRODUZIDA_2222`); enchimentos de cima e de baixo `ENCHIMENTO_GUARNICAO_2200` (antes `_0000`); rodapé `RODAPE_2222` e
+  rodateto `RODATETO_2222`. As duas primeiras estão no `model.js` (peças `:gvE` / `:gvD` / `:enB` / `:enC`) e no ramo
+  `portas_correr` do `martelo.js`. O rodapé e o rodateto são peças do artigo: é o `app.js` que lhes aplica a variante [2222]
+  (`vmApply`) no momento em que se escolhe «Com aro». Num desenho que já tinha o aro ligado é preciso voltar a escolher «Com aro»
+  (ou mudar a variante à mão).
+- **Operação de montagem:** regra nova `operacoes_regra.porta_correr` no `catalogo_pecas.js` = «MONTAGEM PORTA CORRER», máquina
+  MANUAL, **30 min por porta** (corte dos perfis de alumínio + montagem do sistema na porta). Entra no ramo `portas_correr`
+  (`opera(...)`), com ou sem aro, e respeita a caixa «montagem automática» do artigo (`ops_auto`), como as gavetas. O Paulo ainda
+  valida o tempo.
+- **Esticadores no custeio:** 2 por porta quando o puxador não é a calha Wave / Style. Vão como **ferragem solta** se as
+  Matérias-Primas tiverem um esticador: o que tiver «7089662» na descrição, ou o único com «ESTICADOR» na descrição. Sem nenhum,
+  ou com vários sem o 7089662, fica o aviso «faltam N esticadores» e nada entra (não se escolhe preço às cegas).
+- **3D por dentro (`view3d.js`):** cada porta de correr mostra na face de trás o corpo dos 4 rodízios (blocos escuros nos cantos) e,
+  sem calha puxador, 2 esticadores (barras verticais a 1/4 e 3/4 da largura). É só desenho.
+
+Por confirmar: a referência certa do esticador nas Matérias-Primas (no imos é o Emuca 7089662, Ref PHC FF00741); o tempo de 30 min.
+
+Fora desta ronda, como antes: calhas U do painel de 16, puxador de embutir (falta a matéria-prima), espessura e puxador porta a
+porta, modelo pronto na Biblioteca, sistemas Canal e Monocarril.
+
+Testes: `tests/ensaio_configurador_qt.py` («OK»; casos novos: operação de montagem, esticadores com matéria-prima) e a bateria
+completa (7040 testes). A troca de variante do rodapé e do rodateto no painel não tem ensaio automático.
