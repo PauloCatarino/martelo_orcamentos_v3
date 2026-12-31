@@ -36,7 +36,7 @@ _CHAVE_ORDEM = Qt.ItemDataRole.UserRole + 1
 
 
 class _ItemOrdenavel(QTableWidgetItem):
-    """Célula que ordena pelo número (preços, medidas) e não pelo texto «14,28 €»."""
+    """Célula que ordena pelo número (preços, medidas) e não pelo texto «12,50 €»."""
 
     def __lt__(self, other: QTableWidgetItem) -> bool:
         a, b = self.data(_CHAVE_ORDEM), other.data(_CHAVE_ORDEM)
