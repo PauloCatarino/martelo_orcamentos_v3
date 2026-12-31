@@ -1671,10 +1671,15 @@ const Model = (() => {
           for (const lado of ["E", "D"]) piece(ps({vm: "REMATE_VERTICAL_2222", orla: "2222"}), "guarnicao", {GC: m.h, GL: aroC.gp, COMPRA_L: 0}, s => [lado === "E" ? bx0 - aroC.ga : bx1 + aroC.ga - s[0], 0, m.d - s[2]],
             {...base, eixos: "yzx", key: o.id + ":gv" + lado, name: "Remate vertical " + (lado === "E" ? "esq." : "dir.")});
           const ench = {vm: "ENCHIMENTO_GUARNICAO_2200", orla: "2200"}, fb = frente(false), ft = frente(true);
-          if (rc.y >= tBody) piece(ps(ench), "guarnicao_aba", {GC: rc.w, GL: m.d - fb - CD}, (s, C, Lg, e) => [rc.x, rc.y - e, CD],
-            {...base, eixos: "xzy", key: o.id + ":enB", name: "Enchimento de baixo (calhas)"});
-          if (m.h - rc.y - rc.h >= tBody) piece(ps(ench), "guarnicao_aba", {GC: rc.w, GL: Math.min(aroC.ench, m.d - ft - zb)}, s => [rc.x, rc.y + rc.h, m.d - ft - s[2]],
-            {...base, eixos: "xzy", key: o.id + ":enC", name: "Enchimento de cima (calhas)"});
+          // enchimento maior do que a placa: parte-se sozinho em pedacos iguais (1:1, ou mais se for preciso)
+          const partir = pt => { const c = +(MP[pt && pt.mat] || {}).comp || 0;
+            if (!pt || !pt.cut || !c || cabeNaPlaca(pt.cut.L, pt.cut.W, MP[pt.mat])) return;
+            const n = Math.ceil(pt.cut.L / c), w = pt.w / n; parts.splice(parts.indexOf(pt), 1);
+            for (let i = 0; i < n; i++) parts.push({...pt, key: pt.key + ":dv" + i, name: pt.name + " " + (i + 1) + "/" + n, x: pt.x + i * w, w, cut: {...pt.cut, L: pt.cut.L / n}, dv: {i, n}}); };
+          if (rc.y >= tBody) partir(piece(ps(ench), "guarnicao_aba", {GC: rc.w, GL: m.d - fb - CD}, (s, C, Lg, e) => [rc.x, rc.y - e, CD],
+            {...base, eixos: "xzy", key: o.id + ":enB", name: "Enchimento de baixo (calhas)"}));
+          if (m.h - rc.y - rc.h >= tBody) partir(piece(ps(ench), "guarnicao_aba", {GC: rc.w, GL: Math.min(aroC.ench, m.d - ft - zb)}, s => [rc.x, rc.y + rc.h, m.d - ft - s[2]],
+            {...base, eixos: "xzy", key: o.id + ":enC", name: "Enchimento de cima (calhas)"}));
         }
       }
       if (!o.como && !o.aro) {

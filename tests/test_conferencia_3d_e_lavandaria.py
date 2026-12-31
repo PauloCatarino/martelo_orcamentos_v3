@@ -180,6 +180,10 @@ def test_origens_inseguras_apenas_conferencia(base, monkeypatch, tmp_path, mapa)
         p.configurador.atualizar(base.versao, item.item_id, proposta, revisao=item.revisao)
     assert consulta == p.servico.ler_item(base.versao, item.item_id, comparar_3d=True)
     assert _desenho(base, item.item_id) == dados
+    # «Refazer custeio pelo desenho»: o pedido expresso passa por cima da protecao e o item deixa de estar protegido
+    novo = p.configurador.atualizar(base.versao, item.item_id, proposta, revisao=item.revisao, substituir=True)
+    assert novo.item_id == item.item_id and novo.revisao != item.revisao
+    assert not p.responder("cfg_inicio", {})["itens"][0].get("protegido")
 
 
 def test_leitura_distingue_preco_em_falta_zero_e_custo_por_calcular(base):

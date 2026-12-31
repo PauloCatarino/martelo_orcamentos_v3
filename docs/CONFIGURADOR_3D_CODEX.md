@@ -1623,3 +1623,22 @@ painel (só a referência do puxador tem ensaio); 3 ou mais portas com calha U.
 - **Custeio protegido (explicação, sem alteração de código):** um item cujas linhas foram mudadas à mão no custeio
   fica «Protegido»: o configurador não o regrava. Revê-se em «Rever custeio protegido» › «Pré-visualizar atualização
   seletiva», linha a linha; as linhas manuais ficam.
+
+## 3D 12.19j (31-12-2026, Claude): refazer custeio pelo desenho, contas nas medidas
+
+- **«Refazer custeio pelo desenho»** (pedido do Paulo): botão no diálogo «Rever custeio protegido», só em itens
+  protegidos de versões por enviar. Simula, mostra preço antigo → novo e pede confirmação; depois chama `cfg_atualizar`
+  com `substituir: true`. No serviço (`ConfiguradorService.atualizar(..., substituir=True)`) saltam-se as duas
+  recusas `ItemAlteradoNoCusteio`; o resto das verificações fica (revisão, preço previsto, composição, LED). As linhas
+  saem todas, manuais incluídas, pelo `_Refazer` que já existia. Fica no histórico como «Custeio substituído pelo desenho».
+- **Contas em Altura A / Largura L / Profund. P do artigo:** `medida()` em `app.js`. A conta fica em `m.fx = {h, w, d}`
+  (texto); `m.h / m.w / m.d` levam o resultado e é isso que tudo o resto usa. Se a medida mudar por outro caminho, a
+  conta apaga-se sozinha. Sem variáveis: só números e `+ - * / ( )` (`Formulas.tryEval`).
+- **Largura no painel:** o limite de `setWidth` passou de 3500 para 6000 mm (já havia roupeiros de correr com 4690).
+- **Portas de correr abertas:** a última porta de um número ímpar de portas abria para fora do roupeiro; agora abre
+  para dentro (`view3d.js`, `tick`).
+- **Enchimentos das calhas maiores do que a placa:** partem-se sozinhos em pedaços iguais (2, ou mais se for preciso),
+  sem o utilizador fazer nada (`partir` no ramo do aro, `model.js`; chaves `:enB:dv0`…). Cada pedaço é uma linha de
+  custeio (`martelo.js`). O rodapé e o rodateto continuam a dividir-se pelo «Dividir» da peça.
+- **Erro «A ordem ou a identidade das peças mudou. Custeio mantido.»:** não é avaria. É a atualização seletiva a
+  recusar um desenho que já não tem as mesmas peças do custeio gravado; nesses casos usa-se o botão novo.

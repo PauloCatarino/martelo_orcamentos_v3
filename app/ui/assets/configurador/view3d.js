@@ -830,7 +830,7 @@ class View3D {
       const tgt = this.doorMode === "open" ? (p.door.sliding ? 1 : 1) : 0;
       const cur = this.anim.has(p.key) ? this.anim.get(p.key) : tgt;
       const nv = cur + (tgt - cur) * k; this.anim.set(p.key, nv);
-      if (p.door.sliding) pivot.position.x = ((p.door.hinge === "L" ? p.x : p.x + p.w) + (p.door.i % 2 ? -1 : 1) * nv * p.w * 0.45) * this.S;
+      if (p.door.sliding) pivot.position.x = ((p.door.hinge === "L" ? p.x : p.x + p.w) + (p.door.i % 2 || (p.door.n > 1 && p.door.i === p.door.n - 1) ? -1 : 1) * nv * p.w * 0.45) * this.S;
       else pivot.rotation.y = (p.door.hinge === "L" ? -1 : 1) * nv * 1.85;
     }
     for (const {g, p} of this.slideObjs || []) {

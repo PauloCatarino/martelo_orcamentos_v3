@@ -226,10 +226,11 @@ class ConfiguradorService:
 
     def atualizar(
         self, orcamento_versao_id: int, orcamento_item_id: int, config: dict,
-        forcar: bool = False, revisao: str | None = None,
+        forcar: bool = False, revisao: str | None = None, substituir: bool = False,
     ) -> ArtigoMontado:
+        """``substituir``: o utilizador pediu para deitar fora as linhas do custeio (manuais incluidas) e refazer pelo desenho."""
         return self._montar(orcamento_versao_id, config, gravar=True,
-                            item_id=orcamento_item_id, forcar=forcar, revisao=revisao)
+                            item_id=orcamento_item_id, forcar=forcar, revisao=revisao, substituir=substituir)
 
     def precos_linhas(self, versao_id, item_id, config, revisao, aceites=(), confirmar=None, *, componentes=False):
         """A simulação é descartada antes de abrir a transação de preços."""
@@ -506,7 +507,7 @@ class ConfiguradorService:
                                          gravar=confirmar is not None, executar=executar)
 
     def _montar(self, versao_id, config, *, gravar, item_id=None, forcar=False,
-                revisao=None, vs=None, amostra=None, ensaio=None):
+                revisao=None, vs=None, amostra=None, ensaio=None, substituir=False):
         from app.services.orcamento_passos_dados_service import valueset_simples, valueset_simples_do_item
 
         artigo = artigo_de_configuracao(config)
@@ -601,7 +602,7 @@ class ConfiguradorService:
                         raise ValueError("O item mudou ou perdeu o desenho. Reabra o orçamento.")
                     if forcar and revisao is not None and config.get("_confirmado") != estado:
                         raise ValueError("O custeio mudou. Volte a comparar.")
-                    if atual["linhas"]:
+                    if atual["linhas"] and not substituir:
                         raise ItemAlteradoNoCusteio(
                             "Este item já tem custeio. As linhas existentes foram mantidas.", estado
                         )
@@ -619,7 +620,8 @@ class ConfiguradorService:
                 estado = estado_custeio(editor, item_id, id_led)
                 if forcar and revisao is not None and config.get("_confirmado") != estado:
                     raise ValueError("O custeio mudou. Volte a comparar.")
-                if (not origens_seguras(anterior) or anterior.get("_preservar") or anterior.get("_estado") != estado or
+                if not substituir and (
+                        not origens_seguras(anterior) or anterior.get("_preservar") or anterior.get("_estado") != estado or
                         marca != editor.ler(item_id)["marca"] or
                         (id_led and editor.ler(id_led)["marca"] != anterior.get("_marca_led"))):
                     raise ItemAlteradoNoCusteio(
@@ -666,7 +668,7 @@ class ConfiguradorService:
             linha.config_json = json.dumps({**info, _MARCA: marca, "_revisao": nova},
                                            ensure_ascii=False, separators=(",", ":"))
             from app.services.orcamento_historico_service import OrcamentoHistoricoService
-            acao = "Atualização" if item_id else "Criação"
+            acao = ("Custeio substituído pelo desenho" if substituir else "Atualização") if item_id else "Criação"
             OrcamentoHistoricoService(session).registar(versao_id, "custeio_3d",
                 f"3D · {acao} · {montado.item_id} · {config.get('nome', '')} · "
                 f"{preco_antes if preco_antes is not None else 'novo'} → {montado.preco_unitario} €/un.")

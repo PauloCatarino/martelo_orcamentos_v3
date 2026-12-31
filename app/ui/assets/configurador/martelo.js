@@ -1051,8 +1051,8 @@
           if (o.p.pux === "C" && (+portasC[0].d || 19) > 17) avisos.push(t.n + ": a calha puxador Wave / Style pede portas de 16 mm; estas têm " + (+portasC[0].d || 19) + " mm");
           // aro: os remates verticais [2222] e os enchimentos das calhas [2200] são peças de corte, cada uma com a medida desenhada
           for (const [k, c] of [[":gvE", "REMATE_VERTICAL_2222"], [":gvD", "REMATE_VERTICAL_2222"], [":enB", "ENCHIMENTO_GUARNICAO_2200"], [":enC", "ENCHIMENTO_GUARNICAO_2200"]]) {
-            const pa = layout.parts.find(p => p.key === o.id + k && p.cut);
-            if (pa && !falta(c)) junta(lista, c, {...extra0, qt: 1, comp: Math.round(pa.cut.L), larg: Math.round(pa.cut.W)});
+            for (const pa of layout.parts.filter(p => p.cut && (p.key === o.id + k || String(p.key).startsWith(o.id + k + ":dv")))) // enchimento partido: uma linha por pedaco
+            if (!falta(c)) junta(lista, c, {...extra0, qt: 1, comp: Math.round(pa.cut.L), larg: Math.round(pa.cut.W)});
           }
           // montagem: corte dos perfis de alumínio + montagem do sistema na porta (tempo por porta, na regra do catálogo)
           if (autoOps) opera(extra0.zona, RG.porta_correr, nP);
@@ -1483,7 +1483,7 @@
   }},"Gravar dados e 3D");
   const row = h("div", {id: "mt-row"}, bVoltar, tabs, estado, gravar3d, h("button",{class:"so-interno",title:"Compare linhas e preços ou duplique a versão gravada. A cópia não inclui alterações só em rascunho.",onclick:compararVersao},"Comparar / versão"), h("button",{class:"so-interno",title:"Simula todos os artigos e assinala diferenças de custeio, referências e quantidades sem alterar o orçamento.",onclick:()=>correr(false,true)},"Verificar orçamento 3D"), bPreco, bCriar, bTodos);
   document.querySelector("header").after(row);
-  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.19i";
+  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.19j";
   const diz = t => { estado.textContent = t; estado.title = t; if (B) B.dizer(t); };
 
   const artigoDe = id => S.P.modules.find(m => m.id === id);
@@ -1772,6 +1772,22 @@
       botao("Operações, ferragens e orlas",()=>escolherPrecos(true)));
     botoes.append(botao("Simulação completa",()=>comparar(false)));
     if(it.desenho && !it.sem_origens_3d && !bloqueio) botoes.append(botao("Pré-visualizar atualização seletiva",()=>comparar(true)));
+    // Pedido expresso: deita fora as linhas do custeio deste item (as manuais também) e volta a criá-las pelo desenho.
+    if(it.protegido && !bloqueio) botoes.append(botao("Refazer custeio pelo desenho",async()=>{
+      aviso.textContent="";
+      const c=configDe(m), sim=await pede("cfg_simular",{config:c.config});
+      if(!sim.composicao || (sim.led && !sim.led.composicao)) throw Error("Reinicie o Martelo para ativar a conferência do custeio.");
+      if(!await confirma([m.name+" · refazer o custeio pelo desenho",
+          "Todas as linhas de custeio deste item são eliminadas, incluindo as alteradas à mão, e criadas de novo a partir do desenho.",
+          "Preço unitário "+eur(+it.preco||0)+" → "+eur(sim.preco),"Não se pode desfazer."],"Eliminar e refazer")) return;
+      Object.assign(c.config,{_previsto:{movel:sim.preco,led:sim.led?.preco},_composicao:{movel:sim.composicao,led:sim.led?.composicao}});
+      const r=await pede("cfg_atualizar",{item_id:id,revisao:m.martelo.revisao||"inicial",config:c.config,substituir:true});
+      if(r.alterado) throw Error(r.alterado);
+      Object.assign(m.martelo,{revisao:r.revisao,preco:r.preco}); delete m.pendente3d; delete m.martelo_preco;
+      Object.assign(it,{desenho:c.config.desenho,protegido:"",preco:r.preco,qt:c.config.qt,revisao:r.revisao,item_led:r.led?.item_id});
+      bases.set(m.id,assinatura(m)); S.limpaHistorico(); S.render(); tabsTxt=""; desenhaTabs();
+      d.close();
+    }));
     await tarefa(()=>comparar(false));
   }
   async function compararGravado(id,r) {

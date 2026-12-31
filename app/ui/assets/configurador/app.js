@@ -369,7 +369,7 @@
     return out;
   }
   function setWidth(m, v) {
-    v = clamp(Math.round(v), 150, 3500);
+    v = clamp(Math.round(v), 150, 6000);
     const d = v - m.w, right = m.x + m.w;
     if (Model.inRow(m)) P.modules.forEach(o => { if (o !== m && Model.inRow(o) && o.x >= right - 1) o.x += d; });
     m.w = v;
@@ -1585,6 +1585,24 @@
     i.addEventListener("change", () => { if (i.value !== "" || o.allowEmpty) change(() => onset(i.value === "" ? null : +i.value)); });
     return i;
   };
+  // Medida do artigo (A, L, P) que aceita uma conta («4460-650»). Guarda-se a conta em m.fx[k]; para tudo o resto vale
+  // o resultado (m.h / m.w / m.d). Se a medida mudar por outro caminho (arrastar, encostar), a conta deixa de valer.
+  const medida = (label, m, k, onset) => {
+    let f = m.fx && m.fx[k];
+    if (f && !(Math.abs(Formulas.tryEval(f, {})[0] - m[k]) < 0.05)) { delete m.fx[k]; f = null; }
+    const valor = String(Math.round(m[k] * 10) / 10);
+    const i = h("input", {type: "text", inputmode: "decimal", value: valor, style: f ? "font-style:italic;color:var(--red)" : null});
+    if (f) { i.addEventListener("focus", () => { i.value = f; i.select(); }); i.addEventListener("blur", () => { if (i.value === f) i.value = valor; }); }
+    i.addEventListener("change", () => {
+      const s = i.value.trim().replace(/^=/, "").replace(/,/g, "."), [v, erro] = Formulas.tryEval(s, {});
+      if (!s || s === f) return;
+      if (erro || !(v > 0)) { i.value = valor; toast("Conta inválida: " + s); return; }
+      change(() => { onset(v); m.fx = m.fx || {}; if (/^[\d.]+$/.test(s)) delete m.fx[k]; else m.fx[k] = s; });
+    });
+    const fld = field(label, i, f ? "ƒ = " + f : null);
+    fld.title = (f ? "Calculado pela conta «" + f + "» = " + valor + " mm. Clique para a mudar. " : "") + (dica(label) || "") + ". Aceita uma conta, por exemplo 4460-650.";
+    return fld;
+  };
   const txt = (val, onset) => { const i = h("input", {type: "text", value: val || ""}); i.addEventListener("change", () => change(() => onset(i.value))); return i; };
   const selectBox = (val, opts, onset) => {
     const s = h("select", {}, ...Object.entries(opts).map(([k, v]) => h("option", {value: k, selected: k === (val || "") ? true : null}, v)));
@@ -2305,7 +2323,7 @@
       if (sub) box.append(h("p", {class: "note"}, `Está dentro de uma zona de «${host.m.name}»: a altura e a largura são as da zona (mudam com ela); a profundidade pode ser só deste módulo.`),
         h("div", {class: "row wrap"}, btn("Ir para a zona", () => { sel = {type: "leaf", mod: m.id, leaf: (biggestLeaf(m) || {}).id}; if (!sel.leaf) sel = {type: "module", mod: host.m.id}; render(); }, "ghost"), btn("Pôr solto no ambiente", () => extractSub(m), "ghost"), btn("Gravar na biblioteca", () => saveToLib(m)), btn("Tirar da zona", removeSel, "danger")));
       else {
-        box.append(h("div", {class: "grid3"}, field("Altura A", num(m.h, v => m.h = clamp(v, 150, 3400))), field("Largura L", num(m.w, v => setWidth(m, v))), field("Profund. P", num(m.d, v => m.d = clamp(v, 150, 1200)))));
+        box.append(h("div", {class: "grid3"}, medida("Altura A", m, "h", v => m.h = clamp(v, 150, 3400)), medida("Largura L", m, "w", v => setWidth(m, v)), medida("Profund. P", m, "d", v => m.d = clamp(v, 150, 1200))));
         box.append(h("div", {class: "grid3"}, field("Quantidade", num(m.qty, v => m.qty = Math.max(1, Math.round(v)))), field("Elevação", num(m.elev, v => m.elev = clamp(v, 0, 2500)), "suspensos")));
         if (!m.mmod && !m.objeto && !m.canto) {
           const pf = Model.perfil(m), hs = (pf || []).map(q => q[1]);

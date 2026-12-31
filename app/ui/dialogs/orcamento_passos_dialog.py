@@ -349,7 +349,7 @@ class PedidosPassos:
         try:
             montado = self.configurador.atualizar(
                 self.versao_id, int(dados["item_id"]), config, forcar=bool(dados.get("forcar")),
-                revisao=dados.get("revisao")
+                revisao=dados.get("revisao"), substituir=bool(dados.get("substituir")),
             )
         except ItemAlteradoNoCusteio as aviso:
             return {"alterado": str(aviso), "estado": aviso.estado}

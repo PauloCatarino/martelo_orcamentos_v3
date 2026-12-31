@@ -7332,3 +7332,21 @@ recuo e 4 + 4 calhas de 2,35 m no RP_01 e no RP_02.
 5. Num roupeiro com «Puxador de embutir»: continua 1 puxador por porta.
 
 **Resultado esperado:** bloco novo com `30mm:1`; 2 calhas puxador por porta no 3D e no custeio; puxador de embutir sem alteração.
+
+## 31-12-2026 — Configurador 3D 12.19j: refazer custeio pelo desenho, contas nas medidas, portas de correr abertas
+
+**Guião de teste**
+
+1. Fechar o Martelo e voltar a abri-lo (a parte nova do botão está no Python). Orçamentos › 261290_01 › «Configurar 3D».
+   A marca tem de dizer «3D 12.19j».
+2. Separador RP_01 (🔒 Protegido) › «Rever custeio protegido» › «Refazer custeio pelo desenho». Aparece a confirmação
+   com o preço antigo e o novo; escolher «Eliminar e refazer». O separador deixa de dizer «Protegido» e mostra o preço novo.
+3. No Martelo, Custeio do RP_01: as linhas antigas do teste saíram e estão lá só as do desenho.
+4. Clicar no RP_01 e, em «Largura L», escrever `4460-650` e Enter: o campo mostra `3810` a vermelho e, por baixo,
+   «ƒ = 4460-650». Clicar no campo: aparece a conta para corrigir. Escrever `4460`: a conta desaparece.
+5. Vista «Abertas» num roupeiro de 5 portas (RP_01): a última porta abre para dentro do roupeiro.
+6. RP_01, RP_02 e RP_03B: os avisos «Enchimento de baixo / de cima (calhas) … não cabe na placa» desaparecem. Em
+   «Sem portas» cada enchimento aparece em 2 pedaços e, em «Preço», há 4 linhas de enchimento [2200] em vez de 2.
+
+**Resultado esperado:** custeio do RP_01 igual ao desenho, sem linhas antigas; medidas aceitam contas e mostram-nas;
+nenhuma porta de correr fica fora do roupeiro quando abertas; enchimentos maiores do que a placa partidos em 2.

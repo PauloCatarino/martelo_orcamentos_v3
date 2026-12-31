@@ -733,6 +733,12 @@ ensaio = """
        verificar(gv.every(p=>p && Math.round(p.cut.L)===2456 && Math.round(p.cut.W)===160) && gv[0].x===0 && Math.abs(gv[1].x+gv[1].w-1970)<0.01 && eb && Math.round(eb.cut.L)===1930 && Math.abs(eb.y+eb.h-118)<0.01 && ec && Math.round(ec.cut.L)===1930 && Math.round(ec.cut.W)===160 && Math.abs(ec.y-2406)<0.01,"aro: guarnições verticais e enchimentos "+JSON.stringify([gv,eb,ec].flat().map(p=>p&&[p.x,p.y,p.z,p.w,p.h,p.d])));
        verificar(lat && Math.abs(lat.x-20)<0.01 && rod && Math.round(rod.cut.L)===1930 && Math.abs(rod.z+rod.d-r.m.d)<0.01,"aro: caixote entre as guarnições e rodapé à frente "+JSON.stringify([lat&&lat.x,rod&&[rod.cut.L,rod.z,rod.d]]));
        verificar(r.todas.filter(x=>x.peca_id===742).length===2 && r.todas.filter(x=>x.peca_id===743).length===2 && r.l(742).comp===2456 && r.l(742).larg===160 && r.l(731).qt===2,"aro no custeio "+JSON.stringify(r.todas.filter(x=>x.peca_id>=742)));
+       { // 12.19j: enchimento maior do que a placa parte-se sozinho (1:1) e cada pedaco vai ao custeio
+         const mpE=Model.MP[eb.mat]; verificar(mpE,"enchimento com materia-prima "+eb.mat);
+         const gu={comp:mpE.comp,larg:mpE.larg}; Object.assign(mpE,{comp:1500,larg:1200});
+         const r2=corre(1970,2,null,true), ps=r2.L.parts.filter(p=>/:en[BC]:dv\d$/.test(String(p.key)));
+         verificar(ps.length===4 && ps.every(p=>Math.round(p.cut.L)===965) && !r2.L.parts.some(p=>/:en[BC]$/.test(String(p.key))) && r2.todas.filter(x=>x.peca_id===743).length===4 && r2.todas.filter(x=>x.peca_id===743).every(x=>x.comp===965),"enchimentos partidos em 2 "+JSON.stringify(ps.map(p=>[p.key,p.x,p.cut.L])));
+         Object.assign(mpE,gu); }
        r=corre(1800,2); verificar(!r.L.parts.some(p=>/:gv|:en[BC]/.test(String(p.key))) && !r.l(742),"sem aro: nada muda"); }
      R.vsm={...R.vsm,SISTEMA_CORRER_RODIZIO_INF:"ZKX"}; r=corre(1800,2);
      verificar(r.l(734) && r.l(734).qt===4 && r.l(733).qt===2,"rodízio de baixo avulso: 2 por porta, à parte do conjunto de cima "+JSON.stringify([r.l(733),r.l(734)]));
@@ -782,7 +788,22 @@ ensaio = """
        const mc=Model.TEMPLATES.roupeiro_correr.make(), bl=Model.artigo({name:"bloco",w:800,h:610,d:500,estrutura:[Model.inst("gavetas_ext",{n:3})]});
        bl.root={id:"vzz1",dir:"d",sizes:[75,null],ratio:[1,1],virt:true,kids:[{id:"vzz2",items:[]},{id:"vzz3",items:[]}]}; mc.root.sub=bl;
        Model.regraCorrer({modules:[mc]}); const z1=bl.root.sizes[0]; bl.root.sizes[0]=75; Model.regraCorrer({modules:[mc]});
-       verificar(z1===30 && bl.root.sizes[0]===75 && bl.recCorrer,"bloco de gavetas num roupeiro de correr: recuo da frente a 30, uma so vez "+z1); }
+       verificar(z1===30 && bl.root.sizes[0]===75 && bl.recCorrer,"bloco de gavetas num roupeiro de correr: recuo da frente a 30, uma so vez "+z1); 
+       { // 12.19j: Altura / Largura / Profundidade aceitam uma conta; guarda-se a conta, vale o resultado
+         const antes=s.P.modules, selA=s.sel, mf=Model.artigo({name:"conta",w:1200,h:2400,d:600,estrutura:Model.caixa({portas:2})});
+         const campo=n=>[...document.querySelectorAll("#inspector label")].find(l=>l.firstChild.textContent===n);
+         const poe=(n,v)=>{const i=campo(n).querySelector("input");i.value=v;i.dispatchEvent(new Event("change"));};
+         s.P.modules=[mf];s.sel={type:"module",mod:mf.id};s.render();
+         poe("Largura L","4460-650");
+         verificar(mf.w===3810 && mf.fx.w==="4460-650" && campo("Largura L").querySelector("input").value==="3810" && campo("Largura L").textContent.includes("4460-650"),"largura por conta "+mf.w+" "+JSON.stringify(mf.fx));
+         poe("Largura L","abc+");
+         verificar(mf.w===3810 && mf.fx.w==="4460-650","conta invalida nao mexe na largura");
+         poe("Largura L","2000");
+         verificar(mf.w===2000 && !mf.fx.w && !campo("Largura L").textContent.includes("ƒ"),"numero simples tira a conta");
+         poe("Altura A","2550-70*2");mf.h=2000;s.render();
+         verificar(!mf.fx.h && campo("Altura A").querySelector("input").value==="2000","medida mudada por fora: a conta deixa de valer");
+         s.P.modules=antes;s.sel=selA;s.render(); }
+     }
      R.correrNoCusteio=false; r=corre(1800,2);
      verificar(!r.l(730) && !r.l(731) && !r.l(733) && !r.l(735) && r.avisos.some(a=>/fora da biblioteca/.test(a)),"ensaio desligado: portas de correr fora da biblioteca "+JSON.stringify(r.avisos));
      delete R.correrNoCusteio;
@@ -1703,7 +1724,7 @@ ensaio = """
      const tecla=k=>window.dispatchEvent(new KeyboardEvent("keydown",{key:k,bubbles:true}));
      const separador=nome=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.firstChild.textContent===nome);
      verificar(q("#t-cliente")?.title.length>10,"botão do modo cliente com explicação");
-     verificar(q("header .tag").textContent.includes("3D 12.19i"),"marca de revisão "+q("header .tag").textContent);
+     verificar(q("header .tag").textContent.includes("3D 12.19j"),"marca de revisão "+q("header .tag").textContent);
      // 2.º artigo encostado ao último, com o mesmo afastamento da parede e a mesma elevação
      const primeiro=s.P.modules[0]; primeiro.x=400; primeiro.z=120; primeiro.elev=250;
      const mais=()=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.textContent==="+ Artigo").click();
