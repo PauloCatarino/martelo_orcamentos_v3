@@ -7376,3 +7376,19 @@ Relatório completo: `LE_CLAUDE\01_MARTELO\TEMAS\07_Arquitetura_Build_Qualidade\
    versão não conseguir ler a base, a linha diz «Revisão da base indisponível (OperationalError 1142)».
 
 **Resultado esperado:** um envio falhado nunca deixa a lista «enviada»; um envio bom fica como sempre.
+
+## 31-12-2026 — Configurador 3D: portas de correr FLOW 2 ligadas também no Martelo instalado
+
+Decisão do Paulo (31-12-2026): `ensaios_configurador()` passa a devolver sempre `portas_correr: True`. Até aqui as
+portas de correr só entravam no custeio com o Martelo a correr pelo código; no instalador ficavam «fora da biblioteca».
+
+**Guião de teste** (só se pode fazer depois de instalar a versão nova)
+
+1. Num PC com o Martelo instalado na versão nova: Orçamentos › abrir um orçamento de teste › «Configurar 3D».
+2. Juntar «Portas de correr» a um roupeiro. Esperado: o painel mostra os campos do sistema (sistema, sobreposição,
+   puxador, aro, esticadores, calha U) e não aparece o aviso «fora da biblioteca».
+3. «Preço». Esperado: linhas das portas, calhas, carros, amortecedores e puxadores com custo.
+4. Abrir o 261290_01 › «Configurar 3D». Esperado: os artigos com portas de correr abrem sem avisos de «fora da
+   biblioteca» e o preço é o mesmo que se vê no Martelo a correr pelo código.
+
+**Resultado esperado:** portas de correr com custeio iguais no instalador e no código.

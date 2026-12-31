@@ -903,15 +903,14 @@ def test_impacto_da_orla_inclui_maquina_sem_duplicar_cnc():
     assert _custo_componente(linha, "CNC", "custo_cnc") == 3
 
 
-def test_portas_de_correr_no_custeio_so_fora_do_instalador(monkeypatch) -> None:
+def test_portas_de_correr_no_custeio_tambem_no_instalador(monkeypatch) -> None:
+    """O Paulo, 31-12-2026: as portas de correr FLOW 2 passam a ir ligadas no Martelo instalado."""
     import sys
 
     from app.services.orcamento_passos_dados_service import ensaios_configurador
 
-    monkeypatch.delattr(sys, "frozen", raising=False)
-    assert ensaios_configurador() == {"portas_correr": True}
     monkeypatch.setattr(sys, "frozen", True, raising=False)
-    assert ensaios_configurador() == {"portas_correr": False}
+    assert ensaios_configurador() == {"portas_correr": True}
 
 
 def test_montagem_3d_resolve_associados_e_orlas_por_variante(base):

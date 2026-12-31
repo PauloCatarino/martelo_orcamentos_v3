@@ -257,16 +257,12 @@ def regras_pes(session):
 
 
 def ensaios_configurador() -> dict[str, bool]:
-    """Funcionalidades do configurador que ainda estão em testes.
+    """Funcionalidades do configurador que ainda estão em testes (False = desligada).
 
-    Portas de correr no custeio (sistema FLOW 2): decisão do Paulo a 16-12-2026, ainda
-    não vão para os colegas. No Martelo instalado ficam desligadas (só desenho, «fora
-    da biblioteca»); a correr pelo código (VS Code) ficam ligadas, para ele testar.
-    Quando ele as validar, passar a devolver sempre True.
+    Portas de correr no custeio (sistema FLOW 2): estiveram desligadas no Martelo instalado
+    desde 16-12-2026; o Paulo validou-as e mandou ligá-las para todos a 31-12-2026.
     """
-    import sys
-
-    return {"portas_correr": not getattr(sys, "frozen", False)}
+    return {"portas_correr": True}
 
 
 def dados_configurador(session: Session, orcamento_versao_id: int) -> dict[str, Any]:

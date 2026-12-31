@@ -1642,3 +1642,9 @@ painel (só a referência do puxador tem ensaio); 3 ou mais portas com calha U.
   custeio (`martelo.js`). O rodapé e o rodateto continuam a dividir-se pelo «Dividir» da peça.
 - **Erro «A ordem ou a identidade das peças mudou. Custeio mantido.»:** não é avaria. É a atualização seletiva a
   recusar um desenho que já não tem as mesmas peças do custeio gravado; nesses casos usa-se o botão novo.
+
+## 31-12-2026 — Portas de correr ligadas também no instalador
+
+Decisão do Paulo: `ensaios_configurador()` devolve sempre `portas_correr: True`. Onde este guia diz que as portas de
+correr «continuam desligadas no Martelo instalado», isso deixou de valer a partir da versão a seguir à 1.0.44. O ramo
+`correrNoCusteio === false` do `martelo.js` fica no código (e no ensaio do ecrã), mas já ninguém o liga.
