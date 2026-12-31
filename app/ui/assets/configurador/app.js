@@ -2831,11 +2831,12 @@
       tv.ferragens.forEach(a => {
         if(o.aro && o.aro.extras!=="ambos" && o.aro.extras!==a.grupo) return;
         const ov = o.ferr[a.grupo] || {}, cur = got[a.grupo];
+        if (a.se && !cur && !o.ferr[a.grupo]) return; // ferragem que só entra com certa opção da peça (ex.: calha puxador): fora dela não se mostra
         const baseRegra=a.grupo==="pe"?m.estrutura.find(x=>x.tipo==="fundo"):o;
         const textoRegra=rotuloRegra(baseRegra,a.grupo==="pe"?"fundo":tipo,a.grupo,
           "regra: " + (a.por==="artigo"?"1 por artigo":a.por==="conjunto"?a.qtd+" (por conjunto)":a.qtd),ov.q);
         // as outras prioridades da mesma linha do ValueSet (dobradiças, corrediças, varão…): escolhem-se aqui
-        const RG = Model.REGRAS, chv = (a.vs && (RG.mapa[a.vs] || [])[0]) || (RG.grupos || {})[a.grupo], fops = prioridadesDaPeca(m,chv);
+        const RG = Model.REGRAS, chv = (a.vs && (a.vs[0] === "@" ? a.vs.slice(1) : (RG.mapa[a.vs] || [])[0])) || (RG.grupos || {})[a.grupo], fops = prioridadesDaPeca(m,chv);
         const def = cur && cur.ref && !ov.ref ? cur.ref : a.ref || "";
         const first = {"": (cur && cur.regra?.startsWith("prioridade_") && !ov.ref ? "ValueSet · prioridade "+cur.regra.split("_")[1] : a.vs && fops.length ? "mat_default (ValueSet, prioridade "+(ov.prioridade??a.prioridade??1)+")" : "pela regra") + (def ? ` → ${def}` : a.vs ? " → ValueSet" : "")};
         fops.forEach((x, i) => { if (MP[x.ref]) first[x.ref] = `P${x.p || i + 1} · ${x.nome || MP[x.ref].d} · ${x.ref}`; });

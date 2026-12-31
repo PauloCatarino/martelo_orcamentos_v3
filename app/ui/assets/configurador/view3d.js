@@ -418,16 +418,25 @@ class View3D {
               const corpo = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.05, 0.008), this.material("", "dark"));
               corpo.position.set(sx * (W / 2 - 0.07), sy * (H / 2 - 0.025), -(D / 2 + 0.004)); corpo.userData = {part: p}; mesh.add(corpo);
             }
-            // esticadores: 2 por porta, na face de trás, quando a porta não leva a calha puxador
-            if (p.door.pux !== "C") for (const sx of [-1, 1]) {
-              const est = new THREE.Mesh(new THREE.BoxGeometry(0.018, Math.max(0.1, H - 0.3), 0.004), hm);
-              est.position.set(sx * W / 4, 0, -(D / 2 + 0.002)); est.userData = {part: p}; mesh.add(est);
+            // esticadores (os que vão para o custeio): 1 ao centro ou 2 a 200 mm de cada lado, na face de trás
+            const nEst = p.door.est != null ? p.door.est : (p.door.pux !== "C" ? 2 : 0);
+            for (let e = 0; e < nEst; e++) {
+              const est = new THREE.Mesh(new THREE.BoxGeometry(0.018, Math.max(0.1, Math.min(H - 0.1, p.door.estL ? p.door.estL / 1000 : H - 0.3)), 0.004), hm);
+              est.position.set(nEst === 1 ? 0 : (e ? 1 : -1) * Math.max(0.05, W / 2 - 0.2), 0, -(D / 2 + 0.002)); est.userData = {part: p}; mesh.add(est);
+            }
+            // calha U de reforço no topo de cima e / ou de baixo da porta
+            for (const [liga, sy] of [[p.door.cuS, 1], [p.door.cuI, -1]]) if (liga) {
+              const cu = new THREE.Mesh(new THREE.BoxGeometry(W + 0.002, 0.014, D + 0.004), hm);
+              cu.position.set(0, sy * (H / 2 - 0.007), 0); cu.userData = {part: p}; mesh.add(cu);
             }
             if (p.door.pux === "C") {
               const calha = new THREE.Mesh(new THREE.BoxGeometry(0.022, H, D + 0.014), hm);
               calha.position.set(lado * (W / 2 - 0.011), 0, 0); calha.userData = {part: p}; mesh.add(calha);
             } else if (p.door.pux === "E") for (const face of [-1, 1]) {
-              const emb = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.16, 0.003), this.material("", "dark"));
+              // puxador redondo (Viefe TAP) = disco com o diâmetro da matéria-prima; os outros de embutir = retângulo ao alto
+              const raio = Math.min(0.06, Math.max(0.015, (p.door.puxD || 60) / 2000));
+              const emb = new THREE.Mesh(p.door.puxR ? new THREE.CylinderGeometry(raio, raio, 0.003, 32) : new THREE.BoxGeometry(0.04, 0.16, 0.003), this.material("", "dark"));
+              if (p.door.puxR) emb.rotation.x = Math.PI / 2;
               emb.position.set(lado * (W / 2 - 0.07), yPux, face * (D / 2 + 0.001)); emb.userData = {part: p}; mesh.add(emb);
             }
           }

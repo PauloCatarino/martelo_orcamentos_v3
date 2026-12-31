@@ -379,7 +379,7 @@ const Model = (() => {
   }
   // Fichas dos sistemas de portas de correr. dh = quanto a porta tem a menos do que a altura interior; prof = o que o
   // sistema tira à profundidade do interior; calhas = por cima e por baixo; amortecedores = peças desenhadas (o custeio conta 1 conjunto esq/dir por porta).
-  const SISTEMAS_CORRER = {F2: {n: "Emuca FLOW 2", dh: 12, rec: 7.75, entre: 9, int: 13, calhas: 2, amortecedores: 4, pesoMax: 50, largMin: 400, largMax: 1100, ga: 20, gp: 160, ench: 160,
+  const SISTEMAS_CORRER = {F2: {n: "Emuca FLOW 2", dh: 12, rec: 7.75, entre: 9, int: 13, calhas: 2, amortecedores: 4, cuSup: ["FER0055"], cuInf: ["FER0056"], pesoMax: 50, largMin: 400, largMax: 1100, ga: 20, gp: 160, ench: 160,
     prof(e) { return this.rec + 2 * e + this.entre + this.int; }}}; // medidas lidas na imos_LE2 (29-12): recuo da porta da frente, folga entre filas, folga ate ao interior
   const TEMPLATES = {
     lavLEsq:{n:"Lavandaria em L · lado esquerdo (4070 × 630)",cat:"Lavandarias",make:lavandariaLEsquerda},
@@ -1066,7 +1066,7 @@ const Model = (() => {
         if (a.se && !ev(a.se, ctx, t.n + " / " + a.n)) continue; // regra so para certas variantes (ex.: guarnicao de compra)
         let prioridade=ovr.prioridade??a.prioridade;
         const varaoAberto=semPortas && ["varao","suporte_varao"].includes(a.vs);
-        const chave=REGRAS.grupos?.[a.grupo]||REGRAS.mapa[a.vs]?.[0];
+        const chave=(a.vs?.[0]==="@"?a.vs.slice(1):null)||REGRAS.grupos?.[a.grupo]||REGRAS.mapa[a.vs]?.[0];
         if(varaoAberto && !prioridade && (opItem?.[chave] || REGRAS.ops[chave] || REGRAS.prioridades?.[chave])) {
           const interior=m.vsChaves?.MATERIAL_LATERAIS || vsGet(p,m,"corpo");
           prioridade=corBranca(interior)?1:2;
@@ -1074,6 +1074,13 @@ const Model = (() => {
         const corVS=a.grupo==="corredica" && !ctx.CAIXA_M && REGRAS.vsm.FERRAGEM_CORREDICA;
         const fp = !ovr.ref && (prioridade>1 || (varaoAberto && prioridade===1)) ? porPrioridade(chave,prioridade) : !ovr.ref && corVS ? {ref:m.vsChaves?.FERRAGEM_CORREDICA||m.vs?.corredica||opItem?.FERRAGEM_CORREDICA?.find(x=>x.p===1)?.ref||corVS} : !ovr.ref && a.vs ? ferrPadrao(p, m, a.vs, semFr) : {};
         let ref = ovr.ref || fp.ref || null;
+        // «filtro»: dentro da linha do ValueSet, a 1.ª prioridade cuja descrição serve («!» = a que não serve). Ex.: a linha
+        // SISTEMA_CORRER_PUXADOR tem calhas puxador e puxadores de embutir; cada ferragem só quer os seus.
+        if (!ovr.ref && a.filtro) {
+          const neg = a.filtro[0] === "!", re = new RegExp(neg ? a.filtro.slice(1) : a.filtro, "i"), serve = r => !!MP[r] && re.test(MP[r].d || "") !== neg;
+          const ops = [...(opItem?.[chave] || REGRAS.prioridades?.[chave] || [])].sort((x, y) => (+x.p || 0) - (+y.p || 0)).map(x => x.ref).filter(serve);
+          ref = ops[0] || (ref && serve(ref) ? ref : null) || (a.senao && vsGet(p, m, a.senao)) || null;
+        }
         if (!ref && a.barra) ref = barraDe(a, ctx);
         if (a.barra) ctx = {...ctx, BARRA: +((MP[ref] || {}).comp) || 0};
         if (!ref && a.escolha) for (const e of a.escolha) { if (!e.se || ev(e.se, ctx, t.n) === true) { ref = e.ref; break; } }
@@ -1669,7 +1676,22 @@ const Model = (() => {
             {...base, eixos: "xzy", key: o.id + ":enC", name: "Enchimento de cima (calhas)"});
         }
       }
-      if (!o.como && !o.aro) conjunto(o, o.tipo, {HF, LF, N: spans.length});
+      if (!o.como && !o.aro) {
+        if (!correr) conjunto(o, o.tipo, {HF, LF, N: spans.length});
+        else {
+          // ferragens da porta de correr que se escolhem no painel: puxador (de embutir ou calha), esticadores e calha U.
+          // CUS / CUI: o rodízio de cima / de baixo pede a calha U de reforço (regra do sistema).
+          const sc = SISTEMAS_CORRER[o.p.sis] || SISTEMAS_CORRER.F2, sob = o.p.sob != null ? +o.p.sob || 0 : 20, N = spans.length;
+          conjunto(o, o.tipo, {HF, LF, N, COMP: rc.h - sc.dh, LARG: (rc.w + sob * (N - 1)) / N,
+            CUS: sc.cuSup.includes(REGRAS.vsm.SISTEMA_CORRER_RODIZIO_SUP) ? 1 : 0, CUI: sc.cuInf.includes(REGRAS.vsm.SISTEMA_CORRER_RODIZIO_INF) ? 1 : 0});
+          // o 3D desenha o que vai para o custeio: forma do puxador (redondo ou retangular), esticadores e calha U
+          const hw = (parts.find(x => x.key === o.id + ":hw") || {}).hw || [], g = k => hw.find(x => x.grupo === k && x.q > 0), px = g("puxador"), es = g("esticador");
+          for (const pt of parts) if (pt.inst === o.id && pt.door && pt.door.sliding) Object.assign(pt.door, {
+            est: es ? Math.round(es.q / N) : 0, estL: es ? +((MP[es.ref] || {}).comp) || 0 : 0,
+            puxR: !!px && /TAP|REDOND|Ø/i.test((MP[px.ref] || {}).d || ""), puxD: px ? +((MP[px.ref] || {}).comp) || 0 : 0,
+            cuS: !!g("calha_u_sup"), cuI: !!g("calha_u_inf")});
+        }
+      }
     }
     for (const o of E) if (o.tipo === "pes" || o.tipo === "gavetas_ext") continue; else if (T[o.tipo] && (T[o.tipo].ferragens || []).some(a => a.por === "conjunto" || a.por === "artigo") && !FRONT.has(o.tipo)) conjunto(o, o.tipo, {});
     // ferragens «por artigo» das peças do interior (ex.: transformador LED)

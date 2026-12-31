@@ -697,8 +697,8 @@ ensaio = """
        ZROD:{d:"RODIZIOS SUP/INF ENSAIO",un:"UND",preco:1},ZAM:{d:"AMORTECEDOR ENSAIO",un:"UND",preco:1},ZPX:{d:"CALHA PUX ENSAIO (2,7m)",un:"UND",preco:1}});
      R.prioridades={...pri,SISTEMA_CORRER_CALHA_SUP:[{p:1,ref:"ZK235"},{p:2,ref:"ZK390"},{p:3,ref:"ZKX"}],SISTEMA_CORRER_CALHA_INF:[{p:1,ref:"ZK235"},{p:2,ref:"ZK390"}],SISTEMA_CORRER_PUXADOR:[{p:1,ref:"ZPX"}]};
      R.vsm={...vsm,SISTEMA_CORRER_CALHA_SUP:"ZK235",SISTEMA_CORRER_CALHA_INF:"ZK235",SISTEMA_CORRER_RODIZIO_SUP:"ZROD",SISTEMA_CORRER_RODIZIO_INF:"ZROD",SISTEMA_CORRER_AMORTECEDOR:"ZAM",SISTEMA_CORRER_PUXADOR:"ZPX"};
-     c.ids({LATERAL_2111:601,TETO_2100:602,FUNDO_2200:603,COSTA_ONS_0000:604,PORTA_SIMPLES:730,CALHA_SUP_SISTEMA_CORRER:731,CALHA_INF_SISTEMA_CORRER:732,RODAS_PORTA_CORRER_SUP:733,RODAS_PORTA_CORRER_INF:734,AMORTECEDOR_PORTA_CORRER_SUP:735,PUXADOR_PORTA_CORRER:736,PUXADOR:737,"VARAO+SUPORTES":738,"PRAT_AMOV[2111]+SUP_PRAT":739,"RODAPE_AGL[2000]":740,RODAPE:741,REMATE_VERTICAL_2222:742,ENCHIMENTO_GUARNICAO_2200:743,GUARNICAO_PRODUZIDA_2222:744});
-     const corre=(w,n,pux,aro)=>{ const m=Model.TEMPLATES.roupeiro_correr.make(); m.w=w; const pc=m.estrutura.find(o=>o.tipo==="portas_correr"); pc.p.n=n; if(pux) pc.p.pux=pux;
+     c.ids({LATERAL_2111:601,TETO_2100:602,FUNDO_2200:603,COSTA_ONS_0000:604,PORTA_SIMPLES:730,CALHA_SUP_SISTEMA_CORRER:731,CALHA_INF_SISTEMA_CORRER:732,RODAS_PORTA_CORRER_SUP:733,RODAS_PORTA_CORRER_INF:734,AMORTECEDOR_PORTA_CORRER_SUP:735,PUXADOR_PORTA_CORRER:736,PUXADOR:737,"VARAO+SUPORTES":738,"PRAT_AMOV[2111]+SUP_PRAT":739,"RODAPE_AGL[2000]":740,RODAPE:741,REMATE_VERTICAL_2222:742,ENCHIMENTO_GUARNICAO_2200:743,GUARNICAO_PRODUZIDA_2222:744,CALHA_PORTA_CORRER_U:745});
+     const corre=(w,n,pux,aro,mais)=>{ const m=Model.TEMPLATES.roupeiro_correr.make(); m.w=w; const pc=m.estrutura.find(o=>o.tipo==="portas_correr"); pc.p.n=n; if(pux) pc.p.pux=pux; Object.assign(pc.p,mais||{});
        if(aro) { pc.p.aro="S"; m.h=2456; m.estrutura.find(o=>o.tipo==="rodape").p.alt=118; Model.addInst(m,"rodateto",{alt:50}); }
        s.P.modules=[m];s.sel={type:"module",mod:m.id};s.render();
        const L=s.layouts[0].L, portas=L.parts.filter(p=>p.role==="door"&&p.cut), r=c.configDe(m), todas=[...r.config.estrutura,...r.config.pecas];
@@ -714,8 +714,12 @@ ensaio = """
        verificar(r.avisos.some(a=>/faltam 4 esticadores/.test(a)) && !r.avisos.some(a=>/de largura|Wave/.test(a)),"lembrete dos esticadores "+JSON.stringify(r.avisos));
        const op=(r.config.operacoes||[]).filter(o=>o.descricao==="MONTAGEM PORTA CORRER");
        verificar(op.length===1 && op[0].minutos===30 && op[0].qt===2 && op[0].maquina==="MANUAL","montagem: 30 min por porta de correr "+JSON.stringify(r.config.operacoes));
-       MPs.ZEST={d:"ESTICADOR ENSAIO",un:"UND",preco:1}; const r2=corre(1800,2); delete MPs.ZEST;
-       verificar(r2.todas.some(x=>x.ref==="ZEST" && x.qt===4 && !x.peca_id) && !r2.avisos.some(a=>/esticadores/.test(a)),"esticadores no custeio quando existem nas Matérias-Primas "+JSON.stringify(r2.todas.filter(x=>x.ref==="ZEST"))+JSON.stringify(r2.avisos)); }
+       const tinha=MPs.FER0211; MPs.FER0211={d:"ESTICADOR ENSAIO 2290",un:"UND",preco:1,comp:2290}; const r2=corre(1800,2), r3=corre(1800,2,null,null,{est:"N"}), r4=corre(1800,2,"C",null,{est:"S"}), r5=corre(1200,2);
+       if(tinha) MPs.FER0211=tinha; else delete MPs.FER0211;
+       verificar(r2.todas.some(x=>x.ref==="FER0211" && x.qt===4 && !x.peca_id) && !r2.avisos.some(a=>/esticadores/.test(a)) && r2.portas[0].door.est===2 && r2.portas[0].door.estL===2290,"esticadores no custeio e no 3D: 2 por porta acima de 600 mm "+JSON.stringify(r2.todas.filter(x=>x.ref==="FER0211"))+JSON.stringify(r2.avisos));
+       verificar(!r3.todas.some(x=>x.ref==="FER0211") && !r3.avisos.some(a=>/esticadores/.test(a)) && r3.portas[0].door.est===0,"«Sem esticadores»: nem linha nem aviso");
+       verificar(r4.todas.some(x=>x.ref==="FER0211" && x.qt===4),"«Com esticadores» com a calha puxador: entram na mesma");
+       verificar(r5.todas.some(x=>x.ref==="FER0211" && x.qt===2) && r5.portas[0].door.est===1,"porta até 600 mm: 1 esticador ao centro "+JSON.stringify(r5.todas.filter(x=>x.ref==="FER0211"))); }
      r=corre(2700,3,"C");
      verificar(r.avisos.some(a=>/Wave \/ Style pede portas de 16/.test(a)) && !r.avisos.some(a=>/esticadores/.test(a)),"calha puxador com porta de 19 avisa "+JSON.stringify(r.avisos));
      verificar(corre(2600,2).avisos.some(a=>/acima dos 1100 mm/.test(a)) && corre(1500,4).avisos.some(a=>/abaixo dos 400 mm/.test(a)),"limites de largura da porta");
@@ -735,6 +739,30 @@ ensaio = """
      MPs.ZCA={d:"AMORTECEDOR ENSAIO (CONJ ESQ/DIR)",un:"UND",preco:1}; R.vsm={...R.vsm,SISTEMA_CORRER_RODIZIO_SUP:"ZCA"}; r=corre(1800,2);
      verificar(r.l(733).qt===2 && !r.l(735),"rodízio de cima que já é o conjunto com amortecedor: 1 por porta e sem linha de amortecedor "+JSON.stringify([r.l(733),r.l(735)]));
      R.vsm={...R.vsm,SISTEMA_CORRER_RODIZIO_SUP:"ZROD",SISTEMA_CORRER_RODIZIO_INF:"ZROD"};
+     { // amortecedor FLOW 2: 1 conjunto por calha de cima (2), seja qual for o n.º de portas
+       const d0=MPs.ZAM.d; MPs.ZAM.d="AMORTECEDOR FLOW 2 ENSAIO (CONJ ESQ/DIR)"; r=corre(2700,3); MPs.ZAM.d=d0;
+       verificar(r.l(735).qt===2,"amortecedor FLOW 2: 1 conjunto por calha de cima "+JSON.stringify(r.l(735))); }
+     { // puxador de embutir: o 1.º «PUXADOR…» da linha SISTEMA_CORRER_PUXADOR; redondo (TAP) ou retangular no 3D; a calha continua a ser a calha
+       MPs.ZTAP={d:"PUXADOR EMBUTIR ENSAIO TAP Ø60 MM",un:"UND",preco:1,comp:60}; MPs.ZCUB={d:"PUXADOR EMBUTIR ENSAIO CUBIC 160 MM",un:"UND",preco:1,comp:160};
+       const p0=R.prioridades; R.prioridades={...p0,SISTEMA_CORRER_PUXADOR:[{p:1,ref:"ZPX"},{p:9,ref:"ZTAP"}]};
+       r=corre(1800,2,"E"); const hw=r.L.parts.flatMap(p=>p.hw||[]).filter(x=>["puxador","calha_puxador"].includes(x.grupo));
+       verificar(r.l(737).qt===2 && r.l(737).trocas.FERRAGEM_PUXADOR==="ZTAP" && !r.l(736) && r.portas[0].door.puxR===true && r.portas[0].door.puxD===60 && hw.length===1,"puxador de embutir TAP: redondo no 3D e no custeio "+JSON.stringify([r.l(737),r.portas[0].door,hw]));
+       { const m=Model.TEMPLATES.roupeiro_correr.make(), pc=m.estrutura.find(o=>o.tipo==="portas_correr"); pc.p.pux="E"; pc.ferr={puxador:{ref:"ZCUB"}}; s.P.modules=[m]; s.sel={type:"peca",mod:m.id,inst:pc.id}; s.render();
+         const cf=c.configDe(m), td=[...cf.config.estrutura,...cf.config.pecas], px=td.find(x=>x.peca_id===737), porta=s.layouts[0].L.parts.find(p=>p.role==="door"&&p.cut);
+         verificar(px && px.trocas.FERRAGEM_PUXADOR==="ZCUB" && porta.door.puxR===false && [...document.querySelectorAll(".frow .fn b")].some(b=>/Puxador de embutir/.test(b.textContent)) && ![...document.querySelectorAll(".frow .fn b")].some(b=>/Calha puxador/.test(b.textContent)),"puxador escolhido no painel (CUBIC): retangular, e o painel mostra só as ferragens que entram "+JSON.stringify([px,porta.door])); }
+       r=corre(1800,2,"C"); verificar(r.l(736).qt===2 && r.l(736).trocas.SISTEMA_CORRER_PUXADOR==="ZPX" && !r.l(737),"calha puxador: não apanha o puxador de embutir da mesma linha "+JSON.stringify(r.l(736)));
+       R.prioridades=p0; delete MPs.ZTAP; delete MPs.ZCUB; }
+     { // calha U de reforço: pela regra entra em baixo com o rodízio FER0056 e em cima com o FER0055; ao metro, a largura da porta
+       const t56=MPs.FER0056, t55=MPs.FER0055; MPs.FER0056={d:"RODIZIOS INF. RODA MACHO FINA",un:"UND",preco:1}; MPs.FER0055={d:"AMORTECEDOR SLOWMOVE (CONJ ESQ/DIR)",un:"UND",preco:1}; MPs.ZCU={d:"CALHA U ENSAIO (2,35m)",un:"ML",preco:1,comp:2350};
+       const v0=R.vsm; R.vsm={...v0,SISTEMA_CORRER_CALHA_U:"ZCU"}; r=corre(1800,2);
+       verificar(!r.l(745) && !r.portas[0].door.cuS && !r.portas[0].door.cuI,"rodízios FLOW 2: sem calha U");
+       R.vsm={...R.vsm,SISTEMA_CORRER_RODIZIO_INF:"FER0056"}; r=corre(1800,2); const cu=r.todas.filter(x=>x.peca_id===745);
+       verificar(cu.length===1 && cu[0].qt===2 && cu[0].comp===Math.round((li+20)/2) && cu[0].trocas.SISTEMA_CORRER_CALHA_U==="ZCU" && r.portas[0].door.cuI && !r.portas[0].door.cuS,"calha U em baixo com o rodízio FER0056 "+JSON.stringify(cu));
+       R.vsm={...R.vsm,SISTEMA_CORRER_RODIZIO_SUP:"FER0055"}; r=corre(1800,2);
+       verificar(r.todas.filter(x=>x.peca_id===745).reduce((t,x)=>t+x.qt,0)===4 && r.portas[0].door.cuS && r.portas[0].door.cuI,"calha U em cima e em baixo com FER0055 + FER0056 "+JSON.stringify(r.todas.filter(x=>x.peca_id===745)));
+       r=corre(1800,2,null,null,{cu:"N"}); verificar(!r.l(745) && !r.portas[0].door.cuI,"«Sem» calha U: não entra");
+       R.vsm={...v0,SISTEMA_CORRER_CALHA_U:"ZCU"}; r=corre(1800,2,null,null,{cu:"C"}); verificar(r.l(745) && r.l(745).qt===2 && r.portas[0].door.cuS && !r.portas[0].door.cuI,"calha U «Em cima» escolhida à mão");
+       R.vsm=v0; delete MPs.ZCU; if(t56) MPs.FER0056=t56; else delete MPs.FER0056; if(t55) MPs.FER0055=t55; else delete MPs.FER0055; }
      { // aro com guarnição «L»: escolhido no painel, o rodapé e o rodateto da frente passam a «Guarnição Produzida [2222]» de 70
        const m=Model.TEMPLATES.roupeiro_correr.make(); s.P.modules=[m]; const pc=m.estrutura.find(o=>o.tipo==="portas_correr"); s.sel={type:"peca",mod:m.id,inst:pc.id}; s.render();
        const bt=[...document.querySelectorAll("button")].find(b=>/guarnição «L»/.test(b.textContent)); bt&&bt.click();
@@ -1661,7 +1689,7 @@ ensaio = """
      const tecla=k=>window.dispatchEvent(new KeyboardEvent("keydown",{key:k,bubbles:true}));
      const separador=nome=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.firstChild.textContent===nome);
      verificar(q("#t-cliente")?.title.length>10,"botão do modo cliente com explicação");
-     verificar(q("header .tag").textContent.includes("3D 12.19e"),"marca de revisão "+q("header .tag").textContent);
+     verificar(q("header .tag").textContent.includes("3D 12.19f"),"marca de revisão "+q("header .tag").textContent);
      // 2.º artigo encostado ao último, com o mesmo afastamento da parede e a mesma elevação
      const primeiro=s.P.modules[0]; primeiro.x=400; primeiro.z=120; primeiro.elev=250;
      const mais=()=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.textContent==="+ Artigo").click();

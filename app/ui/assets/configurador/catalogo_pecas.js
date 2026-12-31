@@ -1319,6 +1319,26 @@ window.CATALOGO_PECAS = {
             "G": "Com aro e guarnição «L» em cima e em baixo"
           },
           "def": "N"
+        },
+        "est": {
+          "n": "Esticadores de porta",
+          "op": {
+            "A": "Pela regra",
+            "S": "Com esticadores",
+            "N": "Sem esticadores"
+          },
+          "def": "A"
+        },
+        "cu": {
+          "n": "Calha U na porta (reforço dos rodízios)",
+          "op": {
+            "A": "Pela regra",
+            "N": "Sem",
+            "C": "Em cima",
+            "B": "Em baixo",
+            "CB": "Cima e baixo"
+          },
+          "def": "A"
         }
       },
       "medidas": {
@@ -1327,9 +1347,66 @@ window.CATALOGO_PECAS = {
       },
       "material": "frente",
       "orla": "2222",
-      "ferragens": [],
+      "ferragens": [
+        {
+          "grupo": "puxador",
+          "n": "Puxador de embutir",
+          "tipo_mp": "PUXADOR",
+          "vs": "@SISTEMA_CORRER_PUXADOR",
+          "filtro": "^PUXADOR",
+          "senao": "puxador",
+          "qtd": "N",
+          "por": "conjunto",
+          "se": "PUX_E"
+        },
+        {
+          "grupo": "calha_puxador",
+          "n": "Calha puxador (Wave / Style)",
+          "tipo_mp": "ROUPEIROS CORRER",
+          "vs": "@SISTEMA_CORRER_PUXADOR",
+          "filtro": "!^PUXADOR",
+          "qtd": "N",
+          "por": "conjunto",
+          "se": "PUX_C"
+        },
+        {
+          "grupo": "esticador",
+          "n": "Esticador de porta",
+          "tipo_mp": "ROUPEIROS CORRER",
+          "escolha": [
+            {
+              "se": "COMP >= 2390",
+              "ref": "FER0211"
+            },
+            {
+              "ref": "FER0210"
+            }
+          ],
+          "qtd": "N * (1 if LARG <= 600 else 2)",
+          "por": "conjunto",
+          "se": "EST_S or (EST_A and not PUX_C)"
+        },
+        {
+          "grupo": "calha_u_sup",
+          "n": "Calha U em cima da porta",
+          "tipo_mp": "ROUPEIROS CORRER",
+          "vs": "@SISTEMA_CORRER_CALHA_U",
+          "qtd": "N * LARG / 1000",
+          "por": "conjunto",
+          "se": "CU_C or CU_CB or (CU_A and CUS)"
+        },
+        {
+          "grupo": "calha_u_inf",
+          "n": "Calha U em baixo da porta",
+          "tipo_mp": "ROUPEIROS CORRER",
+          "vs": "@SISTEMA_CORRER_CALHA_U",
+          "qtd": "N * LARG / 1000",
+          "por": "conjunto",
+          "se": "CU_B or CU_CB or (CU_A and CUI)"
+        }
+      ],
       "desenho": "porta_correr",
-      "ajuda": "Portas a correr dentro do móvel, em 2 calhas em cima e 2 em baixo; a 1.ª porta fica à frente e a 2.ª atrás. O interior fica cerca de 68 mm menos fundo com portas de 19 mm (62 mm com portas de 16). Calhas, carros (1 jogo por porta) e 4 amortecedores por roupeiro vão para o custeio pelo ValueSet. «Com aro»: um remate vertical de 20 mm de cada lado, o caixote fica entre eles e as portas correm à frente dele, entre o rodapé e o rodateto, com um enchimento por baixo e outro por cima onde entram as calhas.",
+      "ajuda": "Portas a correr dentro do móvel, em 2 calhas em cima e 2 em baixo; a 1.ª porta fica à frente e a 2.ª atrás. O interior fica cerca de 68 mm menos fundo com portas de 19 mm (62 mm com portas de 16). Calhas, rodízios, amortecedores (FLOW 2: 1 conjunto por calha de cima), puxador, esticadores e calha U vão para o custeio; o puxador, os esticadores e a calha U escolhem-se em «Ferragens (pela regra, editáveis)». Esticadores pela regra: 1 por porta até 600 mm de largura, 2 acima disso; não entram com a calha puxador. Calha U pela regra: em baixo com o rodízio FER0056, em cima com o FER0055. «Com aro»: um remate vertical de 20 mm de cada lado, o caixote fica entre eles e as portas correm à frente dele, entre o rodapé e o rodateto, com um enchimento por baixo e outro por cima onde entram as calhas.",
       "variantes": [
         "2222"
       ]

@@ -7234,3 +7234,45 @@ Pedidos do Paulo ao retomar as portas de correr:
 
 Verificado: ensaio do ecrã («OK»), testes novos do serviço dos modelos e do seletor, bateria completa, e uma simulação fora do
 ecrã com as referências reais. Não verificado: a janela do Martelo; o preço real; os passos 2 a 4 e 8 e 9 à mão; 3 ou mais portas.
+
+## 3D 12.19f — portas de correr: puxador, esticadores e calha U no painel; amortecedor FLOW 2 por calha (31-12-2026)
+
+Pedidos do Paulo depois de validar as Matérias-Primas e o modelo `1_ROUP_STD`:
+
+- No painel das portas de correr aparecem as ferragens que entram (puxador de embutir ou calha puxador, esticadores, calha U),
+  para trocar a referência, a quantidade ou tirar.
+- Puxador de embutir: por defeito o 1.º «PUXADOR…» da linha «Puxador Portas Correr» do ValueSet (o Viefe TAP Ø60). No 3D o
+  TAP é redondo; o CUBIC e o CLOS são retangulares.
+- Esticadores: opção «Pela regra / Com / Sem». Pela regra entram sem calha puxador e não entram com Wave / Style. 1 por porta
+  até 600 mm de largura, 2 acima disso; FER0211 (EVEN 2290) para portas de 2390 mm ou mais, FER0210 (EVEN 1970) abaixo disso.
+- Calha U: opção «Pela regra / Sem / Em cima / Em baixo / Cima e baixo». Pela regra entra em baixo com o rodízio FER0056 e em
+  cima com o FER0055. Ao metro, pela largura da porta.
+- Amortecedor FLOW 2 (FER0192): 1 conjunto por calha de cima (2 por roupeiro). FER0055: 1 por porta.
+- Matérias-Primas: esticadores FER0210 e FER0211, por validar.
+
+### Guião de teste (Martelo arrancado da pasta principal, pelo VS Code)
+
+1. Matérias-Primas › pesquisar «ESTICADOR». Resultado: FER0210 «ESTICADOR P/ PORTA ROUPEIRO EVEN 1970 MM» (Ref PHC FF00741) e
+   FER0211 «… EVEN 2290 MM» (Ref PHC FF00997), EMUCA, com «POR VALIDAR» nas Observações. Validar tipo, preço e margem.
+2. Orçamento 261290_01 › «Configurar 3D». A marca tem de dizer «3D 12.19f».
+3. Clicar numa porta do RP_01. Resultado: nos parâmetros há dois grupos novos, «Esticadores de porta» e «Calha U na porta
+   (reforço dos rodízios)», os dois em «Pela regra».
+4. Com «Calha puxador (Wave / Style)» escolhida: por baixo, em «Ferragens (pela regra, editáveis)», aparece só a linha «Calha
+   puxador (Wave / Style)», com a WAVE anodizado mate e 2 un. Por dentro do roupeiro não há esticadores.
+5. Escolher «Puxador de embutir». Resultado: a lista de ferragens passa a ter «Puxador de embutir» (Viefe TAP Ø60, 2 un) e
+   «Esticador de porta» (4 un: 2 por porta, porque cada porta tem mais de 600 mm). No 3D vê-se um disco redondo em cada porta
+   e, por dentro, 2 esticadores por porta.
+6. Na linha «Puxador de embutir», escolher o CUBIC 160 (procurar «CUBIC»). Resultado: no 3D o puxador passa a retangular.
+7. Em «Esticadores de porta» escolher «Sem esticadores». Resultado: a linha «Esticador de porta» sai da lista e os esticadores
+   desaparecem do 3D. Voltar a «Pela regra».
+8. Em «Calha U na porta» escolher «Cima e baixo». Resultado: aparecem «Calha U em cima da porta» e «Calha U em baixo da porta»,
+   cada uma com cerca de 1,78 ml (2 portas de 890), e no 3D um perfil no topo de cima e no de baixo de cada porta. Voltar a
+   «Pela regra»: saem as duas (os rodízios são FLOW 2).
+9. «Preço». Resultado para 2 portas com puxador de embutir: calhas FLOW 2 + 2; rodízios FLOW 2 qt 2; amortecedor FLOW 2 qt 2
+   (1 por calha de cima); «Puxador» qt 2 com o Viefe escolhido; esticadores qt 4 (FER0210 se a porta tiver menos de 2390 de
+   altura, FER0211 se tiver mais); remates, guarnições e enchimentos como na 12.19e; «MONTAGEM PORTA CORRER» 30 min × 2.
+10. No ValueSet do orçamento, pôr o rodízio de baixo FER0056 na prioridade 1 › voltar ao 3D › «Preço». Resultado: rodízio de
+    baixo qt 4 (2 por porta) e uma linha «Calha porta correr U» qt 2 com a largura da porta. Repor a prioridade.
+
+Verificado: ensaio do ecrã («OK») com estes casos, bateria completa e simulação fora do ecrã com as referências reais. Não
+verificado: a janela do Martelo; o preço real; os passos 6, 8 e 10 à mão.

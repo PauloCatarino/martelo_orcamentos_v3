@@ -995,7 +995,8 @@
         } else if (o.tipo === "portas_correr" && M.REGRAS.correrNoCusteio === false) fora(t.n); // ensaio desligado no instalador
         else if (o.tipo === "portas_correr") {
           // Sistema de correr: portas + 2 calhas em cima e 2 em baixo (a barra que serve o comprimento) + um jogo de
-          // carros por porta + 1 conjunto de amortecedores por porta. As referências são as linhas SISTEMA_CORRER_* do ValueSet.
+          // carros por porta + amortecedores (FLOW 2: 1 conjunto por calha de cima). As referências são as linhas SISTEMA_CORRER_* do
+          // ValueSet. Puxador, esticadores e calha U são «ferragens pela regra» da peça: vêm do desenho (hwc), já com o que se mudou no painel.
           const portasC = layout.parts.filter(p => p.inst === o.id && p.role === "door" && p.cut);
           if (!portasC.length) { avisos.push(t.n + ": sem portas desenhadas, reveja as medidas"); continue; }
           const sc = M.SISTEMAS_CORRER[o.p.sis] || M.SISTEMAS_CORRER.F2, nP = portasC.length, sob = o.p.sob != null ? +o.p.sob || 0 : 20;
@@ -1012,9 +1013,11 @@
             const serve = iguais.find(r => metros(r) >= precisa) || iguais[iguais.length - 1] || base;
             return {ref: serve, vezes: Math.max(1, Math.ceil(precisa / metros(serve))), curta: metros(serve) < precisa, m: metros(serve)};
           };
-          const linha = (c, chave, qt, precisa) => {
+          const linha = (c, chave, qt, precisa, forcada) => { // forcada = referência escolhida à mão no painel: não se troca pela barra da regra
             if (falta(c)) return;
-            const b = precisa ? barra(chave, precisa) : {ref: M.REGRAS.vsm[chave], vezes: 1};
+            const mf = forcada ? metros(forcada) : 0;
+            const b = forcada ? {ref: forcada, vezes: mf && precisa ? Math.max(1, Math.ceil(precisa / mf)) : 1, curta: !!mf && !!precisa && mf < precisa, m: mf}
+              : precisa ? barra(chave, precisa) : {ref: M.REGRAS.vsm[chave], vezes: 1};
             if (!b.ref) { avisos.push(t.n + ": sem linha no ValueSet para " + chave + ", falta escolher a referência"); return; }
             if (b.curta) avisos.push(t.n + ": a maior barra de " + chave + " tem " + b.m + " mm e são precisos " + precisa + " mm; vão " + b.vezes + " barras por calha, com emenda");
             const ml = /^ML/i.test((M.MP[b.ref] || {}).un || "");
@@ -1028,10 +1031,16 @@
           linha("RODAS_PORTA_CORRER_SUP", "SISTEMA_CORRER_RODIZIO_SUP", nP * porPorta(rS));
           // o jogo de carros da porta já traz os de cima e os de baixo: não se conta duas vezes
           if (rI && rI !== rS) linha("RODAS_PORTA_CORRER_INF", "SISTEMA_CORRER_RODIZIO_INF", nP * porPorta(rI));
-          // amortecedor: 1 conjunto esq/dir por porta; se o rodízio de cima já é o conjunto com amortecedor, não se repete
-          if (rS !== M.REGRAS.vsm.SISTEMA_CORRER_AMORTECEDOR && !/AMORTECEDOR/i.test(dsc(rS))) linha("AMORTECEDOR_PORTA_CORRER_SUP", "SISTEMA_CORRER_AMORTECEDOR", nP);
-          if (o.p.pux === "C") linha("PUXADOR_PORTA_CORRER", "SISTEMA_CORRER_PUXADOR", nP, altP);
-          else if (o.p.pux === "E" && !falta("PUXADOR")) junta(lista, "PUXADOR", {...extra0, qt: nP, ...(o.ferr?.puxador?.ref ? {trocas: {FERRAGEM_PUXADOR: o.ferr.puxador.ref}} : {})});
+          // amortecedor: FLOW 2 = 1 conjunto por calha de cima; os outros = 1 conjunto esq/dir por porta. Se o rodízio de cima já
+          // é o conjunto com amortecedor (SLOWMOVE), não se repete.
+          const rA = M.REGRAS.vsm.SISTEMA_CORRER_AMORTECEDOR;
+          if (rS !== rA && !/AMORTECEDOR/i.test(dsc(rS))) linha("AMORTECEDOR_PORTA_CORRER_SUP", "SISTEMA_CORRER_AMORTECEDOR", /FLOW/i.test(dsc(rA)) ? sc.calhas : nP);
+          const hwc = g => layout.parts.filter(p => p.inst === o.id).flatMap(p => p.hw || []).find(x => x.grupo === g && x.q > 0), mao = g => ((o.ferr || {})[g] || {}).ref;
+          const hC = hwc("calha_puxador"), hE = hwc("puxador"), hEs = hwc("esticador");
+          if (hC) linha("PUXADOR_PORTA_CORRER", "SISTEMA_CORRER_PUXADOR", hC.q, altP, mao("calha_puxador"));
+          if (hE && !falta("PUXADOR")) junta(lista, "PUXADOR", {...extra0, qt: hE.q, ...(hE.ref ? {trocas: {FERRAGEM_PUXADOR: hE.ref}} : {})});
+          // calha U de reforço (ao metro): a largura da porta, em cima e / ou em baixo
+          for (const g of ["calha_u_sup", "calha_u_inf"]) { const h = hwc(g); if (h) linha("CALHA_PORTA_CORRER_U", "SISTEMA_CORRER_CALHA_U", nP, Math.round(h.q * 1000 / nP), h.ref); }
           const peso = altP * largP * (+portasC[0].d || 19) * 7.5e-7;
           if (peso > sc.pesoMax) avisos.push(t.n + ": cada porta pesa cerca de " + Math.round(peso) + " kg, acima dos " + sc.pesoMax + " kg do sistema " + sc.n);
           if (sc.largMax && largP > sc.largMax) avisos.push(t.n + ": cada porta tem " + largP + " mm de largura, acima dos " + sc.largMax + " mm do sistema " + sc.n + "; ponha mais portas");
@@ -1044,11 +1053,12 @@
           }
           // montagem: corte dos perfis de alumínio + montagem do sistema na porta (tempo por porta, na regra do catálogo)
           if (autoOps) opera(extra0.zona, RG.porta_correr, nP);
-          // esticadores (2 por porta, sem calha puxador): ferragem solta, se as Matérias-Primas tiverem UM esticador (ou o Emuca 7089662)
-          if (o.p.pux !== "C") {
-            const est = Object.keys(M.MP).filter(r => /ESTICADOR/i.test(M.MP[r].d || "")), ref = est.find(r => /7089662/.test(M.MP[r].d || "")) || (est.length === 1 ? est[0] : null);
-            if (ref) solta(lista, ref, {...extra0, qt: 2 * nP});
-            else avisos.push(t.n + ": faltam " + 2 * nP + " esticadores de porta (2 por porta); " + (est.length ? "há " + est.length + " esticadores nas Matérias-Primas e não sei qual é" : "não há esticador nas Matérias-Primas") + ", junte à mão");
+          // esticadores: ferragem solta, com a referência e a quantidade do desenho (regra do catálogo ou escolha no painel)
+          if (hEs) {
+            const ce = +((M.MP[hEs.ref] || {}).comp) || 0;
+            if (hEs.ref && M.MP[hEs.ref]) solta(lista, hEs.ref, {...extra0, qt: hEs.q});
+            else avisos.push(t.n + ": faltam " + hEs.q + " esticadores de porta; " + (hEs.ref ? "o " + hEs.ref + " não existe nas Matérias-Primas" : "sem referência") + ", junte à mão");
+            if (ce && ce + 100 > altP) avisos.push(t.n + ": o esticador tem " + ce + " mm e pede portas de " + (ce + 100) + " mm ou mais; estas têm " + altP + " mm");
           }
         }
         else if (o.tipo === "guarnicao") {
@@ -1258,7 +1268,7 @@
     // Portas de correr no custeio: ensaio. O Martelo instalado desliga-o (ensaios.portas_correr = false) e as portas
     // voltam a ficar «fora da biblioteca», sem os campos do sistema no menu.
     M.REGRAS.correrNoCusteio = !(d.ensaios && d.ensaios.portas_correr === false);
-    if (M.REGRAS.correrNoCusteio === false) { const pc = M.T.portas_correr; if (pc && pc.params) for (const k of ["sis", "sob", "pux", "aro"]) delete pc.params[k]; if (pc) pc.ajuda = "Portas de correr dentro do móvel (só desenho: orçamentar à mão)"; }
+    if (M.REGRAS.correrNoCusteio === false) { const pc = M.T.portas_correr; if (pc && pc.params) for (const k of ["sis", "sob", "pux", "aro", "est", "cu"]) delete pc.params[k]; if (pc) pc.ajuda = "Portas de correr dentro do móvel (só desenho: orçamentar à mão)"; }
     M.REGRAS.prioridades=d.vs_prioridades;
     M.REGRAS.opsItem=Object.fromEntries((d.itens||[]).map(i=>[i.id,i.vs_ops]));
     const itens = {}; (d.itens || []).forEach(it => { if (it.vs && Object.keys(it.vs).length) itens[it.id] = it.vs; });
@@ -1470,7 +1480,7 @@
   }},"Gravar dados e 3D");
   const row = h("div", {id: "mt-row"}, bVoltar, tabs, estado, gravar3d, h("button",{class:"so-interno",title:"Compare linhas e preços ou duplique a versão gravada. A cópia não inclui alterações só em rascunho.",onclick:compararVersao},"Comparar / versão"), h("button",{class:"so-interno",title:"Simula todos os artigos e assinala diferenças de custeio, referências e quantidades sem alterar o orçamento.",onclick:()=>correr(false,true)},"Verificar orçamento 3D"), bPreco, bCriar, bTodos);
   document.querySelector("header").after(row);
-  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.19e";
+  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.19f";
   const diz = t => { estado.textContent = t; estado.title = t; if (B) B.dizer(t); };
 
   const artigoDe = id => S.P.modules.find(m => m.id === id);

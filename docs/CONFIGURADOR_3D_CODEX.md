@@ -1529,3 +1529,53 @@ roupeiro 2400 × 1800 × 600 com as referências reais do 261290_01.
 
 **Não verificado:** a janela do Martelo; o preço num orçamento real; 3 ou mais portas com a regra dos amortecedores; se a
 operação de corte de alumínio que o Paulo pôs no ValueSet repete parte dos 30 min de «MONTAGEM PORTA CORRER».
+
+## 3D 12.19f — portas de correr: ferragens editáveis no painel, esticadores, calha U e puxador de embutir (31-12-2026)
+
+Pedidos do Paulo depois de validar as Matérias-Primas e o modelo `1_ROUP_STD` (orçamento de teste 261290_01).
+
+- **Ferragens da porta de correr no painel («Ferragens (pela regra, editáveis)»):** a peça `portas_correr` do catálogo passou a
+  ter `ferragens` «por conjunto»: `puxador` (de embutir), `calha_puxador` (Wave / Style), `esticador`, `calha_u_sup` e
+  `calha_u_inf`. Cada uma tem `se` (só entra com certa opção da peça) e o painel só mostra as que entram. Em cada linha
+  escolhe-se a referência (prioridades da linha do ValueSet ou qualquer matéria-prima), a quantidade e «incluir». O custeio
+  (`martelo.js`, ramo `portas_correr`) lê estas ferragens do desenho (`hwc`), já com o que se mudou no painel. Calhas de cima e de
+  baixo, rodízios e amortecedores continuam a ser contados só no `martelo.js`, pelas linhas `SISTEMA_CORRER_*`.
+- **Campos novos nas regras do catálogo (`ferragens()` do `model.js`):** `vs` começado por `@` = chave do ValueSet do Martelo
+  (ex.: `@SISTEMA_CORRER_PUXADOR`), lida primeiro no item e depois no orçamento; `filtro` = expressão sobre a descrição da
+  matéria-prima que escolhe, dentro das prioridades dessa linha, a 1.ª que serve (`!` à frente = a 1.ª que não serve); `senao` =
+  linha simples a usar se nenhuma servir. A linha `SISTEMA_CORRER_PUXADOR` mistura calhas puxador e puxadores de embutir (o
+  Paulo pôs lá o Viefe TAP Ø60): o puxador de embutir fica com o 1.º «PUXADOR…» (senão o `FERRAGEM_PUXADOR`) e a calha puxador
+  com o 1.º que não é «PUXADOR…».
+- **Puxador de embutir:** vai para o custeio como a peça `PUXADOR` com a troca `FERRAGEM_PUXADOR` = a referência do desenho.
+  No 3D, descrição com `TAP`, `REDOND` ou `Ø` = disco com o diâmetro da matéria-prima (`comprimento`); os outros (CUBIC, CLOS) =
+  retângulo ao alto (`door.puxR`, `door.puxD`).
+- **Calha puxador:** sem escolha à mão, continua a regra da barra mais curta que serve, na família da prioridade 1; com
+  referência escolhida no painel, vai essa (`linha(..., forcada)`).
+- **Esticadores (parâmetro `est`: `A` pela regra, `S` com, `N` sem):** pela regra entram sem calha puxador e não entram com
+  ela. Quantidade e medida pela regra da ligação `ESTICADOR_PORTA` do imos: 1 por porta até 600 mm de largura, 2 acima disso;
+  porta de 2390 mm ou mais = FER0211 (EVEN 2290), abaixo disso = FER0210 (EVEN 1970). As referências estão escritas no catálogo
+  (`escolha`). Vão como ferragem solta. Avisos: referência que não existe nas Matérias-Primas; porta mais baixa do que o
+  esticador + 100 mm. No 3D: 1 ao centro ou 2 a 200 mm de cada lado, com o comprimento da matéria-prima (`door.est`, `door.estL`).
+- **Calha U de reforço (parâmetro `cu`: `A` pela regra, `N` sem, `C` em cima, `B` em baixo, `CB` cima e baixo):** pela regra
+  entra em baixo quando o rodízio de baixo é o FER0056 e em cima quando o de cima é o FER0055
+  (`SISTEMAS_CORRER.F2.cuInf` / `cuSup`). Vai como a peça `CALHA_PORTA_CORRER_U` (linha `SISTEMA_CORRER_CALHA_U`), ao metro:
+  quantidade = n.º de portas, comprimento = largura da porta. No 3D: perfil no topo de cima e / ou de baixo da porta.
+- **Amortecedores:** FLOW 2 (descrição com «FLOW») = 1 conjunto por calha de cima (2), seja qual for o n.º de portas; os outros =
+  1 conjunto por porta. Com o rodízio de cima que já traz o amortecedor (FER0055), a linha não sai.
+- **«MONTAGEM PORTA CORRER» (30 min por porta):** é só a montagem; o corte dos perfis de alumínio está nas operações que o
+  Paulo pôs nas linhas do ValueSet.
+- **Matérias-Primas (base real, por validar):** FER0210 «ESTICADOR P/ PORTA ROUPEIRO EVEN 1970 MM» (Emuca 7089662, PHC FF00741)
+  e FER0211 «… EVEN 2290 MM» (Emuca 7089762, PHC FF00997); preço de tabela = última compra do PHC, margem e desperdício como
+  as outras ferragens Emuca de correr.
+- **Por saber:** o item RP_01 do 261290_01 tem ValueSet próprio, copiado antes das correções (17 linhas de correr contra 27 do
+  orçamento; a calha de baixo P5 é a FER0042, agora inativa). O custeio das calhas, rodízios e amortecedores lê o ValueSet do
+  orçamento; o puxador e a calha U leem primeiro o do item.
+- **Repor se o catálogo for regenerado:** os parâmetros `est` e `cu`, as 5 `ferragens` da peça `portas_correr` e a variante
+  «Guarnição Produzida[2222]» do rodapé e do rodateto foram escritos à mão no `catalogo_pecas.js`.
+
+**Verificado:** ensaio do ecrã («OK»), com casos novos (esticadores 1 / 2 por porta, «sem» e «com» à mão, amortecedor FLOW 2,
+puxador TAP redondo e CUBIC retangular, painel só com as ferragens que entram, calha U pela regra e à mão); bateria completa;
+simulação fora do ecrã com as referências reais.
+
+**Não verificado:** a janela do Martelo; o preço num orçamento real; a troca da referência e da quantidade feita à mão no
+painel (só a referência do puxador tem ensaio); 3 ou mais portas com calha U.
