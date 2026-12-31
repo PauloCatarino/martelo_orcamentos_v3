@@ -2295,7 +2295,7 @@
         const origem=ITENS.find(i=>i.id===m.martelo?.item_id);
         if(criar && origem?.protegido) {
           linha.ignorada=true;
-          linha.nota="Custeio protegido · mantido "+eur(origem.preco)+". Use «Comparar / versão» para rever.";
+          linha.nota="Custeio protegido · mantido "+eur(origem.preco)+". Para o substituir: separador do artigo › «Rever custeio protegido» › «Refazer custeio pelo desenho».";
           linhas.push(linha); continue;
         }
         const c = configDe(m); linha.avisos = c.avisos;
@@ -2342,7 +2342,7 @@
           if (r.alterado) {
             if(origem) origem.protegido="Custeio a preservar";
             linha.ignorada=true;
-            linha.nota=r.alterado+" Use «Comparar / versão» para rever.";
+            linha.nota=r.alterado+" Para o substituir: separador do artigo › «Rever custeio protegido» › «Refazer custeio pelo desenho».";
             tabsTxt="";
             linhas.push(linha); continue;
           }
