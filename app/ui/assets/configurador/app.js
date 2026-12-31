@@ -120,7 +120,7 @@
   function snap() { hist.push(JSON.stringify(P)); if (hist.length > 120) hist.shift(); redo = []; }
   function change(fn) {
     const antes=portasAntes(), fechados=P.modules.filter(Model.temPortas);
-    snap(); fn(); save(); render();
+    snap(); fn(); Model.regraCorrer(P); save(); render();
     confirmarLarguras(antes);
     for(const top of fechados) {
       if(!P.modules.includes(top) || Model.temPortas(top)) continue;
@@ -1329,6 +1329,13 @@
   }
 
   // ---------- Teclado ----------
+  let colunaRato = null;
+  addEventListener("mouseover", e => { const b = e.target.closest && e.target.closest(".pbody"); if (b) colunaRato = b; });
+  addEventListener("keydown", e => { // Page Up / Page Down: a coluna lateral onde o rato esta (ou a da direita)
+    if ((e.key !== "PageDown" && e.key !== "PageUp") || /SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
+    const b = (colunaRato && colunaRato.isConnected ? colunaRato : null) || document.querySelector("#right-panel .pbody"); if (!b) return;
+    e.preventDefault(); b.scrollTop += (e.key === "PageDown" ? 1 : -1) * b.clientHeight * 0.85;
+  });
   addEventListener("keydown", e => {
     if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
     const k = e.key.toLowerCase();

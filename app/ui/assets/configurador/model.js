@@ -1655,7 +1655,7 @@ const Model = (() => {
         // Sistema de correr à vista no 3D: 2 calhas em cima e 2 em baixo e os amortecedores nos topos das de cima.
         // Só desenho: o custeio conta-os em martelo.js. Os carros e o puxador desenham-se com a porta (view3d).
         const sc = SISTEMAS_CORRER[o.p.sis] || SISTEMAS_CORRER.F2, sel = {type: "peca", mod: m.id, inst: o.id};
-        const fer = (key, name, kind, x, y, z, w, h, d) => parts.push({key: o.id + ":" + key, tipo: o.tipo, name, role: "estrutura", kind, mod: m.id, inst: o.id, x, y, z, w, h, d, hw: [], sel});
+        const fer = (key, name, kind, x, y, z, w, h, d) => parts.push({key: o.id + ":" + key, tipo: o.tipo, name, role: "estrutura", kind, mod: m.id, inst: o.id, x: X + x, y: Y0 + y, z: Z0 + z, w, h, d, hw: [], sel});
         for (const f of [0, 1]) {
           const z = CD + sc.int + f * (ESPf + sc.entre) + (ESPf - 16) / 2, cima = rc.y + rc.h - sc.dh / 2;
           fer("cs" + f, "Calha superior", "rail", rc.x + 0.5, cima + 1, z, rc.w - 1, sc.dh / 2 - 1, 16);
@@ -2074,6 +2074,18 @@ const Model = (() => {
     return m;
   }
   // ficheiros e projetos gravados por versões anteriores: preencher o que falta
+  // Roupeiros de correr: o caixote ja fica recuado das portas, por isso o bloco de gavetas nao leva o recuo da frente
+  // (divisao em profundidade «75mm:1» -> «0:1»). Uma vez por bloco (recCorrer); depois vale o que o utilizador escrever.
+  function regraCorrer(p) {
+    for (const top of p.modules || []) {
+      let correr = false; eachMod({modules: [top]}, a => { if (a.estrutura.some(o => o.tipo === "portas_correr")) correr = true; });
+      if (correr) eachMod({modules: [top]}, a => { const r = a.root;
+        if (a.recCorrer || !r || r.dir !== "d" || !(r.sizes?.[0] > ZERO)) return;
+        let gav = false; eachMod({modules: [a]}, b => { if (b.estrutura.some(o => /^gaveta/.test(o.tipo))) gav = true; });
+        if (gav) { r.sizes[0] = ZERO; a.recCorrer = true; } });
+    }
+    return p;
+  }
   function migrate(p) {
     const antes4 = (p.versao || 3) < 4 && !p.novo;
     eachMod(p, m => {
@@ -2104,7 +2116,7 @@ const Model = (() => {
       m.estrutura = m.estrutura.filter(o => T[o.tipo]); m.estrutura.forEach(fix);
       walk(m.root, n => { if (n.items) { n.items = n.items.filter(o => T[o.tipo]); n.items.forEach(fix); } if (n.kids && !n.ratio) n.ratio = n.kids.map(() => 1); });
     });
-    p.fav = p.fav || []; p.versao = 5; return p;
+    p.fav = p.fav || []; p.versao = 5; return regraCorrer(p);
   }
   // Insere uma peça de estrutura respeitando «único» / «único por lado» / grupos exclusivos
   function addInst(m, tipo, p = {}) {
@@ -2141,5 +2153,5 @@ const Model = (() => {
 
   return {perfil, alturaEm, caixaSutada, MIN_CORTE_SUTADO, SISTEMAS_CORRER,opcoesLavandaria,nomeLocal, CAT, T, MP, PROD, FRONT, temPortas, uid, clone, clamp, leaf, item, inst, itemH, artigo, caixa, cols, TEMPLATES, BOARDS, boardsAll, mpByTipo, decor, esp, isBoard,
     newProject, walk, eachMod, findMod, findNode, findItem, findInst, splitLeaf, divide, redivide, parseDiv, DIVIDE, cabeNaPlaca, planoGavetas, gavetaLocal, interioresDistribuidos, divExpr, mergeAt, joinGroup, collectItems, putSub, takeSub,
-    encostosPlanta, frenteSeparavel, modoFrente, guardadas, trocarFrente, preverFrente, podeAdaptar, adaptarModelo, layout, flat, cost, check, fitWall, repack, parseCommand, reid, migrate, addInst, vsGet, vsGeral, matFor, foot, inRow, defaults, pesAlt, REGRAS, matPadrao, ferrPadrao, hasFronts, corBranca, ticTac, ePuxadorTicTac, ePuxadorJ, puxadorJ, puxadorJGaveta};
+    encostosPlanta, frenteSeparavel, modoFrente, guardadas, trocarFrente, preverFrente, podeAdaptar, adaptarModelo, layout, flat, cost, check, fitWall, repack, parseCommand, reid, migrate, regraCorrer, addInst, vsGet, vsGeral, matFor, foot, inRow, defaults, pesAlt, REGRAS, matPadrao, ferrPadrao, hasFronts, corBranca, ticTac, ePuxadorTicTac, ePuxadorJ, puxadorJ, puxadorJGaveta};
 })();

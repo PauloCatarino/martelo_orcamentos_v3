@@ -1012,7 +1012,8 @@
             const ops = (M.REGRAS.prioridades?.[chave] || []).map(x => x.ref).filter(r => M.MP[r]), base = ops[0] || M.REGRAS.vsm[chave];
             if (!base || !metros(base)) return {ref: base, vezes: 1};
             const iguais = ops.filter(r => familia(r) === familia(base) && metros(r)).sort((a, b) => metros(a) - metros(b));
-            const serve = iguais.find(r => metros(r) >= precisa) || iguais[iguais.length - 1] || base;
+            const nb = r => Math.ceil(precisa / metros(r));
+            const serve = iguais.find(r => metros(r) >= precisa) || iguais.slice().sort((a, b) => nb(a) - nb(b) || metros(a) - metros(b))[0] || base;
             return {ref: serve, vezes: Math.max(1, Math.ceil(precisa / metros(serve))), curta: metros(serve) < precisa, m: metros(serve)};
           };
           const linha = (c, chave, qt, precisa, forcada) => { // forcada = referência escolhida à mão no painel: não se troca pela barra da regra
@@ -1021,7 +1022,7 @@
             const b = forcada ? {ref: forcada, vezes: mf && precisa ? Math.max(1, Math.ceil(precisa / mf)) : 1, curta: !!mf && !!precisa && mf < precisa, m: mf}
               : precisa ? barra(chave, precisa) : {ref: M.REGRAS.vsm[chave], vezes: 1};
             if (!b.ref) { avisos.push(t.n + ": sem linha no ValueSet para " + chave + ", falta escolher a referência"); return; }
-            if (b.curta) avisos.push(t.n + ": a maior barra de " + chave + " tem " + b.m + " mm e são precisos " + precisa + " mm; vão " + b.vezes + " barras por calha, com emenda");
+            if (b.curta) avisos.push(t.n + ": nenhuma barra de " + chave + " chega para os " + precisa + " mm; vão " + b.vezes + " barras de " + b.m + " mm por calha, com emenda");
             const ml = /^ML/i.test((M.MP[b.ref] || {}).un || "");
             junta(lista, c, {...extra0, qt: qt * (ml ? 1 : b.vezes), ...(ml && precisa ? {comp: precisa} : {}), trocas: {[chave]: b.ref}});
           };
@@ -1482,7 +1483,7 @@
   }},"Gravar dados e 3D");
   const row = h("div", {id: "mt-row"}, bVoltar, tabs, estado, gravar3d, h("button",{class:"so-interno",title:"Compare linhas e preços ou duplique a versão gravada. A cópia não inclui alterações só em rascunho.",onclick:compararVersao},"Comparar / versão"), h("button",{class:"so-interno",title:"Simula todos os artigos e assinala diferenças de custeio, referências e quantidades sem alterar o orçamento.",onclick:()=>correr(false,true)},"Verificar orçamento 3D"), bPreco, bCriar, bTodos);
   document.querySelector("header").after(row);
-  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.19g";
+  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.19h";
   const diz = t => { estado.textContent = t; estado.title = t; if (B) B.dizer(t); };
 
   const artigoDe = id => S.P.modules.find(m => m.id === id);

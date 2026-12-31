@@ -775,6 +775,14 @@ ensaio = """
        verificar(r.portas.every(p=>p.mat==="ZP16" && p.cut.T===16) && r.l(730).trocas["*MATERIAL"]==="ZP16" && !r.avisos.some(a=>/16 mm/.test(a)),"porta de correr no «Material Portas Correr» (16 mm), também no custeio "+JSON.stringify(r.l(730).trocas));
        R.vsm=v1; delete MPs.ZP16; }
      // Ensaio desligado (Martelo instalado): as portas de correr não vão para o custeio, só o aviso.
+     { // 12.19h: calha maior do que todas as barras -> a barra mais curta com menos emendas; calhas seguem o artigo; bloco de gavetas sem recuo
+       r=corre(4460,5); verificar(r.l(731).trocas.SISTEMA_CORRER_CALHA_SUP==="ZK235" && r.l(731).qt===4 && r.l(732).qt===4 && r.avisos.some(a=>/2 barras de 2350 mm/.test(a)),"4460: 4 + 4 calhas de 2,35 m "+JSON.stringify([r.l(731),r.avisos]));
+       r.m.x=1000; r.m.elev=50; s.render(); const rl=s.layouts[0].L.parts.filter(p=>p.kind==="rail" && /^Calha/.test(p.name)), pt=s.layouts[0].L.parts.find(p=>p.role==="door");
+       verificar(rl.length===4 && rl.every(p=>p.x>=1000 && p.x<pt.x+1 && p.y>=50),"calhas no sitio com o artigo deslocado "+JSON.stringify(rl.map(p=>[p.x,p.y])));
+       const mc=Model.TEMPLATES.roupeiro_correr.make(), bl=Model.artigo({name:"bloco",w:800,h:610,d:500,estrutura:[Model.inst("gavetas_ext",{n:3})]});
+       bl.root={id:"vzz1",dir:"d",sizes:[75,null],ratio:[1,1],virt:true,kids:[{id:"vzz2",items:[]},{id:"vzz3",items:[]}]}; mc.root.sub=bl;
+       Model.regraCorrer({modules:[mc]}); const z1=bl.root.sizes[0]; bl.root.sizes[0]=75; Model.regraCorrer({modules:[mc]});
+       verificar(z1<1 && bl.root.sizes[0]===75 && bl.recCorrer,"bloco de gavetas num roupeiro de correr: recuo da frente a 0, uma so vez "+z1); }
      R.correrNoCusteio=false; r=corre(1800,2);
      verificar(!r.l(730) && !r.l(731) && !r.l(733) && !r.l(735) && r.avisos.some(a=>/fora da biblioteca/.test(a)),"ensaio desligado: portas de correr fora da biblioteca "+JSON.stringify(r.avisos));
      delete R.correrNoCusteio;
@@ -1695,7 +1703,7 @@ ensaio = """
      const tecla=k=>window.dispatchEvent(new KeyboardEvent("keydown",{key:k,bubbles:true}));
      const separador=nome=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.firstChild.textContent===nome);
      verificar(q("#t-cliente")?.title.length>10,"botão do modo cliente com explicação");
-     verificar(q("header .tag").textContent.includes("3D 12.19g"),"marca de revisão "+q("header .tag").textContent);
+     verificar(q("header .tag").textContent.includes("3D 12.19h"),"marca de revisão "+q("header .tag").textContent);
      // 2.º artigo encostado ao último, com o mesmo afastamento da parede e a mesma elevação
      const primeiro=s.P.modules[0]; primeiro.x=400; primeiro.z=120; primeiro.elev=250;
      const mais=()=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.textContent==="+ Artigo").click();

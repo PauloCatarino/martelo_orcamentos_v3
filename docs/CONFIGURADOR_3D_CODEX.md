@@ -1599,3 +1599,17 @@ painel (só a referência do puxador tem ensaio); 3 ou mais portas com calha U.
   virtuais, com o fundo descido 100 mm (`desl: -100`) para assentar na base. Rodapé e rodateto com mais de 2800 mm
   levam `div` (`1:1`).
 - **Por fazer:** os enchimentos das calhas com mais de 2800 mm só dão aviso (não têm «Dividir»); o canto do «L».
+
+## 3D 12.19h (31-12-2026, Claude): reparos do teste do 261290_01
+
+- **Calhas fora do sítio no 3D:** as calhas e os amortecedores eram desenhados sem a posição do artigo (`X`, `Y0`,
+  `Z0`), por isso só ficavam certos com o artigo em x = 0 e no chão. Corrigido em `model.js` (função `fer`).
+- **Calha maior do que todas as barras:** o custeio escolhe a barra mais curta que dá o menor número de barras
+  (4460 mm com barras de 2,35 m e 3,90 m: 2 de 2,35 m por calha, ou seja 4 + 4). `martelo.js`, função `barra`.
+- **Bloco de gavetas num roupeiro de correr:** o recuo da frente (`75mm:1` em profundidade) passa a `0:1`, porque o
+  caixote já está recuado das portas. `Model.regraCorrer(P)` corre ao abrir o desenho (`migrate`) e em cada alteração
+  (`change`); marca o bloco com `recCorrer` e não volta a mexer-lhe, para o utilizador poder escrever outro valor.
+- **Page Up / Page Down:** sobem e descem a coluna lateral onde o rato está (ou a da direita). `app.js`.
+- **Regras confirmadas pelo Paulo no 261290_01:** todos os lados entre paredes, sem lateral de acabamento; nas
+  verticais só o remate vertical de 160; em cima e em baixo guarnição produzida «L»; «bloco» no desenho do cliente
+  quer dizer bloco de gavetas (não é uma medida).

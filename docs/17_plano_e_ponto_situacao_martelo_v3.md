@@ -7303,3 +7303,19 @@ régua vertical de 160 [2222].
 
 **Resultado esperado:** 6 artigos sem erros de desenho; portas de 2258 × 900 (RP_01), 2398 × 946 (RP_02),
 2398 × 743 (RP_03), 2398 × 1015 (RP_03B), 2396 × 867 (RP_04) e 2393 × 615 (RP_05).
+
+## 31-12-2026 — Configurador 3D 12.19h: calhas no sítio, barras de 2,35 m, bloco sem recuo, Page Up / Page Down
+
+**Guião de teste**
+
+1. Fechar o configurador 3D e voltar a abrir: Orçamentos › 261290_01 › «Configurar 3D». A marca tem de dizer «3D 12.19h».
+2. RP_01, «Sem portas»: as calhas (barras escuras) têm de estar dentro do roupeiro, em cima e em baixo, de um remate
+   vertical ao outro. Ver o mesmo no roupeiro que foi rodado para o «L».
+3. Clicar num bloco de gavetas: em «Divisão linear do grupo (profundidade)» deve estar `0:1` e as frentes das gavetas
+   ficam à face da frente do caixote.
+4. Com o rato por cima do painel da direita, carregar em Page Down e Page Up: o painel desce e sobe. O mesmo no da esquerda.
+5. «Preço de RP_01»: calha superior FLOW de 2,35 m × 4 e calha inferior FLOW de 2,35 m × 4, com o aviso «vão 2 barras
+   de 2350 mm por calha, com emenda».
+
+**Resultado esperado:** calhas no sítio em todos os artigos (também nos deslocados e rodados), blocos de gavetas sem
+recuo e 4 + 4 calhas de 2,35 m no RP_01 e no RP_02.
