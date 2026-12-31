@@ -723,7 +723,7 @@ ensaio = """
      r=corre(2700,3,"C");
      verificar(r.avisos.some(a=>/Wave \/ Style pede portas de 16/.test(a)) && !r.avisos.some(a=>/esticadores/.test(a)),"calha puxador com porta de 19 avisa "+JSON.stringify(r.avisos));
      verificar(corre(2600,2).avisos.some(a=>/acima dos 1100 mm/.test(a)) && corre(1500,4).avisos.some(a=>/abaixo dos 400 mm/.test(a)),"limites de largura da porta");
-     verificar(r.portas.length===3 && r.l(730).qt===3 && r.l(731).trocas.SISTEMA_CORRER_CALHA_SUP==="ZK390" && r.l(732).trocas.SISTEMA_CORRER_CALHA_INF==="ZK390" && r.l(733).qt===3 && r.l(735).qt===3 && r.l(736).qt===3 && r.l(736).trocas.SISTEMA_CORRER_PUXADOR==="ZPX","3 portas: calha de 3,90 m, amortecedores 3, calha puxador por porta "+JSON.stringify(r.todas.filter(x=>x.peca_id>=730&&x.peca_id<=737)));
+     verificar(r.portas.length===3 && r.l(730).qt===3 && r.l(731).trocas.SISTEMA_CORRER_CALHA_SUP==="ZK390" && r.l(732).trocas.SISTEMA_CORRER_CALHA_INF==="ZK390" && r.l(733).qt===3 && r.l(735).qt===3 && r.l(736).qt===6 && r.l(736).trocas.SISTEMA_CORRER_PUXADOR==="ZPX","3 portas: calha de 3,90 m, amortecedores 3, 2 calhas puxador por porta "+JSON.stringify(r.todas.filter(x=>x.peca_id>=730&&x.peca_id<=737)));
      r=corre(3600,4,"E");
      verificar(r.portas.length===4 && r.l(730).qt===4 && r.l(737).qt===4 && !r.l(736) && Math.round(r.portas[0].cut.W)===Math.round((3600-2*esp+60)/4),"4 portas com puxador de embutir "+JSON.stringify(r.portas.map(p=>Math.round(p.cut.W))));
      { // Aro (medidas do RP_CORRER_02 do imos): LI = L - 40, HI = H - 118 - 50; guarnições verticais e enchimentos das calhas no custeio.
@@ -750,7 +750,7 @@ ensaio = """
        { const m=Model.TEMPLATES.roupeiro_correr.make(), pc=m.estrutura.find(o=>o.tipo==="portas_correr"); pc.p.pux="E"; pc.ferr={puxador:{ref:"ZCUB"}}; s.P.modules=[m]; s.sel={type:"peca",mod:m.id,inst:pc.id}; s.render();
          const cf=c.configDe(m), td=[...cf.config.estrutura,...cf.config.pecas], px=td.find(x=>x.peca_id===737), porta=s.layouts[0].L.parts.find(p=>p.role==="door"&&p.cut);
          verificar(px && px.trocas.FERRAGEM_PUXADOR==="ZCUB" && porta.door.puxR===false && [...document.querySelectorAll(".frow .fn b")].some(b=>/Puxador de embutir/.test(b.textContent)) && ![...document.querySelectorAll(".frow .fn b")].some(b=>/Calha puxador/.test(b.textContent)),"puxador escolhido no painel (CUBIC): retangular, e o painel mostra só as ferragens que entram "+JSON.stringify([px,porta.door])); }
-       r=corre(1800,2,"C"); verificar(r.l(736).qt===2 && r.l(736).trocas.SISTEMA_CORRER_PUXADOR==="ZPX" && !r.l(737),"calha puxador: não apanha o puxador de embutir da mesma linha "+JSON.stringify(r.l(736)));
+       r=corre(1800,2,"C"); verificar(r.l(736).qt===4 && r.l(736).trocas.SISTEMA_CORRER_PUXADOR==="ZPX" && !r.l(737),"calha puxador: não apanha o puxador de embutir da mesma linha "+JSON.stringify(r.l(736)));
        R.prioridades=p0; delete MPs.ZTAP; delete MPs.ZCUB; }
      { // calha U de reforço: pela regra entra em baixo com o rodízio FER0056 e em cima com o FER0055; ao metro, a largura da porta
        const t56=MPs.FER0056, t55=MPs.FER0055; MPs.FER0056={d:"RODIZIOS INF. RODA MACHO FINA",un:"UND",preco:1}; MPs.FER0055={d:"AMORTECEDOR SLOWMOVE (CONJ ESQ/DIR)",un:"UND",preco:1}; MPs.ZCU={d:"CALHA U ENSAIO (2,35m)",un:"ML",preco:1,comp:2350};
@@ -782,7 +782,7 @@ ensaio = """
        const mc=Model.TEMPLATES.roupeiro_correr.make(), bl=Model.artigo({name:"bloco",w:800,h:610,d:500,estrutura:[Model.inst("gavetas_ext",{n:3})]});
        bl.root={id:"vzz1",dir:"d",sizes:[75,null],ratio:[1,1],virt:true,kids:[{id:"vzz2",items:[]},{id:"vzz3",items:[]}]}; mc.root.sub=bl;
        Model.regraCorrer({modules:[mc]}); const z1=bl.root.sizes[0]; bl.root.sizes[0]=75; Model.regraCorrer({modules:[mc]});
-       verificar(z1<1 && bl.root.sizes[0]===75 && bl.recCorrer,"bloco de gavetas num roupeiro de correr: recuo da frente a 0, uma so vez "+z1); }
+       verificar(z1===30 && bl.root.sizes[0]===75 && bl.recCorrer,"bloco de gavetas num roupeiro de correr: recuo da frente a 30, uma so vez "+z1); }
      R.correrNoCusteio=false; r=corre(1800,2);
      verificar(!r.l(730) && !r.l(731) && !r.l(733) && !r.l(735) && r.avisos.some(a=>/fora da biblioteca/.test(a)),"ensaio desligado: portas de correr fora da biblioteca "+JSON.stringify(r.avisos));
      delete R.correrNoCusteio;
@@ -1703,7 +1703,7 @@ ensaio = """
      const tecla=k=>window.dispatchEvent(new KeyboardEvent("keydown",{key:k,bubbles:true}));
      const separador=nome=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.firstChild.textContent===nome);
      verificar(q("#t-cliente")?.title.length>10,"botão do modo cliente com explicação");
-     verificar(q("header .tag").textContent.includes("3D 12.19h"),"marca de revisão "+q("header .tag").textContent);
+     verificar(q("header .tag").textContent.includes("3D 12.19i"),"marca de revisão "+q("header .tag").textContent);
      // 2.º artigo encostado ao último, com o mesmo afastamento da parede e a mesma elevação
      const primeiro=s.P.modules[0]; primeiro.x=400; primeiro.z=120; primeiro.elev=250;
      const mais=()=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.textContent==="+ Artigo").click();

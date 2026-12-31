@@ -1366,7 +1366,7 @@ window.CATALOGO_PECAS = {
           "tipo_mp": "ROUPEIROS CORRER",
           "vs": "@SISTEMA_CORRER_PUXADOR",
           "filtro": "!^PUXADOR",
-          "qtd": "N",
+          "qtd": "N*2",
           "por": "conjunto",
           "se": "PUX_C"
         },

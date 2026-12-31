@@ -1613,3 +1613,13 @@ painel (só a referência do puxador tem ensaio); 3 ou mais portas com calha U.
 - **Regras confirmadas pelo Paulo no 261290_01:** todos os lados entre paredes, sem lateral de acabamento; nas
   verticais só o remate vertical de 160; em cima e em baixo guarnição produzida «L»; «bloco» no desenho do cliente
   quer dizer bloco de gavetas (não é uma medida).
+
+## 3D 12.19i (31-12-2026, Claude): bloco a 30 mm e 2 calhas puxador por porta
+
+- **Bloco de gavetas num roupeiro de correr:** o recuo da frente passa a `30mm:1` (era `0:1` na 12.19h). Mesma função
+  `Model.regraCorrer`; os blocos já marcados com `recCorrer` não mudam.
+- **Calha puxador Wave / Style:** 2 por porta, uma em cada vertical (`qtd: "N*2"` na ferragem `calha_puxador` do
+  `catalogo_pecas.js`, escrito à mão; o 3D desenha as duas). O puxador de embutir continua a 1 por porta.
+- **Custeio protegido (explicação, sem alteração de código):** um item cujas linhas foram mudadas à mão no custeio
+  fica «Protegido»: o configurador não o regrava. Revê-se em «Rever custeio protegido» › «Pré-visualizar atualização
+  seletiva», linha a linha; as linhas manuais ficam.

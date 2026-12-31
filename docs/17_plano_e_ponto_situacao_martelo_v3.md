@@ -7319,3 +7319,16 @@ régua vertical de 160 [2222].
 
 **Resultado esperado:** calhas no sítio em todos os artigos (também nos deslocados e rodados), blocos de gavetas sem
 recuo e 4 + 4 calhas de 2,35 m no RP_01 e no RP_02.
+
+## 31-12-2026 — Configurador 3D 12.19i: bloco de gavetas a 30 mm e 2 calhas puxador por porta
+
+**Guião de teste**
+
+1. Fechar o configurador 3D e voltar a abrir: Orçamentos › 261290_01 › «Configurar 3D». A marca tem de dizer «3D 12.19i».
+2. Num roupeiro de correr, Biblioteca › arrastar um bloco de gavetas para uma zona vazia. Clicar no bloco: em
+   «Divisão linear do grupo (profundidade)» deve estar `30mm:1`. Os blocos que já lá estavam ficam como estão.
+3. RP_01 (calha puxador Wave / Style), portas «Fechadas»: cada porta tem uma calha puxador em cada uma das 2 verticais.
+4. «Preço de RP_01» › «Simulação completa»: a linha «PUXADOR_PORTA_CORRER» tem quantidade 10 (5 portas × 2).
+5. Num roupeiro com «Puxador de embutir»: continua 1 puxador por porta.
+
+**Resultado esperado:** bloco novo com `30mm:1`; 2 calhas puxador por porta no 3D e no custeio; puxador de embutir sem alteração.

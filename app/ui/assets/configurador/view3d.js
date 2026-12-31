@@ -429,9 +429,9 @@ class View3D {
               const cu = new THREE.Mesh(new THREE.BoxGeometry(W + 0.002, 0.014, D + 0.004), hm);
               cu.position.set(0, sy * (H / 2 - 0.007), 0); cu.userData = {part: p}; mesh.add(cu);
             }
-            if (p.door.pux === "C") {
+            if (p.door.pux === "C") for (const sx of [-1, 1]) { // calha puxador nas 2 verticais da porta
               const calha = new THREE.Mesh(new THREE.BoxGeometry(0.022, H, D + 0.014), hm);
-              calha.position.set(lado * (W / 2 - 0.011), 0, 0); calha.userData = {part: p}; mesh.add(calha);
+              calha.position.set(sx * (W / 2 - 0.011), 0, 0); calha.userData = {part: p}; mesh.add(calha);
             } else if (p.door.pux === "E") for (const face of [-1, 1]) {
               // puxador redondo (Viefe TAP) = disco com o diâmetro da matéria-prima; os outros de embutir = retângulo ao alto
               const raio = Math.min(0.06, Math.max(0.015, (p.door.puxD || 60) / 2000));

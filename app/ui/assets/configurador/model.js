@@ -2074,15 +2074,15 @@ const Model = (() => {
     return m;
   }
   // ficheiros e projetos gravados por versões anteriores: preencher o que falta
-  // Roupeiros de correr: o caixote ja fica recuado das portas, por isso o bloco de gavetas nao leva o recuo da frente
-  // (divisao em profundidade «75mm:1» -> «0:1»). Uma vez por bloco (recCorrer); depois vale o que o utilizador escrever.
+  // Roupeiros de correr: o caixote ja fica recuado das portas, por isso o bloco de gavetas so recua 30 mm da frente
+  // (divisao em profundidade «75mm:1» -> «30mm:1»). Uma vez por bloco (recCorrer); depois vale o que o utilizador escrever.
   function regraCorrer(p) {
     for (const top of p.modules || []) {
       let correr = false; eachMod({modules: [top]}, a => { if (a.estrutura.some(o => o.tipo === "portas_correr")) correr = true; });
       if (correr) eachMod({modules: [top]}, a => { const r = a.root;
         if (a.recCorrer || !r || r.dir !== "d" || !(r.sizes?.[0] > ZERO)) return;
         let gav = false; eachMod({modules: [a]}, b => { if (b.estrutura.some(o => /^gaveta/.test(o.tipo))) gav = true; });
-        if (gav) { r.sizes[0] = ZERO; a.recCorrer = true; } });
+        if (gav) { r.sizes[0] = 30; a.recCorrer = true; } });
     }
     return p;
   }
