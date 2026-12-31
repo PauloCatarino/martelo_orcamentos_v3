@@ -452,8 +452,13 @@ class DefValuesetModeloDetailPage(QWidget):
         self.table.setRowCount(0)
         self.status_label.clear()
 
+        alinhadas = 0
         try:
             with SessionLocal() as session:
+                # as descrições copiadas acompanham as Matérias-Primas (os preços não: têm «Verificar preços»)
+                alinhadas = DefValuesetModeloLinhaService(
+                    session
+                ).alinhar_descricoes_com_materias_primas(self.modelo.id)
                 linhas = DefValuesetModeloLinhaService(session).listar_linhas_do_modelo(
                     self.modelo.id
                 )
@@ -489,6 +494,10 @@ class DefValuesetModeloDetailPage(QWidget):
 
         self._todas_linhas = linhas
         self._aplicar_filtro_linhas()
+        if alinhadas:
+            self.status_label.setText(
+                f"{alinhadas} descrições atualizadas pelas Matérias-Primas."
+            )
 
     def _aplicar_filtro_linhas(self, _texto: str = "") -> None:
         """Filtra em memória as linhas e operações do modelo atual."""

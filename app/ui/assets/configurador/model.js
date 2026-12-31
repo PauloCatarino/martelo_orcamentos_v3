@@ -378,7 +378,7 @@ const Model = (() => {
       root:zonasV([650,650,null],[lavNoL(lavDespenseiro(),650,D),lavNoL(lavDespenseiro(),650,D),abertoZona])});
   }
   // Fichas dos sistemas de portas de correr. dh = quanto a porta tem a menos do que a altura interior; prof = o que o
-  // sistema tira à profundidade do interior; calhas = por cima e por baixo; amortecedores = conjuntos por roupeiro.
+  // sistema tira à profundidade do interior; calhas = por cima e por baixo; amortecedores = peças desenhadas (o custeio conta 1 conjunto esq/dir por porta).
   const SISTEMAS_CORRER = {F2: {n: "Emuca FLOW 2", dh: 12, rec: 7.75, entre: 9, int: 13, calhas: 2, amortecedores: 4, pesoMax: 50, largMin: 400, largMax: 1100, ga: 20, gp: 160, ench: 160,
     prof(e) { return this.rec + 2 * e + this.entre + this.int; }}}; // medidas lidas na imos_LE2 (29-12): recuo da porta da frente, folga entre filas, folga ate ao interior
   const TEMPLATES = {
@@ -1000,7 +1000,7 @@ const Model = (() => {
     const ax0 = espOf(acE, "frente"), ax1 = m.w - espOf(acD, "frente");
     // Aro das portas de correr (como no imos): uma guarnicao vertical de cada lado, o caixote fica entre elas e as portas
     // correm a frente dele, entre o rodape e o rodateto, que passam para a frente do artigo.
-    const aroC = correr && correr.p.aro === "S" && !correr.como ? SISTEMAS_CORRER[correr.p.sis] || SISTEMAS_CORRER.F2 : null;
+    const aroC = correr && ["S", "G"].includes(correr.p.aro) && !correr.como ? SISTEMAS_CORRER[correr.p.sis] || SISTEMAS_CORRER.F2 : null;
     const bx0 = ax0 + remW(remE) + (aroC ? aroC.ga : 0), bx1 = ax1 - remW(remD) - (aroC ? aroC.ga : 0);
     const canto=m.canto, esq=canto?.lado==="E";
     const fechado=canto ? clamp(+canto.largura,1,Math.max(1,bx1-bx0-20)) : 0;

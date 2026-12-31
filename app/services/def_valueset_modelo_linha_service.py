@@ -6,6 +6,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.domain.valueset_navegador_chaves import (
@@ -15,6 +16,7 @@ from app.domain.valueset_navegador_chaves import (
 from app.domain.valueset_precos import calcular_preco_liquido
 from app.domain.valueset_opcoes import base_codigo_opcao
 from app.domain.valueset_types import normalize_valueset_key
+from app.models.def_materia_prima import DefMateriaPrima
 from app.repositories.def_valueset_chave_repository import (
     DefValuesetChaveRepository,
 )
@@ -153,6 +155,40 @@ class DefValuesetModeloLinhaService:
     ) -> list[DefValuesetModeloLinhaResumo]:
         """List lines of one reusable ValueSet model."""
         return self.repository.list_by_modelo(modelo_id)
+
+    def alinhar_descricoes_com_materias_primas(
+        self, modelo_id: int, descricoes_por_ref_le: dict[str, str] | None = None
+    ) -> int:
+        """Bring the copied descriptions in line with the raw-material catalog.
+
+        The line keeps a copy of the material description. When the material is
+        renamed in Matérias-Primas, that copy is refreshed here; the option name
+        and the budget description follow only while they were still the copy
+        (a text written by hand is kept). Lines edited locally are left alone.
+        """
+        if descricoes_por_ref_le is None:
+            descricoes_por_ref_le = dict(
+                self.session.execute(
+                    select(DefMateriaPrima.ref_le, DefMateriaPrima.descricao)
+                ).all()
+            )
+        alinhadas = 0
+        for linha in self.repository.list_by_modelo(modelo_id):
+            nova = (descricoes_por_ref_le.get((linha.ref_le or "").strip()) or "").strip()
+            antiga = (linha.descricao_materia_prima or "").strip()
+            if not nova or not antiga or nova == antiga or linha.editado_localmente:
+                continue
+            campos = {"descricao_materia_prima": nova}
+            if (linha.descricao_no_orcamento or "").strip() == antiga:
+                campos["descricao_no_orcamento"] = nova
+            # nome_opcao tem 150 caracteres: a cópia pode ter sido cortada
+            if (linha.nome_opcao or "").strip() == antiga[:150].strip():
+                campos["nome_opcao"] = nova[:150]
+            self.repository.update(id=linha.id, **campos)
+            alinhadas += 1
+        if alinhadas:
+            self.session.commit()
+        return alinhadas
 
     def listar_por_chave(
         self, modelo_id: int, chave: str

@@ -1492,3 +1492,40 @@ porta, modelo pronto na Biblioteca, sistemas Canal e Monocarril.
 
 Testes: `tests/ensaio_configurador_qt.py` («OK»; casos novos: operação de montagem, esticadores com matéria-prima) e a bateria
 completa (7040 testes). A troca de variante do rodapé e do rodateto no painel não tem ensaio automático.
+
+
+## 3D 12.19e — quantidades do sistema de correr, aro com guarnição «L», ValueSet e seletor (31-12-2026)
+
+Pedidos do Paulo ao retomar as portas de correr (orçamento de teste 261290_01: FLOW 2, puxador WAVE anodizado mate).
+
+- **Rodízios (ramo `portas_correr` do `martelo.js`):** a quantidade sai da descrição da matéria-prima da linha do ValueSet.
+  Conjunto / jogo (`CONJ`, `JOGO`, `KIT` ou `SUP/INF` na descrição: FER0197 FLOW 2, FER0055 e FER0192 «CONJ ESQ/DIR», FER0129
+  Klein) = 1 por porta; rodízio avulso (FER0056 de baixo, FER0057 de cima) = 2 por porta. Se a linha de cima e a de baixo têm a
+  mesma referência, conta-se uma vez só (como antes).
+- **Amortecedores:** 1 conjunto esq/dir por porta (antes 4 por roupeiro). Se o rodízio de cima já é o conjunto com amortecedor
+  (mesma referência, ou «AMORTECEDOR» na descrição), a linha do amortecedor não sai. Com 2 portas dá o mesmo que «1 conjunto
+  por calha de cima»; com 3 ou mais portas em 2 calhas fica por confirmar com o Paulo qual das duas regras vale.
+  `SISTEMAS_CORRER.F2.amortecedores` (4) passou a servir só o desenho.
+- **Aro com guarnição «L» (parâmetro `aro` = `G`, opção nova no painel):** como o aro `S`, mas a peça da frente em cima e em
+  baixo é a «Guarnição Produzida [2222]» de 70 mm e a aba do «L» é o enchimento [2200] onde entram as calhas. Não há peça nova:
+  o rodapé e o rodateto da frente continuam a ser as peças do artigo (dão a altura às portas) e ganharam no catálogo a variante
+  `GUARNICAO_PRODUZIDA_2222`, que o `app.js` aplica ao escolher a opção (rodapé de 75 ou 118 passa a 70; rodateto novo de 70).
+  No `model.js`, `aroC` vale para `S` e `G`. A variante foi escrita à mão no `catalogo_pecas.js` dos assets: se o catálogo for
+  regenerado pela Biblioteca (`aplicar_variantes_martelo.py`), é preciso repô-la.
+- **Perfis à unidade ou ao metro:** nada mudou no código; a função `barra()` já escolhe, na família da prioridade 1, a barra mais
+  curta que serve (ex.: WAVE de 2,35 m para uma porta de 2248) e, ao metro, manda o comprimento.
+- **Modelos ValueSet (fora do configurador):** ao abrir um modelo, as descrições copiadas das Matérias-Primas são alinhadas
+  (`DefValuesetModeloLinhaService.alinhar_descricoes_com_materias_primas`): muda a `descricao_materia_prima`; o nome da opção e a
+  descrição no orçamento só mudam se ainda eram a cópia antiga; linhas «editado localmente» não se tocam. Os preços continuam
+  a não mudar sozinhos («Verificar preços…»). Os ValueSet dos itens de orçamentos não são tocados.
+- **Seletor de matérias-primas (`materia_prima_picker_dialog.py`):** ordena ao clicar no título da coluna; preços e medidas
+  ordenam pelo número; a escolha segue a linha depois de ordenada.
+- **Matérias-Primas (base real, pedido do Paulo):** criados FER0206 a FER0209, puxadores de embutir Viefe (CUBIC 160, TAP Ø40,
+  TAP Ø60, CLOS 160, preto mate), marcados «POR VALIDAR» nas Observações. Usam-se nas portas de correr com «Puxador de embutir».
+
+**Verificação:** ensaio do ecrã «OK» (casos novos: rodízio avulso a 2 por porta, conjunto com amortecedor sem linha de
+amortecedor, aro com guarnição «L» escolhido no painel); testes novos do serviço e do seletor; simulação fora do ecrã do
+roupeiro 2400 × 1800 × 600 com as referências reais do 261290_01.
+
+**Não verificado:** a janela do Martelo; o preço num orçamento real; 3 ou mais portas com a regra dos amortecedores; se a
+operação de corte de alumínio que o Paulo pôs no ValueSet repete parte dos 30 min de «MONTAGEM PORTA CORRER».

@@ -584,3 +584,35 @@ def test_criar_opcao_livre_gera_identidade_tecnica_a_partir_do_nome(monkeypatch)
 
     assert _FakeRepository.created_payload["codigo_opcao"] == "OP_MDF_BRANCO_19MM"
     assert _FakeRepository.created_payload["nome_opcao"] == "MDF branco 19mm"
+
+
+def test_alinhar_descricoes_segue_as_materias_primas(monkeypatch) -> None:
+    _reset()
+    monkeypatch.setattr(service_module, "DefValuesetModeloLinhaRepository", _FakeRepository)
+    atualizadas: list[dict] = []
+    monkeypatch.setattr(
+        _FakeRepository,
+        "update",
+        lambda self, *, id, **campos: atualizadas.append({"id": id, **campos}),
+    )
+    _FakeRepository.rows = [
+        # copia antiga em todo o lado: muda tudo
+        _resumo(id=1, ref_le="FER1", descricao_materia_prima="ANTIGA", nome_opcao="ANTIGA", descricao_no_orcamento="ANTIGA"),
+        # nome escrito a mao: fica
+        _resumo(id=2, ref_le="FER1", descricao_materia_prima="ANTIGA", nome_opcao="Padrao", descricao_no_orcamento="Texto meu"),
+        # ja igual, editada localmente, sem materia-prima: nao se tocam
+        _resumo(id=3, ref_le="FER1", descricao_materia_prima="NOVA"),
+        _resumo(id=4, ref_le="FER1", descricao_materia_prima="ANTIGA", editado_localmente=True),
+        _resumo(id=5, ref_le="FER9", descricao_materia_prima="ANTIGA"),
+    ]
+    session = _FakeSession()
+
+    total = service_module.DefValuesetModeloLinhaService(session).alinhar_descricoes_com_materias_primas(
+        10, {"FER1": "NOVA"}
+    )
+
+    assert total == 2 and session.committed
+    assert atualizadas == [
+        {"id": 1, "descricao_materia_prima": "NOVA", "descricao_no_orcamento": "NOVA", "nome_opcao": "NOVA"},
+        {"id": 2, "descricao_materia_prima": "NOVA"},
+    ]

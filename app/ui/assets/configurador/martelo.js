@@ -995,7 +995,7 @@
         } else if (o.tipo === "portas_correr" && M.REGRAS.correrNoCusteio === false) fora(t.n); // ensaio desligado no instalador
         else if (o.tipo === "portas_correr") {
           // Sistema de correr: portas + 2 calhas em cima e 2 em baixo (a barra que serve o comprimento) + um jogo de
-          // carros por porta + amortecedores por roupeiro. As referências são as linhas SISTEMA_CORRER_* do ValueSet.
+          // carros por porta + 1 conjunto de amortecedores por porta. As referências são as linhas SISTEMA_CORRER_* do ValueSet.
           const portasC = layout.parts.filter(p => p.inst === o.id && p.role === "door" && p.cut);
           if (!portasC.length) { avisos.push(t.n + ": sem portas desenhadas, reveja as medidas"); continue; }
           const sc = M.SISTEMAS_CORRER[o.p.sis] || M.SISTEMAS_CORRER.F2, nP = portasC.length, sob = o.p.sob != null ? +o.p.sob || 0 : 20;
@@ -1022,10 +1022,14 @@
           };
           linha("CALHA_SUP_SISTEMA_CORRER", "SISTEMA_CORRER_CALHA_SUP", sc.calhas, vao);
           linha("CALHA_INF_SISTEMA_CORRER", "SISTEMA_CORRER_CALHA_INF", sc.calhas, vao);
-          linha("RODAS_PORTA_CORRER_SUP", "SISTEMA_CORRER_RODIZIO_SUP", nP);
+          // rodízios: um conjunto / jogo (FLOW 2 sup/inf, «CONJ ESQ/DIR») chega para a porta; o rodízio avulso vai a 2 por porta
+          const dsc = r => (M.MP[r] || {}).d || "", porPorta = r => /CONJ|JOGO|KIT|SUP\s*\/\s*INF/i.test(dsc(r)) ? 1 : 2;
+          const rS = M.REGRAS.vsm.SISTEMA_CORRER_RODIZIO_SUP, rI = M.REGRAS.vsm.SISTEMA_CORRER_RODIZIO_INF;
+          linha("RODAS_PORTA_CORRER_SUP", "SISTEMA_CORRER_RODIZIO_SUP", nP * porPorta(rS));
           // o jogo de carros da porta já traz os de cima e os de baixo: não se conta duas vezes
-          if (M.REGRAS.vsm.SISTEMA_CORRER_RODIZIO_INF && M.REGRAS.vsm.SISTEMA_CORRER_RODIZIO_INF !== M.REGRAS.vsm.SISTEMA_CORRER_RODIZIO_SUP) linha("RODAS_PORTA_CORRER_INF", "SISTEMA_CORRER_RODIZIO_INF", nP);
-          linha("AMORTECEDOR_PORTA_CORRER_SUP", "SISTEMA_CORRER_AMORTECEDOR", sc.amortecedores);
+          if (rI && rI !== rS) linha("RODAS_PORTA_CORRER_INF", "SISTEMA_CORRER_RODIZIO_INF", nP * porPorta(rI));
+          // amortecedor: 1 conjunto esq/dir por porta; se o rodízio de cima já é o conjunto com amortecedor, não se repete
+          if (rS !== M.REGRAS.vsm.SISTEMA_CORRER_AMORTECEDOR && !/AMORTECEDOR/i.test(dsc(rS))) linha("AMORTECEDOR_PORTA_CORRER_SUP", "SISTEMA_CORRER_AMORTECEDOR", nP);
           if (o.p.pux === "C") linha("PUXADOR_PORTA_CORRER", "SISTEMA_CORRER_PUXADOR", nP, altP);
           else if (o.p.pux === "E" && !falta("PUXADOR")) junta(lista, "PUXADOR", {...extra0, qt: nP, ...(o.ferr?.puxador?.ref ? {trocas: {FERRAGEM_PUXADOR: o.ferr.puxador.ref}} : {})});
           const peso = altP * largP * (+portasC[0].d || 19) * 7.5e-7;
@@ -1466,7 +1470,7 @@
   }},"Gravar dados e 3D");
   const row = h("div", {id: "mt-row"}, bVoltar, tabs, estado, gravar3d, h("button",{class:"so-interno",title:"Compare linhas e preços ou duplique a versão gravada. A cópia não inclui alterações só em rascunho.",onclick:compararVersao},"Comparar / versão"), h("button",{class:"so-interno",title:"Simula todos os artigos e assinala diferenças de custeio, referências e quantidades sem alterar o orçamento.",onclick:()=>correr(false,true)},"Verificar orçamento 3D"), bPreco, bCriar, bTodos);
   document.querySelector("header").after(row);
-  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.19d";
+  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.19e";
   const diz = t => { estado.textContent = t; estado.title = t; if (B) B.dizer(t); };
 
   const artigoDe = id => S.P.modules.find(m => m.id === id);

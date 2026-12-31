@@ -62,6 +62,9 @@ def pagina(_app, monkeypatch):
         def __init__(self, _session):
             pass
 
+        def alinhar_descricoes_com_materias_primas(self, _modelo_id):
+            return 0
+
         def listar_linhas_do_modelo(self, _modelo_id):
             return linhas
 

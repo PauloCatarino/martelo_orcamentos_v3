@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPushButton,
     QTableWidget,
+    QTableWidgetItem,
     QVBoxLayout,
 )
 from sqlalchemy.exc import SQLAlchemyError
@@ -30,6 +31,18 @@ from app.ui.widgets.table_item import criar_item_tabela
 from app.ui.widgets.larguras_colunas import ligar_persistencia_larguras
 from app.utils.formatters import format_currency, format_quantity
 from app.ui.widgets.combo_sem_scroll import ComboSemScroll
+
+_CHAVE_ORDEM = Qt.ItemDataRole.UserRole + 1
+
+
+class _ItemOrdenavel(QTableWidgetItem):
+    """Célula que ordena pelo número (preços, medidas) e não pelo texto «14,28 €»."""
+
+    def __lt__(self, other: QTableWidgetItem) -> bool:
+        a, b = self.data(_CHAVE_ORDEM), other.data(_CHAVE_ORDEM)
+        if a is not None and b is not None:
+            return a < b
+        return self.text().casefold() < other.text().casefold()
 
 
 class MateriaPrimaPickerDialog(QDialog):
@@ -150,6 +163,8 @@ class MateriaPrimaPickerDialog(QDialog):
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         self.table.horizontalHeader().setStretchLastSection(False)
         ligar_persistencia_larguras(self.table, "selecionar_materia_prima")
+        self.table.setSortingEnabled(True)
+        self.table.horizontalHeader().setToolTip("Clique no título de uma coluna para ordenar por ela.")
         self.table.cellDoubleClicked.connect(self._handle_double_click)
 
         self.select_button = QPushButton("Selecionar")
@@ -340,6 +355,7 @@ class MateriaPrimaPickerDialog(QDialog):
     def _preencher(self, materias: list[DefMateriaPrimaResumo]) -> None:
         """Fill the table with raw materials."""
         self._materias_by_row = {}
+        self.table.setSortingEnabled(False)  # ordenar a meio do enchimento baralha as linhas
         self.table.setRowCount(len(materias))
 
         for row_index, materia in enumerate(materias):
@@ -365,16 +381,32 @@ class MateriaPrimaPickerDialog(QDialog):
                 "Sim" if materia.ativo else "Não",
             ]
 
+            numeros = {
+                3: materia.preco_tabela,
+                4: materia.margem,
+                5: materia.desconto,
+                6: materia.preco_liquido,
+                7: materia.desperdicio_percentagem,
+                12: materia.comprimento,
+                13: materia.largura,
+                14: materia.espessura,
+            }
             for column_index, value in enumerate(values):
-                self.table.setItem(row_index, column_index, criar_item_tabela(value))
+                item = _ItemOrdenavel(criar_item_tabela(value))
+                if column_index in numeros:
+                    item.setData(_CHAVE_ORDEM, float(numeros[column_index] or 0))
+                item.setData(Qt.ItemDataRole.UserRole, row_index)
+                self.table.setItem(row_index, column_index, item)
+        self.table.setSortingEnabled(True)
 
     def _get_selected(self) -> DefMateriaPrimaResumo | None:
         """Return the selected raw material."""
-        row = self.table.currentRow()
-        if row < 0:
+        item = self.table.item(self.table.currentRow(), 0)
+        if item is None:
             return None
 
-        return self._materias_by_row.get(row)
+        # com a tabela ordenada a linha à vista já não é a da lista: vale o índice guardado no item
+        return self._materias_by_row.get(item.data(Qt.ItemDataRole.UserRole))
 
     def _selecionar(self) -> None:
         """Confirm the selection and close the dialog."""

@@ -702,6 +702,11 @@ window.CATALOGO_PECAS = {
           "n": "Rodapé[2222]",
           "orla": "2222",
           "cod": "RODAPE_2222"
+        },
+        {
+          "n": "Guarnição Produzida[2222]",
+          "orla": "2222",
+          "cod": "GUARNICAO_PRODUZIDA_2222"
         }
       ]
     },
@@ -864,6 +869,11 @@ window.CATALOGO_PECAS = {
           "n": "Rodateto[2222]",
           "orla": "2222",
           "cod": "RODATETO_2222"
+        },
+        {
+          "n": "Guarnição Produzida[2222]",
+          "orla": "2222",
+          "cod": "GUARNICAO_PRODUZIDA_2222"
         }
       ]
     },
@@ -1305,7 +1315,8 @@ window.CATALOGO_PECAS = {
           "n": "Aro à volta das portas",
           "op": {
             "N": "Sem aro",
-            "S": "Com aro (guarnições + enchimentos)"
+            "S": "Com aro (rodapé e rodateto)",
+            "G": "Com aro e guarnição «L» em cima e em baixo"
           },
           "def": "N"
         }

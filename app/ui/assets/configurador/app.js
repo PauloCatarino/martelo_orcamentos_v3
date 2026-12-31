@@ -2650,11 +2650,12 @@
         }
         if (tg.sep && k === "desl") return; // (só o fundo do caixote sobe ou desce; um fundo que divide zonas não)
         if (d.op) g.append(field(d.n, seg(o.p[k] ?? d.def, d.op, v => { if (k === t.unico_por && sel.type === "peca" && m.estrutura.some(i => i !== o && i.tipo === tipo && i.p[k] === v)) return toast("Já existe uma peça igual nessa posição"); o.p[k] = v;
-          if(tipo==="portas_correr" && k==="aro" && v==="S") { // aro como nos roupeiros de correr do imos: rodapé de 118 e rodateto de 50 (mudam-se depois nas peças)
-            const rp=m.estrutura.find(i=>i.tipo==="rodape" && (i.p.pos||"F")==="F"); if(rp && +rp.p.alt===75) rp.p.alt=118;
-            if(!m.estrutura.some(i=>i.tipo==="rodateto")) Model.addInst(m,"rodateto",{alt:50});
-            // no aro, o rodapé e o rodateto da frente levam orla a toda a volta [2222]
-            for(const [tp,c] of [["rodape","RODAPE_2222"],["rodateto","RODATETO_2222"]]) { const i=m.estrutura.find(i=>i.tipo===tp && (i.p.pos||"F")==="F"), v=i && T[tp].vm.find(x=>x.cod===c); if(v) vmApply(i,T[tp],v); }
+          if(tipo==="portas_correr" && k==="aro" && v!=="N") { // aro como nos roupeiros de correr do imos: rodapé de 118 e rodateto de 50 (mudam-se depois nas peças)
+            const rp=m.estrutura.find(i=>i.tipo==="rodape" && (i.p.pos||"F")==="F"); if(rp && v==="S" && +rp.p.alt===75) rp.p.alt=118; if(rp && v==="G" && [75,118].includes(+rp.p.alt)) rp.p.alt=70;
+            if(!m.estrutura.some(i=>i.tipo==="rodateto")) Model.addInst(m,"rodateto",{alt:v==="G"?70:50});
+            // no aro, o rodapé e o rodateto da frente levam orla a toda a volta [2222]; com guarnição «L», a peça da frente
+            // é a «Guarnição Produzida [2222]» e a aba do «L» é o enchimento [2200] onde entram as calhas
+            for(const [tp,c] of v==="G"?[["rodape","GUARNICAO_PRODUZIDA_2222"],["rodateto","GUARNICAO_PRODUZIDA_2222"]]:[["rodape","RODAPE_2222"],["rodateto","RODATETO_2222"]]) { const i=m.estrutura.find(i=>i.tipo===tp && (i.p.pos||"F")==="F"), v=i && T[tp].vm.find(x=>x.cod===c); if(v) vmApply(i,T[tp],v); }
           }
           if(tipo==="costas" && k==="tipo"){
             const alvo=t.vm.find(x=>x.set?.tipo===v && x.orla===String(o.orla||t.orla) && vmMatch(o,t,x));

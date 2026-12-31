@@ -694,10 +694,10 @@ ensaio = """
      // Portas de correr FLOW 2: portas dentro do móvel, calhas pelo comprimento, carros por porta e amortecedores por roupeiro.
      const MPs=window.MATERIAS_PRIMAS, R=Model.REGRAS, pri=R.prioridades, vsm=R.vsm;
      Object.assign(MPs,{ZK235:{d:"CALHA ENSAIO FLOW (2.35m)",un:"UND",preco:1},ZK390:{d:"CALHA ENSAIO FLOW (3.90m)",un:"UND",preco:1},ZKX:{d:"CALHA OUTRA (3,9m)",un:"UND",preco:1},
-       ZROD:{d:"RODIZIOS ENSAIO",un:"UND",preco:1},ZAM:{d:"AMORTECEDOR ENSAIO",un:"UND",preco:1},ZPX:{d:"CALHA PUX ENSAIO (2,7m)",un:"UND",preco:1}});
+       ZROD:{d:"RODIZIOS SUP/INF ENSAIO",un:"UND",preco:1},ZAM:{d:"AMORTECEDOR ENSAIO",un:"UND",preco:1},ZPX:{d:"CALHA PUX ENSAIO (2,7m)",un:"UND",preco:1}});
      R.prioridades={...pri,SISTEMA_CORRER_CALHA_SUP:[{p:1,ref:"ZK235"},{p:2,ref:"ZK390"},{p:3,ref:"ZKX"}],SISTEMA_CORRER_CALHA_INF:[{p:1,ref:"ZK235"},{p:2,ref:"ZK390"}],SISTEMA_CORRER_PUXADOR:[{p:1,ref:"ZPX"}]};
      R.vsm={...vsm,SISTEMA_CORRER_CALHA_SUP:"ZK235",SISTEMA_CORRER_CALHA_INF:"ZK235",SISTEMA_CORRER_RODIZIO_SUP:"ZROD",SISTEMA_CORRER_RODIZIO_INF:"ZROD",SISTEMA_CORRER_AMORTECEDOR:"ZAM",SISTEMA_CORRER_PUXADOR:"ZPX"};
-     c.ids({LATERAL_2111:601,TETO_2100:602,FUNDO_2200:603,COSTA_ONS_0000:604,PORTA_SIMPLES:730,CALHA_SUP_SISTEMA_CORRER:731,CALHA_INF_SISTEMA_CORRER:732,RODAS_PORTA_CORRER_SUP:733,RODAS_PORTA_CORRER_INF:734,AMORTECEDOR_PORTA_CORRER_SUP:735,PUXADOR_PORTA_CORRER:736,PUXADOR:737,"VARAO+SUPORTES":738,"PRAT_AMOV[2111]+SUP_PRAT":739,"RODAPE_AGL[2000]":740,RODAPE:741,REMATE_VERTICAL_2222:742,ENCHIMENTO_GUARNICAO_2200:743});
+     c.ids({LATERAL_2111:601,TETO_2100:602,FUNDO_2200:603,COSTA_ONS_0000:604,PORTA_SIMPLES:730,CALHA_SUP_SISTEMA_CORRER:731,CALHA_INF_SISTEMA_CORRER:732,RODAS_PORTA_CORRER_SUP:733,RODAS_PORTA_CORRER_INF:734,AMORTECEDOR_PORTA_CORRER_SUP:735,PUXADOR_PORTA_CORRER:736,PUXADOR:737,"VARAO+SUPORTES":738,"PRAT_AMOV[2111]+SUP_PRAT":739,"RODAPE_AGL[2000]":740,RODAPE:741,REMATE_VERTICAL_2222:742,ENCHIMENTO_GUARNICAO_2200:743,GUARNICAO_PRODUZIDA_2222:744});
      const corre=(w,n,pux,aro)=>{ const m=Model.TEMPLATES.roupeiro_correr.make(); m.w=w; const pc=m.estrutura.find(o=>o.tipo==="portas_correr"); pc.p.n=n; if(pux) pc.p.pux=pux;
        if(aro) { pc.p.aro="S"; m.h=2456; m.estrutura.find(o=>o.tipo==="rodape").p.alt=118; Model.addInst(m,"rodateto",{alt:50}); }
        s.P.modules=[m];s.sel={type:"module",mod:m.id};s.render();
@@ -706,7 +706,7 @@ ensaio = """
      let r=corre(1800,2);
      const esp=19, li=1800-2*esp;
      verificar(r.portas.length===2 && Math.round(r.portas[0].cut.W)===Math.round((li+20)/2) && Math.abs(r.portas[1].x-r.portas[0].x-(r.portas[0].cut.W-20))<1,"2 portas com 20 mm de sobreposição "+JSON.stringify(r.portas.map(p=>[Math.round(p.cut.L),Math.round(p.cut.W),Math.round(p.x)])));
-     verificar(r.l(730)?.qt===2 && r.l(730).larg===Math.round((li+20)/2) && r.l(731)?.qt===2 && r.l(731)?.trocas.SISTEMA_CORRER_CALHA_SUP==="ZK235" && r.l(732)?.qt===2 && r.l(733)?.qt===2 && !r.l(734) && r.l(735)?.qt===4 && !r.l(736) && !r.l(737),"FLOW 2 no custeio "+JSON.stringify(r.todas.filter(x=>x.peca_id>=730&&x.peca_id<=737))+JSON.stringify(r.avisos));
+     verificar(r.l(730)?.qt===2 && r.l(730).larg===Math.round((li+20)/2) && r.l(731)?.qt===2 && r.l(731)?.trocas.SISTEMA_CORRER_CALHA_SUP==="ZK235" && r.l(732)?.qt===2 && r.l(733)?.qt===2 && !r.l(734) && r.l(735)?.qt===2 && !r.l(736) && !r.l(737),"FLOW 2 no custeio "+JSON.stringify(r.todas.filter(x=>x.peca_id>=730&&x.peca_id<=737))+JSON.stringify(r.avisos));
      { const [pf,pt]=r.portas, e=pf.d; // 1.a porta a frente (7,75 da frente), 9 entre filas, 13 ate ao interior
        verificar(Math.abs(pf.z+e-(r.m.d-7.75))<0.01 && Math.abs(pf.z-(pt.z+e)-9)<0.01 && Math.abs(pt.z-(r.m.d-(7.75+2*e+9+13))-13)<0.01,"profundidades FLOW 2 "+JSON.stringify([pf.z,pt.z,e,r.m.d]));
        { const nome=n=>r.L.parts.filter(p=>p.name===n), cs=nome("Calha superior"), ci=nome("Calha inferior"), am=nome("Amortecedor");
@@ -719,7 +719,7 @@ ensaio = """
      r=corre(2700,3,"C");
      verificar(r.avisos.some(a=>/Wave \/ Style pede portas de 16/.test(a)) && !r.avisos.some(a=>/esticadores/.test(a)),"calha puxador com porta de 19 avisa "+JSON.stringify(r.avisos));
      verificar(corre(2600,2).avisos.some(a=>/acima dos 1100 mm/.test(a)) && corre(1500,4).avisos.some(a=>/abaixo dos 400 mm/.test(a)),"limites de largura da porta");
-     verificar(r.portas.length===3 && r.l(730).qt===3 && r.l(731).trocas.SISTEMA_CORRER_CALHA_SUP==="ZK390" && r.l(732).trocas.SISTEMA_CORRER_CALHA_INF==="ZK390" && r.l(733).qt===3 && r.l(735).qt===4 && r.l(736).qt===3 && r.l(736).trocas.SISTEMA_CORRER_PUXADOR==="ZPX","3 portas: calha de 3,90 m, amortecedores 4, calha puxador por porta "+JSON.stringify(r.todas.filter(x=>x.peca_id>=730&&x.peca_id<=737)));
+     verificar(r.portas.length===3 && r.l(730).qt===3 && r.l(731).trocas.SISTEMA_CORRER_CALHA_SUP==="ZK390" && r.l(732).trocas.SISTEMA_CORRER_CALHA_INF==="ZK390" && r.l(733).qt===3 && r.l(735).qt===3 && r.l(736).qt===3 && r.l(736).trocas.SISTEMA_CORRER_PUXADOR==="ZPX","3 portas: calha de 3,90 m, amortecedores 3, calha puxador por porta "+JSON.stringify(r.todas.filter(x=>x.peca_id>=730&&x.peca_id<=737)));
      r=corre(3600,4,"E");
      verificar(r.portas.length===4 && r.l(730).qt===4 && r.l(737).qt===4 && !r.l(736) && Math.round(r.portas[0].cut.W)===Math.round((3600-2*esp+60)/4),"4 portas com puxador de embutir "+JSON.stringify(r.portas.map(p=>Math.round(p.cut.W))));
      { // Aro (medidas do RP_CORRER_02 do imos): LI = L - 40, HI = H - 118 - 50; guarnições verticais e enchimentos das calhas no custeio.
@@ -731,7 +731,15 @@ ensaio = """
        verificar(r.todas.filter(x=>x.peca_id===742).length===2 && r.todas.filter(x=>x.peca_id===743).length===2 && r.l(742).comp===2456 && r.l(742).larg===160 && r.l(731).qt===2,"aro no custeio "+JSON.stringify(r.todas.filter(x=>x.peca_id>=742)));
        r=corre(1800,2); verificar(!r.L.parts.some(p=>/:gv|:en[BC]/.test(String(p.key))) && !r.l(742),"sem aro: nada muda"); }
      R.vsm={...R.vsm,SISTEMA_CORRER_RODIZIO_INF:"ZKX"}; r=corre(1800,2);
-     verificar(r.l(734) && r.l(734).qt===2,"carros de baixo com referência própria contam-se à parte");
+     verificar(r.l(734) && r.l(734).qt===4 && r.l(733).qt===2,"rodízio de baixo avulso: 2 por porta, à parte do conjunto de cima "+JSON.stringify([r.l(733),r.l(734)]));
+     MPs.ZCA={d:"AMORTECEDOR ENSAIO (CONJ ESQ/DIR)",un:"UND",preco:1}; R.vsm={...R.vsm,SISTEMA_CORRER_RODIZIO_SUP:"ZCA"}; r=corre(1800,2);
+     verificar(r.l(733).qt===2 && !r.l(735),"rodízio de cima que já é o conjunto com amortecedor: 1 por porta e sem linha de amortecedor "+JSON.stringify([r.l(733),r.l(735)]));
+     R.vsm={...R.vsm,SISTEMA_CORRER_RODIZIO_SUP:"ZROD",SISTEMA_CORRER_RODIZIO_INF:"ZROD"};
+     { // aro com guarnição «L»: escolhido no painel, o rodapé e o rodateto da frente passam a «Guarnição Produzida [2222]» de 70
+       const m=Model.TEMPLATES.roupeiro_correr.make(); s.P.modules=[m]; const pc=m.estrutura.find(o=>o.tipo==="portas_correr"); s.sel={type:"peca",mod:m.id,inst:pc.id}; s.render();
+       const bt=[...document.querySelectorAll("button")].find(b=>/guarnição «L»/.test(b.textContent)); bt&&bt.click();
+       const rp=m.estrutura.find(o=>o.tipo==="rodape"), rt=m.estrutura.find(o=>o.tipo==="rodateto"), cf=c.configDe(m), td=[...cf.config.estrutura,...cf.config.pecas], g=td.filter(x=>x.peca_id===744);
+       verificar(!!bt && pc.p.aro==="G" && rp.vm==="GUARNICAO_PRODUZIDA_2222" && +rp.p.alt===70 && rt && rt.vm==="GUARNICAO_PRODUZIDA_2222" && +rt.p.alt===70 && g.length===2 && td.filter(x=>x.peca_id===742).length===2 && td.filter(x=>x.peca_id===743).length===2,"aro com guarnição L "+JSON.stringify([pc.p.aro,rp.vm,rp.p.alt,rt&&rt.vm,g])); }
      // Ensaio desligado (Martelo instalado): as portas de correr não vão para o custeio, só o aviso.
      R.correrNoCusteio=false; r=corre(1800,2);
      verificar(!r.l(730) && !r.l(731) && !r.l(733) && !r.l(735) && r.avisos.some(a=>/fora da biblioteca/.test(a)),"ensaio desligado: portas de correr fora da biblioteca "+JSON.stringify(r.avisos));
@@ -1653,7 +1661,7 @@ ensaio = """
      const tecla=k=>window.dispatchEvent(new KeyboardEvent("keydown",{key:k,bubbles:true}));
      const separador=nome=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.firstChild.textContent===nome);
      verificar(q("#t-cliente")?.title.length>10,"botão do modo cliente com explicação");
-     verificar(q("header .tag").textContent.includes("3D 12.19d"),"marca de revisão "+q("header .tag").textContent);
+     verificar(q("header .tag").textContent.includes("3D 12.19e"),"marca de revisão "+q("header .tag").textContent);
      // 2.º artigo encostado ao último, com o mesmo afastamento da parede e a mesma elevação
      const primeiro=s.P.modules[0]; primeiro.x=400; primeiro.z=120; primeiro.elev=250;
      const mais=()=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.textContent==="+ Artigo").click();

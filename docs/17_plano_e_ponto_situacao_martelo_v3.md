@@ -7194,3 +7194,43 @@ Reparos do teste do Paulo à 12.19c:
 Verificado por mim: ensaio do ecrã («OK»), bateria completa (7040 testes) e imagens tiradas fora do ecrã, por dentro do roupeiro.
 Não verificado: a janela do Martelo; o preço num orçamento real; a troca de variante do rodapé e do rodateto ao escolher «Com aro»
 (não tem ensaio automático); se as Matérias-Primas da base de teste têm o esticador.
+
+
+## 3D 12.19e — sistemas de correr: quantidades, aro com guarnição «L», ValueSet e puxadores Viefe (31-12-2026)
+
+Pedidos do Paulo ao retomar as portas de correr:
+
+- Rodízios: conjunto / jogo (FLOW 2 FER0197, «CONJ ESQ/DIR» FER0055 e FER0192) = 1 por porta; rodízio avulso (FER0056 em baixo,
+  FER0057 em cima) = 2 por porta.
+- Amortecedores FLOW 2: 1 conjunto por porta (antes 4 por roupeiro). Com o rodízio de cima que já traz o amortecedor, não repete.
+- Aro: opção nova «Com aro e guarnição «L» em cima e em baixo» (frente «Guarnição Produzida [2222]» de 70 + enchimento [2200];
+  na vertical continua o «Remate Vertical [2222]» de 160).
+- Modelos ValueSet: ao abrir o modelo, as descrições acompanham as Matérias-Primas (os preços não).
+- Seletor «Selecionar Matéria-Prima»: ordena por coluna.
+- Matérias-Primas: 4 puxadores de embutir Viefe, FER0206 a FER0209, por validar.
+
+### Guião de teste (Martelo arrancado da pasta principal, pelo VS Code)
+
+1. Matérias-Primas › pesquisar «VIEFE». Resultado: FER0206 CUBIC 160, FER0207 TAP Ø40, FER0208 TAP Ø60, FER0209 CLOS 160, todos PUXADOR / FERRAGENS / INTERFER, com «POR VALIDAR» nas Observações.
+2. Matérias-Primas › editar a descrição de uma ferragem de correr (ex.: acrescentar um «X» no fim da FER0050) › Guardar.
+3. Configurações › Modelos ValueSet › abrir «1_ROUP_STD». Resultado: a linha de estado diz «1 descrições atualizadas pelas
+   Matérias-Primas» (ou mais, se a matéria-prima estiver em várias linhas) e a linha da FER0050 mostra a descrição nova. Um
+   nome de opção escrito à mão não muda. Voltar a pôr a descrição como estava e reabrir o modelo.
+4. No mesmo modelo: «Editar Linha» numa linha de correr › «Selecionar Matéria-Prima» › clicar no título «Preço líquido».
+   Resultado: a lista ordena pelo preço como número (um preço de 4 € antes de um de 11 €); novo clique inverte. Escolher uma linha com
+   duplo clique: entra a matéria-prima dessa linha, não a que estava nessa posição antes de ordenar.
+5. Orçamento 261290_01 › «Configurar 3D». A marca tem de dizer «3D 12.19e».
+6. Clicar numa porta do roupeiro › em «Aro à volta das portas» escolher «Com aro e guarnição «L» em cima e em baixo»; em
+   «Puxador» escolher «Calha puxador (Wave / Style)». Resultado: nas «Peças do artigo», o rodapé e o rodateto ficam com a
+   variante «Guarnição Produzida[2222]» e 70 de altura.
+7. «Preço». Resultado para 2 portas: 2 calhas de cima e 2 de baixo FLOW (a barra de 2,35 m se chegar, senão a de 3,90 m);
+   rodízios FLOW 2 qt 2 (1 por porta); amortecedor FLOW 2 qt 2 (1 por porta); calha puxador WAVE qt 2 (a de 2,35 m se a porta
+   tiver até 2350 de altura); 2 «Remate Vertical [2222]» de 160; 2 «Guarnição Produzida [2222]»; 2 «Enchimento Guarnição
+   [2200]»; «MONTAGEM PORTA CORRER» 30 min × 2. Com portas de 19 mm sai o aviso «a calha puxador Wave / Style pede portas de 16 mm».
+8. No ValueSet do item, trocar o rodízio de baixo para FER0056 e o de cima para FER0057 › «Preço». Resultado: 4 de cada
+   (2 por porta). Trocar o de cima para FER0055: 2 (1 por porta) e a linha do amortecedor desaparece.
+9. Em «Puxador» escolher «Puxador de embutir» e, na ferragem do puxador, um dos Viefe. Resultado: 1 puxador por porta e, sem
+   calha puxador, o aviso dos esticadores (ainda não há esticador nas Matérias-Primas).
+
+Verificado: ensaio do ecrã («OK»), testes novos do serviço dos modelos e do seletor, bateria completa, e uma simulação fora do
+ecrã com as referências reais. Não verificado: a janela do Martelo; o preço real; os passos 2 a 4 e 8 e 9 à mão; 3 ou mais portas.
