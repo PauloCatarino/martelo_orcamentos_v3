@@ -1648,3 +1648,20 @@ painel (só a referência do puxador tem ensaio); 3 ou mais portas com calha U.
 Decisão do Paulo: `ensaios_configurador()` devolve sempre `portas_correr: True`. Onde este guia diz que as portas de
 correr «continuam desligadas no Martelo instalado», isso deixou de valer a partir da versão a seguir à 1.0.44. O ramo
 `correrNoCusteio === false` do `martelo.js` fica no código (e no ensaio do ecrã), mas já ninguém o liga.
+
+## 3D 12.19k (31-12-2026, Claude): calha puxador Wave / Style leva sempre a calha U
+
+Reparo do Paulo, já com a 1.0.45 instalada: porta de correr com puxador vertical Wave / Style e «Calha U na porta» em
+«Pela regra» não levava calha U para o custeio.
+
+- **Causa:** a regra da calha U só olhava para os rodízios (`CUS` / `CUI`: FER0055 em cima, FER0056 em baixo). Com os
+  rodízios FLOW 2 (FER0197) dava zero, com ou sem calha puxador. Não se perdia nada no caminho para o custeio: a regra
+  é que não gerava a ferragem.
+- **Regra nova (palavras do Paulo):** «sempre que leva puxador vertical WAVE/STYLE a regra é levar calha sup & inf U».
+  No `catalogo_pecas.js`, peça `portas_correr`: `calha_u_sup` = `CU_C or CU_CB or (CU_A and (CUS or PUX_C))` e o mesmo
+  na `calha_u_inf` com `CUI`. O resto fica igual: ao metro, a largura da porta, uma em cima e outra em baixo por porta;
+  «Sem», «Em cima», «Em baixo» e «Cima e baixo» continuam a mandar sobre a regra.
+- **Itens já gravados** com Wave / Style e «Pela regra»: o desenho não muda, mas o preço sobe quando se voltar a
+  calcular («Atualizar todos» pede confirmação, como em qualquer mudança de regra).
+- A mesma alteração foi feita em `SIMULADOR_3D\src\catalogo_pecas.json` e a marca em `src\martelo.js`.
+- Ensaio: `tests/ensaio_configurador_qt.py`, bloco «12.19k».

@@ -1394,7 +1394,7 @@ window.CATALOGO_PECAS = {
           "vs": "@SISTEMA_CORRER_CALHA_U",
           "qtd": "N * LARG / 1000",
           "por": "conjunto",
-          "se": "CU_C or CU_CB or (CU_A and CUS)"
+          "se": "CU_C or CU_CB or (CU_A and (CUS or PUX_C))"
         },
         {
           "grupo": "calha_u_inf",
@@ -1403,11 +1403,11 @@ window.CATALOGO_PECAS = {
           "vs": "@SISTEMA_CORRER_CALHA_U",
           "qtd": "N * LARG / 1000",
           "por": "conjunto",
-          "se": "CU_B or CU_CB or (CU_A and CUI)"
+          "se": "CU_B or CU_CB or (CU_A and (CUI or PUX_C))"
         }
       ],
       "desenho": "porta_correr",
-      "ajuda": "Portas a correr dentro do móvel, em 2 calhas em cima e 2 em baixo; a 1.ª porta fica à frente e a 2.ª atrás. O interior fica cerca de 68 mm menos fundo com portas de 19 mm (62 mm com portas de 16). Calhas, rodízios, amortecedores (FLOW 2: 1 conjunto por calha de cima), puxador, esticadores e calha U vão para o custeio; o puxador, os esticadores e a calha U escolhem-se em «Ferragens (pela regra, editáveis)». Esticadores pela regra: 1 por porta até 600 mm de largura, 2 acima disso; não entram com a calha puxador. Calha U pela regra: em baixo com o rodízio FER0056, em cima com o FER0055. «Com aro»: um remate vertical de 20 mm de cada lado, o caixote fica entre eles e as portas correm à frente dele, entre o rodapé e o rodateto, com um enchimento por baixo e outro por cima onde entram as calhas.",
+      "ajuda": "Portas a correr dentro do móvel, em 2 calhas em cima e 2 em baixo; a 1.ª porta fica à frente e a 2.ª atrás. O interior fica cerca de 68 mm menos fundo com portas de 19 mm (62 mm com portas de 16). Calhas, rodízios, amortecedores (FLOW 2: 1 conjunto por calha de cima), puxador, esticadores e calha U vão para o custeio; o puxador, os esticadores e a calha U escolhem-se em «Ferragens (pela regra, editáveis)». Esticadores pela regra: 1 por porta até 600 mm de largura, 2 acima disso; não entram com a calha puxador. Calha U pela regra: em baixo com o rodízio FER0056, em cima com o FER0055; com a calha puxador Wave / Style, sempre em cima e em baixo.«Com aro»: um remate vertical de 20 mm de cada lado, o caixote fica entre eles e as portas correm à frente dele, entre o rodapé e o rodateto, com um enchimento por baixo e outro por cima onde entram as calhas.",
       "variantes": [
         "2222"
       ]

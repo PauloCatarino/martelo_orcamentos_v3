@@ -762,6 +762,11 @@ ensaio = """
        const t56=MPs.FER0056, t55=MPs.FER0055; MPs.FER0056={d:"RODIZIOS INF. RODA MACHO FINA",un:"UND",preco:1}; MPs.FER0055={d:"AMORTECEDOR SLOWMOVE (CONJ ESQ/DIR)",un:"UND",preco:1}; MPs.ZCU={d:"CALHA U ENSAIO (2,35m)",un:"ML",preco:1,comp:2350};
        const v0=R.vsm; R.vsm={...v0,SISTEMA_CORRER_CALHA_U:"ZCU"}; r=corre(1800,2);
        verificar(!r.l(745) && !r.portas[0].door.cuS && !r.portas[0].door.cuI,"rodízios FLOW 2: sem calha U");
+       { // 12.19k: calha puxador Wave / Style pede sempre a calha U em cima e em baixo (regra do Paulo, 31-12-2026)
+         r=corre(1800,2,"C"); const cw=r.todas.filter(x=>x.peca_id===745);
+         verificar(cw.reduce((t,x)=>t+x.qt,0)===4 && cw.every(x=>x.comp===Math.round((li+20)/2) && x.trocas.SISTEMA_CORRER_CALHA_U==="ZCU") && r.portas[0].door.cuS && r.portas[0].door.cuI,"calha puxador Wave / Style: calha U em cima e em baixo no custeio "+JSON.stringify(cw));
+         r=corre(1800,2,"C",null,{cu:"N"}); verificar(!r.l(745) && !r.portas[0].door.cuS,"Wave / Style com calha U «Sem»: vale a escolha do painel");
+         r=corre(1800,2,"E"); verificar(!r.l(745),"puxador de embutir com rodízios FLOW 2: sem calha U"); }
        R.vsm={...R.vsm,SISTEMA_CORRER_RODIZIO_INF:"FER0056"}; r=corre(1800,2); const cu=r.todas.filter(x=>x.peca_id===745);
        verificar(cu.length===1 && cu[0].qt===2 && cu[0].comp===Math.round((li+20)/2) && cu[0].trocas.SISTEMA_CORRER_CALHA_U==="ZCU" && r.portas[0].door.cuI && !r.portas[0].door.cuS,"calha U em baixo com o rodízio FER0056 "+JSON.stringify(cu));
        R.vsm={...R.vsm,SISTEMA_CORRER_RODIZIO_SUP:"FER0055"}; r=corre(1800,2);
@@ -1724,7 +1729,7 @@ ensaio = """
      const tecla=k=>window.dispatchEvent(new KeyboardEvent("keydown",{key:k,bubbles:true}));
      const separador=nome=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.firstChild.textContent===nome);
      verificar(q("#t-cliente")?.title.length>10,"botão do modo cliente com explicação");
-     verificar(q("header .tag").textContent.includes("3D 12.19j"),"marca de revisão "+q("header .tag").textContent);
+     verificar(q("header .tag").textContent.includes("3D 12.19k"),"marca de revisão "+q("header .tag").textContent);
      // 2.º artigo encostado ao último, com o mesmo afastamento da parede e a mesma elevação
      const primeiro=s.P.modules[0]; primeiro.x=400; primeiro.z=120; primeiro.elev=250;
      const mais=()=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.textContent==="+ Artigo").click();

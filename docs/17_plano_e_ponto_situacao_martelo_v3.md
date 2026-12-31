@@ -7426,3 +7426,32 @@ para o Cut-Rite nunca deixa a lista «enviada».
 
 **Não verificado antes de publicar:** o programa instalado (só o que vai dentro do instalador), o «Enviar Cut-Rite» com
 o Cut-Rite verdadeiro e as portas de correr no instalador.
+
+## 31-12-2026 — Configurador 3D 12.19k: calha puxador Wave / Style leva sempre a calha U em cima e em baixo
+
+Reparo do Paulo: porta de correr com puxador vertical Wave / Style e a calha U em «Pela regra» não tinha calha U no
+custeio. A regra só olhava para os rodízios (FER0055 / FER0056); com os rodízios FLOW 2 dava zero. Passa a valer:
+calha puxador Wave / Style + «Pela regra» = calha U em cima e em baixo, ao metro, com a largura da porta.
+Só no código (`main` local); os colegas só a recebem na próxima versão instalada.
+
+**Guião de teste** (Martelo a correr pelo código, num orçamento de teste, por exemplo o 261226_02)
+
+1. Orçamentos › abrir o orçamento › «Configurar 3D». Esperado: a marca em cima diz «3D 12.19k».
+2. Biblioteca › juntar um roupeiro de correr de 2 portas (ou «Portas de correr» num roupeiro). Clicar numa porta.
+3. No painel, «Puxador» = «Calha puxador (Wave / Style)»; deixar «Calha U na porta (reforço dos rodízios)» em
+   «Pela regra». Esperado: em «Ferragens (pela regra, editáveis)» aparecem «Calha U em cima da porta» e «Calha U em
+   baixo da porta», cada uma com os metros = n.º de portas × largura da porta (2 portas de 900 mm = 1,8 ml), e no 3D
+   vê-se a calha em cima e em baixo de cada porta.
+4. «Preço». Esperado: linha «CALHA_PORTA_CORRER_U» com quantidade 4 (2 portas × cima e baixo) e comprimento = largura
+   da porta, com a referência da linha «Sistema Correr Calha U» do ValueSet (FER0054 no modelo habitual).
+5. Mudar «Calha U na porta» para «Sem» › «Preço». Esperado: a linha da calha U desaparece.
+6. Voltar a «Pela regra» e mudar o puxador para «Puxador de embutir». Esperado: com os rodízios FLOW 2 não há calha U
+   (como antes).
+7. Abrir o orçamento onde viu a falha › «Configurar 3D» › «Atualizar todos». Esperado: os artigos com Wave / Style
+   avisam que o preço mudou e pedem confirmação; depois de confirmar, o custeio já tem a calha U.
+
+**Resultado esperado:** com puxador Wave / Style, a calha U de cima e de baixo está sempre no custeio, salvo se for
+tirada à mão no painel.
+
+**Não verificado:** na janela verdadeira do Martelo (só no ensaio do ecrã, com dados fictícios) nem no orçamento onde
+o Paulo viu a falha (não sei o número).
