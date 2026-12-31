@@ -7350,3 +7350,29 @@ recuo e 4 + 4 calhas de 2,35 m no RP_01 e no RP_02.
 
 **Resultado esperado:** custeio do RP_01 igual ao desenho, sem linhas antigas; medidas aceitam contas e mostram-nas;
 nenhuma porta de correr fica fora do roupeiro quando abertas; enchimentos maiores do que a placa partidos em 2.
+
+## 31-12-2026 — Auditoria antes da versão nova: envio para o Cut-Rite que falha e código do erro no aviso de versão
+
+Relatório completo: `LE_CLAUDE\01_MARTELO\TEMAS\07_Arquitetura_Build_Qualidade\AUDITORIA_PRE_VERSAO_20261231_v1.md`.
+
+- **Lista Material Integrada:** quando o «Enviar Cut-Rite» falhava (29-12, obra 2150_01_01) ou nem começava, a lista
+  ficava dada como enviada, com os IDs presos. Agora desfaz só o que esse envio marcou e avisa.
+- **Aviso de versão no login:** o diário passa a dizer o código do erro do MySQL («OperationalError 1142» = a conta não
+  pode ler a tabela `alembic_version`). O aviso só funciona depois de o Paulo dar esse direito às contas (ver relatório).
+
+**Guião de teste**
+
+1. Produção › obra pequena › «Lista Material Integrada» › «Enviar Cut-Rite» com tudo normal. Esperado: plano criado,
+   caixa das fases, cadeado dos IDs, como antes.
+2. Repetir numa obra de teste e fechar o Cut-Rite a meio do envio. Esperado: a Produção mostra «Não foi possível concluir
+   o envio para o CUT-RITE»; na lista, a linha de estado diz «O envio para o CUT-RITE falhou: a lista não ficou dada como
+   enviada. Corrija e envie outra vez.»; a caixa das fases fecha-se sozinha se ainda estiver aberta; não há cadeado nos
+   IDs; no separador «Histórico» aparece «O envio para o Cut-Rite falhou: a lista não ficou dada como enviada».
+3. Numa lista que já tinha sido enviada com sucesso, repetir o passo 2. Esperado: os IDs continuam presos (as etiquetas
+   já feitas não mudam).
+4. Com duas listas abertas, «Enviar Cut-Rite» na primeira e logo a seguir na segunda. Esperado: «Já está um envio para o
+   CUT-RITE a decorrer» e a segunda lista não fica marcada como enviada.
+5. Fechar e abrir o Martelo; abrir `%LOCALAPPDATA%\Martelo Orcamentos V3\diario_martelo.log`. Esperado: se o aviso de
+   versão não conseguir ler a base, a linha diz «Revisão da base indisponível (OperationalError 1142)».
+
+**Resultado esperado:** um envio falhado nunca deixa a lista «enviada»; um envio bom fica como sempre.

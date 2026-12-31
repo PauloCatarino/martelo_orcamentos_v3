@@ -3419,18 +3419,18 @@ class ProducaoPage(QWidget):
             )
 
     def _enviar_cutrite(self, fonte_excel: Path | None = None,
-                        contexto: dict | None = None) -> None:
+                        contexto: dict | None = None) -> bool:
         """Enviar CUT-RITE. ``fonte_excel``: o Excel da Lista Material Integrada (senão, o
         Lista_Material_* da pasta da obra). ``contexto``: a obra da Lista Material Integrada
         que pediu o envio (processo, pasta, Nome Enc e Nome Plano); sem ele, vale a obra
-        escolhida na Produção."""
+        escolhida na Produção. Devolve False quando o envio nem chega a começar."""
         if isinstance(fonte_excel, bool):  # vindo do sinal triggered(bool)
             fonte_excel = None
         if self._cutrite_thread is not None:
             QMessageBox.information(
                 self, "Enviar CUT-RITE",
                 "Já está um envio para o CUT-RITE a decorrer. Espere que acabe e tente de novo.")
-            return
+            return False
         if contexto is not None:
             processo_id = contexto["processo_id"]
             nome_plano = str(contexto.get("nome_plano") or "").strip()
@@ -3440,21 +3440,21 @@ class ProducaoPage(QWidget):
             processo = self._processo_selecionado()
             if processo is None:
                 self.status_label.setText("Selecione um processo para enviar ao CUT-RITE.")
-                return
+                return False
             processo_id = processo.id
             nome_plano = self.nome_plano_corte_input.text().strip()
             nome_enc = self.nome_enc_imos_ix_input.text().strip()
             pasta_servidor = self._pasta_servidor_da_obra(processo)
         if not nome_plano:
             QMessageBox.warning(self, "Enviar CUT-RITE", "Nome Plano CUT-RITE em falta.")
-            return
+            return False
 
         if not pasta_servidor:
             QMessageBox.warning(self, "Enviar CUT-RITE", AVISO_PASTA_OBRA_EM_FALTA)
-            return
+            return False
 
         if fonte_excel is None and not self._verificar_antes_do_cutrite(pasta_servidor, nome_enc):
-            return
+            return False
 
         diario_bordo.registar_acao("Enviar CUT-RITE", f"{nome_plano} ({nome_enc})")
         self._cutrite_dialog = CutRiteProgressDialog(self)
@@ -3462,6 +3462,8 @@ class ProducaoPage(QWidget):
         self._cutrite_dialog.show()
         self.cutrite_button.setEnabled(False)
 
+        # A lista (Lista Material Integrada) que pediu este envio: é avisada se ele falhar.
+        self._cutrite_lista = nome_enc if contexto is not None else None
         self._cutrite_thread = QThread(self)
         self._cutrite_worker = _CutRiteWorker(
             processo_id=processo_id,
@@ -3481,6 +3483,7 @@ class ProducaoPage(QWidget):
         self._cutrite_thread.finished.connect(self._cutrite_thread.deleteLater)
         self._cutrite_thread.finished.connect(self._finalizar_cutrite)
         self._cutrite_thread.start()
+        return True
 
     def _verificar_antes_do_cutrite(self, pasta_servidor: str, nome_enc: str) -> bool:
         """Avisar do que o Cut-Rite não vai cortar ou vai receber estragado.
@@ -3633,6 +3636,9 @@ class ProducaoPage(QWidget):
         QMessageBox.information(self, "Enviar CUT-RITE", mensagem)
 
     def _cutrite_falhou(self, erro: str) -> None:
+        lista = self._listas_integradas.get(getattr(self, "_cutrite_lista", None))
+        if lista is not None:      # a lista não pode ficar dada como enviada
+            lista.envio_cutrite_falhou()
         if self._cutrite_dialog is not None:
             self._cutrite_dialog.add_step(f"ERRO: {erro}")
             self._cutrite_dialog.finish(success=False)

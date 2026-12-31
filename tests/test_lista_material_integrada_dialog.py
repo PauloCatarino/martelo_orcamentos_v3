@@ -409,6 +409,73 @@ def test_enviar_cutrite_deixa_marcar_as_fases_feitas(janela, tmp_path, monkeypat
     assert estados["artigo"] == estados["exportar"] == estados["custo"] == "por"
 
 
+def test_envio_para_o_cutrite_que_nao_comeca_nao_marca_a_lista(janela, tmp_path, monkeypatch):
+    """Auditoria de 31-12-2026: a Produção recusa o envio (outro a decorrer, nome do plano em
+    falta…) e a lista ficava dada como enviada, com os IDs presos."""
+    from app.ui.dialogs import lista_material_integrada_dialog as mod
+
+    d = janela
+    d.caminho = tmp_path / "Lista_Material_Integrada" / "LMI_OBRA.json"
+    d._revisao = []
+    d._enviar_cutrite = lambda _c: False
+    monkeypatch.setattr(mod.FasesCutriteDialog, "exec",
+                        lambda self: pytest.fail("não há fases para dar por feitas"))
+    d._enviar_para_cutrite()
+    assert lmi.ids_bloqueados(d.lista) is None
+    assert lmi.estado_fase(d.lista, "cutrite")["estado"] == "por"
+    assert "falhou" in d.status_label.text()
+
+
+def test_envio_para_o_cutrite_que_falha_desfaz_so_o_que_marcou(janela, tmp_path, monkeypatch):
+    """29-12-2026, obra 2150_01_01: o Cut-Rite não gravou o plano e a lista ficou «enviada»."""
+    from PySide6.QtWidgets import QDialog
+
+    from app.ui.dialogs import lista_material_integrada_dialog as mod
+
+    d = janela
+    d.caminho = tmp_path / "Lista_Material_Integrada" / "LMI_OBRA.json"
+    d._revisao = []
+    d._enviar_cutrite = lambda _c: True                 # começou; o resultado vem depois
+    monkeypatch.setattr(mod.FasesCutriteDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    d._enviar_para_cutrite()
+    assert lmi.ids_bloqueados(d.lista) and lmi.estado_fase(d.lista, "cutrite")["estado"] == "feita"
+    d.envio_cutrite_falhou()                            # é a Produção que chama, quando falha
+    assert lmi.ids_bloqueados(d.lista) is None
+    assert lmi.estado_fase(d.lista, "cutrite")["estado"] == "por"
+    assert "falhou" in d.lista["historico"][-1]["o_que"]
+    d.envio_cutrite_falhou()                            # chamada a mais: não mexe em nada
+    assert len([h for h in d.lista["historico"] if "falhou: a lista" in h["o_que"]]) == 1
+
+    # Lista já enviada antes (etiquetas feitas): um novo envio que falha não solta os IDs.
+    d._enviar_para_cutrite()
+    preso = lmi.ids_bloqueados(d.lista)
+    d._enviar_para_cutrite()
+    d.envio_cutrite_falhou()
+    assert lmi.ids_bloqueados(d.lista) == preso
+    assert lmi.estado_fase(d.lista, "cutrite")["estado"] == "feita"
+
+
+def test_producao_avisa_a_lista_quando_o_cutrite_falha(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.ui.pages import producao_page as pp
+
+    avisadas = []
+    monkeypatch.setattr(pp.QMessageBox, "critical", lambda *a, **k: None)
+    monkeypatch.setattr(pp.QMessageBox, "information", lambda *a, **k: None)
+    lista = SimpleNamespace(envio_cutrite_falhou=lambda: avisadas.append("OBRA"))
+    pagina = SimpleNamespace(_cutrite_dialog=None, status_label=SimpleNamespace(setText=lambda _t: None),
+                             _listas_integradas={"OBRA": lista}, _cutrite_lista="OBRA")
+    pp.ProducaoPage._cutrite_falhou(pagina, "sem .mpd")
+    assert avisadas == ["OBRA"]
+    pagina._cutrite_lista = None                        # envio pelo botão da Produção: ninguém a avisar
+    pp.ProducaoPage._cutrite_falhou(pagina, "sem .mpd")
+    assert avisadas == ["OBRA"]
+    # outro envio a decorrer: devolve False e a lista sabe que não foi enviada
+    pagina._cutrite_thread = object()
+    assert pp.ProducaoPage._enviar_cutrite(pagina, fonte_excel=None, contexto={"processo_id": 1}) is False
+
+
 def test_assistente_colar_escreve_o_codigo(janela, monkeypatch):
     from PySide6.QtWidgets import QDialog
 

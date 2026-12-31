@@ -4414,7 +4414,11 @@ class ListaMaterialIntegradaDialog(QDialog):
         except Exception as erro:
             QMessageBox.warning(self, "Enviar Cut-Rite", f"Não foi possível gravar o Excel:\n{erro}")
             return
+        self._antes_do_envio = None
         if not self.so_ver:
+            # O que este envio muda, para se desfazer se o Cut-Rite falhar (envio_cutrite_falhou).
+            self._antes_do_envio = (dict(self.lista.get("fases", {})).get("cutrite"),
+                                    not lmi.ids_bloqueados(self.lista))
             lmi.marcar_fase(self.lista, "cutrite", "curso")
             if not lmi.ids_bloqueados(self.lista):
                 lmi.bloquear_ids(self.lista)
@@ -4422,14 +4426,47 @@ class ListaMaterialIntegradaDialog(QDialog):
             self._encher_fases()
             self._encher_cabecalho()
         self.status_label.setText(f"Excel gravado ({destino.name}) e enviado para o CUT-RITE…")
-        self._enviar_cutrite(destino)
+        # False = a Produção nem chegou a começar (outro envio a decorrer, nome do plano em falta…).
+        if self._enviar_cutrite(destino) is False:
+            self.envio_cutrite_falhou()
+            return
         if not self.so_ver:
             self._marcar_fases_do_cutrite()
 
+    def envio_cutrite_falhou(self) -> None:
+        """O envio para o Cut-Rite não se fez (29-12-2026, obra 2150_01_01: a lista ficava dada
+        como enviada e com os IDs presos). Desfaz só o que ESTE envio marcou."""
+        antes, self._antes_do_envio = getattr(self, "_antes_do_envio", None), None
+        if antes is None or self.lista is None:
+            return
+        fase_antes, prendeu_os_ids = antes
+        janela_fases = getattr(self, "_janela_fases", None)
+        if janela_fases is not None:      # ainda aberta: não há fases para dar por feitas
+            janela_fases.reject()
+        if prendeu_os_ids:
+            lmi.desbloquear_ids(self.lista, "o envio para o Cut-Rite falhou")
+        if fase_antes is None:
+            self.lista.get("fases", {}).pop("cutrite", None)
+        else:
+            self.lista["fases"]["cutrite"] = fase_antes
+        self.lista.setdefault("historico", []).append({
+            "quando": lmi._agora(), "quem": lmi.utilizador_atual(),
+            "o_que": "O envio para o Cut-Rite falhou: a lista não ficou dada como enviada"})
+        self._marcar_alterada()
+        self._encher_fases()
+        self._encher_cabecalho()
+        self._encher_historico()
+        self.status_label.setText(
+            "O envio para o CUT-RITE falhou: a lista não ficou dada como enviada. Corrija e envie outra vez.")
+
     def _marcar_fases_do_cutrite(self) -> None:
         """Depois de ir para corte: escolher as fases a dar por feitas (o Paulo, 05-12-2026)."""
-        janela = FasesCutriteDialog(lmi.fases_para_marcar_no_cutrite(self.lista), self)
-        if janela.exec() != QDialog.DialogCode.Accepted:
+        janela = self._janela_fases = FasesCutriteDialog(lmi.fases_para_marcar_no_cutrite(self.lista), self)
+        try:
+            aceite = janela.exec() == QDialog.DialogCode.Accepted
+        finally:
+            self._janela_fases = None
+        if not aceite:
             return
         for codigo in janela.escolhidas():
             lmi.marcar_fase(self.lista, codigo, "feita")
