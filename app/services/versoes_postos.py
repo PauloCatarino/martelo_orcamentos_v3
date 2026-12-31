@@ -43,7 +43,11 @@ def revisao_da_base():
         with SessionLocal() as db:
             return db.execute(text("SELECT version_num FROM alembic_version")).scalar()
     except Exception as erro:
-        logging.getLogger(__name__).warning("Revisão da base indisponível (%s)", type(erro).__name__)
+        # Só o tipo e o código do MySQL (1142 = a conta não pode ler a tabela): a mensagem
+        # completa leva o nome da conta e do servidor, que não vão para o diário.
+        codigo = next(iter(getattr(getattr(erro, "orig", None), "args", ())), "")
+        logging.getLogger(__name__).warning(
+            "Revisão da base indisponível (%s %s)", type(erro).__name__, codigo)
         return None
 
 

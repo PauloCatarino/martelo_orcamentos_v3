@@ -35,3 +35,20 @@ def test_falha_a_ler_a_revisao_nao_impede_o_login(monkeypatch):
 
     monkeypatch.setattr(session, "SessionLocal", rebenta)
     assert versoes_postos.revisao_da_base() is None
+
+
+def test_falha_a_ler_a_revisao_deixa_o_codigo_do_mysql_no_diario(monkeypatch, caplog):
+    """Auditoria de 31-12-2026: o aviso de versão nunca aparecia e o diário só dizia
+    «OperationalError». Com o código (1142 = conta sem direito a ler a tabela) vê-se porquê."""
+    from sqlalchemy.exc import OperationalError
+
+    from app.db import session
+
+    def rebenta():
+        raise OperationalError("SELECT", {}, Exception(1142, "SELECT command denied to user 'x'@'pc'"))
+
+    monkeypatch.setattr(session, "SessionLocal", rebenta)
+    with caplog.at_level("WARNING"):
+        assert versoes_postos.revisao_da_base() is None
+    assert "OperationalError 1142" in caplog.text
+    assert "denied" not in caplog.text and "'x'@'pc'" not in caplog.text
