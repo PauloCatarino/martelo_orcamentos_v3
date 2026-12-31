@@ -73,6 +73,8 @@
       const pr = minhas.find(p => p.mi && p.mi.regra && p.mat);
       const natural = pr && pr.mi.chave ? (M.REGRAS.itens[((TOPO || {}).martelo || {}).item_id] || {})[pr.mi.chave] || M.REGRAS.vsm[pr.mi.chave] : null;
       if (pr && pr.mat !== natural) t["*MATERIAL"] = pr.mat;
+      const pc = !pr && M.CAT.tipos[o.tipo]?.chave_material && minhas.find(p => p.mat && p.mi && p.mi.chave === M.CAT.tipos[o.tipo].chave_material);
+      if (pc) t["*MATERIAL"] = pc.mat; // linha propria da peca (porta de correr -> MATERIAL_PORTAS_CORRER)
     }
     // caixa e fundo da gaveta com material próprio (não é o da frente): trocam as linhas da caixa
     if (o.matCx) { t.MATERIAL_LADOS_GAVETA = o.matCx; t.MATERIAL_TRASEIRA_GAVETA = o.matCx; }
@@ -1480,7 +1482,7 @@
   }},"Gravar dados e 3D");
   const row = h("div", {id: "mt-row"}, bVoltar, tabs, estado, gravar3d, h("button",{class:"so-interno",title:"Compare linhas e preços ou duplique a versão gravada. A cópia não inclui alterações só em rascunho.",onclick:compararVersao},"Comparar / versão"), h("button",{class:"so-interno",title:"Simula todos os artigos e assinala diferenças de custeio, referências e quantidades sem alterar o orçamento.",onclick:()=>correr(false,true)},"Verificar orçamento 3D"), bPreco, bCriar, bTodos);
   document.querySelector("header").after(row);
-  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.19f";
+  const tag = document.querySelector("header .tag"); if (tag) tag.textContent = "● Ligado ao Martelo · 3D 12.19g";
   const diz = t => { estado.textContent = t; estado.title = t; if (B) B.dizer(t); };
 
   const artigoDe = id => S.P.modules.find(m => m.id === id);

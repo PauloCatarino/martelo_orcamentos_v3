@@ -1579,3 +1579,23 @@ simulação fora do ecrã com as referências reais.
 
 **Não verificado:** a janela do Martelo; o preço num orçamento real; a troca da referência e da quantidade feita à mão no
 painel (só a referência do puxador tem ensaio); 3 ou mais portas com calha U.
+
+## 3D 12.19g (31-12-2026, Claude): material por defeito das portas de correr
+
+- **Pedido do Paulo:** o material por defeito das portas de correr é a linha «Material Portas Correr»
+  (`MATERIAL_PORTAS_CORRER`) do ValueSet, e não a das portas de abrir.
+- `catalogo_pecas.js`: `portas_correr` ganhou `"chave_material": "MATERIAL_PORTAS_CORRER"` (escrito à mão; repor se o
+  catálogo for regenerado).
+- `model.js`, `matPadrao`: um tipo com `chave_material` usa essa linha quando o ValueSet (item, depois orçamento) a tem
+  com uma matéria-prima válida; sem ela fica como antes (linha das frentes). A espessura da porta (`ESPf`), de que
+  dependem a profundidade do interior e o aviso da calha Wave / Style, passou a vir do material da própria porta.
+- `martelo.js`, `trocasDe`: a peça `PORTA_SIMPLES` da Biblioteca lê `MATERIAL_PORTAS`, por isso a porta de correr vai
+  para o custeio com a troca `*MATERIAL`.
+- Ensaio: caso novo «porta de correr no Material Portas Correr (16 mm), também no custeio».
+- **261290_01 montado por script** (`LE_CLAUDE\…\SIMULADOR_3D\TESTES\MONTAR_261290_20261231_v1.py`, modos `ensaio`,
+  `gravar`, `verificar`): 6 artigos no rascunho 3D, ligados aos itens RP_01 a RP_05 (o RP_03, em L, são dois artigos:
+  RP_03 e RP_03B). Estrutura de um roupeiro de correr largo: no artigo de fora ficam só as portas de correr (aro «G»),
+  o rodapé e o rodateto (Guarnição Produzida [2222] de 70); lá dentro, um caixote sem portas por coluna, em zonas
+  virtuais, com o fundo descido 100 mm (`desl: -100`) para assentar na base. Rodapé e rodateto com mais de 2800 mm
+  levam `div` (`1:1`).
+- **Por fazer:** os enchimentos das calhas com mais de 2800 mm só dão aviso (não têm «Dividir»); o canto do «L».

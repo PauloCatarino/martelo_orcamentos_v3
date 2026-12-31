@@ -768,6 +768,12 @@ ensaio = """
        const bt=[...document.querySelectorAll("button")].find(b=>/guarnição «L»/.test(b.textContent)); bt&&bt.click();
        const rp=m.estrutura.find(o=>o.tipo==="rodape"), rt=m.estrutura.find(o=>o.tipo==="rodateto"), cf=c.configDe(m), td=[...cf.config.estrutura,...cf.config.pecas], g=td.filter(x=>x.peca_id===744);
        verificar(!!bt && pc.p.aro==="G" && rp.vm==="GUARNICAO_PRODUZIDA_2222" && +rp.p.alt===70 && rt && rt.vm==="GUARNICAO_PRODUZIDA_2222" && +rt.p.alt===70 && g.length===2 && td.filter(x=>x.peca_id===742).length===2 && td.filter(x=>x.peca_id===743).length===2,"aro com guarnição L "+JSON.stringify([pc.p.aro,rp.vm,rp.p.alt,rt&&rt.vm,g])); }
+     { // material por defeito das portas de correr: a linha «Material Portas Correr» do ValueSet, quando existe
+       const v1=R.vsm; MPs.ZP16={d:"MDF ENSAIO 16MM",tipo:"PLACAS",un:"M2",preco:1,esp:16};
+       r=corre(1800,2); const m0=r.portas[0].mat; verificar(m0!=="ZP16" && !(r.l(730).trocas||{})["*MATERIAL"],"sem a linha: a porta de correr fica no material das frentes "+m0);
+       R.vsm={...v1,MATERIAL_PORTAS_CORRER:"ZP16"}; r=corre(1800,2,"C");
+       verificar(r.portas.every(p=>p.mat==="ZP16" && p.cut.T===16) && r.l(730).trocas["*MATERIAL"]==="ZP16" && !r.avisos.some(a=>/16 mm/.test(a)),"porta de correr no «Material Portas Correr» (16 mm), também no custeio "+JSON.stringify(r.l(730).trocas));
+       R.vsm=v1; delete MPs.ZP16; }
      // Ensaio desligado (Martelo instalado): as portas de correr não vão para o custeio, só o aviso.
      R.correrNoCusteio=false; r=corre(1800,2);
      verificar(!r.l(730) && !r.l(731) && !r.l(733) && !r.l(735) && r.avisos.some(a=>/fora da biblioteca/.test(a)),"ensaio desligado: portas de correr fora da biblioteca "+JSON.stringify(r.avisos));
@@ -1689,7 +1695,7 @@ ensaio = """
      const tecla=k=>window.dispatchEvent(new KeyboardEvent("keydown",{key:k,bubbles:true}));
      const separador=nome=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.firstChild.textContent===nome);
      verificar(q("#t-cliente")?.title.length>10,"botão do modo cliente com explicação");
-     verificar(q("header .tag").textContent.includes("3D 12.19f"),"marca de revisão "+q("header .tag").textContent);
+     verificar(q("header .tag").textContent.includes("3D 12.19g"),"marca de revisão "+q("header .tag").textContent);
      // 2.º artigo encostado ao último, com o mesmo afastamento da parede e a mesma elevação
      const primeiro=s.P.modules[0]; primeiro.x=400; primeiro.z=120; primeiro.elev=250;
      const mais=()=>[...document.querySelectorAll("#mt-tabs button")].find(b=>b.textContent==="+ Artigo").click();

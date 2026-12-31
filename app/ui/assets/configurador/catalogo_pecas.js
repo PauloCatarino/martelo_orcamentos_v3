@@ -1276,6 +1276,7 @@ window.CATALOGO_PECAS = {
     },
     "portas_correr": {
       "n": "Portas de correr",
+      "chave_material": "MATERIAL_PORTAS_CORRER",
       "cat": "frente",
       "forma": "placa",
       "coloc": "portas_correr",

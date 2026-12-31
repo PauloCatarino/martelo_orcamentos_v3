@@ -539,7 +539,8 @@ const Model = (() => {
   //  2) a linha do ValueSet da variante escolhida (a do item; se nao for diferente, a do orcamento), prioridade 1;
   //  3) o ValueSet simples (corpo, frente, costas...).
   function matPadrao(p, m, o, tipoKey, key, semFr, vsmI) {
-    const v = REGRAS.variante ? REGRAS.variante(o || {}, (o && o.como) || tipoKey) : null, chave = (v && REGRAS.chaves[v.cod]) || null;
+    const v = REGRAS.variante ? REGRAS.variante(o || {}, (o && o.como) || tipoKey) : null, pref = !(o && o.como) && T[tipoKey]?.chave_material, // linha propria da peca (porta de correr), se o ValueSet a tiver
+      chave = (pref && !semFr && vsmGet(vsmI, pref) ? pref : null) || (v && REGRAS.chaves[v.cod]) || null;
     if (semFr && (key === "frente" || /ACABAMENTO|REMATES|RODAPES|RODATETOS|FRENTES|PORTAS/.test(chave || ""))) return {ref: vsGet(p, m, "corpo"), chave, regra: "sem_frentes"};
     if (chave) {
       if (m.vsChaves?.[chave]) return {ref: m.vsChaves[chave], chave};
@@ -991,7 +992,7 @@ const Model = (() => {
       if(!o?.mat && o?.prioridade>1) return porPrioridade(df.chave||REGRAS.mapa[key]?.[0],o.prioridade);
        return o && o.mat ? {ref: o.mat.startsWith("=@") ? m.vsChaves?.[o.mat.slice(2)] || vsmGet(vsmI,o.mat.slice(2)) || matFor(p,m,o,key) : matFor(p, m, o, key), chave: df.chave, def: df.ref, defRegra: df.regra} : df; };
     const espOf = (o, key) => o ? esp(matDe(o, o.tipo, T[o.como]?.material||key).ref) : 0;
-    const ESPf = portas?.aro && !portas.como ? (portas.aro.perfil==="V07"?20:21.2) : esp(vsGet(p, m, "frente")), tBody = esp(vsGet(p, m, "corpo"));
+    const ESPf = portas?.aro && !portas.como ? (portas.aro.perfil==="V07"?20:21.2) : esp(correr && !correr.como ? matDe(correr, "portas_correr", "frente").ref : vsGet(p, m, "frente")), tBody = esp(vsGet(p, m, "corpo"));
     const zf = zoneFronts(m) && !(m.frentesInternas && semPortas), overlay = zf && !portas && !correr && !gx; // frentes por zona recobrem a caixa
     const CD = correr ? m.d - (SISTEMAS_CORRER[correr.p.sis] || SISTEMAS_CORRER.F2).prof(ESPf) : (portas || gx || zf) ? m.d - ESPf - 2 : m.d;
     // por fora da caixa: lateral de acabamento (espessura) e remate vertical (largura; rodado 90° só a espessura)

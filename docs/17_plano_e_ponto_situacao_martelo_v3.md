@@ -7276,3 +7276,30 @@ Pedidos do Paulo depois de validar as Matérias-Primas e o modelo `1_ROUP_STD`:
 
 Verificado: ensaio do ecrã («OK») com estes casos, bateria completa e simulação fora do ecrã com as referências reais. Não
 verificado: a janela do Martelo; o preço real; os passos 6, 8 e 10 à mão.
+
+## 31-12-2026 — Configurador 3D 12.19g: material das portas de correr + 261290_01 montado
+
+**O que mudou:** as portas de correr passam a usar por defeito a linha «Material Portas Correr» do ValueSet (no
+261290_01 é o MDF de 16 mm). Os 5 roupeiros de correr do 261290_01 foram montados no rascunho 3D (6 artigos; o RP_03,
+em L, são o RP_03 e o RP_03B), com FLOW 2, calha puxador vertical, aro com guarnição «L» de 70 em cima e em baixo e
+régua vertical de 160 [2222].
+
+**Guião de teste**
+
+1. Fechar o configurador 3D, se estiver aberto, e abrir o Martelo pela pasta principal.
+2. Orçamentos › 261290_01 › «Configurar 3D». A marca tem de dizer «3D 12.19g».
+3. No RP_01 pode aparecer a pergunta «a revisão do rascunho difere… Abrir o desenho gravado?»: responder **Cancelar**
+   (mantém o rascunho novo).
+4. Devem estar 6 artigos: RP_01 (5 portas, 4460), RP_02 (5 portas, 4690), RP_03 (4 portas, 2950), RP_03B (2 portas,
+   2050), RP_04 (2 portas, 1753) e RP_05 (2 portas, 1250).
+5. Clicar numa porta do RP_01: o material tem de ser o MDF de 16 mm («Material Portas Correr») e não deve aparecer o
+   aviso «a calha puxador Wave / Style pede portas de 16 mm».
+6. «Sem portas»: 5 colunas (prateleiras; 3 com maleiro, varão e 3 gavetas; 1 com maleiro, varão e 2 prateleiras).
+7. «Preço» em cada artigo e conferir no custeio: portas no MDF de 16 mm, 2 + 2 calhas FLOW, 1 jogo de rodízios por
+   porta, 2 amortecedores FLOW 2, 1 calha puxador por porta, 2 réguas verticais [2222], 2 guarnições [2222],
+   2 enchimentos [2200] e «MONTAGEM PORTA CORRER» de 30 min por porta.
+8. No RP_01 e no RP_02 o aviso «vão 2 barras por calha, com emenda» é esperado (a calha maior tem 3,90 m).
+9. O RP_03B ainda não tem item: «Criar no Martelo» cria-o.
+
+**Resultado esperado:** 6 artigos sem erros de desenho; portas de 2258 × 900 (RP_01), 2398 × 946 (RP_02),
+2398 × 743 (RP_03), 2398 × 1015 (RP_03B), 2396 × 867 (RP_04) e 2393 × 615 (RP_05).
