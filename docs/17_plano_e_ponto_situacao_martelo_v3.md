@@ -7392,3 +7392,37 @@ portas de correr só entravam no custeio com o Martelo a correr pelo código; no
    biblioteca» e o preço é o mesmo que se vê no Martelo a correr pelo código.
 
 **Resultado esperado:** portas de correr com custeio iguais no instalador e no código.
+
+## 31-12-2026 — Versão 1.0.45
+
+Versão pedida pelo Paulo a 31-12-2026, depois da auditoria. Leva tudo o que entrou no `main` desde a 1.0.44 (`34c6c23`).
+Bateria completa antes de subir o número: 7046 testes passaram. Sem migrações por aplicar (base real na `20261228_127`).
+Novidades para os colegas: `Novidades_Martelo_V3_1.0.45.html` e `.pdf`, na pasta `Novidades` do servidor.
+
+**Guião de teste** (num PC com a 1.0.45 instalada)
+
+1. Instalar `Setup_Martelo_V3_1.0.45.exe` por cima e abrir o Martelo. «Reportar problema» (em cima à direita).
+   Esperado: a 1.ª linha diz 1.0.45. Ao entrar não aparece nenhum aviso de versão.
+2. Ajuda › «Novidades das versões». Esperado: abre a página da 1.0.45.
+3. Orçamentos › 261290_01 › «Configurar 3D». Esperado: a marca diz «3D 12.19j»; os 6 artigos com portas de correr
+   abrem sem avisos «fora da biblioteca»; «Preço» dá o mesmo valor que no Martelo a correr pelo código. Não gravar se
+   o preço for diferente.
+4. Num orçamento de teste, «Configurar 3D» › juntar «Portas de correr» a um roupeiro › «Preço». Esperado: linhas das
+   portas, calhas, rodízios, amortecedores e puxadores com custo.
+5. Produção › obra pequena › «Lista Material Integrada» › «Enviar Cut-Rite» com tudo normal. Esperado: plano criado,
+   caixa das fases e cadeado dos IDs, como antes.
+6. Numa obra de teste, repetir e fechar o Cut-Rite a meio do envio. Esperado: «O envio para o CUT-RITE falhou: a lista
+   não ficou dada como enviada. Corrija e envie outra vez.»; sem cadeado nos IDs; linha do envio falhado no «Histórico».
+7. Com duas listas abertas, «Enviar Cut-Rite» na primeira e logo a seguir na segunda. Esperado: «Já está um envio para
+   o CUT-RITE a decorrer».
+8. Produção › Funções › «Consultar e criar placas…» › criar o ZIP de um material com textura nova, importar no
+   Organizer e ver no iX CAD se a textura bate certo (guião da secção «Textura nova dentro do ZIP»).
+9. Orçamento com «Ref. Cliente» › Relatórios › «Enviar Orçamento por Email». Esperado: os desenhos do cliente aparecem
+   na lista de anexos. Cancelar.
+10. Custeio de um item: escrever `0,5` no desperdício de uma placa. Esperado: conta como 0,5 %.
+
+**Resultado esperado:** versão 1.0.45 em todos os PCs, portas de correr com custeio no instalador e um envio falhado
+para o Cut-Rite nunca deixa a lista «enviada».
+
+**Não verificado antes de publicar:** o programa instalado (só o que vai dentro do instalador), o «Enviar Cut-Rite» com
+o Cut-Rite verdadeiro e as portas de correr no instalador.
