@@ -204,6 +204,26 @@ def test_ano_invalido_nao_cria_obra(session) -> None:
         )
 
 
+def test_novo_processo_nao_repete_a_obra_escrita_com_zeros(session) -> None:
+    _obra_pcts_2026(session)  # guardada como «0001»
+    dados = {
+        "source": "phc",
+        "nome_cliente": "PCTS",
+        "nome_cliente_simplex": "PCTS",
+        "ano": "2026",
+        "num_enc_phc": "1",  # como vem do PHC
+    }
+    with pytest.raises(ValueError, match="26.0001_01_01_PCTS"):
+        producao_service.criar_processo_externo(
+            session, dados=dados, criar_pasta=False, created_by_id=None
+        )
+    # A mesma encomenda nº 1 noutro ano é outra obra: cria-se.
+    novo = producao_service.criar_processo_externo(
+        session, dados={**dados, "ano": "2027"}, criar_pasta=False, created_by_id=None
+    )
+    assert novo.codigo_processo == "27.0001_01_01_PCTS"
+
+
 # ---- as pastas no servidor -------------------------------------------------
 
 

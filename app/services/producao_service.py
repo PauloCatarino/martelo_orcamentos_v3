@@ -805,7 +805,8 @@ def criar_processo_externo(
     duplicado = session.scalar(
         select(Producao).where(
             Producao.ano == ano,
-            Producao.num_enc_phc == num_enc_phc,
+            # O PHC dá ``1`` e o Martelo guarda ``0001``: é a mesma encomenda.
+            Producao.num_enc_phc.in_(_enc_query_values(num_enc_phc)),
             Producao.versao_obra == versao_obra,
             Producao.versao_plano == versao_plano,
         )

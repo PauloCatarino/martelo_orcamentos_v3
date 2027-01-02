@@ -97,7 +97,11 @@ def test_detetar_diferencas_preco_phc_streamlit_e_responsavel(
                 {"enc": "1004", "total": 101.60},
             ]
         if conn == "st-conn":
-            return [{"numero": "_007", "total": 75.50}]
+            # A «_007» de 2025 é outra encomenda: não pode dar o preço à de 2026.
+            return [
+                {"ano": 2025, "numero": "_007", "total": 999.00},
+                {"ano": 2026, "numero": "_007", "total": 75.50},
+            ]
         raise AssertionError(conn)
 
     monkeypatch.setattr(service_module.phc_sql, "run_select", fake_run)

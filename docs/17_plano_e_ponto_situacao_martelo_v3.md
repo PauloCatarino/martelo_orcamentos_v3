@@ -7496,5 +7496,40 @@ O que mudou (só no código, `main` local; os colegas só recebem na próxima ve
 **Resultado esperado:** a obra nasce no ano da encomenda, com os dados e a pasta do cliente certo.
 
 **Não verificado:** na janela verdadeira do Martelo (só testes automáticos e uma consulta de leitura ao PHC
-verdadeiro, que deu 2027 para a J.F. VIVA e travou o 2026). A obra errada de hoje (id 1025 na `martelo_v3`) e o
-atalho na pasta da PCTS ficam à espera da decisão do Paulo.
+verdadeiro, que deu 2027 para a J.F. VIVA e travou o 2026).
+
+**Reposição (02-01-2027, com o «sim» do Paulo):** a obra id 1025 da `martelo_v3` passou a `27.0001_01_01_JF_VIVA`
+(ano 2027, datas 02-01-2027 / 30-01-2027, descrição da encomenda de 2027, pasta vazia para ser criada em 2027 pelo
+botão «Abrir»). O atalho e a cópia na pasta da PCTS são apagados à mão pelo Paulo. Com a obra já corrigida, os passos
+1 a 3 do guião fazem-se com outro orçamento de 2026 que tenha encomenda de 2027; para a 27.0001 basta «Abrir» a
+pasta e confirmar o caminho do passo 3.
+
+### Revisão da mudança de ano nos outros menus (02-01-2027)
+
+Corrigido (o mesmo erro, noutro sítio):
+
+- **Novo Processo:** a verificação de obra repetida comparava o texto (`1` contra `0001`); agora é a mesma encomenda.
+- **Preço externo das encomendas de Cliente Final:** o total do Streamlit era somado só pelo número. O Streamlit
+  recomeça a numeração em cada ano (a `_000` é de 2026), por isso a `_007` de 2027 ia receber o preço da de 2026.
+  Passa a ser por ano e número.
+- **Menu Encomendas (3 separadores):** o «Ano mínimo» estava fixo em 2026; passa a ser o ano anterior ao atual.
+
+Visto e certo, sem mexer:
+
+- Novo Processo: propõe o ano atual, procura no PHC / Streamlit por número **e** ano, cria a pasta do ano.
+- Orçamentos: a numeração de 2027 começa em 270001; a proposta do PHC usa o ano de hoje; a pasta do ano é criada.
+- Nomes Cut-Rite e iMos, pasta `ANO_2027` do iMos, Lista Material, analisador de estados e preços do PHC: usam o
+  ano da obra. É por isso que o ano da obra tem de ser o da encomenda.
+- Pasta CNC `<ano>_MPR`: usa o ano de hoje e é criada ao enviar (decisão do Paulo: pasta nova em cada ano).
+- Contador «Obras 2027», Ocorrências, Início, Registo de horas (feriados calculados para qualquer ano).
+
+**Por decidir pelo Paulo:** no «Novo Modelo/Versão» feito em 2027 para uma encomenda de 2026, o ano continua a ser
+o da encomenda (2026). Mudar para 2027 faria a obra colidir com a encomenda PHC do mesmo número em 2027.
+
+**Guião de teste (revisão)**
+
+1. Encomendas › separador das encomendas PHC. Esperado: «Ano mínimo» = 2026 (ano anterior); «Carregar» mostra 2026 e 2027.
+2. Produção › «Novo Processo» › PHC. Esperado: Ano 2027 proposto; pesquisar a encomenda 2 (ou outra de 2027) mostra
+   o cliente de 2027; OK cria `27.0002_01_01_…` e a pasta em `Dep_Producao\2027\Encomenda de Cliente\`.
+3. Produção › «Novo Processo» com Ano 2027 e a encomenda 1. Esperado: aviso de que a encomenda já tem obra
+   (27.0001_01_01_JF_VIVA), sem criar outra.

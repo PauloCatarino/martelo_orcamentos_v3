@@ -68,16 +68,17 @@ def _query_phc_totais(session, anos) -> dict[tuple[str, str], float]:
     return totais
 
 
-def _query_streamlit_totais(session) -> dict[str, float]:
+def _query_streamlit_totais(session) -> dict[tuple[str, str], float]:
+    """Total por (ano, número): o Streamlit recomeça a numeração em cada ano."""
     conn = st.build_connection_string(st.load_streamlit_config(session))
     query = (
-        "SELECT E.Numero AS numero, SUM(I.ValorVenda) AS total "
+        "SELECT E.Ano AS ano, E.Numero AS numero, SUM(I.ValorVenda) AS total "
         "FROM dbo.Encomendas E WITH (NOLOCK) "
         "LEFT JOIN dbo.ItensEncomenda I WITH (NOLOCK) ON I.EncomendaId = E.Id "
-        "GROUP BY E.Numero"
+        "GROUP BY E.Ano, E.Numero"
     )
     phc_sql.assert_select_only(query)
-    totais: dict[str, float] = {}
+    totais: dict[tuple[str, str], float] = {}
     for row in phc_sql.run_select(conn, query):
         numero = _norm_streamlit(row.get("numero"))
         if not numero:
@@ -86,7 +87,7 @@ def _query_streamlit_totais(session) -> dict[str, float]:
             total = float(row.get("total") or 0)
         except (TypeError, ValueError):
             total = 0.0
-        totais[numero] = total
+        totais[(_norm_num(row.get("ano")), numero)] = total
     return totais
 
 
@@ -118,7 +119,7 @@ def precos_externos(session, processos) -> dict[int, float | None]:
             phc_tot = _query_phc_totais(session, anos)
         except Exception:
             phc_tot = {}
-    st_tot: dict[str, float] = {}
+    st_tot: dict[tuple[str, str], float] = {}
     if tem_streamlit:
         try:
             st_tot = _query_streamlit_totais(session)
@@ -133,7 +134,9 @@ def precos_externos(session, processos) -> dict[int, float | None]:
                 (str(processo.ano).strip(), _norm_num(processo.num_enc_phc))
             )
         elif tipo == TIPO_STREAMLIT:
-            externo = st_tot.get(_norm_streamlit(processo.num_enc_phc))
+            externo = st_tot.get(
+                (_norm_num(processo.ano), _norm_streamlit(processo.num_enc_phc))
+            )
         else:
             externo = None
         out[processo.id] = externo
@@ -179,7 +182,9 @@ def detetar_diferencas_preco(session: Session, *, responsavel=None) -> list[dict
             )
             fonte = "PHC"
         elif tipo_encomenda(processo) == TIPO_STREAMLIT:
-            externo = st_tot.get(_norm_streamlit(processo.num_enc_phc))
+            externo = st_tot.get(
+                (_norm_num(processo.ano), _norm_streamlit(processo.num_enc_phc))
+            )
             fonte = "Streamlit"
 
         if externo is None or externo <= 0:

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 
+from datetime import date
+
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QIntValidator
 from PySide6.QtWidgets import (
@@ -64,7 +66,8 @@ class EncomendasPHCTab(QWidget):
 
         self.ano_spin = SpinSemScroll()
         self.ano_spin.setRange(1900, 2200)
-        self.ano_spin.setValue(2026)
+        # Ano anterior, para em janeiro ainda se verem as encomendas de dezembro.
+        self.ano_spin.setValue(date.today().year - 1)
         self.ano_spin.setToolTip(
             "Carregar encomendas com data igual ou posterior a 01-01 deste ano"
         )
@@ -256,7 +259,8 @@ class DiagnosticoPHCTab(QWidget):
 
         self.ano_spin = SpinSemScroll()
         self.ano_spin.setRange(1900, 2200)
-        self.ano_spin.setValue(2026)
+        # Ano anterior, para em janeiro ainda se verem as encomendas de dezembro.
+        self.ano_spin.setValue(date.today().year - 1)
         self.ano_spin.setToolTip(
             "Carregar diagnóstico com data igual ou posterior a 01-01 deste ano"
         )
@@ -466,7 +470,8 @@ class EncomendasClienteFinalTab(QWidget):
 
         self.ano_spin = SpinSemScroll()
         self.ano_spin.setRange(1900, 2200)
-        self.ano_spin.setValue(2026)
+        # Ano anterior, para em janeiro ainda se verem as encomendas de dezembro.
+        self.ano_spin.setValue(date.today().year - 1)
         self.ano_spin.setToolTip(
             "Carregar encomendas com Ano igual ou posterior a este"
         )
