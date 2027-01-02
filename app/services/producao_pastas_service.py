@@ -733,6 +733,35 @@ def caminho_versao_de_processo_existente(
     )
 
 
+def pasta_de_outro_cliente(caminho: Path | str, processo: Producao) -> str:
+    """Nome da pasta (das 3 da obra) que parece ser de OUTRO cliente; "" se nenhuma.
+
+    A procura no servidor e' pelo prefixo numerico, e o numero da encomenda
+    repete-se todos os anos: com o ano errado, a obra ``0001`` da JF_VIVA
+    ficou ligada a pasta ``0001_PCTS`` (02-01-2027). Nomes que so' diferem no
+    fim (``WERNAGEN`` / ``WERNAGEN__IMOB``, nomes truncados) contam como o
+    mesmo cliente.
+    """
+    esperados = segmentos_pasta(
+        processo.num_enc_phc,
+        processo.versao_obra,
+        processo.versao_plano,
+        nome_simplex=processo.nome_cliente_simplex,
+        nome_cliente=processo.nome_cliente,
+        ref_cliente=processo.ref_cliente,
+    )
+    prefixo = rf"^{re.escape(_num_enc_norm(processo.num_enc_phc))}(?:{_SEP_PATTERN}\d{{2}}){{0,2}}"
+
+    def _cliente(nome: str) -> str:
+        return re.sub(r"[^a-z0-9]", "", re.sub(prefixo, "", str(nome)).casefold())
+
+    for real, esperado in zip(Path(str(caminho)).parts[-3:], esperados):
+        a, b = _cliente(real), _cliente(esperado)
+        if a and b and not (a.startswith(b) or b.startswith(a)):
+            return real
+    return ""
+
+
 #: Aviso dos botoes que precisam da pasta da obra (Lista Material, CUT-RITE...).
 #: O antigo mandava usar «Novo Processo / Nova Versao», que com a obra ja
 #: criada recusava ou abria uma versao 02.
@@ -759,7 +788,8 @@ def garantir_pasta_servidor(session: Session, processo: Producao) -> str:
     if guardada:
         return guardada
     encontrada = caminho_versao_de_processo_existente(session, processo)
-    if encontrada is None:
+    # Pasta de outro cliente (mesmo numero, ano errado): nunca se liga sozinha.
+    if encontrada is None or pasta_de_outro_cliente(encontrada, processo):
         return ""
     processo.pasta_servidor = str(encontrada)
     session.commit()

@@ -51,9 +51,11 @@ class ConverterOrcamentoDialog(QDialog):
         self.selected_orcamento_id: int | None = None
         self.selected_versao_id: int | None = None
         self.selected_num_enc_phc: str | None = None
-        # Ano do orçamento escolhido: é por ele que se procura a encomenda no
-        # PHC, para trazer as datas e as descrições dos artigos.
+        # Ano do ORÇAMENTO escolhido. Não é o ano da obra: esse é o da
+        # encomenda, que a página de Produção vai buscar ao PHC pelo número
+        # da encomenda e pelo cliente (a nº 1 de 2027 não é a nº 1 de 2026).
         self.selected_ano: str | None = None
+        self.selected_num_cliente_phc: str | None = None
         self._todos: list[dict] = []
         self._linhas: list[dict] = []
         # Orçamentos que NÃO entram na lista, com o motivo. Só servem para
@@ -301,6 +303,7 @@ class ConverterOrcamentoDialog(QDialog):
         self.selected_orcamento_id = item["orcamento_id"]
         self.selected_versao_id = item["versao_id"]
         self.selected_ano = str(item.get("ano") or "").strip() or None
+        self.selected_num_cliente_phc = item.get("num_cliente_phc")
         numero = self.encomenda_combo.currentText().strip()
         self.selected_num_enc_phc = numero or None
         self.accept()

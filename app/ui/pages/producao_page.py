@@ -114,6 +114,7 @@ from app.services.producao_service import (
     ProducaoService,
     campos_encontrados,
     codigo_processo_com_cliente,
+    ano_sugerido_para_obra,
     converter_orcamento,
     criar_nova_versao,
     criar_processo_externo,
@@ -136,6 +137,7 @@ from app.services.producao_pastas_service import (
     caminho_versao_para_criar,
     criar_pasta_versao,
     garantir_pasta_servidor,
+    pasta_de_outro_cliente,
     preview_conteudo_pasta,
 )
 from app.services.producao_preparacao_service import (
@@ -4583,16 +4585,22 @@ class ProducaoPage(QWidget):
         partes_nome = (current_user.nome or "").split() if current_user is not None else []
         responsavel = partes_nome[0] if partes_nome else None
 
+        ano_obra = self._perguntar_ano_da_obra(dialog)
+        if ano_obra is None:
+            return
+
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             with SessionLocal() as session:
                 # Data Início, Data Entrega e Descrição artigos vêm do PHC,
                 # exatamente como no «Novo Processo». Se o PHC não responder,
-                # a obra é criada na mesma com esses campos vazios.
+                # a obra é criada na mesma com esses campos vazios. Se a
+                # encomenda desse ano for de outro cliente, pára aqui.
                 dados_encomenda = dados_encomenda_phc(
                     session,
-                    ano=dialog.selected_ano,
+                    ano=ano_obra,
                     num_enc_phc=dialog.selected_num_enc_phc,
+                    num_cliente_phc=dialog.selected_num_cliente_phc,
                 )
                 processo = converter_orcamento(
                     session,
@@ -4602,6 +4610,7 @@ class ProducaoPage(QWidget):
                     num_enc_phc=dialog.selected_num_enc_phc,
                     responsavel=responsavel,
                     dados_encomenda=dados_encomenda,
+                    ano=ano_obra,
                 )
                 processo_id = processo.id
                 codigo_processo = processo.codigo_processo
@@ -4626,6 +4635,43 @@ class ProducaoPage(QWidget):
             # Criada agora ou já existente: em ambos os casos fica na obra.
             resumo += f"\n\nPasta da obra no servidor:\n{pasta}"
         QMessageBox.information(self, "Converter Orçamento", resumo)
+
+    def _perguntar_ano_da_obra(self, dialog) -> str | None:
+        """Ano da obra: o da encomenda no PHC, à vista e editável. None = cancelou.
+
+        O ano NÃO é o do orçamento: o 261287 é de 2026 e a encomenda dele é a
+        nº 1 de 2027. Com o ano do orçamento, a obra nasceu como 26.0001 e foi
+        buscar os dados e a pasta da encomenda nº 1 de 2026, de outro cliente.
+        """
+        numero = dialog.selected_num_enc_phc or ""
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            with SessionLocal() as session:
+                ano, do_phc = ano_sugerido_para_obra(
+                    session,
+                    num_enc_phc=numero,
+                    num_cliente_phc=dialog.selected_num_cliente_phc,
+                )
+        except SQLAlchemyError:
+            ano, do_phc = str(datetime.now().year), False
+        finally:
+            QApplication.restoreOverrideCursor()
+
+        origem = (
+            f"No PHC, a encomenda {numero} deste cliente é de {ano}."
+            if do_phc
+            else f"Não consegui confirmar no PHC o ano da encomenda {numero}; "
+            "proponho o ano atual. Confirme antes de continuar."
+        )
+        escolhido, ok = QInputDialog.getInt(
+            self,
+            "Converter Orçamento",
+            f"{origem}\n\nAno da encomenda (é o ano da obra e da pasta no servidor):",
+            int(ano),
+            2000,
+            2100,
+        )
+        return str(escolhido) if ok else None
 
     @staticmethod
     def _resumo_obra_criada(processo: Producao) -> str:
@@ -4667,6 +4713,24 @@ class ProducaoPage(QWidget):
                 if processo is None:
                     return ""
                 existente = caminho_versao_de_processo_existente(session, processo)
+                destino = existente or caminho_versao_para_criar(
+                    session,
+                    ano=processo.ano,
+                    tipo_pasta=processo.tipo_pasta,
+                    num_enc_phc=processo.num_enc_phc,
+                    versao_obra=processo.versao_obra,
+                    versao_plano=processo.versao_plano,
+                    nome_simplex=processo.nome_cliente_simplex,
+                    nome_cliente=processo.nome_cliente,
+                    ref_cliente=processo.ref_cliente,
+                )
+                # Nunca usar calado a pasta de outro cliente: o número da
+                # encomenda repete-se todos os anos (0001_PCTS, 02-01-2027).
+                alheia = pasta_de_outro_cliente(destino, processo)
+                if alheia and not self._aceitar_pasta_de_outro_cliente(
+                    titulo, destino, alheia, processo
+                ):
+                    return ""
                 if existente is not None:
                     # Pasta criada antes da conversão (à mão ou por outra
                     # ferramenta). Antes saía-se daqui calado e a obra ficava
@@ -4677,18 +4741,6 @@ class ProducaoPage(QWidget):
                         session.commit()
                     criar_atalho_orcamento(session, processo, existente)
                     ligada = str(existente)
-                else:
-                    destino = caminho_versao_para_criar(
-                        session,
-                        ano=processo.ano,
-                        tipo_pasta=processo.tipo_pasta,
-                        num_enc_phc=processo.num_enc_phc,
-                        versao_obra=processo.versao_obra,
-                        versao_plano=processo.versao_plano,
-                        nome_simplex=processo.nome_cliente_simplex,
-                        nome_cliente=processo.nome_cliente,
-                        ref_cliente=processo.ref_cliente,
-                    )
         except (SQLAlchemyError, OSError, ValueError) as error:
             QMessageBox.warning(
                 self, titulo, f"Não foi possível preparar a pasta da obra:\n\n{error}"
@@ -4711,6 +4763,28 @@ class ProducaoPage(QWidget):
             return ""
 
         return self._criar_pasta_da_obra(processo_id, destino, titulo)
+
+    def _aceitar_pasta_de_outro_cliente(
+        self, titulo: str, destino, alheia: str, processo: Producao
+    ) -> bool:
+        """Avisar que a pasta parece ser de outro cliente. Só segue com um «Sim»."""
+        QApplication.restoreOverrideCursor()
+        try:
+            resposta = QMessageBox.warning(
+                self,
+                titulo,
+                f"A pasta «{alheia}» já existe no servidor e parece ser de OUTRO "
+                f"cliente, não de «{processo.nome_cliente or '—'}»:\n\n{destino}\n\n"
+                f"O mais provável é o Ano da obra ({processo.ano}) estar errado: "
+                "o número da encomenda repete-se todos os anos.\n\n"
+                "Usar esta pasta mesmo assim? (Na dúvida, responda Não: a obra "
+                "fica sem pasta e nada é criado no servidor.)",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+        finally:
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        return resposta == QMessageBox.StandardButton.Yes
 
     def _criar_pasta_da_obra(self, processo_id: int, destino, titulo: str) -> str:
         """Criar a pasta no servidor e guardá-la na obra. '' quando falha."""

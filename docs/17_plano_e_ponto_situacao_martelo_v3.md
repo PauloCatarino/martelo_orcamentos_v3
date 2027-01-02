@@ -7455,3 +7455,46 @@ tirada à mão no painel.
 
 **Não verificado:** na janela verdadeira do Martelo (só no ensaio do ecrã, com dados fictícios) nem no orçamento onde
 o Paulo viu a falha (não sei o número).
+
+## 02-01-2027 — Converter Orçamento na viragem de ano: o ano da obra é o da encomenda, não o do orçamento
+
+Visto pelo Paulo na base real: o orçamento 261287 (de 2026, cliente J.F. VIVA) tem a encomenda PHC nº 1 de 2027. O
+«Converter Orçamento» usou o ano do orçamento e criou a obra `26.0001_01_01_JF_VIVA`: foi ao PHC buscar a encomenda
+nº 1 de **2026**, que é da PCTS (datas e descrição dos artigos), e ligou a obra à pasta `2026\…\0001_PCTS`, onde
+deixou um atalho. A obra da PCTS nunca existiu no Martelo (é do tempo do V2), por isso nada foi escrito por cima.
+
+O que mudou (só no código, `main` local; os colegas só recebem na próxima versão instalada):
+
+- Depois de escolher o orçamento, o Martelo pergunta o **Ano da encomenda**, já preenchido com o ano em que o PHC tem
+  esse número de encomenda **para esse cliente** (o mais recente). Sem PHC, propõe o ano atual e diz que não
+  confirmou. O campo é editável.
+- Se, no ano escolhido, a encomenda do PHC for de outro cliente, a conversão pára e nada é criado.
+- Se já existir uma obra com esse ano e número (escrito `1` ou `0001`), pára e diz de que cliente é.
+- A pasta: se a que existe no servidor (ou a pasta-mãe) tiver o nome de outro cliente, o Martelo avisa e só a usa
+  com um «Sim» (a resposta por omissão é «Não»). Os botões que ligam a pasta sozinhos (Lista Material, CUT-RITE…)
+  deixam de ligar uma pasta de outro cliente.
+- A pasta do ano (`Dep_Producao\2027\Encomenda de Cliente\…`) é criada quando ainda não existe.
+- Encomendas de Cliente Final (`_320`) deixam de ir ao PHC buscar datas e descrições (traziam as da encomenda 320).
+- A lista do «Converter Orçamento» dá um orçamento como «já passado para produção» pela obra ligada a ele, mesmo que
+  a obra seja de outro ano; uma obra do mesmo ano e número mas de outro cliente já não o esconde.
+
+**Guião de teste** (Martelo a correr pelo código; olhar para a etiqueta da base)
+
+1. Produção › «Converter Orçamento» › escolher o 261287 (J.F. VIVA, Nº Enc PHC 0001) › OK.
+   Esperado: aparece «No PHC, a encomenda 0001 deste cliente é de 2027.» com o Ano **2027** preenchido.
+2. OK. Esperado: «Obra criada: 27.0001_01_01_JF_VIVA», Data Início 02-01-2027, Data Entrega 30-01-2027, Descrição
+   artigos com «Proposta no. 1287…» e o roupeiro de 6 portas.
+3. À pergunta «Quer criar agora a pasta…», o caminho proposto é
+   `…\Dep_Producao\2027\Encomenda de Cliente\0001_JF_VIVA\0001_01_JF_VIVA\0001_01_01_JF_VIVA`. «Sim». Esperado: a
+   pasta 2027 é criada com essa estrutura e fica gravada na obra; o atalho do orçamento fica em `0001_JF_VIVA`.
+4. Na página Produção: Ano 2027, Nome Plano CUT-RITE e Nome Enc IMOS IX `0001_01_27_JF_VIVA`, contador «Obras 2027: 1».
+5. Contraprova: noutro orçamento de 2026 com encomenda de 2027, mudar o Ano para 2026 na pergunta. Esperado: aviso
+   «No PHC, a encomenda nº … de 2026 é de «…», não do cliente deste orçamento» e nenhuma obra criada.
+6. «Converter Orçamento» outra vez: o 261287 já não aparece; a pesquisar por ele, o motivo é «já foi passado para
+   produção (27.0001_01_01_JF_VIVA)».
+
+**Resultado esperado:** a obra nasce no ano da encomenda, com os dados e a pasta do cliente certo.
+
+**Não verificado:** na janela verdadeira do Martelo (só testes automáticos e uma consulta de leitura ao PHC
+verdadeiro, que deu 2027 para a J.F. VIVA e travou o 2026). A obra errada de hoje (id 1025 na `martelo_v3`) e o
+atalho na pasta da PCTS ficam à espera da decisão do Paulo.

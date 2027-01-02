@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from datetime import datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -286,8 +287,14 @@ CRITERIOS_CONVERSAO = (
 )
 
 
-def _processos_ja_criados(session: Session) -> dict[tuple[str, str], str]:
-    """(ano, nº enc) -> código do processo, para as obras 01/01 já criadas.
+def _processos_ja_criados(
+    session: Session,
+) -> dict[tuple[str, str], tuple[str, str]]:
+    """(ano, nº enc) -> (código do processo, nº cliente PHC), obras 01/01 criadas.
+
+    Cada obra entra também pela chave (``orc<id do orçamento>``, nº enc): a
+    encomenda de um orçamento de dezembro pode ser já do ano seguinte, e aí o
+    ano da obra não é o do orçamento (02-01-2027, orçamento 261287).
 
     Numa consulta só: percorrer a lista de orçamentos a perguntar obra a obra
     dava uma ida à base de dados por cada linha.
@@ -305,30 +312,51 @@ def _processos_ja_criados(session: Session) -> dict[tuple[str, str], str]:
             Producao.versao_obra,
             Producao.versao_plano,
             Producao.codigo_processo,
+            Producao.num_cliente_phc,
+            Producao.orcamento_id,
         )
     ).all()
 
-    criados: dict[tuple[str, str], str] = {}
-    for ano, num_enc, versao_obra, versao_plano, codigo in rows:
+    criados: dict[tuple[str, str], tuple[str, str]] = {}
+    for ano, num_enc, versao_obra, versao_plano, codigo, cliente, orc_id in rows:
         # Só a obra 01/01 conta: é a que a conversão cria, e é a única que
         # ela recusa criar outra vez.
         if _two_digit(versao_obra) != "01" or _two_digit(versao_plano) != "01":
             continue
+        achado = (codigo or "", _so_digitos(cliente))
         for valor in _enc_query_values(num_enc):
-            criados.setdefault(
-                (str(ano or "").strip(), valor.casefold()), codigo or ""
-            )
+            criados.setdefault((str(ano or "").strip(), valor.casefold()), achado)
+            if orc_id is not None:
+                criados.setdefault((f"orc{orc_id}", valor.casefold()), achado)
     return criados
 
 
+def _so_digitos(valor) -> str:
+    """Nº de cliente PHC só com algarismos ("35", 35 e "35.0" são o mesmo)."""
+    return re.sub(r"\D", "", str(valor if valor is not None else "").split(".")[0])
+
+
 def _codigo_do_processo_criado(
-    ja_criados: dict[tuple[str, str], str], ano, numero
+    ja_criados: dict[tuple[str, str], tuple[str, str]],
+    ano,
+    numero,
+    *,
+    orcamento_id=None,
+    num_cliente_phc=None,
 ) -> str | None:
-    """Código da obra já criada para esta encomenda, ou None."""
+    """Código da obra já criada para esta encomenda, ou None.
+
+    Uma obra do mesmo ano e número mas de OUTRO cliente não conta: é a
+    encomenda de outro ano com o mesmo número (a nº 1 de cada ano).
+    """
+    cliente = _so_digitos(num_cliente_phc)
     for valor in _enc_query_values(numero):
-        codigo = ja_criados.get((str(ano).strip(), valor.casefold()))
-        if codigo is not None:
-            return codigo
+        achado = ja_criados.get((f"orc{orcamento_id}", valor.casefold()))
+        if achado is not None:
+            return achado[0]
+        achado = ja_criados.get((str(ano).strip(), valor.casefold()))
+        if achado is not None and (not cliente or not achado[1] or achado[1] == cliente):
+            return achado[0]
     return None
 
 
@@ -386,7 +414,13 @@ def levantar_orcamentos_para_conversao(
         por_converter = []
         ja_convertidas = []
         for numero in encomendas:
-            codigo = _codigo_do_processo_criado(ja_criados, orcamento.ano, numero)
+            codigo = _codigo_do_processo_criado(
+                ja_criados,
+                orcamento.ano,
+                numero,
+                orcamento_id=orcamento.id,
+                num_cliente_phc=cliente.num_cliente_phc,
+            )
             if codigo is None:
                 por_converter.append(numero)
             else:
@@ -483,13 +517,77 @@ def extrair_dados_encomenda_phc(linhas) -> dict:
     }
 
 
-def dados_encomenda_phc(session: Session, *, ano, num_enc_phc) -> dict:
+def _linhas_do_cliente(linhas, num_cliente_phc) -> list[dict]:
+    """As linhas da encomenda PHC que são deste cliente (pelo Nº Cliente PHC)."""
+    cliente = _so_digitos(num_cliente_phc)
+    return [
+        linha
+        for linha in linhas or []
+        if isinstance(linha, dict) and cliente and _so_digitos(linha.get("Num_PHC")) == cliente
+    ]
+
+
+def escolher_ano_encomenda(linhas, num_cliente_phc) -> str | None:
+    """Ano (o mais recente) em que este número de encomenda é deste cliente.
+
+    O PHC recomeça a numeração em cada ano: a encomenda nº 1 existe em 2026 e
+    em 2027, de clientes diferentes. Função pura, testável sem PHC.
+    """
+    anos = [
+        int(ano)
+        for ano in (_so_digitos(l.get("Ano")) for l in _linhas_do_cliente(linhas, num_cliente_phc))
+        if ano
+    ]
+    return str(max(anos)) if anos else None
+
+
+def ano_da_encomenda_phc(session: Session, *, num_enc_phc, num_cliente_phc) -> str | None:
+    """Ano da encomenda no PHC (só SELECT), ou None quando não se sabe.
+
+    None = encomenda de Cliente Final (``_320``, não é do PHC), PHC sem
+    resposta, ou número que no PHC não é deste cliente. Quem chama propõe
+    então o ano atual e deixa o utilizador corrigir.
+    """
+    if str(num_enc_phc or "").strip().startswith("_"):
+        return None
+    from app.services.encomendas_phc_service import query_phc_encomenda_itens
+
+    try:
+        linhas = query_phc_encomenda_itens(session, num_enc_phc=num_enc_phc)
+    except Exception:  # noqa: BLE001 - PHC/rede/config são externos
+        return None
+    return escolher_ano_encomenda(linhas, num_cliente_phc)
+
+
+def ano_sugerido_para_obra(session: Session, *, num_enc_phc, num_cliente_phc) -> tuple[str, bool]:
+    """(ano a propor para a obra, veio do PHC?). Na falta do PHC, o ano atual.
+
+    O ano da obra é o da ENCOMENDA, nunca o do orçamento: o orçamento 261287
+    é de 2026 e a encomenda dele é a nº 1 de 2027.
+    """
+    ano = ano_da_encomenda_phc(
+        session, num_enc_phc=num_enc_phc, num_cliente_phc=num_cliente_phc
+    )
+    return (ano, True) if ano else (str(datetime.now().year), False)
+
+
+def dados_encomenda_phc(
+    session: Session, *, ano, num_enc_phc, num_cliente_phc=None
+) -> dict:
     """Ler no PHC os dados da encomenda para encher a obra.
 
     Devolve um dicionário vazio quando o PHC não responde (máquina sem ligação,
     encomenda que lá não existe): a obra é criada na mesma e os campos ficam
-    por preencher, como estavam antes. Nunca deve impedir uma conversão.
+    por preencher, como estavam antes.
+
+    Com ``num_cliente_phc``, recusa (``ValueError``) a encomenda que no PHC é
+    de outro cliente: é sinal de ano errado, e a obra ia nascer com os dados e
+    a pasta de outra pessoa (02-01-2027: a nº 1 de 2026 era da PCTS).
     """
+    # ``_320`` é encomenda de Cliente Final: não existe no PHC, e procurar lá
+    # o 320 trazia os dados de uma encomenda que não tem nada a ver.
+    if str(num_enc_phc or "").strip().startswith("_"):
+        return {}
     from app.services.encomendas_phc_service import query_phc_encomenda_itens
 
     try:
@@ -498,6 +596,21 @@ def dados_encomenda_phc(session: Session, *, ano, num_enc_phc) -> dict:
         )
     except Exception:  # noqa: BLE001 - PHC/rede/config são externos
         return {}
+    com_cliente = [
+        l for l in linhas or [] if isinstance(l, dict) and _so_digitos(l.get("Num_PHC"))
+    ]
+    if (
+        _so_digitos(num_cliente_phc)
+        and com_cliente
+        and not _linhas_do_cliente(linhas, num_cliente_phc)
+    ):
+        dono = str(com_cliente[0].get("Cliente") or "").strip() or "outro cliente"
+        raise ValueError(
+            f"No PHC, a encomenda nº {num_enc_phc} de {ano} é de «{dono}», "
+            "não do cliente deste orçamento.\n\n"
+            "O ano deve estar errado. A obra NÃO foi criada: volte a converter "
+            "e escolha o ano da encomenda."
+        )
     return extrair_dados_encomenda_phc(linhas)
 
 
@@ -510,8 +623,12 @@ def converter_orcamento(
     num_enc_phc: str | None = None,
     responsavel: str | None = None,
     dados_encomenda: dict | None = None,
+    ano: str | int | None = None,
 ) -> Producao:
     """Convert one adjudicated budget version into a production process.
+
+    ``ano`` é o ano da ENCOMENDA (ver :func:`ano_sugerido_para_obra`), que
+    pode não ser o do orçamento; None mantém o ano do orçamento.
 
     ``num_enc_phc`` selects which PHC order of the version becomes the
     process (phase 5); None uses the principal order.
@@ -556,10 +673,14 @@ def converter_orcamento(
     if erros:
         raise ValueError("\n".join(erros))
 
+    ano_obra = str(ano or orcamento.ano).strip()
+    if not re.fullmatch(r"(19|20|21)\d\d", ano_obra):
+        raise ValueError(f"Ano da obra inválido: «{ano_obra}».")
+
     versao_obra = "01"
     versao_plano = "01"
     codigo_processo = codigo_processo_com_cliente(
-        orcamento.ano,
+        ano_obra,
         escolhida,
         versao_obra,
         versao_plano,
@@ -569,14 +690,20 @@ def converter_orcamento(
     )
     duplicado = session.scalar(
         select(Producao).where(
-            Producao.ano == str(orcamento.ano),
-            Producao.num_enc_phc == escolhida,
+            Producao.ano == ano_obra,
+            # ``1`` e ``0001`` são a mesma encomenda.
+            Producao.num_enc_phc.in_(_enc_query_values(escolhida)),
             Producao.versao_obra == versao_obra,
             Producao.versao_plano == versao_plano,
         )
     )
     if duplicado is not None:
-        raise ValueError(f"Já existe o processo {duplicado.codigo_processo}.")
+        raise ValueError(
+            f"Já existe o processo {duplicado.codigo_processo} "
+            f"(cliente {duplicado.nome_cliente or '—'}) para a encomenda "
+            f"{escolhida} de {ano_obra}.\n\nNada foi criado nem alterado. "
+            "Se a encomenda é de outro ano, volte a converter e escolha esse ano."
+        )
 
     processo = Producao(
         estado="Desenho",
@@ -591,7 +718,7 @@ def converter_orcamento(
         versao_obra=versao_obra,
         versao_plano=versao_plano,
         codigo_processo=codigo_processo,
-        ano=str(orcamento.ano),
+        ano=ano_obra,
         num_enc_phc=escolhida,
         orcamento_id=orcamento.id,
         cliente_id=cliente.id,

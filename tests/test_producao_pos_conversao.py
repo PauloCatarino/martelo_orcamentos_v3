@@ -116,7 +116,7 @@ def test_conversao_com_pasta_ja_existente_grava_o_caminho_na_obra() -> None:
 
     # Obra 26.1538: a pasta existia (outra ferramenta) e a conversão saía
     # calada, sem gravar o caminho — a Lista Material recusava-se depois.
-    ramo = fonte[fonte.index("if existente is not None:"):fonte.index("else:")]
+    ramo = fonte[fonte.index("if existente is not None:"):fonte.index("except (")]
     assert "processo.pasta_servidor = str(existente)" in ramo
     assert "session.commit()" in ramo
     assert "criar_atalho_orcamento(" in ramo
