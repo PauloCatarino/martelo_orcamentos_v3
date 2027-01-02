@@ -7523,8 +7523,9 @@ Visto e certo, sem mexer:
 - Pasta CNC `<ano>_MPR`: usa o ano de hoje e é criada ao enviar (decisão do Paulo: pasta nova em cada ano).
 - Contador «Obras 2027», Ocorrências, Início, Registo de horas (feriados calculados para qualquer ano).
 
-**Por decidir pelo Paulo:** no «Novo Modelo/Versão» feito em 2027 para uma encomenda de 2026, o ano continua a ser
-o da encomenda (2026). Mudar para 2027 faria a obra colidir com a encomenda PHC do mesmo número em 2027.
+**Decidido pelo Paulo (02-01-2027):** no «Novo Modelo/Versão» feito em 2027 para uma encomenda de 2026, o ano
+continua a ser o da encomenda de origem (2026), no Martelo e nas pastas. Mudar para 2027 faria a obra colidir com a
+encomenda PHC do mesmo número em 2027. O código já fazia assim; nada foi alterado.
 
 **Guião de teste (revisão)**
 
