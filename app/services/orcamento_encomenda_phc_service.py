@@ -36,6 +36,15 @@ class EncomendaPhcInput:
     is_principal: bool = False
 
 
+def normalizar_numero_encomenda(numero: object) -> str:
+    """O PHC da' ``2``; o Martelo guarda sempre 4 algarismos (``0002``).
+
+    So' numeros puros levam zeros: ``_320`` (Cliente Final) e textos ficam como estao.
+    """
+    texto = str(numero or "").strip()
+    return texto.zfill(4) if texto.isdigit() else texto
+
+
 def normalizar_encomendas(
     encomendas: list[EncomendaPhcInput] | tuple[EncomendaPhcInput, ...],
 ) -> list[EncomendaPhcInput]:
@@ -50,7 +59,7 @@ def normalizar_encomendas(
     principais = 0
 
     for encomenda in encomendas:
-        numero = (encomenda.numero or "").strip()
+        numero = normalizar_numero_encomenda(encomenda.numero)
         if not numero:
             raise ValueError("O número da encomenda PHC não pode ficar vazio.")
         chave = numero.casefold()
@@ -174,8 +183,11 @@ class OrcamentoEncomendaPhcService:
     ) -> list[EncomendaPhcResumo]:
         """Mark one existing order as principal and mirror it into enc_phc."""
         atuais = self.listar_encomendas(orcamento_versao_id)
-        alvo = (numero or "").strip().casefold()
-        if alvo not in {enc.numero.casefold() for enc in atuais}:
+        # "2" e "0002" sao a mesma encomenda (versoes antigas guardaram sem zeros).
+        alvo = normalizar_numero_encomenda(numero).casefold()
+        if alvo not in {
+            normalizar_numero_encomenda(enc.numero).casefold() for enc in atuais
+        }:
             raise ValueError(
                 f"A encomenda PHC '{numero}' não existe nesta versão."
             )
@@ -184,7 +196,8 @@ class OrcamentoEncomendaPhcService:
             [
                 EncomendaPhcInput(
                     numero=enc.numero,
-                    is_principal=enc.numero.casefold() == alvo,
+                    is_principal=normalizar_numero_encomenda(enc.numero).casefold()
+                    == alvo,
                 )
                 for enc in atuais
             ],

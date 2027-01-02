@@ -66,6 +66,23 @@ def _criar_orcamento(
 # Normalização
 
 
+def test_normalizar_guarda_o_numero_com_4_algarismos() -> None:
+    # O PHC da' "2"; o Martelo guarda "0002". "_320" (Cliente Final) fica igual.
+    resultado = normalizar_encomendas(
+        [
+            EncomendaPhcInput(numero=" 2 "),
+            EncomendaPhcInput(numero="1134"),
+            EncomendaPhcInput(numero="_320"),
+        ]
+    )
+    assert [enc.numero for enc in resultado] == ["0002", "1134", "_320"]
+    # "2" e "0002" sao a mesma encomenda: nao entram as duas.
+    with pytest.raises(ValueError, match="repetida"):
+        normalizar_encomendas(
+            [EncomendaPhcInput(numero="2"), EncomendaPhcInput(numero="0002")]
+        )
+
+
 def test_normalizar_rejeita_numero_vazio() -> None:
     with pytest.raises(ValueError, match="vazio"):
         normalizar_encomendas([EncomendaPhcInput(numero="   ")])
@@ -96,8 +113,8 @@ def test_normalizar_promove_a_primeira_quando_nenhuma_e_principal() -> None:
         [EncomendaPhcInput(numero="100"), EncomendaPhcInput(numero="200")]
     )
     assert [(enc.numero, enc.is_principal) for enc in resultado] == [
-        ("100", True),
-        ("200", False),
+        ("0100", True),
+        ("0200", False),
     ]
 
 
@@ -150,10 +167,10 @@ def test_varias_encomendas_na_mesma_versao_com_principal(session) -> None:
     )
 
     encomendas = service.listar_encomendas(versao_id)
-    assert [enc.numero for enc in encomendas] == ["200", "100", "300"]
+    assert [enc.numero for enc in encomendas] == ["0200", "0100", "0300"]
     assert [enc.is_principal for enc in encomendas] == [True, False, False]
     # Espelho de compatibilidade: enc_phc guarda sempre a principal.
-    assert session.get(OrcamentoVersao, versao_id).enc_phc == "200"
+    assert session.get(OrcamentoVersao, versao_id).enc_phc == "0200"
 
 
 def test_definir_principal_atualiza_espelho(session) -> None:
@@ -166,8 +183,8 @@ def test_definir_principal_atualiza_espelho(session) -> None:
 
     service.definir_principal(versao_id, "200")
 
-    assert service.get_principal(versao_id) == "200"
-    assert session.get(OrcamentoVersao, versao_id).enc_phc == "200"
+    assert service.get_principal(versao_id) == "0200"
+    assert session.get(OrcamentoVersao, versao_id).enc_phc == "0200"
 
 
 def test_definir_principal_de_numero_inexistente_da_erro(session) -> None:
@@ -212,10 +229,10 @@ def test_editar_orcamento_grava_o_conjunto_de_encomendas(session) -> None:
 
     service = OrcamentoEncomendaPhcService(session)
     assert [enc.numero for enc in service.listar_encomendas(versao_id)] == [
-        "200",
-        "100",
+        "0200",
+        "0100",
     ]
-    assert session.get(OrcamentoVersao, versao_id).enc_phc == "200"
+    assert session.get(OrcamentoVersao, versao_id).enc_phc == "0200"
 
 
 def test_editar_orcamento_compatibilidade_enc_phc_legado(session) -> None:
@@ -235,8 +252,8 @@ def test_editar_orcamento_compatibilidade_enc_phc_legado(session) -> None:
     )
 
     encomendas = OrcamentoEncomendaPhcService(session).listar_encomendas(versao_id)
-    assert [(enc.numero, enc.is_principal) for enc in encomendas] == [("475", True)]
-    assert session.get(OrcamentoVersao, versao_id).enc_phc == "475"
+    assert [(enc.numero, enc.is_principal) for enc in encomendas] == [("0475", True)]
+    assert session.get(OrcamentoVersao, versao_id).enc_phc == "0475"
 
 
 def test_editar_orcamento_com_lista_vazia_limpa_encomendas(session) -> None:
@@ -272,7 +289,7 @@ def test_lista_conta_encomendas_da_versao(session) -> None:
 
     resumo = OrcamentoService(session).list_orcamentos()[0]
 
-    assert resumo.enc_phc == "100"
+    assert resumo.enc_phc == "0100"
     assert resumo.encomendas_phc_total == 3
 
 
@@ -289,7 +306,7 @@ def test_lista_junta_todos_os_numeros_phc_para_pesquisa(session) -> None:
 
     resumo = OrcamentoService(session).list_orcamentos()[0]
 
-    assert resumo.enc_phc == "100"
+    assert resumo.enc_phc == "0100"
     for numero in ("100", "200", "300"):
         assert numero in (resumo.enc_phc_todos or "")
 
@@ -352,8 +369,8 @@ def test_listar_convertiveis_inclui_todas_as_encomendas(session) -> None:
     linhas = listar_orcamentos_convertiveis(session)
 
     assert len(linhas) == 1
-    assert linhas[0]["enc_phc"] == "100"
-    assert linhas[0]["encomendas_phc"] == ["100", "200"]
+    assert linhas[0]["enc_phc"] == "0100"
+    assert linhas[0]["encomendas_phc"] == ["0100", "0200"]
 
 
 def test_converter_sem_escolha_usa_a_principal(session, monkeypatch) -> None:
@@ -371,7 +388,7 @@ def test_converter_sem_escolha_usa_a_principal(session, monkeypatch) -> None:
         created_by_id=None,
     )
 
-    assert processo.num_enc_phc == "100"
+    assert processo.num_enc_phc == "0100"
     assert "0100" in processo.codigo_processo
 
 

@@ -20,6 +20,7 @@ from app.models.orcamento_versao import OrcamentoVersao
 from app.models.producao import Producao
 from app.services.orcamento_encomenda_phc_service import (
     OrcamentoEncomendaPhcService,
+    normalizar_numero_encomenda,
 )
 from app.services.producao_atalho_orcamento_service import criar_atalho_orcamento
 from app.services.producao_pastas_service import (
@@ -652,8 +653,10 @@ def converter_orcamento(
     encomendas = OrcamentoEncomendaPhcService(session).listar_encomendas(versao.id)
     escolhida = (num_enc_phc or "").strip()
     if escolhida:
-        numeros = {enc.numero.casefold() for enc in encomendas}
-        if escolhida.casefold() not in numeros:
+        numeros = {
+            normalizar_numero_encomenda(enc.numero).casefold() for enc in encomendas
+        }
+        if normalizar_numero_encomenda(escolhida).casefold() not in numeros:
             raise ValueError(
                 f"A encomenda PHC '{escolhida}' não pertence a este orçamento."
             )

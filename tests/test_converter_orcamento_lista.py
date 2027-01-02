@@ -89,7 +89,7 @@ def test_orcamento_por_converter_aparece(session) -> None:
 
     convertiveis, excluidos = levantar_orcamentos_para_conversao(session)
 
-    assert [item["enc_phc"] for item in convertiveis] == ["100"]
+    assert [item["enc_phc"] for item in convertiveis] == ["0100"]
     assert excluidos == []
 
 
@@ -125,8 +125,8 @@ def test_versao_fica_na_lista_ate_a_ultima_encomenda_ser_convertida(
 
     # Continua lá, mas só oferece a encomenda que falta — e diz que a "100" já foi.
     assert len(convertiveis) == 1
-    assert convertiveis[0]["encomendas_phc"] == ["200"]
-    assert convertiveis[0]["enc_phc"] == "200"
+    assert convertiveis[0]["encomendas_phc"] == ["0200"]
+    assert convertiveis[0]["enc_phc"] == "0200"
     assert convertiveis[0]["encomendas_convertidas"]
 
     converter_orcamento(

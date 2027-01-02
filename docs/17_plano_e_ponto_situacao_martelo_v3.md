@@ -7534,3 +7534,24 @@ encomenda PHC do mesmo número em 2027. O código já fazia assim; nada foi alte
    o cliente de 2027; OK cria `27.0002_01_01_…` e a pasta em `Dep_Producao\2027\Encomenda de Cliente\`.
 3. Produção › «Novo Processo» com Ano 2027 e a encomenda 1. Esperado: aviso de que a encomenda já tem obra
    (27.0001_01_01_JF_VIVA), sem criar outra.
+
+### Orçamentos: o Nº Enc PHC fica sempre com 4 algarismos (02-01-2027)
+
+Pedido do Paulo: o PHC dá «2», mas o que identifica a encomenda no Martelo são 4 algarismos. Ao escrever «2» no
+orçamento fica gravado «0002».
+
+- `normalizar_numero_encomenda` (em `orcamento_encomenda_phc_service.py`): números puros levam zeros à esquerda até
+  4 algarismos; `_320` (Cliente Final) e textos ficam como estão. Vale para o «Editar Orçamento», para o orçamento
+  novo e para qualquer gravação das encomendas de uma versão.
+- «2» e «0002» contam como a mesma encomenda: não entram as duas na mesma versão, e o botão «Principal» e o
+  «Converter Orçamento» aceitam as duas formas (há 2 orçamentos antigos na base real gravados sem zeros: 710 e 977;
+  não foram alterados).
+
+**Guião de teste**
+
+1. Orçamentos › pesquisar 2611033 › «Editar Orçamento» (261166_01). Em «Encomendas PHC» escrever `2` › «Adicionar».
+   Esperado: a lista mostra `★ 0002`.
+2. Escrever `0002` › «Adicionar». Esperado: aviso de que a encomenda «0002» já existe nesta versão.
+3. «Guardar». Esperado: a coluna «Enc PHC» da lista de orçamentos mostra `0002`.
+4. Produção › «Converter Orçamento». Esperado: o 261166 aparece com a encomenda `0002` e, ao escolher, o Ano
+   sugerido é 2027.

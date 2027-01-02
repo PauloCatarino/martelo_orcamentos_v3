@@ -32,7 +32,10 @@ from app.domain.orcamento_estados import (
 )
 from app.repositories.cliente_repository import ClienteListaResumo
 from app.repositories.user_repository import UserRepository
-from app.services.orcamento_encomenda_phc_service import EncomendaPhcInput
+from app.services.orcamento_encomenda_phc_service import (
+    EncomendaPhcInput,
+    normalizar_numero_encomenda,
+)
 from app.ui.widgets.campo_descricoes_predefinidas import campo_com_descricoes
 from app.ui.widgets.combo_sem_scroll import ComboSemScroll
 from app.ui.widgets.corretor_ortografico import ligar_corretor
@@ -155,7 +158,8 @@ class EditarOrcamentoDialog(QDialog):
         self.nova_encomenda_input = QLineEdit()
         self.nova_encomenda_input.setPlaceholderText("Número da encomenda PHC")
         self.nova_encomenda_input.setToolTip(
-            "Escreva o número da encomenda PHC e clique Adicionar"
+            "Escreva o número da encomenda PHC e clique Adicionar.\n"
+            "Fica sempre com 4 algarismos: «2» passa a «0002»."
         )
         self.adicionar_encomenda_button = QPushButton("Adicionar")
         self.adicionar_encomenda_button.setToolTip(
@@ -369,7 +373,7 @@ class EditarOrcamentoDialog(QDialog):
                     break
 
     def _adicionar_encomenda(self) -> None:
-        numero = self.nova_encomenda_input.text().strip()
+        numero = normalizar_numero_encomenda(self.nova_encomenda_input.text())
         if not numero:
             return
         encomendas = self._encomendas_atuais()
